@@ -9,7 +9,7 @@ An assistant GM dashboard for [OOTP Baseball](https://www.ootpdevelopments.com/)
 - **League overview** — Standings, stat leaders, power rankings, league-wide averages
 - **Team pages** — Roster, depth chart, farm system, contracts, payroll breakdown, upcoming free agents
 - **Player pages** — Ratings with grade bars, batting/pitching splits, percentile rankings with expected-value tags (hot/cold/lucky/unlucky)
-- **Prospect system** — Top 100, by-team and by-position views, FV grades with risk labels, surplus values, scouting panel with tools and pitch repertoire
+- **Prospect system** — Top 100, by-team and by-position views, FV grades with If it works and Bust %, surplus values, scouting panel with tools and pitch repertoire
 - **Player evaluation engine** — Independent tool-weighted composites, ceiling scores, and FV grades computed from raw ratings (not the game's OVR/POT)
 - **Multi-league support** — Manage multiple OOTP leagues from one install, switch between them in the nav
 - **League-calibrated models** — Tool weights, WAR curves, development curves, and financial tables derived from each league's own data
@@ -42,7 +42,7 @@ Ratings with grade bars, current-year stats, and Baseball Savant-style percentil
 ![Player Page](assets/screenshots/player-page.png)
 
 ### Prospect Rankings
-League-wide Top 100 with FV grades, risk labels, composite scores, and surplus values. Filter by team or position.
+League-wide Top 100 with FV grades (If it works, Bust %), composite scores, and surplus values. Filter by team or position.
 
 ![Prospects](assets/screenshots/prospects.png)
 
@@ -176,19 +176,24 @@ The composite is the same methodology for prospects and MLB players, providing a
 
 Tools below the MLB floor (35 on the 20-80 scale) receive an additional penalty — empirical analysis shows MLB hitters with a sub-35 tool underperform their OVR by ~0.3-0.5 WAR per season.
 
-### FV Grade and Risk Label
+### FV Grade, If It Works, and Bust %
 
-Prospects receive an **FV grade** (Future Value) on the standard 20-80 scale in 5-point increments (40/45/50/55/60/65/70). FV is the player's expected MLB role: 40 bench, 45 low-end regular or platoon, 50 average everyday player (about 2 WAR a season), 55 above-average regular, 60 All-Star caliber (about 4 WAR), 65+ perennial All-Star.
+Prospects receive an **FV grade** (Future Value) on the standard 20-80 scale in 5-point increments (40/45/50/55/60/65/70). FV is the player's expected MLB role, read off one role ladder for every position: 40 bench (about 0.5 WAR a season), 45 low-end regular or platoon (1.2), 50 average everyday player (2.0), 55 above-average regular (2.9), 60 All-Star caliber (4.2), 65 perennial All-Star (5.5), 70 (7.0).
 
-For hitters, FV is the expected peak WAR over a range of outcomes between the player's current tools and his ceiling, including the chance he stalls (busts), read off that role ladder. Two companion numbers come from the same outcome range: **If it works** (the grade if he develops) and **Bust %** (the chance he never becomes a big-league part-timer). Pitchers use an older composite-based FV for now.
+For hitters, FV is the expected peak WAR over a range of outcomes between the player's current tools and his ceiling, including the chance he stalls, converted to a grade with that ladder. Two companion numbers come from the same range:
 
-A separate **risk label** (Low / Medium / High / Extreme) captures development probability. Risk is derived from the player's age, gap between current ability and ceiling, empirical gap closure rates for the league, and character traits (work ethic, intelligence). This separation means FV tells you the ceiling quality while risk tells you the likelihood of getting there.
+- **If it works** is the grade he reaches if he develops (the typical non-bust outcome).
+- **Bust %** is the chance he never becomes a big-league part-timer (peaks below an FV 40 role).
+
+The Career Outcome panel and the draft board columns (Contributor, Regular, Star %, Bust %) use the same range and the same ladder lines (Contributor = FV 40 role, Regular = FV 50, Star = FV 60). **Star % shows `--`** when the player's ceiling is below the FV 60 role: the model does not yet price upside above the ceiling, so it will not quote an odds figure it cannot support.
+
+Pitchers use an older composite-based FV and still show a **risk label** (Low / Medium / High / Extreme) derived from age, the gap between current ability and ceiling, gap closure rates and character traits. Leagues that have not refreshed since the model change also show the risk label until their next refresh.
 
 ### Surplus Value
 
 Every player — prospect and MLB — has a **surplus value** in dollars. This is the difference between projected on-field value and salary cost over remaining team control. Surplus is the currency of trades: a fair trade has roughly equal surplus on both sides.
 
-For prospects, surplus projects six years of team control using the FV grade, position-specific WAR tables, aging curves, and development discounts by level. For MLB players, surplus uses a blend of stat-based and ratings-based WAR projections against actual contract costs.
+For hitter prospects, surplus projects six years of team control and is the expected value over the same outcome range that produces FV (the bust case included), so FV and surplus cannot disagree. Pitcher prospects use the FV grade, position-specific WAR tables, aging curves, and development discounts by level. For MLB players, surplus uses a blend of stat-based and ratings-based WAR projections against actual contract costs.
 
 ### League Calibration
 

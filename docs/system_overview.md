@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 116
+> **Writing standard:** prose · **Last verified against code:** Session 117
 
 ## Purpose
 
@@ -390,7 +390,7 @@ player_id` with `SUM` to aggregate stints before computing rankings.
 
 **FV calculation** — `calc_fv()` / `calc_fv_with_dist()` / `calc_fv_from_dict()` in `evaluation/fv.py`. Hitters (Session 115, outcome-distribution Phase 4a): FV = the documented FV→WAR ladder (`FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, same at every position) read at the MEAN peak WAR of the outcome distribution (`evaluation/outcome_dist.py`: floor = tool grade, ceiling = PAC-adjusted true ceiling, provisional `OUTCOME_PRIOR` bust mass + Beta gap closure), then the accuracy / platoon −5 penalties. `fv_calc` stores `fv_if_works` (ladder grade of the non-bust median), `bust_pct` and `star_pct` from the same distribution. Risk label still written. Pitchers keep the legacy composite-gap path (also the no-run-space fallback). Hitter-prospect surplus (Phase 4b) = expectation over the same distribution via `data/prospect_valuation.py` (dev / certainty / option multipliers off, FV penalties as a WAR shift); one function for `fv_calc`, the player-page breakdown and `trade_calculator.py`. Gap closure for ages 23+ is capped by the measured `OUTCOME_PRIOR['closure_cap_by_age']`. Surplus keeps its $0 floor (talent may be negative; trade value cannot).
 
-Three-score model inputs from evaluation engine:
+Pitcher FV path (also the fallback for hitters in a league without run-space calibration). Three-score model inputs from evaluation engine:
 - **Composite** (composite_score): current tool value, continuous 20-80 scale
 - **Projected** (ceiling_score): age-blended likely outcome
 - **True Ceiling** (true_ceiling): pure potential, no age blend — used as FV ceiling input
@@ -410,7 +410,7 @@ FV = peak × (1 - ceil_weight) + ceiling × ceil_weight
 - Offensive ceiling cap: bat-limited hitters (offensive_ceiling < 45) capped at FV 50
 - Accuracy L: -5 FV. Platoon splits: -5 FV. RP ceiling ×0.85, FV cap 55.
 
-Risk labels (Low/Medium/High/Extreme) from development confidence:
+Risk labels (Low/Medium/High/Extreme) from development confidence (pitchers; hitters use `bust_pct` / `fv_if_works`, with the label as the pre-refresh fallback):
 - `dev_confidence = closure_rate × age_discount × gap_scale + character_adj`
 - Stored in `prospect_fv.risk`, displayed on player page
 - No "+" grades — clean FV tiers (40/45/50/55/60/65/70)
@@ -461,7 +461,7 @@ Risk labels (Low/Medium/High/Extreme) from development confidence:
 - Zero surplus floor
 - Component-aware scenario adjustments: `_adjust_scenario_probs()` shifts base/mid/ceiling probabilities based on offensive grade, offensive ceiling, defensive value, and durability score. Premium defense at SS/C/CF boosts development probability; low-durability SP increases bust risk; balanced profiles tighten distributions.
 
-**Career outcome probabilities** — hitters read the shared outcome distribution through `hitter_outcome_probs()` (`evaluation/outcomes.py`; FV-ladder thresholds, `prospect_valuation.stored_outcome_display`); the text below describes the legacy engine, still used for pitchers. `career_outcome_probs()` in `prospect_value.py`. Three-scenario model (base/mid/ceiling) with logistic CDF for WAR variance within each scenario. Component scores adjust both scenario weights and development probability. Displayed as cumulative P(WAR ≥ threshold) bars on the player page.
+**Career outcome probabilities** — hitters read the shared outcome distribution through `hitter_outcome_probs()` (`evaluation/outcomes.py`; FV-ladder thresholds, `prospect_valuation.stored_outcome_display`); `prospect_valuation.outcome_display_from_ratings` serves players with no stored evaluation, and Star % shows `--` when the ceiling WAR is below the FV-60 WAR). The text below describes the legacy engine, still used for pitchers and leagues not yet refreshed: `career_outcome_probs()` in `prospect_value.py`. Three-scenario model (base/mid/ceiling) with logistic CDF for WAR variance within each scenario. Component scores adjust both scenario weights and development probability. Displayed as cumulative P(WAR ≥ threshold) bars on the player page.
 
 **$/WAR** — FA market rate. Calibrated from multi-year contracts to players aged 28+ (past arbitration, salary ≥$5M). Represents the true open-market price for WAR. Falls back to all contracts if <30 FA deals available. Stored in `config/league_averages.json`, recalculated each league refresh.
 
@@ -602,6 +602,7 @@ MLB players use a three-tab layout (Overview / Stats / Contract). Prospects disp
 | `web/percentiles.py` | Percentile rankings — hitter + pitcher, with expected range markers and performance tags |
 | `web/promotion_readiness.py` | Promotion readiness and demotion risk assessment — league-calibrated badges (Ready/Knocking/Overmatched/Struggling) for minor league and MLB players |
 | `web/templates/team.html` | Team page — standings, stats, roster, contracts, farm |
+| `web/templates/_prospect_macros.html` | Shared prospect-display macros: `risk_tag` (hitters "IIW 60 · 18% bust", falls back to the risk letter when `bust_pct` is NULL), `if_works`, `bust_color`, `grade5`; imported by every prospect list |
 | `web/templates/player.html` | Player detail template with macros (`grade`, `pctile_grid`) and `toggleSplits()` JS |
 | `web/templates/league.html` | League page — vitals KPIs, standings, power rankings, prospects tab, standings tab (expanded + H2H matrix), rankings tab, Advanced tab (beeswarm distribution ↔ 2D scatter, framework-free SVG), trade tab, draft tab (side-by-side layout: board left, detail/picks sidebar right, settings modal with per-round-group sliders) |
 | `web/static/style.css` | Dark theme, grade bar tiers, percentile styling, rank coloring, draft bar chart styles |

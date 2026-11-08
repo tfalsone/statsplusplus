@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 116
+> **Writing standard:** prose · **Last verified against code:** Session 117
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -615,6 +615,10 @@ Hitter prospects no longer use that engine for display. `statsplusplus.evaluatio
 adapts the shared `OutcomeDist` to the same return shape (thresholds `Contributor` / `Regular` / `Star` on the FV ladder, plus
 `bust`); `statsplusplus.data.prospect_valuation.stored_outcome_display(conn, league_dir, pid)` builds it from the stored
 evaluation (None for pitchers or unrefreshed leagues, so callers fall back to `career_outcome_probs`).
+`outcome_display_from_ratings(...)` builds the same payload on the fly for a player with no stored evaluation, and
+`stored_hitter_dist(...)` rebuilds the `OutcomeDist` from the stored row. Star odds show `--` when the ceiling WAR is below the
+FV-60 WAR. Web lists render FV, If it works and Bust % through the shared `web/templates/_prospect_macros.html`
+(`risk_tag`, `if_works`); a NULL `bust_pct` falls back to the risk label.
 
 ### `utils.positions` / `utils.formatting` (shared utilities)
 

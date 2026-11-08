@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 115
+> **Writing standard:** prose · **Last verified against code:** Session 117
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -23,7 +23,7 @@ These decisions define the model's scope and are not subject to incremental tuni
    grade (or every toolsy teenager is an FV 60); the residual uncertainty is the
    label.
 
-3. **Risk labels replace "+" grades.** Clean 5-point FV tiers (40/45/50/55/60/65/70) with a separate risk dimension (Low/Medium/High/Extreme).
+3. **No "+" grades.** Clean 5-point FV tiers (40/45/50/55/60/65/70). For hitters the risk dimension is **Bust %** (with *If it works*) from the outcome distribution; pitchers keep the Low/Medium/High/Extreme label.
 
 4. **MLB players get a performance-blended score** in addition to the pure tool composite. The blended score (`composite_score` in the DB) incorporates stat signal for MLB players; the pure tool score (`tool_only_score`) is always available for apples-to-apples comparison.
 
@@ -86,8 +86,10 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
   distribution-mean grade, exactly as before.
 - **Outcome columns** from the same distribution: *If it works* (`fv_if_works`, ladder
   grade of the non-bust median), `bust_pct` (P(peak below the FV-40 role)),
-  `star_pct` (P(peak at the FV-60 role or above)). The risk label is still written;
-  displays switch in a later phase.
+  `star_pct` (P(peak at the FV-60 role or above)). Displays show *If it works* and Bust %
+  for hitters; the risk label is still written for pitchers and as the fallback before a
+  league's first refresh on this model. Star % displays `--` when the ceiling WAR is below
+  the FV-60 WAR (the upside tail is not modeled); the stored value is unchanged.
 - **Gap closure for ages 23+ is capped** (`OUTCOME_PRIOR["closure_cap_by_age"]`:
   23 0.60, 24 0.32, 25 0.15, 26+ 0.15). The distribution uses min(league closure
   table, cap), so ages ≤ 22 are untouched. Measured from the Session 112-114 accuracy
@@ -112,8 +114,8 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
 hitters-only); the legacy path is also the graceful fallback whenever run-space
 calibration is unavailable.
 
-**Risk label** (variance of the outcome; for hitters, Bust % from the distribution
-will replace it in the displays):
+**Risk label** (variance of the outcome; pitchers and the pre-refresh fallback only,
+since hitter displays use Bust % from the distribution):
 - Low: development confidence ≥ 0.40 (or near-maxed)
 - Medium: ≥ 0.25
 - High: ≥ 0.15
@@ -131,7 +133,7 @@ other positions. Before calculating FV, an RP's ceiling is scaled to 85% of its 
 RPs are capped at FV 55.
 
 **FV grades use 5-point increments** (40, 45, 50, etc.) with no "+" modifier.
-Risk labels (Low/Medium/High/Extreme) provide the granularity that "+" was capturing.
+For pitchers, risk labels (Low/Medium/High/Extreme) provide the granularity that "+" was capturing; for hitters Bust % and *If it works* do.
 
 ### Prospect Surplus
 

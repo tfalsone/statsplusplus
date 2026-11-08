@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 117 — Outcome-distribution release (outcome-distribution Phase 6)
+
+Docs and release only; no stored number changes. Rewrote the FV sections of `README.md`,
+`valuation_model.md`, `evaluation_system_overview.md` (§5.3 pitchers only; §5.4 now the
+live source), `farm_analysis_guide.md` (FV table is the role-anchor ladder; `fv_if_works`
+and `bust_pct`; list sort) and flagged the hitter/pitcher split in `trade_analysis_guide.md`
+and `system_overview.md`. Documented `_prospect_macros.html`, `stored_outcome_display`,
+`outcome_display_from_ratings`, `stored_hitter_dist` in `system_overview.md` and
+`tools_reference.md`. Released as a minor version.
+
 ## Session 116 — Outcome-distribution displays (outcome-distribution Phase 5)
 
 Displays and draft-board inputs only: no stored FV, surplus, `fv_if_works`, `bust_pct`,

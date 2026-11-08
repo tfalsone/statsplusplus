@@ -1,6 +1,6 @@
 # Farm System Analysis Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 74
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 117
 > Methodology doc. Verify only when the farm-report process changes.
 
 ## Purpose
@@ -143,20 +143,29 @@ Height stored in cm: `feet = int(cm / 30.48)`, `inches = round((cm % 30.48) / 2.
 
 ## Step 3 — Assign FV with Half-Grade (+) Support
 
-FV is on the 20-80 scale representing expected MLB contribution:
+FV is on the 20-80 scale representing expected MLB contribution. Each grade is a role
+anchored to a peak WAR per season (the model's ladder, `FV_TO_PEAK_WAR_DEFAULT`; a
+grade covers the band around its anchor):
 
-| FV | MLB Role | WAR/season |
+| FV | MLB Role | Anchor WAR/season |
 |---|---|---|
-| 20 | Org player | — |
-| 30 | Fringe MLB / AAA depth | < 0.0 |
-| 40 | Bench bat / spot starter | 0.0 – 0.8 |
-| 45 | Low-end regular / platoon | 0.9 – 1.6 |
-| 50 | Average everyday player | 1.7 – 2.4 |
-| 55 | Above-average regular | 2.5 – 3.5 |
-| 60 | All-Star caliber | 3.6 – 4.8 |
-| 65 | Perennial All-Star | 4.9 – 6.2 |
-| 70 | Top-10 overall player | 6.3 – 8.5 |
-| 80 | Top-5 overall / generational | > 8.5 |
+| 20-30 | Org player / fringe MLB, AAA depth | below 0.5 |
+| 40 | Bench bat / spot starter | 0.5 |
+| 45 | Low-end regular / platoon | 1.2 |
+| 50 | Average everyday player | 2.0 |
+| 55 | Above-average regular | 2.9 |
+| 60 | All-Star caliber | 4.2 |
+| 65 | Perennial All-Star | 5.5 |
+| 70 | Top-10 overall player | 7.0 |
+
+For hitters the stored FV is the ladder grade of the mean of an outcome distribution,
+so it already includes the chance the player stalls. The same distribution gives two
+columns in `prospect_fv`: `fv_if_works` (the grade if he develops) and `bust_pct`
+(chance he peaks below the FV 40 role). Report them with the FV ("55, if it works 60,
+18% bust"). Rank lists by FV tier, then `fv_continuous`, then surplus. Pitchers still
+use the composite-based derivation below and carry a risk label instead of Bust %.
+The "Deriving FV" recipe below is the pitcher method and the by-hand approximation for
+hitters; the stored hitter FV comes from the distribution.
 
 Use **half-grades** (e.g. `45+`, `50+`) for a player who has established a floor
 at the lower grade with meaningful probability of reaching the next. A `45+` ranks

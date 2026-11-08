@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 115
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 117
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -29,7 +29,7 @@ The system produces four numbers for every player:
 | FV (Future Value) | The expected peak outcome as a scouting grade. | 20-80, steps of 5 |
 | Surplus | The dollar value above the player's salary cost. | US dollars |
 
-The FV grade also carries a risk label: Low, Medium, High, or Extreme.
+For hitters, the FV grade comes with *If it works* (the grade if he develops) and Bust % (the chance he peaks below an FV 40 role), both from the outcome distribution (section 5.4). Pitchers carry a risk label: Low, Medium, High, or Extreme.
 
 ---
 
@@ -333,9 +333,9 @@ composite from the gap between the composite and the ceiling, discounts it, and
 blends in some ceiling credit. This method is also the fallback for any league
 without run-space calibration.
 
-### 5.3 The Risk Label
+### 5.3 The Risk Label (pitchers)
 
-The risk label is separate from the grade, but it uses the same inputs. The system
+Hitter prospects use Bust % and *If it works* (section 5.4). Pitchers, and hitters in a league that has not refreshed on the distribution model, keep the risk label. It is separate from the grade, but it uses the same inputs. The system
 computes a development-confidence number from the age, the tool gap, the gap-closure
 rate, and the character traits. A minor-league stat signal can adjust it.
 
@@ -351,12 +351,19 @@ the variance label for the user.
 
 ---
 
-### 5.4 The Outcome Distribution (built, not yet wired)
+### 5.4 The Outcome Distribution
 
-`evaluation/outcome_dist.py` builds a peak-WAR distribution for a hitter. **No FV,
-surplus, composite or display reads it yet.** Phase 4 of the outcome-distribution
-spec (`.kiro/specs/outcome-distribution/`) will connect it. Today only the
-validation report uses it.
+`evaluation/outcome_dist.py` builds a peak-WAR distribution for a hitter. **It is the
+single source for hitter-prospect FV, surplus and the outcome displays** (spec:
+`.kiro/specs/outcome-distribution/`). `fv_calc` builds it once per player; FV is the
+ladder grade of its mean, surplus is the expectation over its points, and
+`fv_if_works`, `bust_pct` and `star_pct` are stored with the FV. The displays read the
+stored values through `data/prospect_valuation.py` (`stored_outcome_display`,
+`outcome_display_from_ratings` for players without a stored evaluation), which hands
+`evaluation/outcomes.py:hitter_outcome_probs` the distribution. `prospect_valuation` is
+the one pricing entry point, so the stored surplus, the player-page breakdown and the
+trade calculator agree. The templates share `_prospect_macros.html`. Star % displays
+`--` when the ceiling WAR is below the FV-60 WAR, because the upside tail is not modeled.
 
 - **Inputs:** the floor (`tool_only_score`), the ceiling (`true_ceiling`), age, level,
   bucket, `stat_confidence`, the league run-space calibration, and the league
@@ -535,7 +542,8 @@ script and the whole web layer read these tables. They never recompute value.
 | FV grade and risk | `evaluation/fv.py` |
 | MiLB stat loading / normalization | `data/milb.py` |
 | Surplus, FV↔WAR ladder | `evaluation/surplus.py` |
-| Peak-WAR outcome distribution (hitters; not yet wired) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
+| Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
+| Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |

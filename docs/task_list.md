@@ -66,10 +66,16 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
   Plan: one calibrated pure distribution (`evaluation/outcome_dist.py`) whose mean IS the FV
   and which every display reads. **Status Session 115:** Phases 4a (hitter FV = ladder grade
   of the mean) and 4b (hitter-prospect surplus = expectation; FV penalties in surplus;
-  measured 23+ closure caps) done. Phase 5 displays built (Session 116, pending approval); next: 4c legacy
-  `prospect_surplus` cleanup, then Phase 6 docs / release. Watch item: Rookie-level
+  measured 23+ closure caps), 5 (displays) and 6 (docs, release) done (Session 117). Open: 4c legacy
+  `prospect_surplus` cleanup (remove the dead `surplus.prospect_surplus` path, make
+  `scripts/prospect_value.py` a thin CLI, update `tests/test_prospect_value.py` and
+  `TestProspectSurplus`). Watch item: Rookie-level
   hitter surplus ×1.26-1.55 of the old model (outcome prior Rookie bust base vs the old
   0.45 discount), not tuned.
+  Also deferred: re-measure the 23+ closure caps, Acc=L as wider uncertainty (not a
+  fixed penalty), and the Star % `--` cases (ceiling WAR below the FV-60 WAR) until the
+  upside tail exists. Run `tests/test_install_bootstrap.py` where `data/` is disposable:
+  importing `web/app.py` runs `init_schema` over every league under `data/`.
   Deferred: upside tail and any bust-prior tuning until 3-4 full seasons of
   `ratings_history`; a permanent `scripts/` accuracy-backtest tool. Spec: `.kiro/specs/outcome-distribution/` (design + tasks).
   Blocked on decisions D1–D4 (bust floor, prior, pitchers, surplus scope). Absorbs the
