@@ -88,11 +88,20 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
   grade of the non-bust median), `bust_pct` (P(peak below the FV-40 role)),
   `star_pct` (P(peak at the FV-60 role or above)). The risk label is still written;
   displays switch in a later phase.
-- **Surplus method is unchanged in 4a** (legacy multiplier stack below), so it moves
-  only through FV. Because FV now carries the bust mass and the development /
-  certainty multipliers still apply, prospect surplus double-counts bust risk until
-  Phase 4b replaces the multipliers with an expectation over the same distribution
-  (hitter-prospect surplus ×0.56 / ×0.71 / ×0.62 on the eMLB / vMLB / PPL baseline).
+- **Gap closure for ages 23+ is capped** (`OUTCOME_PRIOR["closure_cap_by_age"]`:
+  23 0.60, 24 0.32, 25 0.15, 26+ 0.15). The distribution uses min(league closure
+  table, cap), so ages ≤ 22 are untouched. Measured from the Session 112-114 accuracy
+  backtest (hitter prospects aged 23-25 at the start; realized current-tool wOBA gain
+  ÷ the starting floor-to-ceiling gap, one tool fit at both dates): vMLB 2033-09-16 →
+  2034-11-04 (1.13 y, primary; the clean span before the December 2034 league
+  re-grade) and eMLB 2033-11-09 → 2034-07-03 (0.65 y, secondary; after its re-grade).
+  PPL is excluded because its grade scale moved. Rule: full-path closure =
+  realized ÷ ((1 − P(bust)) × min(1, horizon / (27 − age))), pooled by n × horizon
+  (eMLB half weight), shrunk toward the default table with w = W / (W + 150). Age 26
+  has no data and repeats 25. Provisional; re-measure when ratings history grows. No
+  per-refresh fit; a league can override it in `model_weights.json`.
+- **Hitter-prospect surplus is an expectation over the same distribution** (Session
+  115, Phase 4b): see Prospect Surplus below.
 - **Role ladder below 40** (`FV_SUB40_WAR_LADDER`: 35 up/down AAAA, 30 org,
   25/20 fringe) lets below-replacement talent grade sub-40 per the industry role
   scale instead of flooring at 40. These are TALENT grades; **surplus keeps its
@@ -126,9 +135,24 @@ Risk labels (Low/Medium/High/Extreme) provide the granularity that "+" was captu
 
 ### Prospect Surplus
 
-Surplus converts the FV grade into a dollar value representing what the prospect is
-worth in a trade. It projects six years of team control (3 pre-arb + 3 arb) and
-sums up the difference between market value and salary in each year.
+Surplus converts the prospect's projection into a dollar value representing what
+he is worth in a trade. It projects six years of team control (3 pre-arb + 3 arb)
+and sums up the difference between market value and salary in each year.
+
+**Hitter prospects (Session 115, outcome-distribution Phase 4b): expected value.**
+Surplus is the probability-weighted average of the surplus at each point of the
+player's outcome distribution (the bust point at the floor plus nine equal-weight
+non-bust quantiles). Each point is priced by the steps below with its own peak WAR,
+and the **development discount, certainty multiplier and option value are turned
+off** — the distribution already holds that risk and upside. Scarcity, the RP
+discount, the time discount, salary/arb, the ramp, aging and the near-maxed blend
+still apply per point, and each point keeps the $0 floor. **The documented FV
+penalties reach surplus too:** an Acc=L or weak-platoon penalty becomes a WAR shift
+`mean_WAR − peak_war_from_fv(fv_from_peak_war(mean_WAR) − penalty)`, subtracted from
+every point before pricing, so FV and surplus tell the same story. One function
+(`data/prospect_valuation.py`) prices the stored surplus, the player-page breakdown
+and `trade_calculator.py`, so they agree exactly. Pitchers and established players
+keep the single-point model with all multipliers below.
 
 **Step 1 — Peak WAR.** The FV grade maps to an expected peak WAR per season.
 Hitters use the documented ladder at every position (`FV_TO_PEAK_WAR_DEFAULT`:
@@ -152,7 +176,8 @@ get called up to MLB.
 - Salary = league minimum for pre-arb years, then arb percentages (21%/18%/34% of market value)
 - Surplus = market value minus salary
 
-**Step 4 — Adjustments.** The raw surplus total is multiplied by three factors:
+**Step 4 — Adjustments** (pitcher prospects; hitter prospects keep only scarcity).
+The raw surplus total is multiplied by three factors:
 
 - **Development discount** (0.15 to 0.95): probability the player actually reaches
   their projected FV. Higher levels = higher probability. Flattened curve (Session 33):
@@ -173,7 +198,7 @@ get called up to MLB.
   positions (CF/SS/C/2B/3B), the shift scales with defensive potential rating
   (full at 70+, linear 50-70, zero below 50).
 
-**Step 5 — Option value.** The model computes upside scenarios: what if the player
+**Step 5 — Option value** (pitcher prospects only). The model computes upside scenarios: what if the player
 develops beyond their current FV? It blends base, mid-ceiling, and full-ceiling
 outcomes weighted by probability. Probabilities scale with two factors: youth
 (+5%/yr under 20) and the Pot-FV gap (wider gap = more development runway). A

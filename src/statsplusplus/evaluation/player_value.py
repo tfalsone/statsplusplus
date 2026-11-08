@@ -46,11 +46,13 @@ from statsplusplus.evaluation.constants import (
 )
 from statsplusplus.evaluation.surplus import (
     age_adjusted_discount,
+    fv_from_peak_war,
     certainty_multiplier,
     market_value,
     peak_war_from_fv,
     scarcity_multiplier,
 )
+from statsplusplus.models.outcome import OutcomeDist
 from statsplusplus.evaluation.war import aging_mult, peak_war_from_score
 from statsplusplus.utils.positions import (
     POSITIONAL_WAR_ADJUSTMENTS,
@@ -205,6 +207,7 @@ def compute_player_value(
     scarcity_table: Optional[dict[int, float]] = None,
     facet_runs: Optional[dict[str, float]] = None,
     dev_pace: float = 1.0,
+    neutralize_prospect_risk: bool = False,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -236,6 +239,10 @@ def compute_player_value(
         weights: Calibrated model weights.
         def_rating: Defensive potential rating (for scarcity adjustment).
         scarcity_table: Override scarcity table.
+        neutralize_prospect_risk: Skip the prospect development discount,
+            certainty multiplier and option premium (set to 1.0). Used when the
+            risk is carried by an outcome distribution instead
+            (``compute_prospect_expected_value``).
 
     Returns:
         Dict with stat_confidence, tool_war, stat_war, peak_war, surplus,
@@ -326,6 +333,8 @@ def compute_player_value(
     # Fade prospect-style discounts as stat evidence accumulates
     effective_dev_discount = _lerp(raw_dev_discount, 1.0, sc)
     effective_cert_mult = _lerp(raw_cert_mult, 1.0, sc)
+    if neutralize_prospect_risk:
+        effective_dev_discount = effective_cert_mult = 1.0
 
     # Option value: young prospects with significant ceiling-composite gaps
     # have upside optionality — they might develop beyond their FV projection.
@@ -333,7 +342,7 @@ def compute_player_value(
     # stat_confidence (established players don't get upside premium).
     # Scaled by FV: full premium at FV 55+, reduced at FV 45-50, none below 45.
     option_mult = 1.0
-    if sc < 0.5 and ceiling > composite:
+    if sc < 0.5 and ceiling > composite and not neutralize_prospect_risk:
         _ov_fv_floor = weights.get_param("OPTION_VALUE_FV_FLOOR", OPTION_VALUE_FV_FLOOR) if weights else OPTION_VALUE_FV_FLOOR
         _ov_fv_full = weights.get_param("OPTION_VALUE_FV_FULL", OPTION_VALUE_FV_FULL) if weights else OPTION_VALUE_FV_FULL
         _ov_gap_div = weights.get_param("OPTION_VALUE_GAP_DIVISOR", OPTION_VALUE_GAP_DIVISOR) if weights else OPTION_VALUE_GAP_DIVISOR
@@ -505,6 +514,68 @@ def compute_player_value(
         "years_control": years_control,
         "years_to_mlb": round(years_out, 1),
     }
+
+
+# ---------------------------------------------------------------------------
+# Expectation over an outcome distribution (hitter prospects)
+# ---------------------------------------------------------------------------
+
+EXPECTATION_POINTS: int = 9   # equal-weight non-bust Beta quantiles (plus the bust atom)
+
+
+def compute_prospect_expected_value(
+    dist: OutcomeDist,
+    war_floor: Optional[float] = None,
+    n_points: int = EXPECTATION_POINTS,
+    war_shift: float = 0.0,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Surplus of a hitter prospect as an expectation over its outcome distribution.
+
+    Each distribution point is priced by ``compute_player_value`` with
+    ``fv_continuous`` set to the point's ladder FV and the prospect development /
+    certainty / option multipliers neutralized (the distribution owns that risk);
+    scarcity, time discount, salary/arb, ramp and aging are unchanged. ``kwargs``
+    are the ``compute_player_value`` arguments (``fv_continuous`` is ignored).
+    Scalar outputs are weight-averaged; the per-year breakdown is too.
+
+    Args:
+        dist: The prospect's shared outcome distribution.
+        war_floor: WAR at FV 20 (run-space saturation bottom) for the WAR -> FV step.
+        n_points: Equal-weight non-bust Beta quantiles.
+        war_shift: WAR subtracted from every point before pricing (the WAR
+            equivalent of the documented FV penalties; 0 = none).
+    """
+    kwargs.pop("fv_continuous", None)
+    bucket = kwargs["bucket"]
+    weights = kwargs.get("weights")
+    acc: dict[str, float] = {"surplus": 0.0, "surplus_yr1": 0.0, "tool_war": 0.0, "peak_war": 0.0}
+    rows: list[dict[str, Any]] = []
+    base: dict[str, Any] = {}
+    for wgt, war in dist.points(n_points):
+        fv_q = fv_from_peak_war(war - war_shift, bucket, weights, war_floor=war_floor)
+        r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, **kwargs)
+        if not base:
+            base = r
+        for k in acc:
+            acc[k] += wgt * r[k]
+        for i, row in enumerate(r["breakdown"]):
+            if i >= len(rows):
+                rows.append({k: 0.0 for k in ("war", "market_value", "salary", "surplus")}
+                            | {"control_year": row["control_year"], "player_age": row["player_age"]})
+            for k in ("war", "market_value", "salary", "surplus"):
+                rows[i][k] += wgt * row[k]
+    for row in rows:
+        for k in ("market_value", "salary", "surplus"):
+            row[k] = round(row[k])
+        row["war"] = round(row["war"], 2)
+    out = dict(base)
+    out.update(
+        surplus=max(0, round(acc["surplus"])), surplus_yr1=round(acc["surplus_yr1"]),
+        tool_war=round(acc["tool_war"], 2), peak_war=round(acc["peak_war"], 2),
+        breakdown=rows,
+    )
+    return out
 
 
 # ---------------------------------------------------------------------------

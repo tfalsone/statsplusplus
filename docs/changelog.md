@@ -4,6 +4,46 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 115 (cont.) — Hitter-prospect surplus as an expectation (outcome-distribution Phase 4b)
+
+Hitters with an outcome distribution only; pitchers and established players (no FV)
+unchanged (0 rows changed in every league). Gate: `snapshot --tag phase4b2
+--data-from baseline-s112`, `compare phase4b phase4b2` and `compare phase23 phase4b2`.
+
+- **Expected-value surplus.** `player_value.compute_prospect_expected_value` prices
+  every distribution point (bust atom + 9 non-bust quantiles) with
+  `compute_player_value(..., neutralize_prospect_risk=True)` — development discount,
+  certainty multiplier and option value off; scarcity, RP discount, time discount,
+  salary/arb, ramp and aging unchanged — and averages. New
+  `data/prospect_valuation.py` is the one entry point for `fv_calc`, the player-page
+  surplus breakdown and `scripts/trade_calculator.py` (age / level / bucket overrides
+  reprice the distribution; an explicit FV override still prices a single legacy
+  point). Recomputing every hitter from its stored row reproduces the stored surplus
+  to the dollar in all three leagues.
+- **FV penalties reach surplus.** Acc=L / weak-platoon penalties become a WAR shift
+  `mean_war − peak_war_from_fv(fv_from_peak_war(mean_war) − penalty)` on every point
+  (`fv.fv_penalty` shared by FV and surplus). Zero penalty is identical (tested).
+- **Gap closure capped for ages 23+** (`OUTCOME_PRIOR["closure_cap_by_age"]`: 23 0.60,
+  24 0.32, 25 0.15, 26 0.15; the distribution uses min(league table, cap); ages ≤ 22
+  unchanged). Measured from the accuracy backtest on clean spans: vMLB 2033-09-16 →
+  2034-11-04 (the requested window crosses the December 2034 league re-grade) and
+  eMLB 2033-11-09 → 2034-07-03; PPL excluded (grade scale moved). Realized share of the
+  gap vs model-implied: vMLB age 23 .160 vs .150, 24 .107 vs .144, 25 −.038 vs .179;
+  eMLB .101/.092, .053/.099, .018/.128. Shrunk toward the default table (k = 150);
+  provisional. Also moves FV for 23+ prospects (median −0.7 to −0.8; e.g. Josh Smith,
+  ANA, 45.5 → 40.4, Bust % 27 → 53).
+- **Measured effect (frozen baseline, vs Phase 2-3).** Hitter-prospect surplus ×0.88 /
+  ×0.94 / ×0.90 (eMLB / vMLB / PPL); Rookie ×1.26 / ×1.55 / ×1.31 (watch item: the
+  outcome prior's Rookie bust base is far below the old 0.45 Rookie discount; not
+  tuned). eMLB mean surplus by FV tier: 60 $76M, 55 $54M, 50 $34M, 45 $16M, 40 $4M
+  (FanGraphs $82M / $55M / $45M / $14.5M / $5.5M). Low-floor 23-25 hitters no longer
+  gain upside dollars (eMLB backtest example 27/53 at 24: $2.1M → $0.4M). Backtest
+  near-peak surplus head-to-head vs the Phase 2-3 model 28% → 46% (vMLB), 13% → 57%
+  (eMLB) — a sanity check only: the caps were measured on the same population.
+- `models.OutcomeContext`; tests in `tests/evaluation/test_fv_distribution.py`
+  (expectation = weighted point prices, finished player = its point, neutralize flag
+  scope, penalty shift, closure cap only lowers 23+ and stays monotone).
+
 ## Session 115 — Hitter FV from the outcome-distribution mean (outcome-distribution Phase 4a)
 
 Hitter-prospect FV only; surplus method unchanged; pitchers and established players

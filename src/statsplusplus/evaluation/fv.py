@@ -146,6 +146,26 @@ def dev_weight(
 # FV grade calculation
 # ---------------------------------------------------------------------------
 
+def fv_penalty(
+    accuracy: str = "N",
+    is_pitcher: bool = False,
+    contact_l: int = 0,
+    contact_r: int = 0,
+    stuff_l: int = 0,
+    stuff_r: int = 0,
+) -> float:
+    """Documented FV penalty points: scouting accuracy L −5, weak platoon split −5.
+
+    Weak split = the weaker side (contact for hitters, stuff for pitchers, 20-80)
+    at or below 25 with a gap of at least 10.
+    """
+    pen = 5.0 if accuracy == "L" else 0.0
+    lo, hi = (stuff_l, stuff_r) if is_pitcher else (contact_l, contact_r)
+    if lo and hi and min(lo, hi) <= 25 and abs(lo - hi) >= 10:
+        pen += 5.0
+    return pen
+
+
 def _interp_table(table: dict[int, float], age: int | float) -> float:
     """Interpolate from an age-keyed table."""
     if age <= 17:
@@ -278,23 +298,7 @@ def calc_fv_with_dist(
     # Documented penalties, applied after the base FV on both paths (for hitter
     # prospects: after the distribution-mean grade, so
     # fv_continuous == max(20, fv_from_peak_war(dist.mean_war) - penalties)).
-    # Accuracy penalty
-    if accuracy == "L":
-        fv -= 5
-
-    # Platoon split penalty
-    if is_pitcher:
-        if stuff_l and stuff_r:
-            g = abs(stuff_l - stuff_r)
-            weak = min(stuff_l, stuff_r)
-            if weak <= 25 and g >= 10:
-                fv -= 5
-    else:
-        if contact_l and contact_r:
-            g = abs(contact_l - contact_r)
-            weak = min(contact_l, contact_r)
-            if weak <= 25 and g >= 10:
-                fv -= 5
+    fv -= fv_penalty(accuracy, is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
 
     # RP cap
     if bucket == "RP":
@@ -640,5 +644,6 @@ def calc_fv_from_dict(
     # Mutate player dict (legacy behavior)
     p["_fv_continuous"] = fv_continuous
     p["_outcome_dist"] = dist
+    p["_fv_penalty"] = fv_penalty(accuracy, is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
 
     return fv_grade, risk

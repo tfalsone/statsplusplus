@@ -153,6 +153,19 @@ OUTCOME_PRIOR: dict[str, Any] = {
     "gap_point_mass": 2.0,           # ceiling - floor score gap at or below this: no gap
     "closure_cap": 0.98,             # cap on the Beta mean (gap-closure rate)
     "closure_floor": 0.02,           # floor on the Beta mean
+    # Upper bound on the gap-closure mean for ages 23+ (keys = age; ages above the
+    # last key use it). The league's closure table still applies; the distribution
+    # uses min(table, cap), so this only lowers closure and leaves ages <= 22 alone.
+    # MEASURED from the Session 112-114 accuracy backtest (hitter prospects aged
+    # 23-25 at t0, realized current-tool wOBA gain / t0 floor->ceiling gap, one
+    # tool-wOBA fit at both dates): vMLB 2033-09-16 -> 2034-11-04 (1.13 y, primary,
+    # clean span before the 2034-12 re-grade) and eMLB 2033-11-09 -> 2034-07-03
+    # (0.65 y, secondary, post re-grade); PPL excluded (grade scale moved).
+    # c' = realized / ((1 - p_bust) x min(1, horizon / (27 - age))), pooled by
+    # weight n x horizon (eMLB x 0.5), shrunk toward GAP_CLOSURE_HITTER_DEFAULT with
+    # w = W / (W + 150): 23 pooled 0.64 -> 0.60, 24 0.29 -> 0.32, 25 0.03 -> 0.15;
+    # 26 = 25 (no data). PROVISIONAL: re-measure when ratings history grows.
+    "closure_cap_by_age": {"23": 0.60, "24": 0.32, "25": 0.15, "26": 0.15},
 }
 
 # ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ concentration ``kappa``). Built by ``statsplusplus.evaluation.outcome_dist``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any, Optional
 
 from statsplusplus.utils.beta import beta_cdf, beta_ppf
 
@@ -116,3 +117,14 @@ class OutcomeDist:
             frac = beta_ppf((k + 0.5) / n, a, b)
             pts.append((w, self.floor_war + self._span * frac))
         return pts
+
+
+@dataclass(frozen=True)
+class OutcomeContext:
+    """League inputs of the hitter outcome distribution (loaded per league)."""
+
+    prior: dict[str, Any]     # ModelWeights.outcome_prior
+    comp_mapping: dict[str, Any]  # tool_weights.json run_space.comp_mapping
+    run_anchor: dict[str, float]  # tool_weights.json run_space.anchor
+    gap_closure: Optional[dict[int, float]]   # model_weights gap_closure_hitter {age: rate}, None = defaults
+    war_floor: Optional[float]    # run_anchor["sat_bot"]: WAR at FV 20

@@ -57,9 +57,12 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
   `certainty_multiplier` layered on top, and `outcomes.py`'s hand-tuned 3-scenario panel fed
   OOTP raw ovr/pot. eMLB example: Del Vecchio FV-expected 4.7 WAR vs panel P(≥3 WAR) 38%.
   Plan: one calibrated pure distribution (`evaluation/outcome_dist.py`) whose mean IS the FV
-  and which every display reads. **Status Session 115:** Phase 4a done (hitter FV = ladder
-  grade of the mean). Next: 4b expected-value surplus (removes the dev/certainty/option
-  double count), then the legacy `prospect_surplus` cleanup, then Phase 5 displays.
+  and which every display reads. **Status Session 115:** Phases 4a (hitter FV = ladder grade
+  of the mean) and 4b (hitter-prospect surplus = expectation; FV penalties in surplus;
+  measured 23+ closure caps) done. Next: 4c legacy `prospect_surplus` cleanup, then
+  Phase 5 displays (`handoff-phase5.md`); release after Phase 5. Watch item: Rookie-level
+  hitter surplus ×1.26-1.55 of the old model (outcome prior Rookie bust base vs the old
+  0.45 discount), not tuned.
   Deferred: upside tail and any bust-prior tuning until 3-4 full seasons of
   `ratings_history`; a permanent `scripts/` accuracy-backtest tool. Spec: `.kiro/specs/outcome-distribution/` (design + tasks).
   Blocked on decisions D1–D4 (bust floor, prior, pitchers, surplus scope). Absorbs the

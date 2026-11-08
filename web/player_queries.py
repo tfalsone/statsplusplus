@@ -1567,19 +1567,27 @@ def get_player(pid):
                 "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1", (pid,)
             ).fetchone()[0]
 
-            _uval = _compute_player_value(
-                fv_continuous=float(fv_for_surplus),
-                bucket=bucket_val,
-                age=age,
-                level=level_val,
-                composite=valuation.get("ovr") or 50,
-                ceiling=valuation.get("pot") or 60,
-                career_pa=int(_cpa),
-                career_ip=float(_cip),
-                stat_war=None,  # stat_peak_war is expensive; use pre-computed
-                years_control=6,
-                dpw=_dpw, min_sal=_lm, weights=_mw,
-            )
+            # Hitter prospects: the same expected-value function fv_calc stored
+            # (outcome-distribution Phase 4b), so this breakdown and the stored
+            # surplus agree. Pitchers keep the legacy single-point model.
+            from statsplusplus.data.prospect_valuation import stored_hitter_prospect_value as _shpv
+            _uval = _shpv(conn, _league_dir, pid, weights=_mw, dpw=_dpw, min_sal=_lm,
+                          perpetual_arb=get_cfg().perpetual_arb)
+            _expected = _uval is not None
+            if _uval is None:
+                _uval = _compute_player_value(
+                    fv_continuous=float(fv_for_surplus),
+                    bucket=bucket_val,
+                    age=age,
+                    level=level_val,
+                    composite=valuation.get("ovr") or 50,
+                    ceiling=valuation.get("pot") or 60,
+                    career_pa=int(_cpa),
+                    career_ip=float(_cip),
+                    stat_war=None,  # stat_peak_war is expensive; use pre-computed
+                    years_control=6,
+                    dpw=_dpw, min_sal=_lm, weights=_mw,
+                )
 
             if _uval and _uval.get("breakdown"):
                 eta_yr = int(get_cfg().year + _uval["years_to_mlb"])
@@ -1592,9 +1600,12 @@ def get_player(pid):
                              for b in _uval["breakdown"]],
                     "total": {"base": _uval["surplus"]},
                     "flags": [f"ETA: {_uval['years_to_mlb']:.1f} yrs"] if _uval["years_to_mlb"] > 0 else [],
-                    "discount_note": f"× {_uval['dev_discount']:.0%} dev"
-                                     + (f" × {_uval['scarcity_mult']:.2f} scarcity" if _uval['scarcity_mult'] < 1.0 else "")
-                                     + (f" × {_uval['certainty_mult']:.2f} certainty" if _uval['certainty_mult'] != 1.0 else ""),
+                    "discount_note": ("expected over outcome range"
+                                      + (f" × {_uval['scarcity_mult']:.2f} scarcity" if _uval['scarcity_mult'] < 1.0 else ""))
+                                     if _expected else
+                                     (f"× {_uval['dev_discount']:.0%} dev"
+                                      + (f" × {_uval['scarcity_mult']:.2f} scarcity" if _uval['scarcity_mult'] < 1.0 else "")
+                                      + (f" × {_uval['certainty_mult']:.2f} certainty" if _uval['certainty_mult'] != 1.0 else "")),
                     "raw_total": sum(b["market_value"] - b["salary"] for b in _uval["breakdown"]),
                 }
 

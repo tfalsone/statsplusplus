@@ -49,6 +49,27 @@ def score_to_war(
     return saturate_war(runs_to_war(runs, dict(run_anchor)), dict(run_anchor))
 
 
+def closure_cap_for_age(age: float, caps: Optional[Mapping[str, Any]]) -> float:
+    """Measured upper bound on the gap-closure mean (``OUTCOME_PRIOR['closure_cap_by_age']``).
+
+    1.0 (no cap) at or below the youngest key minus one year; linear between keys;
+    the oldest key's value beyond it. Ages <= 22 are never capped with the shipped keys.
+    """
+    if not caps:
+        return 1.0
+    pts = sorted((float(k), float(v)) for k, v in caps.items())
+    a0 = pts[0][0] - 1.0
+    if age <= a0:
+        return 1.0
+    pts = [(a0, 1.0)] + pts
+    if age >= pts[-1][0]:
+        return pts[-1][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x0 <= age <= x1:
+            return y0 + (age - x0) / (x1 - x0) * (y1 - y0)
+    return 1.0
+
+
 def bust_probability(
     gap: float,
     age: float,
@@ -112,7 +133,7 @@ def outcome_distribution(
     if gap <= float(p["gap_point_mass"]) or w1 <= w0:
         return OutcomeDist(w0, w0, 0.0, 0.5, float(p["kappa"]), *ladder)
     table = dict(gap_closure_table) if gap_closure_table else GAP_CLOSURE_HITTER_DEFAULT
-    mean = _interp_table(table, age)
+    mean = min(_interp_table(table, age), closure_cap_for_age(age, p.get("closure_cap_by_age")))
     mean = max(float(p["closure_floor"]), min(float(p["closure_cap"]), mean))
     pb = bust_probability(gap, age, level, stat_confidence, p)
     return OutcomeDist(w0, w1, pb, mean, float(p["kappa"]), *ladder)

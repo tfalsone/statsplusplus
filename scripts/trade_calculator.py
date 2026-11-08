@@ -22,13 +22,16 @@ Trade JSON format:
   Legacy keys "angels_send"/"angels_receive" are also accepted.
 """
 
-import argparse, json, os, sys
+import argparse, json, os, sqlite3, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig, dollars_per_war, league_minimum
 from statsplusplus.data.db import get_connection
 from statsplusplus.evaluation.player_value import compute_player_value, stat_confidence
+from statsplusplus.data.prospect_valuation import (
+    expected_prospect_value, outcome_context, prospect_dist, ratings_penalty,
+)
 from statsplusplus.evaluation.war import stat_peak_war
 from statsplusplus.evaluation.constants import load_model_weights
 
@@ -99,7 +102,7 @@ def value_player(spec):
 
     # Get ratings
     rr = conn.execute(
-        "SELECT ovr, pot, composite_score, true_ceiling, ceiling_score, "
+        "SELECT ovr, pot, composite_score, true_ceiling, ceiling_score, tool_only_score, acc, cntct_l, cntct_r, "
         "pot_cf, pot_ss, pot_c, pot_second_b, pot_third_b "
         "FROM ratings WHERE player_id=? ORDER BY snapshot_date DESC LIMIT 1",
         (pid,)
@@ -110,14 +113,19 @@ def value_player(spec):
 
     composite = rr["composite_score"] or rr["ovr"] or 0
     ceiling = rr["true_ceiling"] or rr["ceiling_score"] or rr["pot"] or 0
+    tool_only = rr["tool_only_score"]
 
     # Get pre-computed FV from player_evaluation (most accurate — includes MiLB context)
-    pe = conn.execute(
-        "SELECT fv, fv_str, fv_continuous, level, bucket, risk, surplus, "
-        "stat_confidence, peak_war, years_control, ctrl_type "
-        "FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-        (pid,)
-    ).fetchone()
+    _pe_cols = ("fv, fv_str, fv_continuous, level, bucket, risk, surplus, "
+                "stat_confidence, peak_war, years_control, ctrl_type, ceiling AS eval_ceiling")
+    try:   # fv_if_works exists once fv_calc has run on Phase 4 code
+        pe = conn.execute(
+            f"SELECT {_pe_cols}, fv_if_works FROM player_evaluation WHERE player_id=? "
+            "ORDER BY eval_date DESC LIMIT 1", (pid,)).fetchone()
+    except sqlite3.OperationalError:
+        pe = conn.execute(
+            f"SELECT {_pe_cols}, NULL AS fv_if_works FROM player_evaluation WHERE player_id=? "
+            "ORDER BY eval_date DESC LIMIT 1", (pid,)).fetchone()
 
     # Determine values — use pre-computed if no overrides, recompute if overrides given
     has_overrides = any(spec.get(k) for k in ("fv", "level", "bucket", "age"))
@@ -225,7 +233,7 @@ def value_player(spec):
 
     conn.close()
 
-    result = compute_player_value(
+    cpv_kw = dict(
         fv_continuous=fv_continuous, bucket=bucket, age=age, level=level_str,
         composite=composite, ceiling=ceiling,
         career_pa=career_pa, career_ip=career_ip, stat_war=sw,
@@ -234,6 +242,19 @@ def value_player(spec):
         perpetual_arb=_cfg.perpetual_arb,
         weights=_weights,
     )
+    # Hitter prospects with a stored outcome distribution are priced as an
+    # expectation over it (same function as the stored surplus), with any age /
+    # level / bucket override applied to the distribution. An explicit FV
+    # override prices that single FV with the legacy model (a what-if point).
+    ctx = outcome_context(league_dir, _weights)
+    dist = None
+    if (pe and pe["fv_if_works"] is not None and not spec.get("fv") and ctx is not None
+            and bucket not in ("SP", "RP") and tool_only is not None):
+        dist = prospect_dist(ctx, tool_only, pe["eval_ceiling"] or ceiling, age, level_str, bucket,
+                             career_pa, career_ip)
+    penalty = ratings_penalty(rr["acc"], rr["cntct_l"], rr["cntct_r"], _cfg.ratings_scale)
+    result = (expected_prospect_value(dist, ctx, penalty=penalty, **cpv_kw) if dist is not None and ctx is not None
+              else compute_player_value(**cpv_kw))
 
     SENSITIVITY = {"pessimistic": 0.85, "base": 1.00, "optimistic": 1.15}
     total_surplus = {s: max(0, round(result["surplus"] * mult)) for s, mult in SENSITIVITY.items()}

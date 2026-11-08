@@ -45,6 +45,7 @@ statsplusplus/
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json)
+│   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   └── milb.py                     # MiLB stat loading
 │   ├── web/                        # Flask app factory, blueprints, context
 │   │   ├── app.py                      # App creation + middleware

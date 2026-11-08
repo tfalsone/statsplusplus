@@ -61,7 +61,7 @@ column and bump its *Last verified* line. This is the authoritative map for the
 | `src/statsplusplus/evaluation/` (facet_runs, fv, composite, ceiling, player_value, surplus, woba, war) | `evaluation_system_overview.md` |
 | `src/statsplusplus/evaluation/` empirical accuracy, $/WAR, surplus concepts | `valuation_model.md`, `evaluation_model_findings.md` |
 | `src/statsplusplus/evaluation/{surplus,player_value,fv}.py` value-grade research | `value_grade_research.md` (`scripts/{analyze_grade_divergence,proto_value_grade}.py`) |
-| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py`, `outcome_validation.py` | `evaluation_system_overview.md`, `system_overview.md` |
+| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py`, `outcome_validation.py`, `prospect_valuation.py` | `evaluation_system_overview.md`, `system_overview.md` |
 | `src/statsplusplus/config/league_context.py`, `league_config.py`, multi-league resolution | `system_overview.md` (§ "Active league" design decision; `archive/multi_league_spec.md` is the original planning spec) |
 | `src/statsplusplus/data/milb.py`, MiLB stat ingestion/integration | `evaluation_system_overview.md` §4.3 (`archive/milb_stat_integration_spec.md` is the original design spec) |
 | `src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py` | `client_reference.md`, `statsplus_api_analysis.md` |

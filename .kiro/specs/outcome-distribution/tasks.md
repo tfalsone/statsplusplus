@@ -45,10 +45,12 @@ parameter is tuned toward it.
 - [x] Surplus method unchanged (moves only through FV: hitter-prospect surplus ×0.56 / ×0.71 / ×0.62, the bust double count fixed in 4b). Pitchers and no-FV established players: 0 rows changed.
 - [x] Gate `compare phase23 phase4a`: FV 60+ 15 / 12 / 12 (Phase 0 sign-off ~17 / 17 / 28; the gap is mostly the restored penalties), FV>ceiling 7/43/18 → 2/25/16, ANA spot check, top movers, backtest guardrail. Approved by Thomas.
 
-### Phase 4b — expected-value surplus (hitter prospects)
-- [ ] Hitter-prospect surplus = expectation over the no-tail distribution points, prospect dev / certainty / option multipliers neutralized; pitchers keep the legacy stack.
-- [ ] Route on-the-fly callers (player-page surplus breakdown, `scripts/trade_calculator.py`, `web/queries.py`) through the same function so displayed and stored surplus agree.
-- [ ] Gate `compare phase4a phase4b`: surplus by level and by FV tier vs FanGraphs §12, Rookie/Draft surplus vs 4a, ANA farm. Report before committing.
+### Phase 4b — expected-value surplus (hitter prospects) — done Session 115
+- [x] Hitter-prospect surplus = expectation over the no-tail distribution points, prospect dev / certainty / option multipliers neutralized; pitchers keep the legacy stack (`data/prospect_valuation.py`, `player_value.compute_prospect_expected_value`).
+- [x] On-the-fly callers (player-page surplus breakdown, `scripts/trade_calculator.py`) use the same function; stored vs recomputed surplus identical for every hitter in all three leagues. `web/queries.py`'s only on-the-fly call is the draft pool's ceiling-scenario figure (Phase 5).
+- [x] FV penalties reach surplus as a WAR shift on every point (zero penalty identical).
+- [x] Gap-closure caps for ages 23+ measured from the backtest (vMLB clean span to 2034-11-04, eMLB secondary, PPL excluded), shrunk toward the default table, in `OUTCOME_PRIOR["closure_cap_by_age"]`.
+- [x] Gate `compare phase4b phase4b2` / `compare phase23 phase4b2`, approved by Thomas. Near-peak backtest improvement recorded as a sanity check only (in-sample).
 
 ### Phase 4c — cleanup
 - [ ] Remove the dead legacy `surplus.prospect_surplus` path; make `scripts/prospect_value.py` a thin CLI (if still dead after 4b).
@@ -56,6 +58,8 @@ parameter is tuned toward it.
 ### Deferred (do not build yet)
 - [ ] Upside tail (design §13; prototype on `wip/phase4-full`) and any bust-prior tuning — until 3-4 full seasons of `ratings_history` exist.
 - [ ] Make the accuracy backtest (as-of copy + old/new snapshots + `acc_report`) a permanent `scripts/` tool.
+- [ ] Model scouting accuracy L as wider outcome uncertainty (lower kappa / wider spread) instead of a −5 FV mean shift (4b converts the penalty to a WAR shift on every point so FV and surplus agree).
+- [ ] Re-measure `OUTCOME_PRIOR.closure_cap_by_age` (ages 23+) when ratings history grows; note the vMLB backtest window 2033-09 → 2035-04 crosses the 2034-12 league re-grade.
 
 ## Phase 5 — Consumers
 - [ ] Prospect lists (team farm, league top-100, offseason boards, `prospect_query`): group/sort by FV tier then continuous FV; columns FV · If it works · Bust %; drop risk label for hitters.

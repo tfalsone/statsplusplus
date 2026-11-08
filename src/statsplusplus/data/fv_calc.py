@@ -199,7 +199,7 @@ def run(league_dir: Path | None = None) -> None:
 
     from statsplusplus.evaluation.player_value import stat_confidence as _stat_conf
     prospect_rows: list[tuple] = []
-    _dists: dict[int, object] = {}     # pid -> hitter OutcomeDist (FV + outcome columns)
+    _dists: dict[int, tuple] = {}      # pid -> (hitter OutcomeDist, FV penalty points)
     _adjusted_ceilings: dict[int, int] = {}  # pid → PAC-adjusted ceiling
 
     for rat in rows:
@@ -275,7 +275,7 @@ def run(league_dir: Path | None = None) -> None:
                 p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
                 fv_base, fv_risk = calc_fv(p, scale=_scale, league_dir=league_dir)
                 if p.get("_outcome_dist") is not None:
-                    _dists[pid] = p["_outcome_dist"]
+                    _dists[pid] = (p["_outcome_dist"], float(p.get("_fv_penalty") or 0.0))
                 fv_str = str(fv_base)
                 if bucket == "RP":
                     p["_bucket"] = "SP"
@@ -302,7 +302,7 @@ def run(league_dir: Path | None = None) -> None:
             p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
             fv_base, fv_risk = calc_fv(p, scale=_scale, league_dir=league_dir)
             if p.get("_outcome_dist") is not None:
-                _dists[pid] = p["_outcome_dist"]
+                _dists[pid] = (p["_outcome_dist"], float(p.get("_fv_penalty") or 0.0))
             fv_str = str(fv_base)
             level_label = LEVEL_INT_LABEL.get(int(level), str(level))
             if bucket == "RP":
@@ -499,6 +499,9 @@ def _compute_and_store_player_values(
     """
     from statsplusplus.evaluation.player_value import compute_player_value
     from statsplusplus.evaluation.surplus import fv_from_peak_war
+    from statsplusplus.data.prospect_valuation import (
+        expected_prospect_value, facet_runs_from_grades, outcome_context,
+    )
     from statsplusplus.evaluation.war import stat_peak_war
     from statsplusplus.evaluation.constants import load_model_weights
     from statsplusplus.config.league_config import dollars_per_war, league_minimum
@@ -545,11 +548,8 @@ def _compute_and_store_player_values(
     except Exception:
         pass
 
-    try:
-        _tw = json.loads((Path(league_dir) / "config" / "tool_weights.json").read_text())
-        _war_floor = (_tw.get("run_space", {}).get("anchor") or {}).get("sat_bot")
-    except (OSError, json.JSONDecodeError):
-        _war_floor = None
+    _out_ctx = outcome_context(Path(league_dir), weights)
+    _war_floor = _out_ctx.war_floor if _out_ctx is not None else None
 
     # Use provided FV lookup (or empty dict if not available)
     if prospect_fv_data is None:
@@ -716,13 +716,8 @@ def _compute_and_store_player_values(
         # spread above/below scales the contribution. Hitters only.
         _facet_runs = None
         if bucket not in ("SP", "RP"):
-            _og = p.get("offensive_grade"); _bv = p.get("baserunning_value"); _dv = p.get("defensive_value")
-            if _og is not None:
-                _facet_runs = {
-                    "bat_runs": (float(_og) - 50.0) * 1.5,
-                    "baserunning_runs": ((float(_bv) - 50.0) * 0.3) if _bv is not None else 0.0,
-                    "fielding_runs": ((float(_dv) - 50.0) * 0.6) if _dv is not None else 0.0,
-                }
+            _facet_runs = facet_runs_from_grades(
+                p.get("offensive_grade"), p.get("baserunning_value"), p.get("defensive_value"))
 
         # Development pace (P3): map the player's prior dev_speed z to a clamped
         # growth-rate modifier. Bat-driven development only; TIMING, not ceiling.
@@ -732,7 +727,7 @@ def _compute_and_store_player_values(
             _z, _conf = _dev_pace_map[pid]
             _dev_pace = dev_pace_from_z(_z, _conf)
 
-        dist = (outcome_dists or {}).get(pid)
+        dist, fv_pen = (outcome_dists or {}).get(pid, (None, 0.0))
         try:
             _cpv_kw: dict = dict(
                 fv_continuous=fv_continuous,
@@ -753,9 +748,14 @@ def _compute_and_store_player_values(
                 facet_runs=_facet_runs,
                 dev_pace=_dev_pace,
             )
-            # Surplus method unchanged in Phase 4a (legacy multiplier stack); it
-            # moves only through fv_continuous.
-            result = compute_player_value(**_cpv_kw)
+            # Hitters with an outcome distribution (outcome-distribution Phase 4b):
+            # surplus = expectation over the distribution's points, prospect
+            # dev / certainty / option multipliers neutralized. Everyone else
+            # (pitchers, established players) keeps the legacy stack.
+            if dist is not None and bucket not in ("SP", "RP") and _out_ctx is not None:
+                result = expected_prospect_value(dist, _out_ctx, penalty=fv_pen, **_cpv_kw)
+            else:
+                result = compute_player_value(**_cpv_kw)
         except Exception:
             errors += 1
             continue

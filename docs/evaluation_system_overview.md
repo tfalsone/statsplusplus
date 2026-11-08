@@ -305,9 +305,19 @@ Four points explain the design:
   `star_pct` in `player_evaluation`. Invariant (tested):
   `fv_continuous = max(20, fv_from_peak_war(mean_WAR) − penalties)`.
 
-Surplus does not yet read the distribution (Phase 4b). Until then it applies the
-legacy prospect multipliers on top of the distribution-mean FV, so bust risk is
-counted twice in prospect surplus.
+**Closure for ages 23+ is capped.** `OUTCOME_PRIOR["closure_cap_by_age"]` (23 0.60,
+24 0.32, 25 0.15, 26+ 0.15) bounds the gap-closure mean; the distribution uses
+min(league table, cap), so ages ≤ 22 do not change. The values are measured, not
+assumed: hitter prospects aged 23-25 in the accuracy backtest closed far less of
+their gap than the tables said (vMLB 2033-09-16 → 2034-11-04, primary; eMLB
+2033-11-09 → 2034-07-03, secondary; PPL excluded because its grade scale moved).
+They are shrunk toward the default table and are provisional (see
+`valuation_model.md` for the rule).
+
+**Surplus reads the same distribution (Phase 4b).** A hitter prospect's surplus is
+the expectation over the distribution points; the development, certainty and option
+multipliers are off for these players (Stage 4). The FV penalties shift every
+point down by their WAR equivalent, so a penalized FV also lowers surplus.
 
 - **The ladder goes below FV 40.** The industry role scale uses grades below 40 for
   bench, depth, and organizational players. The ladder now reaches 35, 30, 25, and
@@ -446,6 +456,15 @@ The surplus is the dollar value of a player above the cost to employ him.
    total surplus = sum of the yearly surplus
    total surplus × development discount × certainty × scarcity
 ```
+
+For **hitter prospects** (Phase 4b) the system computes this total at each point of
+the outcome distribution and takes the weighted average. It sets the development
+discount, the certainty multiplier and the option value to 1.0 for these players,
+because the distribution holds that risk. Scarcity, the RP discount, the time
+discount, salary, ramp and aging stay. An FV penalty (Acc=L, weak platoon split) is
+converted to a WAR shift and subtracted from every point. `data/prospect_valuation.py`
+is the one function for the stored value, the player-page breakdown and the trade
+calculator. Pitchers and established players use the single-point formula above.
 
 Key rules:
 
@@ -615,9 +634,9 @@ simplification, in order of likely value. All of these are tracked in
    build the pitcher run-spine or to accept the split and document it clearly.
 3. **Review the surplus multipliers.** Stage 4 applies several multipliers
    (development discount, certainty, scarcity, option value, RP discount). Since
-   Session 115 the development discount and certainty multiplier double-count the
-   bust mass now inside the hitter FV; outcome-distribution Phase 4b replaces them
-   with an expectation over the distribution for hitter prospects.
+   Session 115 hitter prospects price risk through the outcome distribution and skip
+   the development, certainty and option multipliers; pitchers still use all of them
+   until they join the distribution.
 4. **Review the near-maxed blend in `player_value.py`.** The research trail shows it
    was once over-firing. Confirm the current guard is correct and still needed now
    that the hitter FV is a distribution mean.

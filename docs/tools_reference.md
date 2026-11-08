@@ -352,7 +352,7 @@ python3 scripts/eval_baseline.py compare before after [--leagues emlb]
 
 ### `statsplusplus.evaluation.outcome_dist`
 
-Pure hitter peak-WAR distribution. Hitter-prospect FV is the ladder grade of its `mean_war` (Session 115); `fv_calc` stores `fv_if_works` / `bust_pct` / `star_pct` from it. Surplus does not read it yet.
+Pure hitter peak-WAR distribution. Hitter-prospect FV is the ladder grade of its `mean_war` (Session 115); `fv_calc` stores `fv_if_works` / `bust_pct` / `star_pct` from it, and hitter-prospect surplus is its expectation (`data.prospect_valuation`). `closure_cap_for_age(age, caps)` applies `OUTCOME_PRIOR['closure_cap_by_age']` (ages 23+).
 
 - `outcome_distribution(floor_score, ceiling_score, age, level, bucket, stat_confidence, params, comp_mapping, run_anchor, gap_closure_table=None) -> OutcomeDist`.
   `params` is `ModelWeights.outcome_prior` (None uses `OUTCOME_PRIOR`). SP and RP raise `ValueError`.
@@ -361,6 +361,18 @@ Pure hitter peak-WAR distribution. Hitter-prospect FV is the ladder grade of its
   `nonbust_median_war`, `bust_prob`, `contributor_prob`, `regular_prob`, `star_prob`,
   `points(n)` -> `[(weight, war)]`.
 - Beta math (`statsplusplus.utils.beta`): `beta_cdf`, `beta_ppf`. No scipy.
+
+### `statsplusplus.data.prospect_valuation`
+
+Hitter-prospect surplus as an expectation over the outcome distribution (Phase 4b).
+One path for `fv_calc`, the player-page surplus breakdown and `scripts/trade_calculator.py`.
+
+- `outcome_context(league_dir, weights=None) -> OutcomeContext | None` (prior, run-space mapping, closure table, WAR floor).
+- `prospect_dist(ctx, tool_only, ceiling, age, level, bucket, career_pa, career_ip) -> OutcomeDist` (same inputs as the FV grade; `level` accepts `player_evaluation` labels).
+- `expected_prospect_value(dist, ctx, penalty=0.0, **compute_player_value_kwargs)` — per-point pricing with dev / certainty / option off; `penalty` (FV points) becomes a WAR shift on every point (`penalty_war`).
+- `stored_hitter_prospect_value(conn, league_dir, player_id, ...)` — rebuilds `fv_calc`'s inputs from the stored row; None for pitchers / established players / no distribution.
+- `ratings_penalty(acc, contact_l, contact_r, scale)`, `facet_runs_from_grades(...)`, `dev_pace_for(z, confidence)`.
+- `evaluation.player_value.compute_prospect_expected_value(dist, war_floor, n_points=9, war_shift=0.0, **kw)` and `compute_player_value(..., neutralize_prospect_risk=False)`.
 
 ### `statsplusplus.data.outcome_validation`
 
