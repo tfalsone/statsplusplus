@@ -93,8 +93,8 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 115 |
 | `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 115 |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 115 |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 114 |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 114 |
+| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 115 |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 115 |
 | `client_reference.md` | StatsPlus API client and fields | Session 114 |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 114 |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 115 |

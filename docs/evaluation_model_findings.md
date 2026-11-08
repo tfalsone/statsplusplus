@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 114
+> **Writing standard:** prose · **Last verified against code:** Session 115
 > **Scope note:** The empirical WAR-driver findings, defense/aging insights, and
 > calibration architecture below are durable and current. The **Model Accuracy**
 > R² tables are a Session 79 baseline (pre-run-space / pre-ceiling-anchored FV) —
@@ -16,8 +16,8 @@
 ## Model Accuracy
 
 > **⚠ Baseline note (Session 95):** The accuracy tables below were measured in
-> **Session 79**, BEFORE the run-space facet model (Session 92) and the
-> ceiling-anchored FV (Session 94). They describe the previous grade-space
+> **Session 79**, BEFORE the run-space facet model (Session 92), the
+> ceiling-anchored FV (Session 94) and the distribution-mean hitter FV (Session 115). They describe the previous grade-space
 > composite. Treat the R² figures as a historical baseline, not current accuracy.
 > The empirical WAR-driver findings (contact/power/movement correlations) are
 > still broadly valid. Re-validation against the current model is a backlog item.

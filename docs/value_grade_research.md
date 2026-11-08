@@ -1,7 +1,7 @@
 # Value Grade Research — Findings
 
 > **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/analyze_grade_divergence.py`, `scripts/proto_value_grade.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 114
+> **Writing standard:** prose · **Last verified against code:** Session 115
 
 Research into whether composite/ceiling grades mislead users on non-prospect
 players, and whether a separate WAR-anchored "value grade" should be added.
@@ -141,7 +141,9 @@ OOTP's own ratings.
 2. **The honest number already exists.** `peak_war` (stored per player in
    `player_evaluation`) is tool-based for prospects and stat-dominated for
    veterans. A value grade is `fv_from_peak_war(peak_war, bucket)` — it needs no
-   new model, only surfacing.
+   new model, only surfacing. (Since Session 115 hitters use the one documented
+   ladder `FV_TO_PEAK_WAR_DEFAULT` at every position; run-space WAR already
+   includes positional value.)
 
 3. **Scope and framing (if surfaced):**
    - Works cleanly today for **established / graduated hitters** — the target
