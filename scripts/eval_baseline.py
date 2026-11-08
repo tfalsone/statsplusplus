@@ -138,7 +138,8 @@ def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
     cols = ["player_id", "name", "age", "level", "bucket", "hitter", "prospect", "team_id", "parent_team_id",
             "composite", "ceiling", "tool_only_score", "true_ceiling", "ovr", "pot", "fv", "fv_str",
             "fv_continuous", "risk", "tool_war", "stat_war", "stat_confidence", "peak_war", "surplus",
-            "surplus_yr1", "years_control", "ctrl_type", "C", "R", "AS", "Bust"]
+            "surplus_yr1", "years_control", "ctrl_type", "fv_if_works", "bust_pct", "star_pct",
+            "C", "R", "AS", "Bust"]
     with open(out_dir / f"{lg}_players.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
         w.writeheader()
@@ -162,6 +163,11 @@ def _metrics(conn: sqlite3.Connection, out: list[dict], my_team) -> dict:
             s = [d for d in ps if d["fv"] == t and d["C"] is not None]
             if s:
                 k["odds_median_by_fv"][t] = {x: round(st.median(d[x] for d in s), 3) for x in ("C", "R", "AS", "Bust")}
+        dist_ps = [d for d in ps if d.get("star_pct") is not None]
+        if dist_ps:   # outcome-distribution columns (Phase 4+ snapshots only)
+            k["dist_mean_by_fv"] = {t: {"star_pct": round(st.mean(d["star_pct"] for d in dist_ps if d["fv"] == t), 1),
+                                        "bust_pct": round(st.mean(d["bust_pct"] for d in dist_ps if d["fv"] == t), 1)}
+                                    for t in TIERS if any(d["fv"] == t for d in dist_ps)}
         k["fv_above_ceiling"] = sum(1 for d in ps if (d["fv_continuous"] or 0) > (d["ceiling"] or 0) + 0.5)
         m[kind] = k
     hit = [d for d in out if d["prospect"] and d["hitter"] and d["fv"]]

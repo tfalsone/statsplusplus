@@ -1,7 +1,8 @@
 """Shared peak-WAR outcome distribution (hitters, v1). Pure: no I/O, no DB.
 
-NOT YET WIRED into FV, surplus or any display (Phase 4 of the
-outcome-distribution spec); today only the validation report reads it.
+Hitter-prospect FV is the ladder grade of ``mean_war`` (plus the documented
+accuracy / platoon penalties), and the If-it-works / Bust % / Star % columns come
+from the same object. Surplus does not read it yet (Phase 4b).
 
 Model: peak WAR = floor_war + F * (ceiling_war - floor_war).
   * floor   = WAR of the pure tool grade (``tool_only_score``), the owned ability.

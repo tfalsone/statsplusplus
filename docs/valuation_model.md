@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 114
+> **Writing standard:** prose · **Last verified against code:** Session 115
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -60,28 +60,39 @@ free agent contracts in the league. Currently $8.62M. This converts WAR into dol
 FV is a scouting-style grade on the standard 20-80 scale that estimates a prospect's
 MLB value. It answers: *how good could this player become if he develops?*
 
-**As of Session 94 (hitters), FV is derived from a WAR projection built off the
-player's POTENTIAL ratings (ceiling), discounted by the probability of realizing
-it.** This replaced the older composite-anchored formula (which graded off current
-composite and let bench/role players ride a modest ceiling to FV 55). FV and the
-player's projected WAR now tell one story.
+**As of Session 115 (hitters), FV is the role grade of the EXPECTED peak WAR of the
+player's outcome distribution** (outcome-distribution spec Phase 4a). The
+distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling:
 
-    ceiling_WAR  = saturate_war( runs_to_war( runs_from(ceiling_score) ) )
-    p(develops)  = closure_rate(age) × FV_CEILING_STRENGTH   (near-maxed gap≤2 → 1.0)
-    expected_WAR = p × ceiling_WAR + (1 − p) × (−0.3 replacement bust fallback)
-    FV grade     = invert( per-position FV→WAR ladder + sub-40 role ladder )[expected_WAR]
+    floor_WAR    = WAR of the tool grade;  ceiling_WAR = WAR of the ceiling
+                   (run-space spine, tail-saturated)
+    F            = realized share of the gap:  0 with P(bust)  (stall at the floor)
+                   else Beta(mean = league gap-closure rate for the age, kappa 4)
+    mean_WAR     = floor_WAR + (1 − P(bust)) × closure × (ceiling_WAR − floor_WAR)
+    FV           = documented FV→WAR ladder⁻¹(mean_WAR) − documented penalties
 
-- **Ceiling WAR** comes from the run-space spine (potential tools → projected
-  runs → WAR), **tail-saturated** so an elite ceiling caps at a realistic peak
-  (~7-9 WAR per league) rather than linear-extrapolating to 13-18. The saturation
-  caps (`sat_top`=p98, `sat_bot`=p02, `sat_mid`=median) are each league's real
-  full-time hitter WAR distribution, stored in the run-space `anchor`.
-- **p(develops)** is the realization discount — a young/raw player's high ceiling
-  is credited only as far as the empirical gap-closure rate for his age justifies.
-  `FV_CEILING_STRENGTH` (1.1) tunes upside-friendliness. Near-maxed players
-  (ceiling ≈ composite) get full credit — what you see is what you get.
-- **Bust fallback (−0.3):** a prospect who doesn't develop lands ~replacement
-  (sent down / washes out), NOT a negative full-season regular.
+- **One ladder for every hitter position** — `FV_TO_PEAK_WAR_DEFAULT` (40 = 0.5,
+  45 = 1.2, 50 = 2.0, 55 = 2.9, 60 = 4.2, 65 = 5.5, 70 = 7.0 WAR) plus the sub-40
+  ladder. The run-space WAR already includes positional value, so the old
+  per-league, per-position OVR-derived ladders (`FV_TO_PEAK_WAR_BY_POS`, which let
+  some FVs exceed the ceiling) are retired for hitters. `calibrate` no longer writes
+  hitter FV tables; SP / RP tables are unchanged.
+- **P(bust)** is a documented provisional prior (`OUTCOME_PRIOR`): level base
+  (Draft/Rookie .225, A-short .20, A .175, AA .125, AAA .075), +.015 per year older
+  than the level norm, × min(1, gap / 15), × (1 − stat confidence). Not fitted:
+  ratings history is too short to identify development rates. The ×1.1
+  `FV_CEILING_STRENGTH` upside knob is retired.
+- **Penalties** (Scouting accuracy L: −5; weak platoon split: −5) apply after the
+  distribution-mean grade, exactly as before.
+- **Outcome columns** from the same distribution: *If it works* (`fv_if_works`, ladder
+  grade of the non-bust median), `bust_pct` (P(peak below the FV-40 role)),
+  `star_pct` (P(peak at the FV-60 role or above)). The risk label is still written;
+  displays switch in a later phase.
+- **Surplus method is unchanged in 4a** (legacy multiplier stack below), so it moves
+  only through FV. Because FV now carries the bust mass and the development /
+  certainty multipliers still apply, prospect surplus double-counts bust risk until
+  Phase 4b replaces the multipliers with an expectation over the same distribution
+  (hitter-prospect surplus ×0.56 / ×0.71 / ×0.62 on the eMLB / vMLB / PPL baseline).
 - **Role ladder below 40** (`FV_SUB40_WAR_LADDER`: 35 up/down AAAA, 30 org,
   25/20 fringe) lets below-replacement talent grade sub-40 per the industry role
   scale instead of flooring at 40. These are TALENT grades; **surplus keeps its
@@ -89,11 +100,11 @@ player's projected WAR now tell one story.
   sub-40 players in surplus, so a 30 or 25 no longer values as a 40.
 
 **Pitchers** remain on the legacy composite-gap FV path (the run spine is
-hitters-only); the ceiling-anchored path is also the graceful fallback whenever
-run-space calibration is unavailable.
+hitters-only); the legacy path is also the graceful fallback whenever run-space
+calibration is unavailable.
 
-**Risk is now BOTH axes:** it is the realization discount *inside* the grade
-(p(develops)) AND a separate variance **label** (how wide the error bar is):
+**Risk label** (variance of the outcome; for hitters, Bust % from the distribution
+will replace it in the displays):
 - Low: development confidence ≥ 0.40 (or near-maxed)
 - Medium: ≥ 0.25
 - High: ≥ 0.15
@@ -102,11 +113,9 @@ run-space calibration is unavailable.
 Development confidence combines gap closure rate (empirical, per league), age-based
 bust discount, gap normality for age, and character traits (work ethic, intelligence).
 
-**Modifiers** adjust FV up or down:
-
-- Work ethic (+1 for high, -1 for low)
-- Platoon split penalty (-2 to -3): severe weakness against one handedness
-- Scouting accuracy penalty (-2): low-accuracy scouting reports are less trustworthy
+**Modifiers** (both FV paths): scouting accuracy L −5; weak platoon split
+(weaker-side contact / stuff ≤ 25 and a gap ≥ 10) −5. Work ethic and intelligence
+move only the risk label.
 
 **RP positional discount**: Relief pitchers produce less WAR per talent grade than
 other positions. Before calculating FV, an RP's ceiling is scaled to 85% of its raw value.
@@ -122,23 +131,11 @@ worth in a trade. It projects six years of team control (3 pre-arb + 3 arb) and
 sums up the difference between market value and salary in each year.
 
 **Step 1 — Peak WAR.** The FV grade maps to an expected peak WAR per season.
-Hitters, SP, and RP each have their own table, calibrated from the league's
-actual Ovr→WAR regression data:
-
-| FV  | Hitter Peak WAR | SP Peak WAR | RP Peak WAR |
-|-----|-----------------|-------------|-------------|
-| 40  | 1.8             | 1.5         | 0.7         |
-| 45  | 2.6             | 2.0         | 0.9         |
-| 50  | 3.3             | 2.5         | 1.0         |
-| 55  | 4.0             | 3.0         | 1.2         |
-| 60  | 4.8             | 3.4         | 1.4         |
-| 65  | 5.5             | 3.9         | 1.6         |
-| 70  | 6.2             | 4.4         | 1.8         |
-
-SPs produce less WAR per FV grade than hitters because pitchers accumulate
-fewer plate appearances worth of value. RPs produce even less due to fewer
-innings. These tables are derived from the league's own data via `calibrate.py`
-and stored in `config/model_weights.json`.
+Hitters use the documented ladder at every position (`FV_TO_PEAK_WAR_DEFAULT`:
+40 = 0.5, 45 = 1.2, 50 = 2.0, 55 = 2.9, 60 = 4.2, 65 = 5.5, 70 = 7.0), the exact
+inverse of the FV grade. SP and RP keep their own tables, calibrated per league
+from the Ovr→WAR regression via `calibrate.py` and stored in
+`config/model_weights.json` (pitchers accumulate less WAR per grade).
 
 **Step 2 — Realization blend.** For prospects who are nearly maxed out (Ovr close
 to Pot), the model blends the FV-based peak WAR with the player's actual current
@@ -270,8 +267,9 @@ are the best prospects). Where they diverge is informative:
 All valuation constants live in `scripts/constants.py`, with calibrated overrides
 loaded from `config/model_weights.json` when present:
 
-- `FV_TO_PEAK_WAR` — FV grade to expected peak WAR (generic hitter average, fallback)
-- `FV_TO_PEAK_WAR_BY_POS` — per-bucket hitter tables (COF, SS, C, CF, 2B, 3B, 1B)
+- `FV_TO_PEAK_WAR_DEFAULT` — the documented FV→peak WAR ladder, used for every hitter
+  position (no longer calibrated per league; `FV_TO_PEAK_WAR_BY_POS` retired for hitters)
+- `OUTCOME_PRIOR` — provisional outcome-distribution prior (bust base by level, kappa)
 - `FV_TO_PEAK_WAR_SP` — same for starting pitchers
 - `FV_TO_PEAK_WAR_RP` — same for relief pitchers
 - `SCARCITY_MULT` — scarcity curve by Pot grade

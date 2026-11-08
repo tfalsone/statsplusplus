@@ -327,7 +327,8 @@ CREATE TABLE IF NOT EXISTS dev_speed (
 -- They provide backward compatibility with existing queries.
 CREATE VIEW IF NOT EXISTS prospect_fv AS
     SELECT player_id, eval_date, fv, fv_str, level, bucket,
-           surplus AS prospect_surplus, risk, fv_continuous
+           surplus AS prospect_surplus, risk, fv_continuous,
+           fv_if_works, bust_pct, star_pct
     FROM player_evaluation
     WHERE stat_confidence < 0.5 AND fv IS NOT NULL AND age <= 25;
 
@@ -368,6 +369,9 @@ CREATE TABLE IF NOT EXISTS player_evaluation (
     surplus_yr1     INTEGER,
     years_control   INTEGER,
     ctrl_type       TEXT,
+    fv_if_works     REAL,    -- ladder FV of the non-bust median (hitter prospects)
+    bust_pct        REAL,    -- P(peak below the FV-40 role), percent 0-100
+    star_pct        REAL,    -- P(peak at or above the FV-60 role), percent 0-100
     PRIMARY KEY (player_id, eval_date)
 );
 
@@ -564,6 +568,12 @@ def _migrate_misc(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE prospect_fv ADD COLUMN fv_continuous REAL")
     if pf_cols and "risk" not in pf_cols:
         conn.execute("ALTER TABLE prospect_fv ADD COLUMN risk TEXT")
+
+    # player_evaluation outcome-distribution columns (hitter prospects)
+    pe_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_evaluation)").fetchall()}
+    for col in ("fv_if_works", "bust_pct", "star_pct"):
+        if pe_cols and col not in pe_cols:
+            conn.execute(f"ALTER TABLE player_evaluation ADD COLUMN {col} REAL")
 
     # ratings.true_ceiling, ratings.proj_woba
     r_cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings)").fetchall()}

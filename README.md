@@ -178,9 +178,9 @@ Tools below the MLB floor (35 on the 20-80 scale) receive an additional penalty 
 
 ### FV Grade and Risk Label
 
-Prospects receive an **FV grade** (Future Value) on the standard 20-80 scale in 5-point increments (40/45/50/55/60/65/70). FV answers: *how good could this player become if he develops?*
+Prospects receive an **FV grade** (Future Value) on the standard 20-80 scale in 5-point increments (40/45/50/55/60/65/70). FV is the player's expected MLB role: 40 bench, 45 low-end regular or platoon, 50 average everyday player (about 2 WAR a season), 55 above-average regular, 60 All-Star caliber (about 4 WAR), 65+ perennial All-Star.
 
-FV is computed as ceiling quality relative to the MLB positional median. A prospect whose ceiling projects as an above-average MLB starter at their position gets FV 50. The grade scales with how far above (or below) the positional median their ceiling sits, weighted by how much of that ceiling they've already realized.
+For hitters, FV is the expected peak WAR over a range of outcomes between the player's current tools and his ceiling, including the chance he stalls (busts), read off that role ladder. Two companion numbers come from the same outcome range: **If it works** (the grade if he develops) and **Bust %** (the chance he never becomes a big-league part-timer). Pitchers use an older composite-based FV for now.
 
 A separate **risk label** (Low / Medium / High / Extreme) captures development probability. Risk is derived from the player's age, gap between current ability and ceiling, empirical gap closure rates for the league, and character traits (work ethic, intelligence). This separation means FV tells you the ceiling quality while risk tells you the likelihood of getting there.
 

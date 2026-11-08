@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 114
+> **Writing standard:** prose · **Last verified against code:** Session 115
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -334,9 +334,10 @@ STATSPP_LEAGUE=emlb python3 scripts/benchmark.py  # Specific league
 Before/after evaluation snapshots for model changes. `snapshot` freezes each
 league's `league.db` + config (sqlite backup) into `data/baselines/<tag>/frozen/`,
 runs the current code's pipeline (calibrate → evaluation engine → fv_calc) on a
-working copy, and exports `<lg>_players.csv` (every player-evaluation row plus
-Career Outcome odds) and `<lg>_metrics.json` (FV tier counts, surplus by level and
-tier, FV-above-ceiling count, outcome odds by tier, population-flow check,
+working copy, and exports `<lg>_players.csv` (every player-evaluation row, including
+`fv_if_works` / `bust_pct` / `star_pct`, plus Career Outcome odds) and `<lg>_metrics.json` (FV tier counts, surplus by level and
+tier, FV-above-ceiling count, outcome odds by tier, mean Star % / Bust % by tier when
+the distribution columns exist, population-flow check,
 established-player totals, top lists, my-org list). `--data-from <tag>` reruns on an
 earlier snapshot's frozen data, so a diff isolates code changes. `compare` prints
 metric deltas, FanGraphs per-tier reference values, largest FV movers and the
@@ -351,7 +352,7 @@ python3 scripts/eval_baseline.py compare before after [--leagues emlb]
 
 ### `statsplusplus.evaluation.outcome_dist`
 
-Pure hitter peak-WAR distribution. Not yet used by FV, surplus or any display.
+Pure hitter peak-WAR distribution. Hitter-prospect FV is the ladder grade of its `mean_war` (Session 115); `fv_calc` stores `fv_if_works` / `bust_pct` / `star_pct` from it. Surplus does not read it yet.
 
 - `outcome_distribution(floor_score, ceiling_score, age, level, bucket, stat_confidence, params, comp_mapping, run_anchor, gap_closure_table=None) -> OutcomeDist`.
   `params` is `ModelWeights.outcome_prior` (None uses `OUTCOME_PRIOR`). SP and RP raise `ValueError`.
@@ -520,13 +521,14 @@ from statsplusplus.evaluation.fv import calc_fv_from_dict
 # player_dict needs: Ovr (composite), Pot (true_ceiling/ceiling), Age, _bucket,
 #   _norm_age, _is_pitcher, Acc, WrkEthic, Int (+ split tools for platoon penalty)
 fv_grade, risk = calc_fv_from_dict(player_dict, scale="1-100", league_dir=league_dir)
-# Hitters (Session 94): ceiling-anchored WAR grade —
-#   ceiling_WAR  = saturate_war(runs_to_war(runs_from(ceiling)))   # tail-capped
-#   expected_WAR = p(develops)·ceiling_WAR + (1−p)·(−0.3 bust)
-#   FV           = invert(FV→WAR ladder + sub-40 role ladder)[expected_WAR]
-# Pitchers: legacy composite-gap path. Risk is both the p(develops) discount
-# and the returned variance label. Needs run-space anchor + comp_mapping from
-# tool_weights.json (loaded via league_dir); falls back to composite path without.
+# Hitters (Session 115): grade of the outcome-distribution MEAN —
+#   dist = outcome_distribution(tool grade, PAC ceiling, age, level, ...)  # OUTCOME_PRIOR
+#   FV   = documented FV→WAR ladder⁻¹(dist.mean_war) − accuracy/platoon penalties
+#   sets player_dict["_fv_continuous"] and player_dict["_outcome_dist"] (OutcomeDist)
+# calc_fv_with_dist(...) returns (fv_grade, risk, fv_continuous, dist).
+# Pitchers: legacy composite-gap path (dist None). Needs run-space anchor +
+# comp_mapping from tool_weights.json (loaded via league_dir); falls back to the
+# composite path without.
 ```
 
 ### `war_model`

@@ -2208,9 +2208,8 @@ def calibrate(dry_run=False):
         "calibration_years": f"{game_year - CALIBRATION_YEARS}-{game_year - 1}",
         "OVR_TO_WAR": {bucket: {str(k): v for k, v in tbl.items()}
                        for bucket, tbl in ovr_table.items()},
-        "FV_TO_PEAK_WAR": {str(k): v for k, v in hitter_fv.items()},
-        "FV_TO_PEAK_WAR_BY_POS": {bucket: {str(k): v for k, v in tbl.items()}
-                                   for bucket, tbl in hitter_fv_tables.items()},
+        # Hitter FV<->WAR uses the documented ladder (FV_TO_PEAK_WAR_DEFAULT), so
+        # no hitter tables are written; only SP / RP are calibrated.
         "FV_TO_PEAK_WAR_SP": {str(k): v for k, v in sp_fv.items()},
         "FV_TO_PEAK_WAR_RP": {str(k): v for k, v in rp_fv.items()},
         "ARB_PCT": {str(k): v for k, v in arb_pct.items()},

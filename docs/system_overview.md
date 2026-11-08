@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 114
+> **Writing standard:** prose · **Last verified against code:** Session 115
 
 ## Purpose
 
@@ -322,7 +322,7 @@ All other analysis scripts are read-only against the DB.
 | `team_pitching_stats` | `refresh.py` | Team-level pitching aggregates (34 teams × 3 splits) |
 | `games` | `refresh.py` | Game results (23K+ games, 2024-2033). runs0=away, runs1=home |
 | `fielding_stats` | `refresh.py` | Player fielding stats by position (G, IP, TC, E, ZR, framing, arm). `league_id` column for MiLB. |
-| `prospect_fv` | `fv_calc.py` | FV grades for prospects and rookie-eligible MLB players (<130 AB, <50 IP, age ≤ 24). Includes `fv_continuous` (pre-rounding FV for interpolated surplus). Cleared and rewritten each run. |
+| `prospect_fv` | `fv_calc.py` | FV grades for prospects and rookie-eligible MLB players (<130 AB, <50 IP, age ≤ 24). Includes `fv_continuous` (pre-rounding FV for interpolated surplus) and, for hitter prospects, `fv_if_works` / `bust_pct` / `star_pct` (Session 115; view on `player_evaluation`). Cleared and rewritten each run. |
 | `player_surplus` | `fv_calc.py` | Surplus value for all MLB players. Cleared and rewritten each run. |
 | `dev_speed` | `fv_calc.py` | Development-speed metric per player — how fast the developmentally-relevant component (offensive grade for hitters, composite for pitchers) is moving vs same-group/age/league peers, from longitudinal `ratings_history`, as a z-score + POT-gap context + confidence tier. A **separate axis, not blended into FV/surplus** (avoids double-counting). Pure logic in `evaluation/dev_speed.py`; spec at `.kiro/specs/development-speed-metric/design.md`. Cleared and rewritten each run. |
 | `trade_block` | `refresh.py` | Player IDs on the trade block (from `/tradeblock` endpoint). Cleared and repopulated each refresh. |
@@ -388,7 +388,7 @@ recomputed from summed counting stats — `_bat_row`/`_pit_row` store raw counts
 `_hra`, `_bf`, etc.) alongside computed rates for this purpose. Percentile queries use `GROUP BY
 player_id` with `SUM` to aggregate stints before computing rankings.
 
-**FV calculation** — `calc_fv()` / `calc_fv_from_dict()` in `evaluation/fv.py`. Hitters (Session 94): **ceiling-anchored WAR model** — projects peak WAR from potential ratings (`saturate_war(runs_to_war(runs_from(ceiling)))`, tail-capped to real-WAR p98/p02 via the run-space `anchor`), discounts by `p(develops)` (empirical gap-closure × `FV_CEILING_STRENGTH`), and inverts the per-position FV→WAR ladder (extended below 40 with `FV_SUB40_WAR_LADDER` role tiers) via `surplus.fv_from_peak_war`. Risk is both the discount and a separate variance label. Pitchers keep the legacy composite-gap path (also the no-run-space fallback). Surplus keeps its $0 floor (talent may be negative; trade value cannot).
+**FV calculation** — `calc_fv()` / `calc_fv_with_dist()` / `calc_fv_from_dict()` in `evaluation/fv.py`. Hitters (Session 115, outcome-distribution Phase 4a): FV = the documented FV→WAR ladder (`FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, same at every position) read at the MEAN peak WAR of the outcome distribution (`evaluation/outcome_dist.py`: floor = tool grade, ceiling = PAC-adjusted true ceiling, provisional `OUTCOME_PRIOR` bust mass + Beta gap closure), then the accuracy / platoon −5 penalties. `fv_calc` stores `fv_if_works` (ladder grade of the non-bust median), `bust_pct` and `star_pct` from the same distribution. Risk label still written. Pitchers keep the legacy composite-gap path (also the no-run-space fallback). Surplus method unchanged until Phase 4b (it moves through `fv_continuous`). Surplus keeps its $0 floor (talent may be negative; trade value cannot).
 
 Three-score model inputs from evaluation engine:
 - **Composite** (composite_score): current tool value, continuous 20-80 scale
@@ -425,8 +425,7 @@ Risk labels (Low/Medium/High/Extreme) from development confidence:
 
 **League-calibrated model** — `calibrate.py` derives valuation tables from the league's own data:
 - Position-specific `OVR_TO_WAR` regression (9 buckets: C, SS, 2B, 3B, CF, COF, 1B, SP, RP). All positions target mean WAR.
-- `FV_TO_PEAK_WAR_BY_POS` for each hitter bucket (COF, SS, C, CF, 2B, 3B, 1B) — derived from OVR_TO_WAR via FV→peak Ovr mapping. COF produces less WAR per FV grade than SS or CF.
-- `FV_TO_PEAK_WAR` (generic hitter average, fallback), `FV_TO_PEAK_WAR_SP`, `FV_TO_PEAK_WAR_RP`
+- `FV_TO_PEAK_WAR_SP`, `FV_TO_PEAK_WAR_RP` (derived from OVR_TO_WAR via FV→peak Ovr mapping). Hitter FV tables are no longer written (Session 115): hitters use the documented `FV_TO_PEAK_WAR_DEFAULT` ladder at every position.
 - `ARB_PCT` from actual arb salary outcomes
 - `SCARCITY_MULT` from mid-season FA availability by Pot (sigmoid mapping, monotonic)
 - Stored in `config/model_weights.json`. `constants.py` loads calibrated values when present, falls back to hardcoded defaults. Runs automatically during refresh (before fv_calc).
@@ -449,7 +448,7 @@ Risk labels (Low/Medium/High/Extreme) from development confidence:
 
 **Prospect surplus model** — `prospect_surplus_with_option()` in `prospect_value.py`:
 - Probability-weighted surplus across base/mid/ceiling FV scenarios. Upside probabilities scale with youth (+5%/yr under 20) and Pot-FV gap (wider gap = more development runway, `gap_factor = min(1.0, (pot - fv) / 25)`).
-- Position-specific `FV_TO_PEAK_WAR_BY_POS` for hitters (COF 3.0, SS 3.6, CF 3.9 at FV 50). Falls back to generic hitter average for unknown buckets.
+- Hitter FV→WAR: the documented ladder (`FV_TO_PEAK_WAR_DEFAULT`) via the package `peak_war_from_fv`; `scripts/prospect_value.py` still carries its own copy of this legacy path (cleanup planned).
 - Age-adjusted development discount (bust probability only, not time value). Flattened curve: AAA 0.88, AA 0.78, A 0.68, Rookie 0.45, Intl 0.35. Age adjustment at 4%/yr vs level norm.
 - Certainty multiplier from Ovr/Pot realization ratio, capped at 1.0 (no bonus for maxed prospects — proximity already rewarded by dev discount and time value).
 - Realization blend: when Ovr/Pot > 0.7, blends FV-based peak WAR with Ovr-based current WAR (squared weight curve). Maxed players use OVR→WAR; developing players use FV→WAR. Downward-only.

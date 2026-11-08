@@ -4,6 +4,39 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 115 — Hitter FV from the outcome-distribution mean (outcome-distribution Phase 4a)
+
+Hitter-prospect FV only; surplus method unchanged; pitchers and established players
+(no FV) unchanged. Gate: `eval_baseline.py snapshot --tag phase4a --data-from
+baseline-s112`, `compare phase23 phase4a`.
+
+- **FV = documented ladder grade of the distribution mean.** `fv.calc_fv_with_dist`
+  builds the hitter `OutcomeDist` (floor = tool grade, ceiling = PAC-adjusted true
+  ceiling, Phase 2-3 `OUTCOME_PRIOR` unchanged) and reads `fv_from_peak_war(mean_war)`
+  on `FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, then applies the existing
+  accuracy L and weak-platoon −5 penalties. Invariant (tested, and checked on every
+  hitter row of a real run): `fv_continuous = max(20, fv_from_peak_war(mean_war) − penalties)`.
+  Retires `FV_CEILING_STRENGTH` (×1.1) and the hitter use of the per-league OVR-derived
+  `FV_TO_PEAK_WAR_BY_POS`; `surplus.peak_war_from_fv` / `fv_from_peak_war` use the
+  documented ladder for every hitter position, and `calibrate` writes only SP / RP FV
+  tables. Resolves the "hitter FV read off an OOTP-OVR-era ladder" item (FV above
+  ceiling 7 / 43 / 18 → 2 / 25 / 16 on eMLB / vMLB / PPL).
+- **New `player_evaluation` columns** `fv_if_works` (ladder grade of the non-bust
+  median), `bust_pct`, `star_pct` (hitter prospects; NULL otherwise), also in the
+  `prospect_fv` view; migration in `db._migrate_misc`. `risk` is still written.
+- **Measured effect (frozen baseline data).** Hitter-prospect FV 60+ 44 / 41 / 125 →
+  15 / 12 / 12. Biggest drops: raw high-gap draftees and the vMLB amateur 1B group
+  (Lohr 73.3 → 53.5); biggest rises: near-finished AAA/MLB middle infielders and
+  centre fielders (+4 to +10), the ladder change. Hitter-prospect surplus ×0.56 /
+  ×0.71 / ×0.62: the bust mass is now in FV while the legacy development / certainty
+  multipliers still apply (double count, removed in Phase 4b). Accuracy backtest
+  (guardrail only, not used to tune): new FV ranks later tool-grade WAR better than
+  the Phase 2-3 FV in every cohort and league; "current tools only" still beats both
+  at this horizon, so it cannot validate development.
+- `eval_baseline.py` exports the new columns and per-tier mean Star % / Bust %.
+- Tests: `tests/evaluation/test_fv_distribution.py` (ladder-of-mean + penalties
+  invariant, documented ladder at every position, monotone bust prior).
+
 ## Session 114 — Outcome distribution module + validation report (outcome-distribution Phases 2-3)
 
 Additive only: no evaluation output changed. `eval_baseline.py snapshot --tag phase23

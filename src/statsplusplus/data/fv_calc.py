@@ -161,6 +161,11 @@ def run(league_dir: Path | None = None) -> None:
         "SELECT player_id, SUM(ip) FROM mlb_pitching_stats WHERE split_id=1 GROUP BY player_id"
     ).fetchall())
 
+    _career_pa_fv = dict(conn.execute(
+        "SELECT player_id, SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)) "
+        "FROM mlb_batting_stats WHERE split_id=1 GROUP BY player_id"
+    ).fetchall())
+
     # Load MiLB stat context
     _milb_averages = load_milb_averages(league_dir)
     _milb_discounts: dict = {}
@@ -192,7 +197,9 @@ def run(league_dir: Path | None = None) -> None:
             _mw = json.load(_f)
         _comp_war_tables = _mw.get("COMPOSITE_TO_WAR", _mw.get("OVR_TO_WAR", {}))
 
+    from statsplusplus.evaluation.player_value import stat_confidence as _stat_conf
     prospect_rows: list[tuple] = []
+    _dists: dict[int, object] = {}     # pid -> hitter OutcomeDist (FV + outcome columns)
     _adjusted_ceilings: dict[int, int] = {}  # pid → PAC-adjusted ceiling
 
     for rat in rows:
@@ -265,7 +272,10 @@ def run(league_dir: Path | None = None) -> None:
                 p["_level"] = "aaa"
                 _apply_milb_context(p, conn, pid, _milb_averages, _milb_discounts, _milb_norm_ages, load_milb_stat_seasons)
                 _adjusted_ceilings[pid] = int(p.get("Pot") or 0)
+                p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
                 fv_base, fv_risk = calc_fv(p, scale=_scale, league_dir=league_dir)
+                if p.get("_outcome_dist") is not None:
+                    _dists[pid] = p["_outcome_dist"]
                 fv_str = str(fv_base)
                 if bucket == "RP":
                     p["_bucket"] = "SP"
@@ -289,7 +299,10 @@ def run(league_dir: Path | None = None) -> None:
             p["_level"] = level_key
             _apply_milb_context(p, conn, pid, _milb_averages, _milb_discounts, _milb_norm_ages, load_milb_stat_seasons)
             _adjusted_ceilings[pid] = int(p.get("Pot") or 0)
+            p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
             fv_base, fv_risk = calc_fv(p, scale=_scale, league_dir=league_dir)
+            if p.get("_outcome_dist") is not None:
+                _dists[pid] = p["_outcome_dist"]
             fv_str = str(fv_base)
             level_label = LEVEL_INT_LABEL.get(int(level), str(level))
             if bucket == "RP":
@@ -329,7 +342,7 @@ def run(league_dir: Path | None = None) -> None:
     _compute_and_store_player_values(
         conn, rows, game_date, role_map, use_custom_scores,
         _career_ab, _career_ip, bat_hist, pit_hist, two_way,
-        cfg, league_dir, _adjusted_ceilings, _fv_lookup,
+        cfg, league_dir, _adjusted_ceilings, _fv_lookup, _dists,
     )
 
     # --- Populate legacy tables from player_evaluation ---
@@ -436,7 +449,8 @@ def _create_legacy_views(conn, game_date: str) -> None:
     conn.execute("""
         CREATE VIEW prospect_fv AS
         SELECT player_id, eval_date, fv, fv_str, level, bucket,
-               surplus AS prospect_surplus, risk, fv_continuous
+               surplus AS prospect_surplus, risk, fv_continuous,
+               fv_if_works, bust_pct, star_pct
         FROM player_evaluation
         WHERE stat_confidence < 0.5
         AND fv IS NOT NULL
@@ -472,6 +486,7 @@ def _compute_and_store_player_values(
     league_dir,
     adjusted_ceilings: dict[int, int] | None = None,
     prospect_fv_data: dict[int, tuple] | None = None,
+    outcome_dists: dict | None = None,
 ) -> None:
     """Compute surplus values for all rated players and store in player_evaluation.
 
@@ -483,6 +498,7 @@ def _compute_and_store_player_values(
             Format: {pid: (pid, fv, fv_str, fv_continuous, level, bucket, risk)}
     """
     from statsplusplus.evaluation.player_value import compute_player_value
+    from statsplusplus.evaluation.surplus import fv_from_peak_war
     from statsplusplus.evaluation.war import stat_peak_war
     from statsplusplus.evaluation.constants import load_model_weights
     from statsplusplus.config.league_config import dollars_per_war, league_minimum
@@ -529,6 +545,12 @@ def _compute_and_store_player_values(
     except Exception:
         pass
 
+    try:
+        _tw = json.loads((Path(league_dir) / "config" / "tool_weights.json").read_text())
+        _war_floor = (_tw.get("run_space", {}).get("anchor") or {}).get("sat_bot")
+    except (OSError, json.JSONDecodeError):
+        _war_floor = None
+
     # Use provided FV lookup (or empty dict if not available)
     if prospect_fv_data is None:
         prospect_fv_data = {}
@@ -541,6 +563,7 @@ def _compute_and_store_player_values(
         fv INTEGER, fv_str TEXT, fv_continuous REAL, risk TEXT,
         tool_war REAL, stat_war REAL, stat_confidence REAL, peak_war REAL,
         surplus INTEGER, surplus_yr1 INTEGER, years_control INTEGER, ctrl_type TEXT,
+        fv_if_works REAL, bust_pct REAL, star_pct REAL,
         PRIMARY KEY (player_id, eval_date))""")
     conn.execute("DELETE FROM player_evaluation")
 
@@ -709,8 +732,9 @@ def _compute_and_store_player_values(
             _z, _conf = _dev_pace_map[pid]
             _dev_pace = dev_pace_from_z(_z, _conf)
 
+        dist = (outcome_dists or {}).get(pid)
         try:
-            result = compute_player_value(
+            _cpv_kw: dict = dict(
                 fv_continuous=fv_continuous,
                 bucket=bucket,
                 age=age,
@@ -729,6 +753,9 @@ def _compute_and_store_player_values(
                 facet_runs=_facet_runs,
                 dev_pace=_dev_pace,
             )
+            # Surplus method unchanged in Phase 4a (legacy multiplier stack); it
+            # moves only through fv_continuous.
+            result = compute_player_value(**_cpv_kw)
         except Exception:
             errors += 1
             continue
@@ -742,13 +769,14 @@ def _compute_and_store_player_values(
             result["stat_confidence"], result["peak_war"],
             result["surplus"], result["surplus_yr1"],
             years_ctrl, ctrl_type,
+            *_dist_cols(dist, bucket, _war_floor, fv_from_peak_war),
         ))
         _dev_bucket[pid] = (bucket, age)
 
     if eval_rows:
         conn.executemany(
             "INSERT OR REPLACE INTO player_evaluation VALUES "
-            "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             eval_rows,
         )
 
@@ -760,6 +788,21 @@ def _compute_and_store_player_values(
         logger.warning(f"dev-speed pass failed (non-fatal): {e}")
 
     conn.commit()
+
+
+def _dist_cols(dist, bucket, war_floor, fv_from_peak_war) -> tuple:
+    """(fv_if_works, bust_pct, star_pct) for a hitter prospect, else NULLs.
+
+    fv_if_works is the continuous ladder FV of the non-bust median; bust_pct and
+    star_pct are percentages (0-100) of the same distribution.
+    """
+    if dist is None or bucket in ("SP", "RP"):
+        return (None, None, None)
+    return (
+        round(fv_from_peak_war(dist.nonbust_median_war, bucket, None, war_floor=war_floor), 2),
+        round(100.0 * dist.bust_prob, 1),
+        round(100.0 * dist.star_prob, 1),
+    )
 
 
 def _compute_dev_speed_pass(conn, game_date: str, bucket_map: dict) -> None:

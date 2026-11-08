@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 114
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 115
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -251,56 +251,64 @@ more than A-ball). The code is in `evaluation/fv.py`
 
 ## 5. Stage 2 — The FV Grade
 
-The FV grade is a scouting grade for the player's expected peak outcome. The
-hitter FV model changed in Session 94. It is now **ceiling-anchored**.
+The FV grade is a value grade for the player's expected peak outcome. The hitter
+FV model changed in Session 115 (outcome-distribution Phase 4a). It is now the
+grade of the **mean of an outcome distribution**.
 
 ### 5.1 How The Hitter FV Works
 
-The old method read the FV grade off the current composite. This gave too many
-average grades. A role player with a modest ceiling could ride a good glove to an
-FV 55. This was wrong.
-
-The new method projects a WAR from the ceiling, then discounts it by the chance
-that the player develops. The steps are:
+The FV reads the expected peak WAR of a distribution of outcomes, then converts it
+with one documented role ladder. The steps are:
 
 ```
-   HITTER FV (ceiling-anchored)
+   HITTER FV (distribution mean)
 
-   ceiling score ──► project peak WAR (run-space, tail-capped)
+   tool grade ──► floor_WAR      ceiling (PAC-adjusted) ──► ceiling_WAR
+                      │                                        │
+                      └──────────── outcome distribution ──────┘
+                        bust (prob. p_bust): stays at floor_WAR
+                        else: realizes a share F of the gap,
+                              F ~ Beta(mean = gap-closure rate, kappa 4)
                                      │
                                      ▼
-                     ceiling_WAR  = the WAR if fully developed
+   mean_WAR = floor_WAR + (1 − p_bust) × closure × (ceiling_WAR − floor_WAR)
                                      │
-   p = chance to develop  (empirical gap-closure rate for the age)
+                 read the grade off the documented FV→WAR ladder
                                      │
-                                     ▼
-   expected_WAR = current_WAR + p × (ceiling_WAR − current_WAR)
-                                     │
-                     read the grade off the FV→WAR ladder
+                     subtract the accuracy / platoon penalties
                                      │
                                      ▼
                              FV GRADE (20-80)
 ```
 
-Three points explain the design:
+Four points explain the design:
 
 - **The WAR is tail-capped.** A raw projection from an elite ceiling gives an
   absurd WAR (13 to 18). The system compresses the tails toward the league's real
   WAR distribution. The top cap is the 98th percentile of real WAR; the bottom cap
   is the 2nd percentile.
-- **Only the undeveloped gap is discounted; current ability is a floor.** The
-  player already owns his current ability (`current_WAR`), computed from his **pure
-  tool grade** (not the stat-blended composite — the FV grade is a ratings-based
-  development projection, and the MLB stat blend is current-ability noise, not
-  unrealized development). The development gap is likewise tool-grade → potential.
-  Only the increment from current to ceiling is speculative, so only that **delta**
-  carries the development discount. An advanced, already-good prospect (high
-  `current_WAR`) therefore keeps a floor near what he is today, while a raw young
-  flier (near-replacement `current_WAR`) still has almost all his value in the
-  discounted delta and stays correctly volatile. A finished player (tool grade ==
-  ceiling) has gap 0 and reads straight off his ceiling WAR. This replaced an
-  earlier flat −0.3 "washout" fallback that discarded a near-finished prospect's
-  real floor.
+- **The floor is the pure tool grade.** The player owns his current ability. The
+  floor uses the **pure tool grade**, not the stat-blended composite: the FV grade
+  is a ratings-based development projection, and the MLB stat blend is
+  current-ability noise. A finished player (gap of 2 grade points or less) is a
+  point mass at his floor.
+- **The bust probability is a documented prior.** `OUTCOME_PRIOR` (in
+  `constants.py`, per-league override in `model_weights.json`): level base
+  (Draft/Rookie .225, A-short .20, A .175, AA .125, AAA .075), +.015 per year older
+  than the level norm, × min(1, gap / 15), × (1 − stat confidence). It is not fitted:
+  the ratings history is too short to identify development rates. The validation
+  report (`config/outcome_validation.json`) watches it each refresh.
+- **One ladder for every position.** `FV_TO_PEAK_WAR_DEFAULT` (40 = 0.5, 50 = 2.0,
+  60 = 4.2 WAR …) plus the sub-40 ladder. The run-space WAR already includes
+  positional value, so the per-position OVR-derived ladders are retired for hitters.
+  The same distribution gives *If it works* (`fv_if_works`), `bust_pct` and
+  `star_pct` in `player_evaluation`. Invariant (tested):
+  `fv_continuous = max(20, fv_from_peak_war(mean_WAR) − penalties)`.
+
+Surplus does not yet read the distribution (Phase 4b). Until then it applies the
+legacy prospect multipliers on top of the distribution-mean FV, so bust risk is
+counted twice in prospect surplus.
+
 - **The ladder goes below FV 40.** The industry role scale uses grades below 40 for
   bench, depth, and organizational players. The ladder now reaches 35, 30, 25, and
   20. Marginal players spread into these grades instead of piling up at 40.
@@ -585,7 +593,7 @@ for the evaluation-related docs specifically.
 |---|---|---|
 | `evaluation_system_overview.md` (this file) | **Living — current** | Single entry point for the pipeline. |
 | `system_overview.md` — Key Design Decisions | **Living — current** | Reflects Sessions 92-94. Detailed and accurate. |
-| `valuation_model.md` | **Living — current** | Updated Session 94 for the ceiling-anchored FV + surplus model. |
+| `valuation_model.md` | **Living — current** | Updated Session 115 for the distribution-mean hitter FV. |
 | `evaluation_model_findings.md` | **Living** | Current, but the accuracy tables are a Session 79 baseline (pre-run-space). |
 | `archive/fv_war_pipeline_diagnosis.md` | **Historical** | Research trail for the Session 94 FV reframe. Final section matches shipped code; earlier sections are superseded prototypes. |
 | `archive/evaluation_model.md` | **Historical** | Pre-run-space grade blend and old composite-anchored FV. |
@@ -606,11 +614,13 @@ simplification, in order of likely value. All of these are tracked in
    grade-space for pitchers) are a split that adds complexity. Decide whether to
    build the pitcher run-spine or to accept the split and document it clearly.
 3. **Review the surplus multipliers.** Stage 4 applies several multipliers
-   (development discount, certainty, scarcity, option value, RP discount). Confirm
-   each one still earns its place and does not double-count another.
+   (development discount, certainty, scarcity, option value, RP discount). Since
+   Session 115 the development discount and certainty multiplier double-count the
+   bust mass now inside the hitter FV; outcome-distribution Phase 4b replaces them
+   with an expectation over the distribution for hitter prospects.
 4. **Review the near-maxed blend in `player_value.py`.** The research trail shows it
    was once over-firing. Confirm the current guard is correct and still needed now
-   that the FV is ceiling-anchored.
+   that the hitter FV is a distribution mean.
 5. **Confirm the composite's role.** The composite now feeds the ranking and the
    WAR floor, but the hitter FV no longer reads off it. Make sure every remaining
    use of the composite is intentional.

@@ -59,7 +59,8 @@ def peak_war_from_fv(
 ) -> float:
     """Map FV grade to expected peak WAR/year.
 
-    Uses position-specific tables when calibrated (SP, RP, per-hitter-bucket).
+    Uses the calibrated SP / RP tables; hitters use the documented ladder
+    (FV_TO_PEAK_WAR_DEFAULT) at every position.
     Below FV 40 the calibrated ladder is extended with FV_SUB40_WAR_LADDER
     (35 AAAA, 30 org, 25/20 fringe), the exact inverse of fv_from_peak_war.
 
@@ -94,10 +95,10 @@ def _peak_war_ladder(
         elif bucket == "SP":
             return _interp_dict(weights.fv_to_peak_war_sp, fv)
         else:
-            by_pos = weights.fv_to_peak_war_by_pos
-            if by_pos and bucket in by_pos:
-                return _interp_dict(by_pos[bucket], fv)
-            return _interp_dict(weights.fv_to_peak_war, fv)
+            # Hitters: the documented role ladder at every position (run-space WAR
+            # already includes positional value); the calibrated per-position OVR
+            # ladders are retired for hitters.
+            return _interp_dict(FV_TO_PEAK_WAR_DEFAULT, fv)
 
     # Defaults
     if bucket == "RP":

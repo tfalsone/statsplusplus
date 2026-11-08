@@ -30,14 +30,32 @@ then `python3 scripts/eval_baseline.py compare baseline-s112 <phase>`.
 - [x] Provisional prior params (`OUTCOME_PRIOR`) in `evaluation/constants.py`, per-league override in `model_weights.json`. (Retiring `FV_TO_PEAK_WAR_BY_POS` for hitters moved to Phase 4 — it changes FV, and Phases 2–3 must be zero-diff.)
 - [x] Validation report written each refresh (flow + tiers vs FanGraphs + transitions), no auto-fit: `data/outcome_validation.py` -> `config/outcome_validation.json`, run after fv_calc in `refresh.main`.
 
-## Phase 4 — FV + surplus (ship together)
-- [ ] `fv.py` ceiling-anchored hitter path → distribution; retire `FV_CEILING_STRENGTH` and the OVR ladder for hitters (hitter FV↔WAR uses `FV_TO_PEAK_WAR_DEFAULT` + sub-40 ladder; `calibrate` stops writing `FV_TO_PEAK_WAR_BY_POS` hitter tables, keeps SP/RP).
-- [ ] Upside tail (design §13): per-league, per-age-band potential-rise rate + clamped size distribution (from ratings_history, provisional `OUTCOME_PRIOR.upside` fallback), compounded to age 27, U capped +2.0 WAR, mixed into `OutcomeDist` (non-bust branch only). Pure tests: U ≥ 0, star_prob monotone in ceiling, tail off ⇒ identical to Phase 2 module.
-- [ ] `player_value.py`: surplus = expectation over distribution points; remove prospect dev / certainty / option multipliers.
-- [ ] Schema: `player_evaluation` (+ `prospect_fv` view) gain `fv_if_works`, `bust_pct`; `risk` kept for pitchers only (v1). Migration in `db.py`.
-- [ ] Remove/route legacy `surplus.prospect_surplus` / `prospect_surplus_with_option`.
-- [ ] `eval_baseline.py snapshot --tag phase4 --data-from baseline-s112`; compare vs `baseline-s112` (net effect) and vs `phase23` (this phase). Gate: §0 / §11 / §13 checks — tier counts, ANA farm spot check, Star % by tier with the tail vs FanGraphs §12, Rookie/Draft surplus watch item, FV ≤ role(ceiling + cap). Report to Thomas before committing.
-- [ ] Pipeline-invariant test: every hitter prospect row has fv_continuous == fv_from_peak_war(dist.mean_war) (documented ladder) and fv_continuous ≤ fv_from_peak_war(ceiling_war + upside cap).
+## Phase 4 — rebuilt as small, separately validated steps (Session 115)
+The first full Phase 4 attempt (FV + expected surplus + upside tail + retuned bust prior in
+one change) is preserved on branch `wip/phase4-full` (`7c681e3`, not for main). The
+accuracy backtest cannot judge development (current tools alone win every cohort at a
+0.7-2.6 y horizon), so it is a guardrail only, always reported beside floor-only, and no
+parameter is tuned toward it.
+
+### Phase 4a — FV only (hitter prospects) — done Session 115
+- [x] FV = documented-ladder grade (`FV_TO_PEAK_WAR_DEFAULT` + sub-40) of the distribution MEAN WAR; retire `FV_CEILING_STRENGTH` and the hitter use of `FV_TO_PEAK_WAR_BY_POS`; `calibrate` stops writing hitter FV tables (keeps SP/RP).
+- [x] No upside tail; bust prior = the Phase 2-3 `OUTCOME_PRIOR`, monotone by level (tested).
+- [x] Accuracy L / weak-platoon −5 penalties applied after the mean grade. Invariant: `fv_continuous = max(20, fv_from_peak_war(mean_war) − penalties)` (unit-tested; checked on every hitter row of a real run).
+- [x] `fv_if_works` / `bust_pct` / `star_pct` columns (+ `prospect_fv` view, migration); `risk` still written.
+- [x] Surplus method unchanged (moves only through FV: hitter-prospect surplus ×0.56 / ×0.71 / ×0.62, the bust double count fixed in 4b). Pitchers and no-FV established players: 0 rows changed.
+- [x] Gate `compare phase23 phase4a`: FV 60+ 15 / 12 / 12 (Phase 0 sign-off ~17 / 17 / 28; the gap is mostly the restored penalties), FV>ceiling 7/43/18 → 2/25/16, ANA spot check, top movers, backtest guardrail. Approved by Thomas.
+
+### Phase 4b — expected-value surplus (hitter prospects)
+- [ ] Hitter-prospect surplus = expectation over the no-tail distribution points, prospect dev / certainty / option multipliers neutralized; pitchers keep the legacy stack.
+- [ ] Route on-the-fly callers (player-page surplus breakdown, `scripts/trade_calculator.py`, `web/queries.py`) through the same function so displayed and stored surplus agree.
+- [ ] Gate `compare phase4a phase4b`: surplus by level and by FV tier vs FanGraphs §12, Rookie/Draft surplus vs 4a, ANA farm. Report before committing.
+
+### Phase 4c — cleanup
+- [ ] Remove the dead legacy `surplus.prospect_surplus` path; make `scripts/prospect_value.py` a thin CLI (if still dead after 4b).
+
+### Deferred (do not build yet)
+- [ ] Upside tail (design §13; prototype on `wip/phase4-full`) and any bust-prior tuning — until 3-4 full seasons of `ratings_history` exist.
+- [ ] Make the accuracy backtest (as-of copy + old/new snapshots + `acc_report`) a permanent `scripts/` tool.
 
 ## Phase 5 — Consumers
 - [ ] Prospect lists (team farm, league top-100, offseason boards, `prospect_query`): group/sort by FV tier then continuous FV; columns FV · If it works · Bust %; drop risk label for hitters.
