@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 108
+> **Writing standard:** prose · **Last verified against code:** Session 113
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -85,7 +85,8 @@ player's projected WAR now tell one story.
 - **Role ladder below 40** (`FV_SUB40_WAR_LADDER`: 35 up/down AAAA, 30 org,
   25/20 fringe) lets below-replacement talent grade sub-40 per the industry role
   scale instead of flooring at 40. These are TALENT grades; **surplus keeps its
-  $0 floor** separately (you never pay negative dollars).
+  $0 floor** separately (you never pay negative dollars). The same ladder prices
+  sub-40 players in surplus, so a 30 or 25 no longer values as a 40.
 
 **Pitchers** remain on the legacy composite-gap FV path (the run spine is
 hitters-only); the ceiling-anchored path is also the graceful fallback whenever

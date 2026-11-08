@@ -4,6 +4,27 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 113 — FV ladder below 40 + no-FV established players
+
+- **`peak_war_from_fv` now reads the sub-40 ladder.** It interpolated only the
+  calibrated 40–80 table, so every FV below 40 returned the FV-40 WAR. It now extends
+  with `FV_SUB40_WAR_LADDER` (35: 0.0, 30: −0.6, 25: −1.2, 20: −2.0) and takes the
+  same optional `war_floor` as `fv_from_peak_war`, so the two are exact inverses
+  (round-trip test, FV 20–80, all buckets). Applies to hitters and pitchers. Sub-40
+  prospect surplus drops sharply; total prospect surplus falls ~13% (eMLB). FV grades
+  and FV ≥ 45 surplus do not change.
+- **Established players with no FV use composite WAR only.** With `fv_continuous <= 0`
+  and `stat_confidence < 1`, `compute_player_value` blended the ladder floor
+  (0.5–1.7 WAR) into `tool_war`. It now uses composite WAR alone. Prospects are
+  unchanged. Young MLB players with no FV rise; no-FV minor leaguers fall.
+- `peak_war` can now be negative (down to −2.0) for sub-40 talent. Surplus keeps its
+  $0 floor; no UI renders raw `peak_war`.
+- Migration: values update on each league's next refresh/fv_calc.
+- Files: `evaluation/surplus.py`, `evaluation/player_value.py`, tests in
+  `tests/evaluation/`.
+
+---
+
 ## Session 110 — Release script + Discord embed command
 
 - **`scripts/release.py`** — replaces the prose release checklist. `prepare` checks for a

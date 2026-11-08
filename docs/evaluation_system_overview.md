@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 110
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 113
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -304,6 +304,9 @@ Three points explain the design:
 - **The ladder goes below FV 40.** The industry role scale uses grades below 40 for
   bench, depth, and organizational players. The ladder now reaches 35, 30, 25, and
   20. Marginal players spread into these grades instead of piling up at 40.
+  `surplus.peak_war_from_fv` reads the same ladder, so the grade-to-WAR and
+  WAR-to-grade directions are exact inverses (sub-40 prospects no longer value as
+  FV 40).
 
 ### 5.2 How The Pitcher FV Works
 
@@ -348,7 +351,8 @@ Two distinct weights grow with the MLB sample (they are NOT the same number):
 
 **stat_confidence** (0→1) controls how a player sheds *prospect* treatment: it
 fades the development discount, the certainty and option-value multipliers, and
-shifts the tool projection from FV-based toward composite-based. A proven veteran
+shifts the tool projection from FV-based toward composite-based (a player with no
+FV uses the composite projection at every stat_confidence). A proven veteran
 should shed all prospect treatment, so this still reaches 1.0.
 
 | Career MLB sample | stat_confidence | Meaning |
