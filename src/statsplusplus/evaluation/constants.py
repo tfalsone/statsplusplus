@@ -128,6 +128,34 @@ FV_SUB40_WAR_LADDER: dict[int, float] = {
 }
 
 # ---------------------------------------------------------------------------
+# Outcome-distribution prior (hitters) -- PROVISIONAL
+# ---------------------------------------------------------------------------
+# Parameters of the shared peak-WAR outcome distribution
+# (evaluation/outcome_dist.py). PROVISIONAL: development rates cannot be
+# identified from the ratings history stored so far (< 2.6 years; design
+# outcome-distribution §9.8), so these are a documented prior, not a fit. The
+# per-refresh validation report (data/outcome_validation.py) checks them against
+# population flow and rating transitions but never fits them. Revisit once 3-4
+# full seasons of ratings_history exist. Per-league override: ``OUTCOME_PRIOR``
+# key in model_weights.json (shallow-merged; ``bust_base`` merged per level).
+OUTCOME_PRIOR: dict[str, Any] = {
+    # Beta concentration of the realized share of the floor->ceiling gap.
+    "kappa": 4.0,
+    # P(bust: stall at the floor) by level, before age / gap / stat adjustments.
+    "bust_base": {
+        "draft": 0.225, "rookie": 0.225, "usl": 0.225, "dsl": 0.225, "intl": 0.25,
+        "a-short": 0.20, "a": 0.175, "aa": 0.125, "aaa": 0.075, "mlb": 0.025,
+    },
+    "bust_base_default": 0.20,       # level not in bust_base
+    "bust_age_slope": 0.015,         # per year relative to LEVEL_NORM_AGE (signed)
+    "bust_max": 0.425,               # clamp of the age-adjusted base
+    "bust_gap_full": 15.0,           # score gap at which the full bust rate applies
+    "gap_point_mass": 2.0,           # ceiling - floor score gap at or below this: no gap
+    "closure_cap": 0.98,             # cap on the Beta mean (gap-closure rate)
+    "closure_floor": 0.02,           # floor on the Beta mean
+}
+
+# ---------------------------------------------------------------------------
 # Prospect surplus model defaults
 # ---------------------------------------------------------------------------
 
@@ -452,6 +480,19 @@ class ModelWeights:
             else:
                 self._years_to_mlb = dict(_default)
         return self._years_to_mlb
+
+    @property
+    def outcome_prior(self) -> dict[str, Any]:
+        """Outcome-distribution prior: OUTCOME_PRIOR with per-league overrides."""
+        prior: dict[str, Any] = {**OUTCOME_PRIOR, "bust_base": dict(OUTCOME_PRIOR["bust_base"])}
+        raw = self.raw.get("OUTCOME_PRIOR")
+        if isinstance(raw, dict):
+            for k, v in raw.items():
+                if k == "bust_base" and isinstance(v, dict):
+                    prior["bust_base"].update({str(lv).lower(): float(x) for lv, x in v.items()})
+                elif k in prior and k != "bust_base":
+                    prior[k] = v
+        return prior
 
     @property
     def aging_curve_hitter(self) -> dict[int, float]:

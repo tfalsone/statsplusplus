@@ -1657,6 +1657,13 @@ def _run_fv_calc():
         log.info("  fv_calc complete")
 
 
+def _run_outcome_validation(league_dir):
+    """Write the outcome-distribution validation report (never fails a refresh)."""
+    log.info("── outcome validation report")
+    from statsplusplus.data.outcome_validation import run as _run_report
+    _run_report(league_dir)
+
+
 def main():
     args = sys.argv[1:]
     default_year = _cfg.year
@@ -1722,6 +1729,7 @@ def main():
                 _run_calibrate()
                 _run_evaluation_engine()
                 _run_fv_calc()
+                _run_outcome_validation(lock_dir)
                 log.info("=== Pipeline complete ===")
             else:
                 log.info("=== Pipeline complete (--no-fv: skipped eval/calibrate/fv) ===")

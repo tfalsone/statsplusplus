@@ -67,6 +67,8 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
   hitters v1, provisional documented bust prior (development rates not identifiable from
   ≤ 2.6 y of history, §9.8), validation report each refresh, Phase 0 end-to-end harness
   gate before coding. Pitchers deferred.
+  **Status (Session 114):** Phases 0-3 done (pure module + provisional prior + per-refresh
+  validation report, all zero-diff). Next: Phase 4 (wire FV and surplus to the distribution).
 
 - [ ] **Pitcher path decision (run-space vs documented split)** — Hitters use the
   run-space facet model + ceiling-anchored FV; pitchers still use the grade-space

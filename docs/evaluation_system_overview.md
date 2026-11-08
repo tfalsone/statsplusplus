@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 113
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 114
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -333,6 +333,33 @@ the variance label for the user.
 
 ---
 
+### 5.4 The Outcome Distribution (built, not yet wired)
+
+`evaluation/outcome_dist.py` builds a peak-WAR distribution for a hitter. **No FV,
+surplus, composite or display reads it yet.** Phase 4 of the outcome-distribution
+spec (`.kiro/specs/outcome-distribution/`) will connect it. Today only the
+validation report uses it.
+
+- **Inputs:** the floor (`tool_only_score`), the ceiling (`true_ceiling`), age, level,
+  bucket, `stat_confidence`, the league run-space calibration, and the league
+  `gap_closure_hitter` table.
+- **Spine:** each score goes to WAR through `composite_to_runs`, `runs_to_war` and
+  `saturate_war`. Peak WAR is the floor WAR plus a share F of the floor-to-ceiling WAR gap.
+- **Shape:** with probability `p_bust`, F is 0 (the player stalls at the floor).
+  Otherwise F is Beta-distributed. Its mean is the closure rate for the age (capped
+  at 0.98) and its concentration is `kappa` = 4.
+- **Point mass:** a score gap of 2 or less, or a ceiling WAR at or below the floor
+  WAR, gives a single outcome at the floor.
+- **Thresholds:** Contributor, Regular and Star are the FV 40, 50 and 60 WAR on
+  `FV_TO_PEAK_WAR_DEFAULT`. Bust is a peak below the FV 40 WAR.
+- **Prior:** `OUTCOME_PRIOR` in `constants.py`, overridable per league with the
+  `OUTCOME_PRIOR` key in `model_weights.json`. It is **provisional**: development
+  rates cannot be identified from less than 2.6 years of ratings history.
+- **Pitchers:** not supported. `outcome_distribution` raises `ValueError`.
+
+The validation report compares the distribution with population flow, FanGraphs
+per-tier star odds and `ratings_history` transitions. It never fits a parameter.
+
 ## 6. Stage 3 — The WAR Projection
 
 The surplus model needs a peak WAR for every player. The system uses one model for
@@ -462,6 +489,10 @@ because later stages read the output of earlier stages.
        Compute FV, risk, and surplus for every player.
        Write player_evaluation (and the prospect_fv / player_surplus views).
        Compute the dev_speed metric.
+       │
+       ▼
+   outcome_validation.run()   (report only, never changes a value)
+       Write config/outcome_validation.json. A failure is logged and ignored.
 ```
 
 **Rule:** `fv_calc` is the only writer of the final value tables. Every other
@@ -477,6 +508,8 @@ script and the whole web layer read these tables. They never recompute value.
 | FV grade and risk | `evaluation/fv.py` |
 | MiLB stat loading / normalization | `data/milb.py` |
 | Surplus, FV↔WAR ladder | `evaluation/surplus.py` |
+| Peak-WAR outcome distribution (hitters; not yet wired) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
+| Outcome validation report | `data/outcome_validation.py` |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
 | Per-league calibration | `data/calibrate.py` |

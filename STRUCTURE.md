@@ -23,6 +23,7 @@ statsplusplus/
 │   │   ├── fv.py                       # FV grades, risk labels, PAC, positional access
 │   │   ├── player_value.py            # Player surplus model (stat_confidence gradient)
 │   │   ├── outcomes.py                # Career outcome probability distributions
+│   │   ├── outcome_dist.py            # Hitter peak-WAR outcome distribution (built, not yet wired into FV/surplus)
 │   │   ├── dev_speed.py               # Development-speed metric (pure; longitudinal z)
 │   │   ├── war.py                      # WAR projection, aging curves, stat history
 │   │   ├── surplus.py                  # Prospect/contract surplus helpers, scarcity
@@ -43,6 +44,7 @@ statsplusplus/
 │   │   ├── refresh.py                  # API → DB pipeline
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
+│   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json)
 │   │   └── milb.py                     # MiLB stat loading
 │   ├── web/                        # Flask app factory, blueprints, context
 │   │   ├── app.py                      # App creation + middleware
@@ -52,6 +54,7 @@ statsplusplus/
 │   └── utils/                      # Shared utilities
 │       ├── formatting.py               # fmt_money, fmt_ip, height_str, fmt_table
 │       ├── positions.py                # assign_bucket, display_pos, level maps, pitch fields
+│       ├── beta.py                     # Beta CDF / quantile (no scipy)
 │       └── logging.py                  # Centralized log config
 │
 ├── scripts/                    # CLI tools (import from package)

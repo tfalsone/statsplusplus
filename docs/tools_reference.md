@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 110
+> **Writing standard:** prose · **Last verified against code:** Session 114
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -348,6 +348,28 @@ python3 scripts/eval_baseline.py snapshot --tag before
 python3 scripts/eval_baseline.py snapshot --tag after --data-from before
 python3 scripts/eval_baseline.py compare before after [--leagues emlb]
 ```
+
+### `statsplusplus.evaluation.outcome_dist`
+
+Pure hitter peak-WAR distribution. Not yet used by FV, surplus or any display.
+
+- `outcome_distribution(floor_score, ceiling_score, age, level, bucket, stat_confidence, params, comp_mapping, run_anchor, gap_closure_table=None) -> OutcomeDist`.
+  `params` is `ModelWeights.outcome_prior` (None uses `OUTCOME_PRIOR`). SP and RP raise `ValueError`.
+- `bust_probability(gap, age, level, stat_confidence, params=None)` and `score_to_war(score, bucket, comp_mapping, run_anchor)`.
+- `OutcomeDist` (`statsplusplus.models`): `mean_war`, `quantile(q)`, `p_at_least(war)`,
+  `nonbust_median_war`, `bust_prob`, `contributor_prob`, `regular_prob`, `star_prob`,
+  `points(n)` -> `[(weight, war)]`.
+- Beta math (`statsplusplus.utils.beta`): `beta_cdf`, `beta_ppf`. No scipy.
+
+### `statsplusplus.data.outcome_validation`
+
+`run(league_dir)` writes `config/outcome_validation.json` after `fv_calc` in every
+refresh. It logs and ignores any error. `build_report(league_dir)` returns the same
+dict without writing. Sections: `flow` (slot-based regular inflow, expected regulars per
+18-21 birth cohort), `tiers` (per-FV mean star, regular and bust odds vs FanGraphs),
+`transitions` (current-tool growth and potential-tool erosion per age band, with
+league-wide re-grade snapshot pairs excluded). It is a check only and never fits a value.
+`eval_baseline.py` imports `FG_HITTER`, `median_regular_grade` and `regular_tenure` from it.
 
 ### `statsplusplus.data.calibrate`
 

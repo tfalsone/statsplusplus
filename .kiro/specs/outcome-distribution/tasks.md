@@ -22,16 +22,16 @@ then `python3 scripts/eval_baseline.py compare baseline-s112 <phase>`.
 - [ ] git-stash baseline → real pipeline → diff (pitchers + sub-40 rows move; FV ≥ 45 unchanged).
 
 ## Phase 2 — Pure modules + tests
-- [ ] `evaluation/outcome_dist.py`: `OutcomeDist` (dataclass in `statsplusplus.models`) with mean / quantile / p_at_least / non-bust median / bust %; `outcome_distribution(floor_score, ceiling_score, age, level, bucket, sc, params, mapping)`.
-- [ ] FV grading: one documented ladder (`FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, exact inverse both ways) for hitters; no per-league anchors.
-- [ ] Pure-math tests: monotone p_at_least, support in [floor, ceiling], finished player = point mass, FV ≤ role(ceiling), no near-p=1 glitch (closed-form/regularized beta, no scipy).
+- [x] `evaluation/outcome_dist.py`: `OutcomeDist` (dataclass in `statsplusplus.models`) with mean / quantile / p_at_least / non-bust median / bust %; `outcome_distribution(floor_score, ceiling_score, age, level, bucket, sc, params, mapping)`.
+- [x] FV grading: one documented ladder (`FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, exact inverse both ways) for hitters; no per-league anchors. (Done in Phase 1; Phase 2 adds a ladder round-trip test.)
+- [x] Pure-math tests: monotone p_at_least, support in [floor, ceiling], finished player = point mass, FV ≤ role(ceiling), no near-p=1 glitch (closed-form/regularized beta, no scipy).
 
 ## Phase 3 — Calibration outputs
-- [ ] Provisional prior params (`OUTCOME_PRIOR`) in `evaluation/constants.py`, per-league override in `model_weights.json`; stop writing `FV_TO_PEAK_WAR_BY_POS` for hitters (keep for pitchers until v2).
-- [ ] Validation report written each refresh (flow + transitions), no auto-fit.
+- [x] Provisional prior params (`OUTCOME_PRIOR`) in `evaluation/constants.py`, per-league override in `model_weights.json`. (Retiring `FV_TO_PEAK_WAR_BY_POS` for hitters moved to Phase 4 — it changes FV, and Phases 2–3 must be zero-diff.)
+- [x] Validation report written each refresh (flow + tiers vs FanGraphs + transitions), no auto-fit: `data/outcome_validation.py` -> `config/outcome_validation.json`, run after fv_calc in `refresh.main`.
 
 ## Phase 4 — FV + surplus (ship together)
-- [ ] `fv.py` ceiling-anchored hitter path → distribution; retire `FV_CEILING_STRENGTH` and the OVR ladder for hitters.
+- [ ] `fv.py` ceiling-anchored hitter path → distribution; retire `FV_CEILING_STRENGTH` and the OVR ladder for hitters (hitter FV↔WAR uses `FV_TO_PEAK_WAR_DEFAULT` + sub-40 ladder; `calibrate` stops writing `FV_TO_PEAK_WAR_BY_POS` hitter tables, keeps SP/RP).
 - [ ] `player_value.py`: surplus = expectation over distribution points; remove prospect dev / certainty / option multipliers.
 - [ ] Schema: `player_evaluation` (+ `prospect_fv` view) gain `fv_if_works`, `bust_pct`; `risk` kept for pitchers only (v1). Migration in `db.py`.
 - [ ] Remove/route legacy `surplus.prospect_surplus` / `prospect_surplus_with_option`.

@@ -4,6 +4,32 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 114 — Outcome distribution module + validation report (outcome-distribution Phases 2-3)
+
+Additive only: no evaluation output changed. `eval_baseline.py snapshot --tag phase23
+--data-from baseline-s112` then `compare phase1 phase23` shows every number and every
+`<lg>_players.csv` row identical on eMLB, vMLB and PPL.
+
+- **`evaluation/outcome_dist.py` + `models.OutcomeDist`.** A hitter's peak WAR is the
+  floor WAR plus a share of the floor-to-ceiling WAR gap: a bust mass that stalls at the
+  floor, otherwise Beta with the league's gap-closure rate as the mean (cap 0.98,
+  `kappa` 4). Exposes mean, quantiles, `p_at_least`, non-bust median, bust, contributor,
+  regular and star odds (thresholds from `FV_TO_PEAK_WAR_DEFAULT`) and `points(n)` for
+  the Phase 4 surplus expectation. Pitchers raise `ValueError`. Not wired into FV,
+  surplus or any display yet.
+- **`utils/beta.py`.** Regularized incomplete beta by continued fraction and a
+  bisection quantile, monotone near mean 0.98 (the prototype's grid integration was not).
+- **`OUTCOME_PRIOR`** in `evaluation/constants.py` with a per-league `OUTCOME_PRIOR`
+  override in `model_weights.json` (`ModelWeights.outcome_prior`). Provisional: development
+  rates are not identifiable from under 2.6 years of history.
+- **`data/outcome_validation.py`.** After `fv_calc` each refresh writes
+  `config/outcome_validation.json`: slot-based regular inflow vs expected regulars per
+  birth cohort, per-FV-tier odds vs the FanGraphs hitter reference, and `ratings_history`
+  transition medians per age band with league-wide re-grade pairs excluded. A failure is
+  logged and never fails the refresh. It fits nothing.
+- `eval_baseline.py` now imports its FanGraphs table and flow helpers from the package.
+- Tests: `tests/evaluation/test_outcome_dist.py`, `tests/data/test_outcome_validation.py`.
+
 ## Session 113 — FV ladder below 40 + no-FV established players
 
 - **`peak_war_from_fv` now reads the sub-40 ladder.** It interpolated only the

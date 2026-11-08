@@ -61,7 +61,7 @@ column and bump its *Last verified* line. This is the authoritative map for the
 | `src/statsplusplus/evaluation/` (facet_runs, fv, composite, ceiling, player_value, surplus, woba, war) | `evaluation_system_overview.md` |
 | `src/statsplusplus/evaluation/` empirical accuracy, $/WAR, surplus concepts | `valuation_model.md`, `evaluation_model_findings.md` |
 | `src/statsplusplus/evaluation/{surplus,player_value,fv}.py` value-grade research | `value_grade_research.md` (`scripts/{analyze_grade_divergence,proto_value_grade}.py`) |
-| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py` | `evaluation_system_overview.md`, `system_overview.md` |
+| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py`, `outcome_validation.py` | `evaluation_system_overview.md`, `system_overview.md` |
 | `src/statsplusplus/config/league_context.py`, `league_config.py`, multi-league resolution | `system_overview.md` (§ "Active league" design decision; `archive/multi_league_spec.md` is the original planning spec) |
 | `src/statsplusplus/data/milb.py`, MiLB stat ingestion/integration | `evaluation_system_overview.md` §4.3 (`archive/milb_stat_integration_spec.md` is the original design spec) |
 | `src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py` | `client_reference.md`, `statsplus_api_analysis.md` |
@@ -90,14 +90,14 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 113 |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 113 |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 114 |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 114 |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 113 |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 113 |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 113 |
+| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 114 |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 114 |
 | `client_reference.md` | StatsPlus API client and fields | Session 110 |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 110 |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 110 |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 114 |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)

@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 113 (sub-40 `peak_war_from_fv` fix; no interface change)
+> **Writing standard:** prose · **Last verified against code:** Session 114
 
 ## Purpose
 
@@ -48,6 +48,7 @@ fv_calc.py ───────────────────────
           pitching_stats, contracts                                             │
   Writes: prospect_fv, player_surplus                                           │
      │                                                                          │
+     ├──► outcome_validation.py    (report only: writes config/outcome_validation.json) │
      ├──► farm_analysis.py         (prospect_fv → tmp/farm_scaffold)            │
      ├──► roster_analysis.py       (ratings, stats, contracts → tmp/roster_scaffold)
      ├──► prospect_query.py        (prospect_fv, players, teams — read-only)    │

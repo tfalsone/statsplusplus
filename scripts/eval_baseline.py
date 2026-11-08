@@ -36,10 +36,9 @@ sys.path.insert(0, str(ROOT / "src"))
 BASE = ROOT / "data" / "baselines"
 LEVELS = ["Draft", "Rookie", "A-Short", "A", "AA", "AAA", "MLB"]
 TIERS = [70, 65, 60, 55, 50, 45, 40, 35]
-# FanGraphs, Clemens (July 2026): per-FV expected surplus and star odds (hitters).
-# External sanity reference only; star = 2+ seasons of 4+ WAR in team control.
-FG_HITTER = {70: (195.0, .875), 65: (95.0, .40), 60: (82.0, .33), 55: (55.0, .175),
-             50: (45.0, .135), 45: (14.5, .035), 40: (5.5, .008)}
+from statsplusplus.data.outcome_validation import (  # noqa: E402  (after sys.path insert)
+    FG_HITTER, median_regular_grade as _median_regular_grade, regular_tenure as _regular_tenure,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -184,28 +183,6 @@ def _metrics(conn: sqlite3.Connection, out: list[dict], my_team) -> dict:
         org = [d for d in out if d["prospect"] and my_team in (d["team_id"], d["parent_team_id"])]
         m["my_org_top"] = [brief(d) for d in sorted(org, key=lambda d: -(d["fv_continuous"] or 0))[:25]]
     return m
-
-
-def _median_regular_grade(conn) -> int:
-    yr = conn.execute("""SELECT year FROM mlb_batting_stats WHERE split_id=1 GROUP BY year
-                         HAVING SUM(pa>=400)>=60 ORDER BY year DESC LIMIT 1""").fetchone()
-    if not yr:
-        return 50
-    v = sorted(r[0] for r in conn.execute("""SELECT r.tool_only_score FROM latest_ratings r
-        JOIN (SELECT player_id, SUM(pa) pa FROM mlb_batting_stats WHERE split_id=1 AND year=? GROUP BY player_id) b
-        USING(player_id) JOIN players p USING(player_id)
-        WHERE p.role NOT IN (11,12,13) AND b.pa>=400 AND r.tool_only_score IS NOT NULL""", (yr[0],)))
-    return v[len(v) // 2] if v else 50
-
-
-def _regular_tenure(conn) -> float:
-    first = conn.execute("SELECT MIN(year) FROM mlb_batting_stats").fetchone()[0]
-    if first is None:
-        return 0.0
-    ten = [r[0] for r in conn.execute("""SELECT COUNT(*) FROM (SELECT player_id, year, SUM(pa) pa
-        FROM mlb_batting_stats WHERE split_id=1 GROUP BY player_id, year) WHERE pa>=400
-        GROUP BY player_id HAVING MIN(year) BETWEEN ? AND ?""", (first + 1, first + 8))]
-    return sum(ten) / len(ten) if ten else 0.0
 
 
 def cmd_snapshot(args) -> None:

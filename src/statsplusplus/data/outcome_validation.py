@@ -1,0 +1,314 @@
+"""Outcome-distribution validation report (written each refresh, never fits anything).
+
+The outcome prior (``OUTCOME_PRIOR``) is provisional: development rates cannot be
+identified from the ratings history stored so far (design outcome-distribution
+§9.8). This report compares the new distribution against three independent
+signals so a drift or a bad prior is visible, but nothing here feeds back into
+any model, grade or surplus value.
+
+Sections of ``config/outcome_validation.json``:
+  * ``flow``        slot-based regular inflow per year (MLB hitters at or above the
+                    median-regular tool grade / mean seasons as an everyday regular)
+                    vs expected regulars per birth cohort from the distribution.
+  * ``tiers``       per-FV-tier mean star / regular / bust odds vs the FanGraphs
+                    hitter reference (external sanity check, not a fit target).
+  * ``transitions`` ratings_history growth of current tools and erosion of
+                    potential tools per age band, with league-wide re-grade
+                    snapshot pairs excluded.
+
+Run via :func:`run`, which logs and swallows every error (a report failure must
+never fail a refresh).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import statistics as st
+from collections import defaultdict
+from datetime import date
+from pathlib import Path
+from typing import Any, Optional
+
+from statsplusplus.config.ratings import norm_continuous
+from statsplusplus.evaluation.constants import load_model_weights
+from statsplusplus.evaluation.outcome_dist import outcome_distribution
+
+logger = logging.getLogger(__name__)
+
+REPORT_NAME = "outcome_validation.json"
+
+# FanGraphs (Clemens, July 2026) hitter references: FV -> (expected surplus $M,
+# star odds). Star = 2+ seasons of 4+ WAR in team control, so it is NOT the same
+# event as P(peak >= FV-60 WAR); the comparison is directional only.
+FG_HITTER: dict[int, tuple[float, float]] = {
+    70: (195.0, .875), 65: (95.0, .40), 60: (82.0, .33), 55: (55.0, .175),
+    50: (45.0, .135), 45: (14.5, .035), 40: (5.5, .008),
+}
+TIERS = [70, 65, 60, 55, 50, 45, 40, 35]
+
+# A consecutive snapshot pair whose median change in the four current (or
+# potential) hitting tools reaches this many 20-80 grade points is a league-wide
+# re-grade (the game re-scaled every rating), not development.
+REGRADE_MEDIAN_SHIFT = 0.5
+MIN_RUN_DAYS = 180
+GAP_MIN_WOBA = 0.04
+AGE_BANDS: list[tuple[str, int, int]] = [
+    ("<=19", 0, 19), ("20-21", 20, 21), ("22-23", 22, 23), ("24-26", 24, 26), ("27+", 27, 99),
+]
+_PITCHER_ROLES = (11, 12, 13)
+
+
+# ---------------------------------------------------------------------------
+# Flow
+# ---------------------------------------------------------------------------
+
+def median_regular_grade(conn: sqlite3.Connection) -> float:
+    """Median tool grade of last season's everyday (400+ PA) MLB hitters."""
+    yr = conn.execute("""SELECT year FROM mlb_batting_stats WHERE split_id=1 GROUP BY year
+                         HAVING SUM(pa>=400)>=60 ORDER BY year DESC LIMIT 1""").fetchone()
+    if not yr:
+        return 50
+    v = sorted(r[0] for r in conn.execute("""SELECT r.tool_only_score FROM latest_ratings r
+        JOIN (SELECT player_id, SUM(pa) pa FROM mlb_batting_stats WHERE split_id=1 AND year=? GROUP BY player_id) b
+        USING(player_id) JOIN players p USING(player_id)
+        WHERE p.role NOT IN (11,12,13) AND b.pa>=400 AND r.tool_only_score IS NOT NULL""", (yr[0],)))
+    return v[len(v) // 2] if v else 50
+
+
+def regular_tenure(conn: sqlite3.Connection) -> float:
+    """Mean seasons of 400+ PA for hitters whose first stored season is not the
+    first season on record (so careers started before the data are excluded)."""
+    first = conn.execute("SELECT MIN(year) FROM mlb_batting_stats").fetchone()[0]
+    if first is None:
+        return 0.0
+    ten = [r[0] for r in conn.execute("""SELECT COUNT(*) FROM (SELECT player_id, year, SUM(pa) pa
+        FROM mlb_batting_stats WHERE split_id=1 GROUP BY player_id, year) WHERE pa>=400
+        GROUP BY player_id HAVING MIN(year) BETWEEN ? AND ?""", (first + 1, first + 8))]
+    return float(sum(ten) / len(ten)) if ten else 0.0
+
+
+def slot_inflow(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Regulars the league must mint per year to keep its MLB hitter slots filled."""
+    cut = median_regular_grade(conn)
+    n_grade = conn.execute("""SELECT COUNT(*) FROM player_evaluation pe JOIN latest_ratings r USING(player_id)
+        WHERE pe.level='MLB' AND pe.bucket NOT IN ('SP','RP') AND r.tool_only_score>=?""", (cut,)).fetchone()[0]
+    tenure = regular_tenure(conn)
+    return {
+        "slot_inflow_per_year": round(n_grade / tenure, 1) if tenure else None,
+        "median_regular_grade": cut,
+        "regular_tenure_seasons": round(tenure, 2),
+        "mlb_hitters_at_or_above_grade": n_grade,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Distribution-based sections
+# ---------------------------------------------------------------------------
+
+def _load_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _hitter_prospect_dists(conn: sqlite3.Connection, league_dir: Path) -> Optional[list[dict[str, Any]]]:
+    """Distribution for every graded hitter prospect, or None without run-space calibration."""
+    run_space = _load_json(league_dir / "config" / "tool_weights.json").get("run_space") or {}
+    mapping, anchor = run_space.get("comp_mapping"), run_space.get("anchor")
+    if not mapping or not anchor:
+        return None
+    weights = load_model_weights(league_dir)
+    closure_raw = weights.get("gap_closure_hitter")
+    closure = {int(k): float(v) for k, v in closure_raw.items()} if isinstance(closure_raw, dict) else None
+    params = weights.outcome_prior
+    rows = conn.execute("""
+        SELECT pe.player_id, pe.age, pe.level, pe.bucket, pe.fv, pe.stat_confidence,
+               r.tool_only_score, r.true_ceiling
+        FROM player_evaluation pe
+        JOIN prospect_fv pf USING(player_id)
+        JOIN latest_ratings r USING(player_id)
+        WHERE pe.fv IS NOT NULL AND pe.fv > 0 AND pe.bucket NOT IN ('SP','RP')
+          AND pe.age IS NOT NULL AND pe.level IS NOT NULL
+          AND r.tool_only_score IS NOT NULL AND r.true_ceiling IS NOT NULL""").fetchall()
+    out: list[dict[str, Any]] = []
+    for pid, age, level, bucket, fv, sc, floor, ceil in rows:
+        d = outcome_distribution(float(floor), float(ceil), float(age), str(level), str(bucket),
+                                 float(sc or 0.0), params, mapping, anchor, closure)
+        out.append({"player_id": pid, "age": age, "fv": int(fv), "dist": d})
+    return out
+
+
+def cohort_and_tiers(conn: sqlite3.Connection, league_dir: Path) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+    """Expected regulars per birth cohort and per-FV-tier odds vs FanGraphs."""
+    ps = _hitter_prospect_dists(conn, league_dir)
+    if ps is None:
+        return None, None
+    coh = [p for p in ps if 18 <= p["age"] <= 21]
+    cohort = {
+        "expected_regulars_per_cohort_18_21": round(sum(p["dist"].regular_prob for p in coh) / 4, 1),
+        "n_prospects_18_21": len(coh),
+    }
+    by_fv: dict[int, list[Any]] = defaultdict(list)
+    for p in ps:
+        by_fv[p["fv"]].append(p["dist"])
+    tiers: dict[str, Any] = {}
+    for t in TIERS:
+        ds = by_fv.get(t)
+        if not ds:
+            continue
+        fg = FG_HITTER.get(t)
+        tiers[str(t)] = {
+            "n": len(ds),
+            "mean_star_prob": round(st.mean(d.star_prob for d in ds), 4),
+            "mean_regular_prob": round(st.mean(d.regular_prob for d in ds), 4),
+            "mean_bust_prob": round(st.mean(d.bust_prob for d in ds), 4),
+            "mean_war": round(st.mean(d.mean_war for d in ds), 3),
+            "fangraphs_star_odds": fg[1] if fg else None,
+        }
+    return cohort, tiers
+
+
+# ---------------------------------------------------------------------------
+# ratings_history transitions
+# ---------------------------------------------------------------------------
+
+_Ratings = tuple[tuple[float, ...], tuple[float, ...]]   # (current x4, potential x4), 20-80
+
+
+def _load_snapshots(conn: sqlite3.Connection, scale: str) -> dict[str, dict[int, _Ratings]]:
+    snaps: dict[str, dict[int, _Ratings]] = defaultdict(dict)
+    for row in conn.execute("""
+        SELECT h.snapshot_date, h.player_id, h.cntct, h.gap, h.pow, h.eye,
+               h.pot_cntct, h.pot_gap, h.pot_pow, h.pot_eye
+        FROM ratings_history h JOIN players p USING(player_id)
+        WHERE p.role NOT IN (11,12,13)"""):
+        v = [norm_continuous(x, scale) for x in row[2:]]
+        if any(x is None for x in v):
+            continue
+        f = [float(x) for x in v if x is not None]
+        snaps[row[0]][row[1]] = (tuple(f[:4]), tuple(f[4:]))
+    return snaps
+
+
+def _pair_shift(a: dict[int, _Ratings], b: dict[int, _Ratings]) -> float:
+    """Largest |median change| (mean over four tools) of current or potential tools."""
+    dc: list[float] = []
+    dp: list[float] = []
+    for pid, (c1, p1) in b.items():
+        prev = a.get(pid)
+        if prev:
+            dc.append(sum(c1) / 4 - sum(prev[0]) / 4)
+            dp.append(sum(p1) / 4 - sum(prev[1]) / 4)
+    if not dc:
+        return 0.0
+    return max(abs(st.median(dc)), abs(st.median(dp)))
+
+
+def transitions(conn: sqlite3.Connection, league_dir: Path) -> Optional[dict[str, Any]]:
+    """Per-age-band development stats from clean (no re-grade) ratings_history runs."""
+    cfg = _load_json(league_dir / "config" / "league_settings.json")
+    fit = (_load_json(league_dir / "config" / "tool_weights.json").get("run_space") or {}).get("tool_woba_fit")
+    if not fit or len(fit) != 5:
+        return None
+    scale = str(cfg.get("ratings_scale", "1-100"))
+    snaps = _load_snapshots(conn, scale)
+    dates = sorted(snaps)
+    if len(dates) < 2:
+        return None
+
+    def woba(t: tuple[float, ...]) -> float:
+        return float(fit[0] + sum(a * b for a, b in zip(fit[1:], t)))
+
+    excluded: list[list[str]] = []
+    runs: list[list[str]] = [[dates[0]]]
+    for d0, d1 in zip(dates, dates[1:]):
+        if _pair_shift(snaps[d0], snaps[d1]) >= REGRADE_MEDIAN_SHIFT:
+            excluded.append([d0, d1])
+            runs.append([d1])
+        else:
+            runs[-1].append(d1)
+
+    state = _load_json(league_dir / "config" / "state.json")
+    now = date.fromisoformat(state.get("game_date") or dates[-1])
+    ages = {r[0]: r[1] for r in conn.execute("SELECT player_id, age FROM players WHERE age IS NOT NULL")}
+    obs: dict[str, dict[str, list[float]]] = {b[0]: {"cur": [], "pot": [], "closed": [], "eroded": []}
+                                              for b in AGE_BANDS}
+    used_runs = 0
+    for run in runs:
+        start, end = date.fromisoformat(run[0]), date.fromisoformat(run[-1])
+        if (end - start).days < MIN_RUN_DAYS:
+            continue
+        used_runs += 1
+        yrs = (end - start).days / 365.25
+        back = (now - start).days / 365.25
+        a, b = snaps[run[0]], snaps[run[-1]]
+        for pid, (c1, p1) in b.items():
+            prev, age = a.get(pid), ages.get(pid)
+            if prev is None or age is None:
+                continue
+            c0, p0 = woba(prev[0]), woba(prev[1])
+            c1w, p1w = woba(c1), woba(p1)
+            band = next((n for n, lo, hi in AGE_BANDS if lo <= age - back <= hi), None)
+            if band is None:
+                continue
+            o = obs[band]
+            o["cur"].append((c1w - c0) / yrs)
+            o["pot"].append((p1w - p0) / yrs)
+            gap = p0 - c0
+            if gap >= GAP_MIN_WOBA:
+                o["closed"].append((c1w - c0) / gap / yrs)
+                o["eroded"].append((p0 - p1w) / gap / yrs)
+
+    def med(x: list[float]) -> Optional[float]:
+        return round(st.median(x), 4) if x else None
+
+    bands = {n: {"n": len(o["cur"]), "median_current_woba_change_per_year": med(o["cur"]),
+                 "median_potential_woba_change_per_year": med(o["pot"]),
+                 "n_with_gap": len(o["closed"]),
+                 "median_gap_closed_from_below_per_year": med(o["closed"]),
+                 "median_gap_eroded_from_above_per_year": med(o["eroded"])}
+             for n, o in obs.items()}
+    return {"snapshots": len(dates), "clean_runs_used": used_runs,
+            "excluded_regrade_pairs": excluded, "age_bands": bands}
+
+
+# ---------------------------------------------------------------------------
+# Report
+# ---------------------------------------------------------------------------
+
+def build_report(league_dir: Path) -> dict[str, Any]:
+    """Compute the validation report for one league (read-only against the DB)."""
+    conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
+    try:
+        state = _load_json(league_dir / "config" / "state.json")
+        cohort, tiers = cohort_and_tiers(conn, league_dir)
+        flow = slot_inflow(conn)
+        if cohort:
+            flow.update(cohort)
+        return {
+            "provisional_prior": True,
+            "game_date": state.get("game_date"),
+            "prior": load_model_weights(league_dir).outcome_prior,
+            "flow": flow,
+            "tiers": tiers,
+            "transitions": transitions(conn, league_dir),
+        }
+    finally:
+        conn.close()
+
+
+def run(league_dir: Path) -> Optional[Path]:
+    """Write ``config/outcome_validation.json``; log and continue on any failure."""
+    try:
+        report = build_report(league_dir)
+        path = league_dir / "config" / REPORT_NAME
+        path.write_text(json.dumps(report, indent=2))
+        logger.info("outcome validation report written: %s", path)
+        return path
+    except Exception as e:  # noqa: BLE001 - a report failure must never fail a refresh
+        logger.warning("outcome validation report failed (ignored): %s", e)
+        return None
