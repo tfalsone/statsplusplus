@@ -75,7 +75,8 @@ statsplusplus/
 │   ├── check_docs.py               # Documentation staleness checker (ownership map in docs/README.md)
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed
 │   ├── analyze_grade_divergence.py # Research: composite/ceiling vs WAR-anchored value grade (read-only)
-│   └── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
+│   ├── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
+│   └── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
 │
 ├── web/                        # Flask web application
 │   ├── app.py                      # Core routes (team, league, player) + middleware

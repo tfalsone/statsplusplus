@@ -1,0 +1,56 @@
+# Shared Outcome Distribution — Tasks (final plan, Session 112)
+
+Decisions: `design.md` §0. Research trail: §1–§10. Harness: `data/emlb/tmp/outcome_proto/`
+(gitignored; `proto.py`, `compfv.py`, `compare.py`, `mock_tiers.py`, `spot.py`).
+
+Pre-req: clean tree on `main`; a separate session (core-model change rule).
+
+**Baseline (done, Session 112):** `data/baselines/baseline-s112/` — production pipeline
+at `feba5fe` on frozen copies of eMLB / vMLB / PPL (reproducible byte-for-byte). After
+each phase: `python3 scripts/eval_baseline.py snapshot --tag <phase> --data-from baseline-s112`
+then `python3 scripts/eval_baseline.py compare baseline-s112 <phase>`.
+
+## Phase 0 — End-to-end prototype gate (read-only, go/no-go)
+- [x] One harness variant combining: role-anchored composite-scale FV, provisional bust prior (half strength), FV = mean, If it works = non-bust median, Bust %, expectation surplus. Real `fv_calc` on sqlite-backup copies of eMLB/vMLB/PPL. (`compfv.py final`)
+- [x] Report vs production: hitter tier counts, FV change by age/level/old-FV, surplus by level, top-100 churn, named players (ANA farm, league top 15, Lohr, Medina, Zinn, Pfaff). (`phase0.py`; results design §11)
+- [x] Flow report (slot-based) for the record — not a fit target.
+- [x] Thomas spot-checks and signs off — **signed off Session 112** on: documented FV→WAR ladder (§0 item 1; percentile anchors dropped), half-strength provisional bust prior, FV = mean, If it works = non-bust median, Bust = peak below FV 40, Star = FV 60+, thresholds on the ladder (§0 item 7), FanGraphs table as external sanity check (§12). Watch item carried into Phase 4: Rookie/Draft surplus ×1.3 (§11 item 2).
+
+## Phase 1 — Independent bug fixes (own commit, own diff)
+- [ ] `surplus.peak_war_from_fv`: extend with `FV_SUB40_WAR_LADDER` (exact inverse of `fv_from_peak_war`).
+- [ ] `player_value`: established players with fv_continuous = 0 use composite WAR only (no ladder-floor blend).
+- [ ] git-stash baseline → real pipeline → diff (pitchers + sub-40 rows move; FV ≥ 45 unchanged).
+
+## Phase 2 — Pure modules + tests
+- [ ] `evaluation/outcome_dist.py`: `OutcomeDist` (dataclass in `statsplusplus.models`) with mean / quantile / p_at_least / non-bust median / bust %; `outcome_distribution(floor_score, ceiling_score, age, level, bucket, sc, params, mapping)`.
+- [ ] FV grading: one documented ladder (`FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, exact inverse both ways) for hitters; no per-league anchors.
+- [ ] Pure-math tests: monotone p_at_least, support in [floor, ceiling], finished player = point mass, FV ≤ role(ceiling), no near-p=1 glitch (closed-form/regularized beta, no scipy).
+
+## Phase 3 — Calibration outputs
+- [ ] Provisional prior params (`OUTCOME_PRIOR`) in `evaluation/constants.py`, per-league override in `model_weights.json`; stop writing `FV_TO_PEAK_WAR_BY_POS` for hitters (keep for pitchers until v2).
+- [ ] Validation report written each refresh (flow + transitions), no auto-fit.
+
+## Phase 4 — FV + surplus (ship together)
+- [ ] `fv.py` ceiling-anchored hitter path → distribution; retire `FV_CEILING_STRENGTH` and the OVR ladder for hitters.
+- [ ] `player_value.py`: surplus = expectation over distribution points; remove prospect dev / certainty / option multipliers.
+- [ ] Schema: `player_evaluation` (+ `prospect_fv` view) gain `fv_if_works`, `bust_pct`; `risk` kept for pitchers only (v1). Migration in `db.py`.
+- [ ] Remove/route legacy `surplus.prospect_surplus` / `prospect_surplus_with_option`.
+- [ ] git-stash baseline → real pipeline on all leagues → diff report matches Phase 0 within noise.
+- [ ] Pipeline-invariant test: every hitter prospect row has FV == role(composite_scale(dist.mean)) and FV ≤ role(ceiling).
+
+## Phase 5 — Consumers
+- [ ] Prospect lists (team farm, league top-100, offseason boards, `prospect_query`): group/sort by FV tier then continuous FV; columns FV · If it works · Bust %; drop risk label for hitters.
+- [ ] Player page: FV, If it works, Bust %; Career Outcome panel reads the distribution (`outcomes.py` → adapter, same return shape; drop `ceiling_fv` and OOTP ovr/pot inputs).
+- [ ] `draft_board.draft_value`: drop the hand risk penalty for hitters (risk now inside FV); keep other terms. Percentile lever = follow-up.
+- [ ] Outcome thresholds on the FV ladder (design §0 item 7): Contributor ≥ FV 40 WAR, Regular ≥ FV 50, Star ≥ FV 60, Bust < FV 40 — derived from `FV_TO_PEAK_WAR_DEFAULT`, used by the `outcomes.py` adapter so every consumer gets them. Rename AS% → Star% in the draft board.
+- [ ] Re-tune draft-board profile pills (`profilePill` in `league.html`: Safe Star / Boom/Bust / Upside / Lottery …) against the new C/R/Star/Bust numbers; spot-check pill counts per league before and after.
+- [ ] Trade calculator / trade assets: surplus already flows through; show FV · If it works · Bust % on prospect rows.
+
+## Phase 6 — Docs / release
+- [ ] Rewrite the FV sections of `README.md`, `valuation_model.md`, `evaluation_system_overview.md`, `farm_analysis_guide.md` (FV table → role anchors), `tools_reference.md`, `system_overview.md`; changelog + task_list; `check_docs.py`.
+- [ ] Minor version bump; migration note: hitter FV/surplus update on each league's next refresh; pitchers unchanged in v1.
+
+## Later
+- [ ] Pitchers onto the same model once a pitcher run-spine exists.
+- [ ] Calibrate development rates from ratings_history once ≥ 3–4 full seasons are stored (§9.8).
+- [ ] Draft board: rank by distribution percentile (safe / neutral / upside).

@@ -6,6 +6,10 @@ Open work items. Completed items are in `docs/changelog.md`.
 
 ## Bugs — High Priority
 
+- [ ] **Hitter FV is read off an OOTP-OVR-era WAR ladder, not the run-space scale its WAR comes from (FV can exceed ceiling; most FVs run low)** — Found Session 112 (vMLB Jeff Lohr, 15 HS 1B, composite 32 / ceiling 61, FV 73.3). The ceiling-anchored FV (`fv.py`) computes expected WAR with the run-space composite→WAR mapping, then converts it to a grade via `fv_from_peak_war` over `FV_TO_PEAK_WAR_BY_POS`, which `calibrate._derive_fv_to_peak_war` builds from the OOTP **OVR→WAR regression** (FV+5 = peak OVR). Two calibrations of the same relationship, per league and position, that disagree: vMLB 1B ladder spans only 1.7–4.0 WAR (FV 40→80), so a 4-WAR 1B grades FV 80 and any 1B composite ≥ ~58 maps to FV 76–80; PPL uses identical default ladders for every position. Measured (FV recomputed exactly; composite-scale = composite whose run-space WAR equals FV's expected WAR, ≤ ceiling by construction): FV > ceiling today 13 / 47 / 25 hitter prospects (eMLB / vMLB / PPL), 0 on the composite scale; current FV runs BELOW the composite scale for almost everyone — FV 40-49 by +4 to +11, FV 50+ by +1 to +7 (SS/3B most), except vMLB 1B FV 50+ (−4.2). Examples: Palmeiro (SS) 53.7 vs 59.6, Josh Smith (COF) 46.9 vs 51.1, Zinn (CF) 62.0 vs 66.1, Lohr (1B) 73.3 vs 59.6. Proposed fix: FV = composite-scale equivalent of the expected (median) WAR via the same per-position run-space mapping, and surplus's FV→WAR uses that mapping too — retires the OVR ladder for hitters and the sub-40 clamp bug with it. Surplus mostly unchanged (it prices the same WAR); FV labels shift. Sequence BEFORE the outcome-distribution work (same rows, defines the FV scale). Pitchers stay on the legacy ladder until a pitcher run-spine exists. **LOE: Medium (code + cross-league validation).** Prototyped Session 112 (`.kiro/specs/outcome-distribution/design.md` §9.3): FV > ceiling → 0 in all leagues, surplus unchanged at FV 45+, pitchers/established untouched. It also exposed that development expectations are 3–7× too optimistic per birth cohort (masked by the ladder's FV+5 offset) — ship it together with a population-flow calibration of gap closure/bust, not alone, or every hitter FV inflates. Also found: established hitters with no FV but stat_confidence < 1 blend `peak_war_from_fv(0)` = the ladder floor into tool_war (arbitrary 0.5–1.7 WAR); should use composite WAR only.
+
+- [ ] **`peak_war_from_fv` clamps every FV < 40 to the FV-40 WAR (surplus overvalues sub-40 prospects)** — Found Session 112 while prototyping the outcome distribution. `surplus.peak_war_from_fv` interpolates only the calibrated 40–80 ladder, so FV 20–35 all return the FV-40 WAR (eMLB COF 0.5, SP 1.4), while its inverse `fv_from_peak_war` already uses `FV_SUB40_WAR_LADDER` (35: 0.0, 30: −0.6 …). The two directions disagree. Effect (eMLB): 6,536 of 8,495 prospects value as FV 40 in `compute_player_value`; FV ≤35 prospects carry ~$3.7B surplus that drops to ~$68M when fixed; total prospect surplus ×0.87 (vMLB ×0.85, PPL ×0.94). FV ≥45 unaffected. Fix: extend `peak_war_from_fv` with the sub-40 ladder (exact inverse). Core-model change — git-stash before/after across leagues; consider shipping with the outcome-distribution work since it moves the same rows. **LOE: Low (code) / Medium (validation).**
+
 - [ ] **Draft board greys out prior-draft picks that returned to the pool; "My Picks" shows stale picks** — Surfaced Session (this one, eMLB pre-draft 2034). The draft board greys a pool player and the "My Picks" panel lists him whenever his `pid` is in the client-side `draftPicks` store, which is seeded from `/api/draft-picks` → `client.get_draft()` (live StatsPlus draft API). **Root cause confirmed by the user: after the draft resolves, `get_draft()` keeps returning the PREVIOUS draft's picks, and clicking "⟳ Update Picks" re-seeds them — so the greying is a stale-API-data problem, NOT a client-localStorage problem.** The "returnees" the user sees greyed are players drafted in a prior draft, left unsigned, and back in the current pool — so their pid IS in the current 503-player pool.
 
   **Why it's hard / why it's tabled:** the pick records from `get_draft()` carry NO draft-year / draft-cycle field (fields are ID, Player Name, Team, Team ID, Position, Age, Round, Pick In Round, Overall, College — see `web/api_routes.py:api_draft_picks` and the same shape in `queries.get_draft_pool`). With no cycle discriminator, the client cannot tell "last draft's pick" from "this draft's pick." The per-draft-year localStorage key (`draft_picks_<slug>_<year>` in `league.html` ~1630) only isolates drafts when the game year advances between them and no stale picks were ever written under the current-year key — it does not help when the live API itself returns the old cycle's picks.
@@ -47,6 +51,22 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 `evaluation_model_findings.md` "Future Improvement Opportunities".
 
 ### Model simplification / correctness review (post-FV-reframe)
+
+- [ ] **Shared outcome distribution (FV + surplus + Career Outcome panel agree)** — Planned
+  (Session 112). Today three engines tell three development-risk stories: FV's `p_dev`
+  (no bust mass, ~0.92–0.96 at age 20–21), surplus's `age_adjusted_discount` ×
+  `certainty_multiplier` layered on top, and `outcomes.py`'s hand-tuned 3-scenario panel fed
+  OOTP raw ovr/pot. eMLB example: Del Vecchio FV-expected 4.7 WAR vs panel P(≥3 WAR) 38%.
+  Plan: one calibrated pure distribution (`evaluation/outcome_dist.py`) whose mean IS the FV
+  and which every display reads. Spec: `.kiro/specs/outcome-distribution/` (design + tasks).
+  Blocked on decisions D1–D4 (bust floor, prior, pitchers, surplus scope). Absorbs the
+  "surplus multiplier stack" audit below for prospects. **LOE: High.**
+  **Session 112 decision:** FV = risk-adjusted value grade (FanGraphs-style tiers) read on the
+  documented FV→WAR role ladder (`farm_analysis_guide.md`, `FV_TO_PEAK_WAR_DEFAULT`), shown with *If it works* and
+  *Bust %*; surplus = expectation. **Final plan: spec `design.md` §0 + `tasks.md`** —
+  hitters v1, provisional documented bust prior (development rates not identifiable from
+  ≤ 2.6 y of history, §9.8), validation report each refresh, Phase 0 end-to-end harness
+  gate before coding. Pitchers deferred.
 
 - [ ] **Pitcher path decision (run-space vs documented split)** — Hitters use the
   run-space facet model + ceiling-anchored FV; pitchers still use the grade-space

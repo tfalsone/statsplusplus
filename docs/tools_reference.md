@@ -329,6 +329,26 @@ python3 scripts/benchmark.py --json       # Machine-readable output
 STATSPP_LEAGUE=emlb python3 scripts/benchmark.py  # Specific league
 ```
 
+### `scripts/eval_baseline.py`
+
+Before/after evaluation snapshots for model changes. `snapshot` freezes each
+league's `league.db` + config (sqlite backup) into `data/baselines/<tag>/frozen/`,
+runs the current code's pipeline (calibrate → evaluation engine → fv_calc) on a
+working copy, and exports `<lg>_players.csv` (every player-evaluation row plus
+Career Outcome odds) and `<lg>_metrics.json` (FV tier counts, surplus by level and
+tier, FV-above-ceiling count, outcome odds by tier, population-flow check,
+established-player totals, top lists, my-org list). `--data-from <tag>` reruns on an
+earlier snapshot's frozen data, so a diff isolates code changes. `compare` prints
+metric deltas, FanGraphs per-tier reference values, largest FV movers and the
+my-org table. Live league data is never written: the run is pinned to the copy and
+aborts if any write resolves outside it.
+
+```bash
+python3 scripts/eval_baseline.py snapshot --tag before
+python3 scripts/eval_baseline.py snapshot --tag after --data-from before
+python3 scripts/eval_baseline.py compare before after [--leagues emlb]
+```
+
 ### `statsplusplus.data.calibrate`
 
 Derives league-specific valuation tables and tool weights from actual data. Produces
