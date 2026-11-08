@@ -50,6 +50,13 @@ def _fmt_surplus(val):
     return f"+{m:.1f}M" if m >= 0 else f"{m:.1f}M"
 
 
+def _dist_cols(r):
+    """('IIW', 'Bust') display strings: hitters from the outcome distribution, else dashes."""
+    if r["bust_pct"] is None:
+        return "—", "—"
+    return str(5 * round(r["fv_if_works"] / 5)), f"{r['bust_pct']:.0f}%"
+
+
 def cmd_top(args):
     conn = _get_conn()
     game_date = get_game_date(conn)
@@ -84,7 +91,8 @@ def cmd_top(args):
     rows = conn.execute(f"""
         SELECT pf.fv_str, pf.fv, pf.level, pf.bucket, p.name, p.age,
                t.name as team, pf.prospect_surplus,
-               pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END as fv_sort
+               COALESCE(pf.fv_continuous, pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END) as fv_sort,
+               pf.fv_if_works, pf.bust_pct
         FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
         LEFT JOIN teams t ON COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) = t.team_id
@@ -95,10 +103,11 @@ def cmd_top(args):
 
     label = "by Surplus" if args.sort == "surplus" else "by FV"
     print(f"\nTop {args.n} Prospects ({label}) — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
-    print("-" * 90)
+    print(f"{'#':<4} {'FV':<5} {'IIW':<4} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
+    print("-" * 100)
     for i, r in enumerate(rows, 1):
-        print(f"{i:<4} {r['fv_str']:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']:<25} {r['team'] or '—'}")
+        iiw, bust = _dist_cols(r)
+        print(f"{i:<4} {r['fv_str']:<5} {iiw:<4} {bust:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']:<25} {r['team'] or '—'}")
     conn.close()
 
 
@@ -167,7 +176,8 @@ def cmd_team(args):
     rows = conn.execute(f"""
         SELECT pf.fv_str, pf.fv, pf.level, pf.bucket, p.name, p.age,
                pf.prospect_surplus,
-               pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END as fv_sort
+               COALESCE(pf.fv_continuous, pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END) as fv_sort,
+               pf.fv_if_works, pf.bust_pct
         FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
         JOIN teams t ON COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) = t.team_id
@@ -182,10 +192,11 @@ def cmd_team(args):
         return
 
     print(f"\n{args.team_name} Prospects — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
-    print("-" * 65)
+    print(f"{'#':<4} {'FV':<5} {'IIW':<4} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
+    print("-" * 75)
     for i, r in enumerate(rows, 1):
-        print(f"{i:<4} {r['fv_str']:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']}")
+        iiw, bust = _dist_cols(r)
+        print(f"{i:<4} {r['fv_str']:<5} {iiw:<4} {bust:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']}")
     conn.close()
 
 

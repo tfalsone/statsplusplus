@@ -800,7 +800,8 @@ def get_player(pid):
         if ed:
             unified_row = conn.execute(
                 "SELECT bucket, fv, fv_str, fv_continuous, risk, surplus, surplus_yr1, "
-                "level, composite, ceiling, stat_confidence, peak_war, tool_war, stat_war "
+                "level, composite, ceiling, stat_confidence, peak_war, tool_war, stat_war, "
+                "fv_if_works, bust_pct, star_pct "
                 "FROM player_evaluation WHERE player_id=? AND eval_date=?",
                 (pid, ed)).fetchone()
     except Exception:
@@ -823,6 +824,11 @@ def get_player(pid):
         valuation["fv_str"] = unified_row["fv_str"]
         valuation["fv_continuous"] = unified_row["fv_continuous"]
         valuation["risk"] = unified_row["risk"]
+        # Hitter prospects: If-it-works grade and Bust % replace the risk label (NULL = pitcher
+        # or not yet refreshed on the distribution model, which keeps the risk label).
+        valuation["fv_if_works"] = unified_row["fv_if_works"]
+        valuation["bust_pct"] = unified_row["bust_pct"]
+        valuation["star_pct"] = unified_row["star_pct"]
         valuation["surplus"] = round(unified_row["surplus"] / 1e6, 1) if unified_row["surplus"] else 0
         valuation["ovr"] = unified_row["composite"]
         valuation["pot"] = unified_row["ceiling"]
@@ -1616,7 +1622,10 @@ def get_player(pid):
                             offensive_ceiling=eval_data.get("offensive_ceiling"),
                             defensive_value=eval_data.get("defensive_value"),
                             durability_score=eval_data.get("durability_score"))
-            outcome_probs = _career_oc(
+            # Hitters read the shared distribution (FV ladder thresholds); pitchers, and
+            # leagues not yet refreshed on the distribution model, keep the legacy engine.
+            from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
+            outcome_probs = _sod(conn, _league_dir, pid, weights=_mw) or _career_oc(
                 fv, age, level_val, bucket_val,
                 ovr=valuation.get("ovr") or eval_data.get("composite_score"),
                 pot=valuation.get("pot") or eval_data.get("ceiling_score"),
@@ -1631,7 +1640,8 @@ def get_player(pid):
                             offensive_ceiling=eval_data.get("offensive_ceiling"),
                             defensive_value=eval_data.get("defensive_value"),
                             durability_score=eval_data.get("durability_score"))
-            outcome_probs = _career_outcome_probs_pkg(
+            from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
+            outcome_probs = _sod(conn, get_cfg().league_dir, pid) or _career_outcome_probs_pkg(
                 _fv, age, _level, _bucket,
                 ovr=ratings["ovr"] if ratings else None,
                 pot=ratings["pot"] if ratings else None,
@@ -1677,7 +1687,10 @@ def get_player(pid):
                         "ovr": _p["Ovr"], "pot": _p["Pot"],
                         "surplus": 0, "level": _lvl_key,
                     }
-                    outcome_probs = _career_outcome_probs_pkg(
+                    from statsplusplus.data.prospect_valuation import outcome_display_from_ratings as _odr
+                    outcome_probs = _odr(
+                        get_cfg().league_dir, _p.get("ToolOnly"), _p["Pot"], age, _lvl_key, _bucket,
+                    ) or _career_outcome_probs_pkg(
                         _fv, age, _lvl_key, _bucket, ovr=_p["Ovr"], pot=_p["Pot"], def_rating=_dr)
                     pv = _pv.prospect_surplus(_fv_continuous, age, _lvl_key, _bucket,
                                               ovr=_p["Ovr"], pot=_p["Pot"], def_rating=_dr)

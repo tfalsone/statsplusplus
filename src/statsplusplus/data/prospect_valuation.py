@@ -123,6 +123,99 @@ def ratings_penalty(acc: Any, contact_l: Any, contact_r: Any, scale: str) -> flo
     return fv_penalty(str(acc or "N"), False, norm_floor(contact_l or 0, scale), norm_floor(contact_r or 0, scale))
 
 
+def _stored_hitter_inputs(
+    conn: sqlite3.Connection,
+    league_dir: Path,
+    player_id: int,
+    weights: Optional[ModelWeights],
+) -> Optional[dict[str, Any]]:
+    """Stored-evaluation inputs of a hitter prospect's outcome distribution.
+
+    Returns the ``pe`` / ``r`` rows, league context, career PA/IP and the
+    distribution, or None for pitchers, established players and leagues without
+    run-space calibration. Shared by the surplus recompute and the display adapter.
+    """
+    try:
+        pe = conn.execute(
+            "SELECT * FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
+            (player_id,)).fetchone()
+    except sqlite3.OperationalError:   # league DB without the evaluation table yet
+        return None
+    if (pe is None or "fv_if_works" not in pe.keys() or pe["fv_if_works"] is None
+            or pe["bucket"] in ("SP", "RP")):
+        return None
+    w = weights if weights is not None else load_model_weights(Path(league_dir))
+    ctx = outcome_context(league_dir, w)
+    if ctx is None:
+        return None
+    r = conn.execute(
+        "SELECT tool_only_score, offensive_grade, baserunning_value, defensive_value, "
+        "acc, cntct_l, cntct_r FROM latest_ratings WHERE player_id=?", (player_id,)).fetchone()
+    if r is None or r["tool_only_score"] is None:
+        return None
+    pa = int(conn.execute(
+        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
+        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (player_id,)).fetchone()[0] or 0)
+    ip = float(conn.execute(
+        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
+        (player_id,)).fetchone()[0] or 0.0)
+    # pe.ceiling is the evaluated (PAC-adjusted) ceiling, floored at the composite;
+    # fv_calc prices the FV's own distribution, whose ceiling skips that floor.
+    # The two differ only when a stat-blended composite exceeds the PAC ceiling.
+    dist = prospect_dist(ctx, r["tool_only_score"], pe["ceiling"],
+                         pe["age"], pe["level"], pe["bucket"], pa, ip)
+    return {"pe": pe, "r": r, "ctx": ctx, "w": w, "pa": pa, "ip": ip, "dist": dist}
+
+
+def stored_hitter_dist(
+    conn: sqlite3.Connection,
+    league_dir: Path,
+    player_id: int,
+    weights: Optional[ModelWeights] = None,
+) -> Optional[OutcomeDist]:
+    """The stored hitter prospect's outcome distribution (what FV and surplus read), or None."""
+    inp = _stored_hitter_inputs(conn, league_dir, player_id, weights)
+    return inp["dist"] if inp else None
+
+
+def stored_outcome_display(
+    conn: sqlite3.Connection,
+    league_dir: Path,
+    player_id: int,
+    weights: Optional[ModelWeights] = None,
+) -> Optional[dict[str, Any]]:
+    """Display payload (``hitter_outcome_probs``) for a stored hitter prospect, else None.
+
+    None means the caller keeps its legacy path: pitchers, leagues or rows without
+    the Phase 4 columns (not refreshed since the upgrade).
+    """
+    from statsplusplus.evaluation.outcomes import hitter_outcome_probs
+    inp = _stored_hitter_inputs(conn, league_dir, player_id, weights)
+    return hitter_outcome_probs(inp["dist"], inp["pe"]["bucket"]) if inp else None
+
+
+def outcome_display_from_ratings(
+    league_dir: Path,
+    tool_only: Optional[float],
+    ceiling: Optional[float],
+    age: float,
+    level: str,
+    bucket: str,
+    career_pa: int = 0,
+    career_ip: float = 0.0,
+) -> Optional[dict[str, Any]]:
+    """Display payload for a hitter with no stored evaluation (on-the-fly callers), else None."""
+    from statsplusplus.evaluation.outcomes import hitter_outcome_probs
+    if bucket in ("SP", "RP") or tool_only is None or ceiling is None:
+        return None
+    ctx = outcome_context(league_dir)
+    if ctx is None:
+        return None
+    dist = prospect_dist(ctx, tool_only, max(float(ceiling), float(tool_only)),
+                         age, level, bucket, career_pa, career_ip)
+    return hitter_outcome_probs(dist, bucket)
+
+
 def stored_hitter_prospect_value(
     conn: sqlite3.Connection,
     league_dir: Path,
@@ -142,34 +235,12 @@ def stored_hitter_prospect_value(
     """
     from statsplusplus.config.league_config import dollars_per_war, league_minimum
 
-    pe = conn.execute(
-        "SELECT * FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-        (player_id,)).fetchone()
-    if (pe is None or "fv_if_works" not in pe.keys() or pe["fv_if_works"] is None
-            or pe["bucket"] in ("SP", "RP")):
+    inp = _stored_hitter_inputs(conn, league_dir, player_id, weights)
+    if inp is None:
         return None
-    w = weights if weights is not None else load_model_weights(Path(league_dir))
-    ctx = outcome_context(league_dir, w)
-    if ctx is None:
-        return None
-    r = conn.execute(
-        "SELECT tool_only_score, offensive_grade, baserunning_value, defensive_value, "
-        "acc, cntct_l, cntct_r FROM latest_ratings WHERE player_id=?", (player_id,)).fetchone()
-    if r is None or r["tool_only_score"] is None:
-        return None
-    pa = int(conn.execute(
-        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (player_id,)).fetchone()[0] or 0)
-    ip = float(conn.execute(
-        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
-        (player_id,)).fetchone()[0] or 0.0)
+    pe, r, ctx, w, pa, ip, dist = (inp[k] for k in ("pe", "r", "ctx", "w", "pa", "ip", "dist"))
     ds = conn.execute("SELECT z, confidence FROM dev_speed WHERE player_id=? AND available=1",
                       (player_id,)).fetchone()
-    # pe.ceiling is the evaluated (PAC-adjusted) ceiling, floored at the composite;
-    # fv_calc prices the FV's own distribution, whose ceiling skips that floor.
-    # The two differ only when a stat-blended composite exceeds the PAC ceiling.
-    dist = prospect_dist(ctx, r["tool_only_score"], pe["ceiling"],
-                         pe["age"], pe["level"], pe["bucket"], pa, ip)
     from statsplusplus.config.league_config import LeagueConfig
     scale = LeagueConfig(base_dir=Path(league_dir)).ratings_scale
     return expected_prospect_value(

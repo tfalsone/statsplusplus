@@ -51,6 +51,13 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 
 ### Model simplification / correctness review (post-FV-reframe)
 
+- [ ] **Migrate the waiver wire and draft-sim output off the risk label** — both still show
+  the old `risk` letter for hitter prospects; switch them to Bust % (with the risk label
+  kept for pitchers), as the other prospect displays did in outcome-distribution Phase 5.
+- [ ] **NULL the hitter `risk` column** in `fv_calc` once the player page no longer
+  classifies prospect vs MLB on it (`valuation["type"]` in `web/player_queries.py` reads
+  `risk`). Do it in the commit that switches the last reader, never before.
+
 - [ ] **Shared outcome distribution (FV + surplus + Career Outcome panel agree)** — Planned
   (Session 112). Today three engines tell three development-risk stories: FV's `p_dev`
   (no bust mass, ~0.92–0.96 at age 20–21), surplus's `age_adjusted_discount` ×
@@ -59,8 +66,8 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
   Plan: one calibrated pure distribution (`evaluation/outcome_dist.py`) whose mean IS the FV
   and which every display reads. **Status Session 115:** Phases 4a (hitter FV = ladder grade
   of the mean) and 4b (hitter-prospect surplus = expectation; FV penalties in surplus;
-  measured 23+ closure caps) done. Next: 4c legacy `prospect_surplus` cleanup, then
-  Phase 5 displays (`handoff-phase5.md`); release after Phase 5. Watch item: Rookie-level
+  measured 23+ closure caps) done. Phase 5 displays built (Session 116, pending approval); next: 4c legacy
+  `prospect_surplus` cleanup, then Phase 6 docs / release. Watch item: Rookie-level
   hitter surplus ×1.26-1.55 of the old model (outcome prior Rookie bust base vs the old
   0.45 discount), not tuned.
   Deferred: upside tail and any bust-prior tuning until 3-4 full seasons of

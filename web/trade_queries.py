@@ -6,6 +6,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.evaluation.outcomes import career_outcome_probs
+from statsplusplus.data.prospect_valuation import stored_outcome_display
 from statsplusplus.evaluation.player_value import compute_player_value
 from statsplusplus.data.db import ORG_ID_SQL
 from web_league_context import get_db, get_cfg, team_abbr_map, level_map, year
@@ -109,7 +110,8 @@ def get_trade_value(player_id, retention_pct=0.0):
     # Check prospect_fv first (covers rookie-eligible)
     pf = conn.execute("""
         SELECT pf.fv, pf.fv_str, pf.level, pf.bucket, p.age, p.name, p.team_id,
-               p.parent_team_id, p.organization_id, p.pos, pf.fv_continuous
+               p.parent_team_id, p.organization_id, p.pos, pf.fv_continuous,
+               pf.fv_if_works, pf.bust_pct
         FROM prospect_fv pf JOIN players p ON p.player_id = pf.player_id
         WHERE pf.player_id = ? ORDER BY pf.eval_date DESC LIMIT 1
     """, (player_id,)).fetchone()
@@ -146,8 +148,9 @@ def get_trade_value(player_id, retention_pct=0.0):
         base_surplus = base["surplus"] if base else 0
         surplus = {s: max(0, round(base_surplus * m)) for s, m in SENSITIVITY.items()}
 
-        outcome = career_outcome_probs(fv, age, level, bucket,
-                                       ovr=ovr, pot=pot, def_rating=def_rating)
+        # Hitters read the shared distribution; pitchers / unrefreshed leagues the legacy engine.
+        outcome = stored_outcome_display(conn, get_cfg().league_dir, player_id) or career_outcome_probs(
+            fv, age, level, bucket, ovr=ovr, pot=pot, def_rating=def_rating)
         level_display = _lm.get(str(level), level) if level else "?"
         team = _tam.get(ptid or tid, "?")
 
@@ -157,11 +160,13 @@ def get_trade_value(player_id, retention_pct=0.0):
             "pos": _display_pos(bucket, pos_code) if bucket else "?",
             "level": level_display, "fv": fv, "fv_str": fv_str,
             "ovr": ovr, "pot": pot,
+            "fv_if_works": pf["fv_if_works"], "bust_pct": pf["bust_pct"],
             "surplus": surplus,
             "outcome": {
                 "thresholds": outcome["thresholds"],
                 "likely_range": list(outcome["likely_range"]),
                 "confidence": outcome["confidence"],
+                "star_capped": bool(outcome.get("star_capped")),
             },
         }
 

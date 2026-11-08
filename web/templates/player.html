@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_prospect_macros.html" as pm %}
 
 {# Grade bar: label chip (darkened tier color) + current fill + potential fill #}
 {% macro grade(cur, fut=None) %}
@@ -417,9 +418,12 @@
   <h2>Career Outcome Probabilities</h2>
   <div class="outcome-thresholds">
     {% for name, prob in oc.thresholds.items() %}
-    <span class="outcome-thresh">{{ name }} <strong>{{ (prob * 100)|round|int }}%</strong></span>
+    {% if name == 'Star' and oc.star_capped %}<span class="outcome-thresh" title="-- = ceiling below the star line (FV 60); upside beyond the ceiling is not modeled yet.">Star <strong>--</strong></span>
+    {% else %}<span class="outcome-thresh">{{ name }} <strong>{{ (prob * 100)|round|int }}%</strong></span>{% endif %}
     {% endfor %}
+    {% if oc.bust is defined %}<span class="outcome-thresh" title="Peaks below an FV 40 role">Bust <strong>{{ (oc.bust * 100)|round|int }}%</strong></span>{% endif %}
   </div>
+  {% if oc.star_capped %}<div class="outcome-likely" style="font-size:11px;color:var(--text-dim)">-- = ceiling below the star line (FV 60); upside beyond the ceiling is not modeled yet.</div>{% endif %}
   <div class="outcome-likely">Most likely: <strong>{{ oc.likely_range[0] }}–{{ oc.likely_range[1] }} WAR</strong></div>
   <div class="outcome-chart">
     {% set ns = namespace(last_label='') %}
@@ -586,9 +590,9 @@
   {% endif %}
   {% if p.valuation %}
   {% if p.valuation.type == "prospect" %}
-  <div class="summary-item" title="Future Value — ceiling quality relative to MLB positional median. Risk label indicates development probability (Low/Medium/High/Extreme).">
+  <div class="summary-item" title="Future Value: the expected big-league role grade. {% if p.valuation.get('bust_pct') is not none %}If it works is the grade he reaches if he develops; Bust is the chance he never becomes a big-league part-timer.{% else %}Risk label indicates development probability (Low/Medium/High/Extreme).{% endif %}">
     <span class="label">FV</span>
-    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.risk %} <span style="font-size:11px; font-weight:400; color:{% if p.valuation.risk == 'Low' %}#4caf50{% elif p.valuation.risk == 'Medium' %}#ffc107{% elif p.valuation.risk == 'High' %}#ff9800{% else %}#f44336{% endif %}">{{ p.valuation.risk }}</span>{% endif %}</span>
+    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.get('bust_pct') is not none %} <span style="font-size:11px; font-weight:400; color:var(--text-dim)">· If it works {{ pm.grade5(p.valuation.fv_if_works) }}</span> <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation) }}</span>{% elif p.valuation.risk %} <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation, word=True) }}</span>{% endif %}</span>
   </div>
   {% endif %}
   {% if p.dev_speed and p.dev_speed.available %}

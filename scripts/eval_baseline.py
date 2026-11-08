@@ -111,6 +111,7 @@ def _run_pipeline(league_dir: Path, log_path: Path) -> None:
 def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
     """Export per-player evaluation rows and compute summary metrics."""
     from statsplusplus.evaluation.outcomes import career_outcome_probs
+    from statsplusplus.data.prospect_valuation import stored_outcome_display
 
     conn = sqlite3.connect(league_dir / "league.db")
     conn.row_factory = sqlite3.Row
@@ -128,10 +129,14 @@ def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
         d.update(C=None, R=None, AS=None, Bust=None)
         if d["prospect"] and d["fv"]:
             # Canonical call (player page / trade card form): OOTP ovr/pot + eval level.
-            oc = career_outcome_probs(d["fv_continuous"] or d["fv"], d["age"], d["level"], d["bucket"],
-                                      ovr=d["ovr"], pot=d["pot"])
+            # Hitters: the shared-distribution adapter (what every display reads);
+            # pitchers: the legacy engine. CSV columns keep the C / R / AS names
+            # (AS = Star odds) so older snapshots stay comparable.
+            oc = (stored_outcome_display(conn, league_dir, d["player_id"]) if d["hitter"] else None) \
+                or career_outcome_probs(d["fv_continuous"] or d["fv"], d["age"], d["level"], d["bucket"],
+                                        ovr=d["ovr"], pot=d["pot"])
             th = oc["thresholds"]
-            keys = ("Contributor", "Quality", "Elite") if d["bucket"] == "RP" else ("Contributor", "Regular", "All-Star")
+            keys = ("Contributor", "Quality", "Elite") if d["bucket"] == "RP" else ("Contributor", "Regular", "Star")
             d["C"], d["R"], d["AS"] = (th.get(k) for k in keys)
             d["Bust"] = None if d["C"] is None else round(1 - d["C"], 3)
         out.append(d)

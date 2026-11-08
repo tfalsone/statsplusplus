@@ -668,7 +668,8 @@ def get_farm(team_id=None):
     rows = conn.execute(f"""
         SELECT p.name, p.age, p.level, pf.fv, pf.fv_str, pf.bucket, pf.prospect_surplus, p.player_id, p.pos,
                r.composite_score, r.ceiling_score, pf.risk,
-               ds.available, ds.css_class, ds.label, ds.confidence, ds.z
+               ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
+               pf.fv_continuous, pf.bust_pct, pf.fv_if_works
         FROM prospect_fv pf
         JOIN players p ON pf.player_id=p.player_id
         LEFT JOIN latest_ratings r ON pf.player_id=r.player_id
@@ -678,8 +679,8 @@ def get_farm(team_id=None):
     """, (ed, tid)).fetchall()
 
     def sort_key(r):
-        fv_val = r[3] + (0.1 if r[4].endswith("+") else 0)
-        return (-fv_val, -(r[6] or 0))
+        # FV tier, then continuous FV, then surplus
+        return (-r[3], -(r[17] if r[17] is not None else 0), -(r[6] or 0))
 
     rows = sorted(rows, key=sort_key)[:15]
     return [{"rank": i + 1, "name": r[0], "age": r[1],
@@ -690,7 +691,8 @@ def get_farm(team_id=None):
              "surplus": round(r[6] / 1e6, 1) if r[6] else 0,
              "pid": r[7],
              "composite_score": r[9], "ceiling_score": r[10],
-             "risk": r[11], "dev": _dev_cell(r, 12)}
+             "risk": r[11], "bust_pct": r[18], "fv_if_works": r[19],
+             "dev": _dev_cell(r, 12)}
             for i, r in enumerate(rows)]
 
 
@@ -2304,7 +2306,8 @@ def get_minor_league_roster(team_id):
                r.c, r.ss, r.second_b, r.third_b, r.first_b, r.lf, r.cf, r.rf,
                r.fst, r.snk, r.crv, r.sld, r.chg, r.splt, r.cutt,
                r.cir_chg, r.scr, r.frk, r.kncrv, r.knbl,
-               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket
+               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket,
+               pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
         LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
@@ -2332,6 +2335,7 @@ def get_minor_league_roster(team_id):
         c, ss, second_b, third_b, first_b, lf, cf, rf = r[29:37]
         pitches_raw = r[37:49]  # fst, snk, crv, sld, chg, splt, cutt, cir_chg, scr, frk, kncrv, knbl
         fv, fv_str, risk, prospect_surplus, bucket = r[49:54]
+        bust_pct, fv_if_works = r[54:56]
 
         ceiling = true_ceil or ceil_score
         is_pitcher = role in (11, 12, 13)
@@ -2356,6 +2360,7 @@ def get_minor_league_roster(team_id):
             "pos": display_p, "bt": bt,
             "composite": composite, "ceiling": ceiling,
             "fv": fv, "fv_str": fv_str, "risk": risk,
+            "bust_pct": bust_pct, "fv_if_works": fv_if_works,
             "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
         }
 
@@ -2433,7 +2438,8 @@ def get_org_minor_league_roster(parent_team_id):
                r.c, r.ss, r.second_b, r.third_b, r.first_b, r.lf, r.cf, r.rf,
                r.fst, r.snk, r.crv, r.sld, r.chg, r.splt, r.cutt,
                r.cir_chg, r.scr, r.frk, r.kncrv, r.knbl,
-               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket
+               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket,
+               pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
         LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
@@ -2471,6 +2477,7 @@ def get_org_minor_league_roster(parent_team_id):
         c, ss, second_b, third_b, first_b, lf, cf, rf = r[29:37]
         pitches_raw = r[37:49]
         fv, fv_str, risk, prospect_surplus, bucket = r[49:54]
+        bust_pct, fv_if_works = r[54:56]
 
         ceiling = true_ceil or ceil_score
         is_pitcher = role in (11, 12, 13)
@@ -2498,6 +2505,7 @@ def get_org_minor_league_roster(parent_team_id):
             "level": level_name, "level_num": int(level) if level else 99,
             "composite": composite, "ceiling": ceiling,
             "fv": fv, "fv_str": fv_str, "risk": risk,
+            "bust_pct": bust_pct, "fv_if_works": fv_if_works,
             "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
             "on_40man": bool(on_40man),
         }
@@ -2565,7 +2573,8 @@ def get_minor_league_notables(team_id):
                r.stf, r.mov, r.ctrl,
                r.pot_cntct, r.pot_gap, r.pot_pow, r.pot_eye,
                r.pot_stf, r.pot_mov, r.pot_ctrl,
-               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket
+               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket,
+               pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
         LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
@@ -2594,6 +2603,7 @@ def get_minor_league_notables(team_id):
         pot_cntct, pot_gap, pot_pow, pot_eye = r[19:23]
         pot_stf, pot_mov, pot_ctrl = r[23:26]
         fv, fv_str, risk, prospect_surplus, bucket = r[26:31]
+        bust_pct, fv_if_works = r[31:33]
 
         ceiling = true_ceil or ceil_score
         is_pitcher = role in (11, 12, 13)
@@ -2634,6 +2644,7 @@ def get_minor_league_notables(team_id):
             "ovr": ovr, "pot": pot,
             "composite": composite, "ceiling": ceiling,
             "fv": fv, "fv_str": fv_str, "risk": risk,
+            "bust_pct": bust_pct, "fv_if_works": fv_if_works,
             "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
             "tools": tools, "tags": tags,
             "young_by": age_norm - age if age and age < age_norm else 0,

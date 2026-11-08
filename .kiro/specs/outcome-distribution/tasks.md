@@ -62,12 +62,13 @@ parameter is tuned toward it.
 - [ ] Re-measure `OUTCOME_PRIOR.closure_cap_by_age` (ages 23+) when ratings history grows; note the vMLB backtest window 2033-09 → 2035-04 crosses the 2034-12 league re-grade.
 
 ## Phase 5 — Consumers
-- [ ] Prospect lists (team farm, league top-100, offseason boards, `prospect_query`): group/sort by FV tier then continuous FV; columns FV · If it works · Bust %; drop risk label for hitters.
-- [ ] Player page: FV, If it works, Bust %; Career Outcome panel reads the distribution (`outcomes.py` → adapter, same return shape; drop `ceiling_fv` and OOTP ovr/pot inputs).
-- [ ] `draft_board.draft_value`: drop the hand risk penalty for hitters (risk now inside FV); keep other terms. Percentile lever = follow-up.
-- [ ] Outcome thresholds on the FV ladder (design §0 item 7): Contributor ≥ FV 40 WAR, Regular ≥ FV 50, Star ≥ FV 60, Bust < FV 40 — derived from `FV_TO_PEAK_WAR_DEFAULT`, used by the `outcomes.py` adapter so every consumer gets them. Rename AS% → Star% in the draft board.
-- [ ] Re-tune draft-board profile pills (`profilePill` in `league.html`: Safe Star / Boom/Bust / Upside / Lottery …) against the new C/R/Star/Bust numbers; spot-check pill counts per league before and after.
-- [ ] Trade calculator / trade assets: surplus already flows through; show FV · If it works · Bust % on prospect rows.
+- [x] Prospect lists (team farm, league top-100, offseason boards, `prospect_query`): group/sort by FV tier then continuous FV; columns FV · If it works · Bust %; drop risk label for hitters.
+- [x] Player page: FV, If it works, Bust %; Career Outcome panel reads the distribution (`outcomes.py` → adapter, same return shape; drop `ceiling_fv` and OOTP ovr/pot inputs).
+- [x] `draft_board.draft_value`: drop the hand risk penalty for hitters (risk now inside FV); keep other terms. Percentile lever = follow-up.
+- [x] Outcome thresholds on the FV ladder (design §0 item 7): Contributor ≥ FV 40 WAR, Regular ≥ FV 50, Star ≥ FV 60, Bust < FV 40 — derived from `FV_TO_PEAK_WAR_DEFAULT`, used by the `outcomes.py` adapter so every consumer gets them. Rename AS% → Star% in the draft board.
+- [x] Re-tune draft-board profile pills (`profilePill` in `league.html`: Safe Star / Boom/Bust / Upside / Lottery …) against the new C/R/Star/Bust numbers; spot-check pill counts per league before and after.
+- [x] Trade calculator / trade assets: surplus already flows through; show FV · If it works · Bust % on prospect rows.
+- [x] Gate `snapshot --tag phase5 --data-from baseline-s112`: stored evaluation columns identical to `phase4b2`; adapter Bust / Star = stored `bust_pct` / `star_pct` for every hitter prospect. Awaiting approval to commit.
 
 ## Phase 6 — Docs / release
 - [ ] Rewrite the FV sections of `README.md`, `valuation_model.md`, `evaluation_system_overview.md`, `farm_analysis_guide.md` (FV table → role anchors), `tools_reference.md`, `system_overview.md`; changelog + task_list; `check_docs.py`.

@@ -834,7 +834,7 @@ class TestComputeOrgNeeds:
             CREATE TABLE prospect_fv (
                 player_id INTEGER, eval_date TEXT, fv INTEGER, fv_str TEXT,
                 level TEXT, bucket TEXT, prospect_surplus INTEGER, risk TEXT,
-                fv_continuous REAL,
+                fv_continuous REAL, fv_if_works REAL, bust_pct REAL, star_pct REAL,
                 PRIMARY KEY (player_id, eval_date)
             );
             CREATE TABLE contracts (
@@ -852,7 +852,8 @@ class TestComputeOrgNeeds:
     def _add_prospect(self, conn, pid, parent_team_id, bucket, fv, date="2033-06-01"):
         conn.execute("INSERT INTO players (player_id,name,age,team_id,parent_team_id,level,pos,role) VALUES (?,?,?,?,?,?,?,?)",
                      (pid, f"Prospect{pid}", 20, parent_team_id + 100, parent_team_id, "4", 6, 0))
-        conn.execute("INSERT INTO prospect_fv VALUES (?,?,?,?,?,?,?,?,?)",
+        conn.execute("INSERT INTO prospect_fv (player_id, eval_date, fv, fv_str, level, bucket, "
+                     "prospect_surplus, risk, fv_continuous) VALUES (?,?,?,?,?,?,?,?,?)",
                      (pid, date, fv, f"{fv}", "aa", bucket, 5000000, "Medium", float(fv)))
 
     def test_weakness_detects_below_median_no_farm(self):

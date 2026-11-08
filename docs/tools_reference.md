@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 115
+> **Writing standard:** prose · **Last verified against code:** Session 116
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -610,6 +610,11 @@ probs = career_outcome_probs(fv=55, age=21, level='AA', bucket='SP', ovr=50, pot
     offensive_grade=50, durability_score=65)
 # Returns dict: tiers (WAR probability curve), thresholds, confidence
 ```
+
+Hitter prospects no longer use that engine for display. `statsplusplus.evaluation.outcomes.hitter_outcome_probs(dist, bucket)`
+adapts the shared `OutcomeDist` to the same return shape (thresholds `Contributor` / `Regular` / `Star` on the FV ladder, plus
+`bust`); `statsplusplus.data.prospect_valuation.stored_outcome_display(conn, league_dir, pid)` builds it from the stored
+evaluation (None for pitchers or unrefreshed leagues, so callers fall back to `career_outcome_probs`).
 
 ### `utils.positions` / `utils.formatting` (shared utilities)
 

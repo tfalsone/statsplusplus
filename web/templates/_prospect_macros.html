@@ -1,0 +1,22 @@
+{# Shared prospect-display macros (outcome-distribution Phase 5).
+   Hitter prospects carry bust_pct / fv_if_works from the distribution; pitchers and
+   leagues not yet refreshed on the new model have bust_pct unset and keep the risk label. #}
+
+{% macro grade5(v) %}{{ ((v / 5)|round|int) * 5 }}{% endmacro %}
+
+{% macro bust_color(b) %}{% if b < 20 %}#4caf50{% elif b < 40 %}#ffc107{% elif b < 60 %}#ff9800{% else %}#f44336{% endif %}{% endmacro %}
+
+{# Marker beside an FV. Hitters: "18%" (compact) or "IIW 60 · 18% bust" (word=True).
+   Pitchers and leagues not yet refreshed: the risk letter / word. #}
+{% macro risk_tag(p, word=False) -%}
+{%- if p.get('bust_pct') is not none -%}
+<span style="font-size:10px;margin-left:4px;color:{{ bust_color(p.bust_pct) }}" title="If it works: {{ grade5(p.fv_if_works) }}. Bust: {{ p.bust_pct|round|int }}% chance he never becomes a big-league part-timer (peaks below an FV 40 role)">{% if word %}IIW {{ grade5(p.fv_if_works) }} · {{ p.bust_pct|round|int }}% bust{% else %}{{ p.bust_pct|round|int }}% bust{% endif %}</span>
+{%- elif p.risk -%}
+<span style="font-size:10px;margin-left:4px;color:{% if p.risk == 'Low' %}#4caf50{% elif p.risk == 'Medium' %}#ffc107{% elif p.risk == 'High' %}#ff9800{% else %}#f44336{% endif %}">{{ p.risk if word else p.risk[0] }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{# "If it works" grade, hitters only. #}
+{% macro if_works(p) -%}
+{%- if p.get('fv_if_works') is not none -%}<span title="If it works: the grade he reaches if he develops (median non-bust outcome)">IIW {{ grade5(p.fv_if_works) }}</span>{%- endif -%}
+{%- endmacro %}

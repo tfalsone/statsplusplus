@@ -4,14 +4,19 @@ Pure computation — no DB access. Used by player page and prospect list
 displays to show probability of reaching various WAR/season tiers.
 
 Public API:
-    career_outcome_probs(fv, age, level, bucket, ...) -> dict
+    hitter_outcome_probs(dist, bucket) -> dict   (hitters: adapter over the shared
+        OutcomeDist, thresholds on the FV ladder: Contributor / Regular / Star, Bust)
+    career_outcome_probs(fv, age, level, bucket, ...) -> dict   (legacy 3-scenario
+        engine, kept for pitchers until they move onto the distribution)
     ceiling_fv(pot) -> int
 """
 
 from __future__ import annotations
 
-from math import exp
+from math import ceil, exp
 from typing import Any, Optional
+
+from statsplusplus.models.outcome import OutcomeDist
 
 from statsplusplus.evaluation.surplus import (
     age_adjusted_discount,
@@ -22,6 +27,47 @@ from statsplusplus.evaluation.war import peak_war_from_score
 
 # Premium defensive positions where defense aids development reliability
 _PREMIUM_DEF_POSITIONS = {"SS", "C", "CF"}
+
+
+def hitter_outcome_probs(dist: OutcomeDist, bucket: str) -> dict[str, Any]:
+    """Display payload for a hitter prospect from the shared outcome distribution.
+
+    Same return shape as ``career_outcome_probs`` so templates read either:
+    ``tiers`` (cumulative P(peak WAR >= x) on a 0.125 grid), ``thresholds``
+    (Contributor / Regular / Star on the FV ladder), ``confidence``,
+    ``likely_range`` (middle 50%), ``pos_avg_war``, ``bucket``. ``bust`` is the
+    probability of peaking below the FV-40 role.
+
+    Confidence is 1 minus the 10th-90th percentile spread over 6 WAR, so the
+    meter narrows exactly when the bars do (a point mass reads 100%).
+    """
+    lo, hi = dist.quantile(0.25), dist.quantile(0.75)
+    max_war = max(5.0, 0.125 * ceil(dist.ceiling_war / 0.125))
+    tiers: list[dict[str, Any]] = []
+    for k in range(1, int(round(max_war / 0.125)) + 1):
+        w = round(k * 0.125, 3)
+        label = ("Contributor" if w <= dist.war_contributor else
+                 "Regular" if w <= dist.war_regular else
+                 "Star" if w <= dist.war_star else "")
+        zone = "mid" if lo - 1e-9 <= w <= hi + 1e-9 else "tail"
+        tiers.append({"war": w, "prob": round(dist.p_at_least(w), 3), "label": label, "zone": zone})
+    spread = dist.quantile(0.9) - dist.quantile(0.1)
+    return {
+        "tiers": tiers,
+        "thresholds": {
+            "Contributor": round(dist.contributor_prob, 3),
+            "Regular": round(dist.regular_prob, 3),
+            "Star": round(dist.star_prob, 3),
+        },
+        "bust": round(dist.bust_prob, 3),
+        # Display only: the ceiling cannot reach the FV-60 WAR (the upside tail is not modeled),
+        # so a Star percentage would read as a real zero. Stored star_pct is unchanged.
+        "star_capped": dist.ceiling_war < dist.war_star,
+        "confidence": round(min(1.0, max(0.05, 1.0 - spread / 6.0)), 2),
+        "likely_range": (round(lo, 1) + 0.0, round(hi, 1) + 0.0),   # + 0.0 turns -0.0 into 0.0
+        "pos_avg_war": round(peak_war_from_score(52, bucket), 1),
+        "bucket": bucket,
+    }
 
 
 def ceiling_fv(pot: int) -> int:
@@ -151,14 +197,14 @@ def career_outcome_probs(
         if is_rp:
             label = "Contributor" if w <= 0.5 else ("Quality" if w <= 1.0 else ("Elite" if w <= 1.5 else ""))
         else:
-            label = "Contributor" if w <= 1.0 else ("Regular" if w <= 2.0 else ("All-Star" if w <= 3.0 else ""))
+            label = "Contributor" if w <= 1.0 else ("Regular" if w <= 2.0 else ("Star" if w <= 3.0 else ""))
         _TIERS.append((round(w, 3), label))
         w += 0.125
 
     if is_rp:
         _THRESHOLD_WARS = {0.5: "Contributor", 1.0: "Quality", 1.5: "Elite"}
     else:
-        _THRESHOLD_WARS = {1.0: "Contributor", 2.0: "Regular", 3.0: "All-Star"}
+        _THRESHOLD_WARS = {1.0: "Contributor", 2.0: "Regular", 3.0: "Star"}
 
     tiers: list[dict[str, Any]] = []
     thresholds: dict[str, float] = {}

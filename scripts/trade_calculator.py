@@ -120,11 +120,11 @@ def value_player(spec):
                 "stat_confidence, peak_war, years_control, ctrl_type, ceiling AS eval_ceiling")
     try:   # fv_if_works exists once fv_calc has run on Phase 4 code
         pe = conn.execute(
-            f"SELECT {_pe_cols}, fv_if_works FROM player_evaluation WHERE player_id=? "
+            f"SELECT {_pe_cols}, fv_if_works, bust_pct FROM player_evaluation WHERE player_id=? "
             "ORDER BY eval_date DESC LIMIT 1", (pid,)).fetchone()
     except sqlite3.OperationalError:
         pe = conn.execute(
-            f"SELECT {_pe_cols}, NULL AS fv_if_works FROM player_evaluation WHERE player_id=? "
+            f"SELECT {_pe_cols}, NULL AS fv_if_works, NULL AS bust_pct FROM player_evaluation WHERE player_id=? "
             "ORDER BY eval_date DESC LIMIT 1", (pid,)).fetchone()
 
     # Determine values — use pre-computed if no overrides, recompute if overrides given
@@ -162,6 +162,7 @@ def value_player(spec):
             "age": age, "ovr": composite,
             "fv": fv_int, "fv_display": pe["fv_str"] or str(fv_int),
             "level": level_str, "risk": risk,
+            "fv_if_works": pe["fv_if_works"], "bust_pct": pe["bust_pct"],
             "years_left": years_left,
             "total_surplus": total_surplus,
             "retention_pct": retention,
@@ -337,7 +338,9 @@ def player_summary_line(v):
         t = d["total_surplus"]
         fv_str = d.get("fv_display", d["fv"])
         surplus_str = f"base {fmt_millions(t['base'])} | pessimistic {fmt_millions(t['pessimistic'])} | optimistic {fmt_millions(t['optimistic'])}"
-        return f"  {d['name']:25s} | {d['bucket']:4s} | FV {fv_str} | {d['level']} | Age {d['age']}\n    Surplus: {surplus_str}"
+        dist = (f" (IIW {5 * round(d['fv_if_works'] / 5)}, {d['bust_pct']:.0f}% bust)"
+                if d.get("bust_pct") is not None and d.get("fv_if_works") is not None else "")
+        return f"  {d['name']:25s} | {d['bucket']:4s} | FV {fv_str}{dist} | {d['level']} | Age {d['age']}\n    Surplus: {surplus_str}"
     else:
         return f"  [ERROR] Player {v['player_id']}: {v.get('error', 'unknown error')}"
 

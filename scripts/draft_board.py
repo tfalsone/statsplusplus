@@ -32,7 +32,7 @@ from statsplusplus.config.league_context import get_league_dir, get_active_leagu
 # ═══════════════════════════════════════════════════════════════════════════
 
 _BOARD_SQL = """
-    SELECT pf.fv, pf.fv_str, pf.risk, pf.bucket, pf.prospect_surplus,
+    SELECT pf.fv, pf.fv_str, pf.risk, pf.bucket, pf.prospect_surplus, pf.bust_pct,
            p.name, p.age, p.player_id,
            r.composite_score, r.true_ceiling, r.offensive_grade,
            r.pot_cntct, r.pot_gap, r.pot_pow, r.pot_eye,
@@ -270,21 +270,30 @@ def draft_value(r, needs=None, pick_round=None, params=None):
         else:
             val -= 5 * rp_scale  # Pure reliever
 
-    # Accuracy penalty, scaled by settings
+    # Hitters graded on the outcome distribution (bust_pct set) carry development
+    # risk inside FV (the mean of the distribution) and the documented Acc=L -5 FV
+    # penalty, so the board's hand risk penalty and its Acc=L penalty would count
+    # the same risk twice. Pitchers (legacy FV) keep both.
+    in_fv = (r["bucket"] not in ("SP", "RP") and "bust_pct" in r.keys()
+             and r["bust_pct"] is not None)
+
+    # Accuracy penalty, scaled by settings (Acc=L is already in FV for distribution hitters)
     acc_scale = params["acc_scale"] if params else 1.0
     acc = r["acc"] or ""
     if acc == "L":
-        val -= 2 * acc_scale
+        if not in_fv:
+            val -= 2 * acc_scale
     elif acc == "VL":
         val -= 4 * acc_scale
 
-    # Risk penalty, scaled by settings
+    # Risk penalty, scaled by settings (pitchers only; hitters' risk is inside FV)
     risk_scale = params["risk_scale"] if params else 1.0
     risk = r["risk"] or ""
-    if risk == "Extreme":
-        val -= 3 * risk_scale
-    elif risk == "High":
-        val -= 1 * risk_scale
+    if not in_fv:
+        if risk == "Extreme":
+            val -= 3 * risk_scale
+        elif risk == "High":
+            val -= 1 * risk_scale
 
     # Contact floor penalty: power-dependent hitters with contact ceiling < 50
     # AND eye ceiling < 70 (no plate discipline to compensate)
@@ -851,7 +860,10 @@ def _flags(r):
     flags = []
     if r["acc"] == "L":
         flags.append("Acc=L!")
-    if r["risk"] == "Extreme":
+    if "bust_pct" in r.keys() and r["bust_pct"] is not None and r["bucket"] not in ("SP", "RP"):
+        if r["bust_pct"] >= 60:
+            flags.append(f"BUST{r['bust_pct']:.0f}%")
+    elif r["risk"] == "Extreme":
         flags.append("EXTREME")
     if r["bucket"] in ("SP", "RP") and (r["pot_ctrl"] or 0) < 45:
         flags.append("ctl<45")

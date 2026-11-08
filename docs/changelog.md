@@ -4,6 +4,36 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 116 — Outcome-distribution displays (outcome-distribution Phase 5)
+
+Displays and draft-board inputs only: no stored FV, surplus, `fv_if_works`, `bust_pct`,
+`star_pct` or `risk` value changes (gate: `snapshot --tag phase5 --data-from baseline-s112`
+vs `phase4b2`, every stored column identical for every row in all three leagues).
+Pitchers keep the legacy FV, risk label and `outcomes.py` engine.
+
+- **`outcomes.py` adapter.** `hitter_outcome_probs(dist, bucket)` returns the legacy
+  payload shape (`tiers`, `thresholds`, `confidence`, `likely_range`, `pos_avg_war`,
+  `bucket`) plus `bust`, from the shared `OutcomeDist`. Thresholds sit on the FV ladder
+  (Contributor ≥ 0.5 WAR, Regular ≥ 2.0, Star ≥ 4.2; Bust = below 0.5), so the old
+  1 / 2 / 3 WAR hitter tiers and the `All-Star` key are gone (legacy engine key is now
+  `Star`). Confidence = 1 − (P90 − P10) / 6 WAR. `prospect_valuation` gained
+  `stored_hitter_dist`, `stored_outcome_display` and `outcome_display_from_ratings`
+  (on-the-fly players); every caller (player page incl. the no-`player_evaluation`
+  fallback, comps, draft pool, trade cards, `eval_baseline`) tries the adapter first and
+  falls back to the legacy engine for pitchers or leagues not refreshed yet.
+- **Prospect lists** show FV · If it works (5-grade) · Bust %, sorted FV tier, then
+  `fv_continuous`, then surplus: top-100, position boards, team farm, minors pages,
+  offseason boards, `prospect_query.py`. The risk letter is dropped for hitters only
+  (`_prospect_macros.html`, `bust_pct IS NULL` falls back to the risk label).
+- **Player page** header and Career Outcome panel read the distribution.
+- **Draft board.** Hitters on the distribution lose the hand risk penalty (inside FV) and
+  the Acc=L −2 (FV already carries −5); Acc=VL −4 stays. `risk_scale` now moves pitchers
+  only. Columns C% / R% / Star% / Bust%, profile pills re-cut from what each label claims
+  (Star odds ≥ 25%, Regular odds ≥ 50% for Safe / Likely, Lottery = bust ≥ 50%), ☠ flag =
+  bust ≥ 60% on an FV 40+ prospect. Raw "ceiling value" is now the If-it-works point price.
+- **Star % shows `--`** (display only; stored `star_pct` unchanged) when the player's ceiling WAR is below the FV-60 WAR from the ladder, since the upside tail is not modeled: draft board column (sorts below every number), Career Outcome panel, trade cards, with a legend line.
+- **Trade cards / `trade_calculator.py`** show FV (IIW, Bust %) on hitter prospects.
+
 ## Session 115 (cont.) — Hitter-prospect surplus as an expectation (outcome-distribution Phase 4b)
 
 Hitters with an outcome distribution only; pitchers and established players (no FV)
