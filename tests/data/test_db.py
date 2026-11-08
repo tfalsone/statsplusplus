@@ -91,6 +91,33 @@ class TestInitSchema:
         assert "latest_ratings" in views
         conn.close()
 
+    def test_upgrades_stale_player_evaluation_views(self, tmp_path):
+        """An existing DB whose prospect_fv view predates new columns gets the current view.
+
+        Regression: CREATE VIEW IF NOT EXISTS left upgraded DBs on the old column list,
+        so /league failed with "no such column: pf.bust_pct".
+        """
+        league_dir = tmp_path / "test_league"
+        league_dir.mkdir()
+        init_schema(league_dir)
+        conn = get_connection(league_dir)
+        conn.execute("DROP VIEW prospect_fv")
+        conn.execute("""CREATE VIEW prospect_fv AS
+            SELECT player_id, eval_date, fv, fv_str, level, bucket,
+                   surplus AS prospect_surplus, risk, fv_continuous
+            FROM player_evaluation
+            WHERE stat_confidence < 0.5 AND fv IS NOT NULL AND age <= 25""")
+        conn.commit()
+        conn.close()
+
+        init_schema(league_dir)
+
+        conn = get_connection(league_dir)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(prospect_fv)")}
+        assert {"fv_if_works", "bust_pct", "star_pct"} <= cols
+        conn.execute("SELECT bust_pct, star_pct, fv_if_works FROM prospect_fv").fetchall()
+        conn.close()
+
     def test_idempotent(self, tmp_path):
         """init_schema can run multiple times without error."""
         league_dir = tmp_path / "test_league"

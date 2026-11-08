@@ -664,3 +664,30 @@ signing); clamp per-year rise size at the band's p90 of the pooled other bands.
 modestly for young high-gap prospects; surplus up for young players (expectation
 convexity) — re-check the §11 Rookie/Draft ×1.3 watch item with the tail on; FV
 still ≤ role(ceiling + cap).
+
+## 14. Pre-spec vs final: surplus ranking result explained (Session 116)
+
+Backtest `acc-pre` (`feba5fe`) vs `acc-final` (`9253532`) on the as-of data: hitter FV
+ranks better in every league and cohort, but overall surplus Spearman fell in vMLB
+(.512 → .469) and eMLB (.344 → .293) while rising in PPL (.268 → .313).
+`data/emlb/tmp/acc/surp_rank.py` decomposes it:
+
+| | vMLB | PPL | eMLB |
+|---|---|---|---|
+| share at exactly $0, old → new | 62.6% → 66.5% | 42.8% → 42.8% | 59.6% → 70.6% |
+| within age × level surplus ρ, old / new | .608 / .604 | .561 / .567 | .477 / .475 |
+| within age × level FV ρ, old / new | .708 / .738 | .614 / .644 | .650 / .695 |
+| players old valued, new zeroes: n, mean old $, realized O1 | 206, $0.9M, −0.31 | 0 | 444, $0.6M, −0.85 |
+| realized O1 of players both models zero | −0.83 | −0.81 | −1.14 |
+| both > $0: surplus ρ old / new | .152 / .138 | .009 / .140 | .177 / .125 |
+
+Reading: (1) Among comparable players (same age and level) surplus ranking is
+unchanged and FV ranking improved. (2) The overall drop is mostly the $0 boundary:
+the pre-spec sub-40 clamp gave marginal filler $0.6–0.9M; the final model zeroes them.
+They realized below replacement (economically $0 is right) but above the deep-zero
+group, so zeroing them costs rank correlation without costing value. (3) The rest is
+age composition: surplus correctly pays for youth and control, and a 0.7–1.6-year
+horizon cannot observe young players' payoff. Conclusion: no evidence the surplus
+model got worse; its gain is level calibration (per-tier $ closer to FanGraphs §12),
+not ranking. Backtest going forward should report within-stratum ρ and exclude the
+sub-replacement zero boundary from surplus ranking metrics.

@@ -615,6 +615,14 @@ def init_schema(league_dir: Optional[Path] = None) -> None:
     # the current definition. Views are pure derivations — safe to drop/recreate.
     for _v in ("mlb_batting_stats", "mlb_pitching_stats", "mlb_fielding_stats"):
         conn.execute(f"DROP VIEW IF EXISTS {_v}")
+    # Same for the player_evaluation views: their column lists grow (e.g. the
+    # outcome-distribution fv_if_works / bust_pct / star_pct), and IF NOT EXISTS
+    # would leave an existing DB on the old list. Only drop actual views — very
+    # old DBs may still hold these names as tables (see _migrate_misc).
+    for _v in ("prospect_fv", "player_surplus"):
+        row = conn.execute("SELECT type FROM sqlite_master WHERE name=?", (_v,)).fetchone()
+        if row and row[0] == "view":
+            conn.execute(f"DROP VIEW {_v}")
     conn.executescript(SCHEMA)
     _migrate_players(conn)
     _migrate_stats_league_id(conn)
