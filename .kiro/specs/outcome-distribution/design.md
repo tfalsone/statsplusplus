@@ -28,7 +28,11 @@ big-league part-timer). Bust % replaces the Low/Medium/High/Extreme risk labels.
 2. **Outcome distribution** (pure module) between floor (tool grade) and ceiling:
    bust mass (stall at the floor) + non-bust realized share of the gap
    ~ Beta(mean = the league's calibrated gap-closure table, κ = 4). The ×1.1 upside
-   knob is retired. Bust probability is a **documented provisional prior**
+   knob is retired. **Upside tail (Thomas, Session 114, added for Phase 4; §13):**
+   in the non-bust branch the ceiling itself can rise — the outcome is read against
+   ceiling_WAR + U, U ≥ 0, sized from the league's observed rate and size of
+   potential gains (upside half only: potential falls are already in closure < 1
+   and the bust mass). Bust probability is a **documented provisional prior**
    (the "half strength" setting that passed spot checks): level base
    (Draft/Rookie .225, A-short .20, A .175, AA .125, AAA .075, MLB .025)
    + .015 per year older than the level norm, × min(1, gap/15), × (1 − stat_confidence).
@@ -615,3 +619,48 @@ Implications:
   the hitter column above; per-tier surplus in a league with $/WAR near MLB's.
   Prototype eMLB (~$7M/WAR) already lands near it: FV 45 Smith $16.4M / Wood $14.5M
   vs FG $14.5M; Del Vecchio (FV ~57) $67.8M vs FG 55–60 $55–82M.
+
+## 13. Upside tail — measured, specified for Phase 4 (Session 114)
+
+**Why.** The Phase 2–3 validation report showed the distribution is hard-capped at
+the ceiling, so Star % (peak ≥ FV-60 WAR) is structurally 0 for anyone whose ceiling
+is below FV 60: eMLB current-FV 55 / 50 / 45 hitters 6% / 0.5% / 0% vs FanGraphs
+star odds 17.5% / 13.5% / 3.5% (different event — two 4-WAR seasons in control —
+so directional only). FanGraphs notes "talent levels aren't stationary": players
+get upgraded. OOTP potentials also rise.
+
+**Measured** (`data/emlb/tmp/outcome_proto/uptail.py`; potential = tool-wOBA of the
+potential hitting tools, change converted to peak WAR per 600 PA; one clean span per
+league, eMLB after the 2033 re-grade). Share of hitters whose potential rose by
+≥ 0.25 peak WAR per year, and rise size among risers:
+
+| age | eMLB (0.65 y) | vMLB (1.55 y) | PPL (2.61 y) |
+|---|---|---|---|
+| ≤ 19 | 31%, median +0.43 (p90 +0.96) | 10%, +1.91 (p90 +4.36)* | 12%, +0.38 (p90 +0.78) |
+| 20–21 | 21%, +0.41 (+0.84) | 6.5%, +0.42 (+0.92) | 14%, +0.46 (+0.67) |
+| 22–23 | 17%, +0.41 (+0.92) | 7%, +0.43 (+0.87) | 12%, +0.45 (+0.77) |
+| 24–25 | 7.5%, +0.44 (+0.78) | 2%, +0.42 (+0.51) | 3.5%, +0.29 (+0.47) |
+
+Falls (≤ −0.25 WAR/yr) are more common everywhere (33–83%) — partly scouting
+re-evaluation noise; they are NOT re-applied (already in closure/bust).
+*vMLB ≤ 19 sizes are amateur scouting reveals (draftees' potentials re-rated on
+signing); clamp per-year rise size at the band's p90 of the pooled other bands.
+
+**Model (Phase 4).** Non-bust branch only:
+- Per remaining development year (age → 27), a rise occurs with the league's
+  per-age-band rate r_b; its size is drawn from that band's empirical riser sizes
+  (clamped, above). Total U = sum of rises, capped at +2.0 peak WAR.
+- Outcome WAR = floor_WAR + F × (ceiling_WAR + U − floor_WAR). Bust branch unchanged.
+- Implementation: precompute per league a small discrete distribution of U by
+  starting age (e.g. 9 quantiles, Monte-Carlo or convolution at calibrate time) and
+  mix it into `OutcomeDist` (points(n) carries the joint F × U grid).
+- Provisional like the bust prior: `OUTCOME_PRIOR.upside` defaults when a league has
+  too little history (r: ≤ 21 0.15/yr, 22–23 0.10, 24–25 0.04; size median 0.4,
+  p90 0.9); league-measured values from `outcome_validation` transitions once the
+  clean span is ≥ 1 season. Measured, not fitted to FanGraphs.
+
+**Effects to verify in Phase 4** (gate, before commit): Star % by current-FV tier vs
+§12 (should rise for FV 45–55, roughly unchanged at 60+); If it works and FV move up
+modestly for young high-gap prospects; surplus up for young players (expectation
+convexity) — re-check the §11 Rookie/Draft ×1.3 watch item with the tail on; FV
+still ≤ role(ceiling + cap).

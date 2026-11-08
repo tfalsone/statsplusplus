@@ -32,11 +32,12 @@ then `python3 scripts/eval_baseline.py compare baseline-s112 <phase>`.
 
 ## Phase 4 — FV + surplus (ship together)
 - [ ] `fv.py` ceiling-anchored hitter path → distribution; retire `FV_CEILING_STRENGTH` and the OVR ladder for hitters (hitter FV↔WAR uses `FV_TO_PEAK_WAR_DEFAULT` + sub-40 ladder; `calibrate` stops writing `FV_TO_PEAK_WAR_BY_POS` hitter tables, keeps SP/RP).
+- [ ] Upside tail (design §13): per-league, per-age-band potential-rise rate + clamped size distribution (from ratings_history, provisional `OUTCOME_PRIOR.upside` fallback), compounded to age 27, U capped +2.0 WAR, mixed into `OutcomeDist` (non-bust branch only). Pure tests: U ≥ 0, star_prob monotone in ceiling, tail off ⇒ identical to Phase 2 module.
 - [ ] `player_value.py`: surplus = expectation over distribution points; remove prospect dev / certainty / option multipliers.
 - [ ] Schema: `player_evaluation` (+ `prospect_fv` view) gain `fv_if_works`, `bust_pct`; `risk` kept for pitchers only (v1). Migration in `db.py`.
 - [ ] Remove/route legacy `surplus.prospect_surplus` / `prospect_surplus_with_option`.
-- [ ] git-stash baseline → real pipeline on all leagues → diff report matches Phase 0 within noise.
-- [ ] Pipeline-invariant test: every hitter prospect row has FV == role(composite_scale(dist.mean)) and FV ≤ role(ceiling).
+- [ ] `eval_baseline.py snapshot --tag phase4 --data-from baseline-s112`; compare vs `baseline-s112` (net effect) and vs `phase23` (this phase). Gate: §0 / §11 / §13 checks — tier counts, ANA farm spot check, Star % by tier with the tail vs FanGraphs §12, Rookie/Draft surplus watch item, FV ≤ role(ceiling + cap). Report to Thomas before committing.
+- [ ] Pipeline-invariant test: every hitter prospect row has fv_continuous == fv_from_peak_war(dist.mean_war) (documented ladder) and fv_continuous ≤ fv_from_peak_war(ceiling_war + upside cap).
 
 ## Phase 5 — Consumers
 - [ ] Prospect lists (team farm, league top-100, offseason boards, `prospect_query`): group/sort by FV tier then continuous FV; columns FV · If it works · Bust %; drop risk label for hitters.

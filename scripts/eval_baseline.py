@@ -94,6 +94,11 @@ def _run_pipeline(league_dir: Path, log_path: Path) -> None:
             calibrate.calibrate()
             evaluation_engine.run(league_dir=league_dir)
             fv_calc.run(league_dir)
+            try:   # validation report (refresh runs it after fv_calc); absent in older code
+                from statsplusplus.data import outcome_validation
+                outcome_validation.run(league_dir)
+            except ImportError:
+                pass
     log_path.write_text(buf.getvalue())
     live = (ROOT / "data").resolve()
     for line in buf.getvalue().splitlines():   # post-check: every write stayed in the copy
@@ -210,6 +215,9 @@ def cmd_snapshot(args) -> None:
         _run_pipeline(work, tag_dir / f"{lg}_pipeline.log")
         metrics = _export(work, lg, tag_dir)
         (tag_dir / f"{lg}_metrics.json").write_text(json.dumps(metrics, indent=2))
+        report = work / "config" / "outcome_validation.json"
+        if report.exists():
+            shutil.copy2(report, tag_dir / f"{lg}_outcome_validation.json")
         manifest["leagues"][lg] = {"game_date": state.get("game_date"), "my_team_id": state.get("my_team_id")}
         h = metrics["hitters"]
         print(f"[{lg}] hitter prospects {h['n']}, FV60+ {sum(v for t, v in h['tier_counts'].items() if t >= 60)}, "
