@@ -557,6 +557,14 @@ def _migrate_contracts(conn: sqlite3.Connection) -> None:
 
 def _migrate_misc(conn: sqlite3.Connection) -> None:
     """Miscellaneous column additions across tables."""
+    # player_evaluation outcome-distribution columns (hitter prospects). First: the
+    # prospect_fv / player_surplus views (recreated by SCHEMA) select them, so reading
+    # those views below fails on a pre-outcome-distribution DB until they exist.
+    pe_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_evaluation)").fetchall()}
+    for col in ("fv_if_works", "bust_pct", "star_pct"):
+        if pe_cols and col not in pe_cols:
+            conn.execute(f"ALTER TABLE player_evaluation ADD COLUMN {col} REAL")
+
     # player_surplus.surplus_yr1 (skip if it's now a view)
     ps_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_surplus)").fetchall()}
     if ps_cols and "surplus_yr1" not in ps_cols:
@@ -568,12 +576,6 @@ def _migrate_misc(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE prospect_fv ADD COLUMN fv_continuous REAL")
     if pf_cols and "risk" not in pf_cols:
         conn.execute("ALTER TABLE prospect_fv ADD COLUMN risk TEXT")
-
-    # player_evaluation outcome-distribution columns (hitter prospects)
-    pe_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_evaluation)").fetchall()}
-    for col in ("fv_if_works", "bust_pct", "star_pct"):
-        if pe_cols and col not in pe_cols:
-            conn.execute(f"ALTER TABLE player_evaluation ADD COLUMN {col} REAL")
 
     # ratings.true_ceiling, ratings.proj_woba
     r_cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings)").fetchall()}
