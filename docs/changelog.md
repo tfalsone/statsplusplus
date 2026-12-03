@@ -62,6 +62,13 @@ previous code for all three test leagues.
 
 ## Session 119 (cont.) — Phase R step R4: read the stored evaluation, no on-the-fly paths
 
+**Release notes (user-visible):**
+
+- The MLB player-page surplus breakdown now equals the stored value used everywhere else. It previously re-priced the player with `peak_war` as the stat WAR: more than $1M different for 324 of 865 eMLB and 425 of 728 vMLB players (largest differences $19M and $43M).
+- PPL draft-pool amateurs now carry a graded FV (they were stored as free agents and shown with an FV of 20).
+- Prospects whose surplus is floored at 0 show $0 in every year of the surplus table.
+- Players in foreign / independent leagues or outside the league's organizations show "Not evaluated" instead of a computed valuation.
+
 Output-changing step (decision A1: store every displayed player). Diffs, measured on the frozen leagues (eMLB / vMLB / PPL):
 
 - **Newly stored rows: none.** The batch already stored every displayed population (prospects, MLB, minor-league veterans past the

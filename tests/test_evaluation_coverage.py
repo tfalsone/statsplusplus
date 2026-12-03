@@ -17,7 +17,9 @@ from statsplusplus.data.db import get_connection
 from tests._fixture_league import TEAM_ID, build_fixture, remove_fixture
 
 SLUG = "evaluation_coverage_test"
-VET, FA, POOL_AMATEUR, FLAGGED_AMATEUR, FOREIGN = 7101, 7102, 7103, 7104, 7105
+VET, FA, POOL_AMATEUR, FLAGGED_AMATEUR, FOREIGN, OUTSIDE = 7101, 7102, 7103, 7104, 7105, 7106
+# Decision A1 note (Session 119): these are NOT evaluated, by design.
+EXCLUDED = {FOREIGN: "foreign / independent league (level 7, 8)", OUTSIDE: "outside the league's organizations"}
 
 
 def _add(conn, pid, name, age, level, team_id, parent_team_id, free_agent=0, **extra):
@@ -45,6 +47,7 @@ def league():
     _add(conn, FLAGGED_AMATEUR, "Flagged Amateur", 19, "0", 0, 0, free_agent=1,
          draft_eligible=1, pro_service_years=0)
     _add(conn, FOREIGN, "Foreign League", 25, "7", 9999, 9999)                     # foreign / independent league
+    _add(conn, OUTSIDE, "Other League", 25, "3", 9998, 9998)                       # a team outside the league's orgs
     conn.commit()
     conn.close()
     (league_dir / "config" / "draft_pool.json").write_text(json.dumps({"player_ids": [POOL_AMATEUR, FLAGGED_AMATEUR]}))
@@ -63,14 +66,15 @@ def _row(conn, pid):
 
 def test_every_displayable_player_has_a_stored_row(league):
     conn = league
-    rated = [r[0] for r in conn.execute(
-        "SELECT p.player_id FROM players p JOIN ratings r USING(player_id) WHERE p.level NOT IN ('7','8')")]
+    rated = {r[0] for r in conn.execute("SELECT p.player_id FROM players p JOIN ratings r USING(player_id)")}
     stored = {r[0] for r in conn.execute("SELECT player_id FROM player_evaluation")}
-    assert set(rated) <= stored, sorted(set(rated) - stored)
+    # Every rated player is stored except the named exclusions.
+    assert rated - set(EXCLUDED) <= stored, sorted(rated - set(EXCLUDED) - stored)
 
 
-def test_foreign_league_players_are_not_evaluated(league):
-    assert _row(league, FOREIGN) is None
+@pytest.mark.parametrize("pid", list(EXCLUDED), ids=list(EXCLUDED.values()))
+def test_excluded_players_are_not_evaluated(league, pid):
+    assert _row(league, pid) is None
 
 
 def test_minor_league_veteran_is_stored_with_a_value_path(league):

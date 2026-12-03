@@ -63,3 +63,18 @@ def test_player_page_shows_the_stored_value_path_for_a_minor_league_veteran(db_c
         for t in ("player_value_path", "player_evaluation", "ratings", "players"):
             db_conn.execute(f"DELETE FROM {t} WHERE player_id=?", (pid,))
         db_conn.execute("DROP TABLE player_value_path"); db_conn.execute("DROP TABLE player_evaluation")
+
+
+def test_player_page_says_why_an_unevaluated_player_has_no_valuation(db_conn):
+    import player_queries
+    for pid, level, why in ((9401, "7", "foreign league"), (9402, "3", "outside the league's organizations")):
+        _r(db_conn, "players", player_id=pid, name=f"Unevaluated {pid}", age=25, team_id=9999, parent_team_id=9999,
+           level=level, pos=6, role=0)
+        r = _ratings(pid)
+        db_conn.execute("INSERT INTO ratings ({}) VALUES ({})".format(", ".join(r), ", ".join("?" * len(r))), list(r.values()))
+        try:
+            d = player_queries.get_player(pid)
+            assert not d["valuation"] and d["not_evaluated"] == why
+        finally:
+            db_conn.execute("DELETE FROM ratings WHERE player_id=?", (pid,))
+            db_conn.execute("DELETE FROM players WHERE player_id=?", (pid,))

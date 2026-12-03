@@ -894,6 +894,13 @@ def get_player(pid):
         _def_keys = {'CF':'pot_cf','SS':'pot_ss','C':'pot_c','2B':'pot_second_b','3B':'pot_third_b'}
         valuation["def_rating"] = rd.get(_def_keys.get(prospect_row[0], "")) or 0 if rd else 0
 
+    # No stored evaluation: say why instead of leaving the valuation panels blank. The batch skips
+    # foreign / independent leagues (levels 7, 8) and players outside the league's organizations.
+    not_evaluated = None
+    if not valuation:
+        not_evaluated = ("foreign league" if str(level) in ("7", "8")
+                         else "outside the league's organizations")
+
     # Contract
     contract = None
     c = conn.execute("""SELECT years, current_year, salary_0, salary_1, salary_2, salary_3, salary_4,
@@ -2061,6 +2068,7 @@ def get_player(pid):
         "level": level_str, "is_pitcher": is_pitcher, "is_two_way": is_two_way,
         "player_status": player_status,
         "ratings": ratings, "hit_ratings": hit_ratings, "valuation": valuation, "contract": contract,
+        "not_evaluated": not_evaluated,
         "bat_stats": bat_stats, "pit_stats": pit_stats, "summary": summary,
         "bat_career": bat_career, "pit_career": pit_career,
         "bat_splits": bat_splits, "pit_splits": pit_splits,

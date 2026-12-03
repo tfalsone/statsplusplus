@@ -614,6 +614,12 @@
   </div>
   {% endif %}
   {% endif %}
+  {% if not p.valuation and p.not_evaluated %}
+  <div class="summary-item" title="The evaluation model only covers players in this league's organizations, free agents and draft amateurs.">
+    <span class="label">Valuation</span>
+    <span class="value" style="font-size:12px; font-weight:400; color:var(--text-dim)">Not evaluated &mdash; {{ p.not_evaluated }}</span>
+  </div>
+  {% endif %}
   {% if p.percentiles %}
   {% set ns = namespace(gap_sum=0, gap_n=0) %}
   {% for s in p.percentiles %}{% if s.expected is not none %}{% set ns.gap_sum = ns.gap_sum + (s.pctile - s.expected) %}{% set ns.gap_n = ns.gap_n + 1 %}{% endif %}{% endfor %}
