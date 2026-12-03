@@ -14,22 +14,24 @@ previous code).
   game), one season apart, so each holds one spring update; leagues with no observed quiet
   period fall back to the anniversary rule and say so. Switches need a median shift of at
   least 2 raw rating points on the league's own scale in a pair of at most 90 days, seen in
-  either player type and applied league-wide; a longer shifted pair excludes its cycles.
+  either player type and applied league-wide. (Superseded in follow-up 3: switch pairs are no longer
+  zeroed; every cycle containing one is excluded, as is any cycle with a snapshot gap over 180 days.)
 - **`data/development_rates.py`, `evaluation/development.py`, `models/development.py`.** Per
   league and player type, per age 17-26: growth and potential revision per year as a share of
   the gap (trimmed means, quantiles, growth/revision pairing), over whole annual cycles with
-  OOTP engine switches (league-wide rescales, detected per rating group) neutralized as zero
-  development, no MLB-regular frame (peak-age regular frame stored as a diagnostic),
+  cycles that contain an OOTP engine switch (league-wide rescale, detected per rating group)
+  or a snapshot gap over 180 days excluded, no MLB-regular frame (peak-age regular frame stored as a diagnostic),
   released players kept as stalled, a scouting-noise mean correction and spread floor from near-zero-development
   pairs, by-player bootstrap ranges, effective closure by 27 (with cuts and growth only), and
   the year-to-year reversal diagnostic.
-- `outcome_validation.run` writes `config/development_rates.json` (rates version 3). Nothing
+- `outcome_validation.run` writes `config/development_rates.json` (rates version 4; a league with no usable cycle gets
+  `status: no_usable_cycle` and runs on the common prior). Nothing
   reads it. `eval_baseline.py` saves it per snapshot and freezes it with the data.
 - `ratings_history` now stores fielding ratings (positional ratings cur+pot, defensive tools).
   Schema, migration and refresh write only.
 - `scripts/development_rates_report.py`: `gate` reproduces `clean_leagues.json` with the
-  Session 117 method; `compare` prints old vs revised default vs exclude-switch-cycles,
-  per-cycle closure and diagnostics.
+  Session 117 method; `compare` prints old vs revised, kept and excluded cycles with
+  reasons, per-cycle closure and diagnostics.
 - `REGRADE_MEDIAN_SHIFT` moved to `evaluation/constants.py`.
 - Tests: `tests/evaluation/test_development.py`, `tests/data/test_development_rates.py`,
   `tests/data/test_history_fielding.py`.

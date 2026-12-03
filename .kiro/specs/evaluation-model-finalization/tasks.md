@@ -20,14 +20,14 @@ run the app or migrations against live league data.
 - [x] Diagnostics (report only, D4): growth-only closure beside the default (cuts as real erosion); year-to-year reversal of potential changes (window-1 change vs window-2 change by band, as in `design.md` §2.7).
 - [x] Write `config/development_rates.json` from `outcome_validation.run` (report only; nothing reads it yet), with a rates version; `eval_baseline.py` freezes it with the data (R-E1).
 - [x] Start storing fielding ratings in `ratings_history` (R-I3; schema + refresh only, nothing reads them yet).
-- [ ] Gate: with re-grades excluded and no frame adjustment, reproduces `data/baselines/clean_leagues.json` (vMLB, PPL) within rounding; then report the D3 method (re-grades included, frame-relative, trimmed) per league, eMLB included, side by side.
+- [x] Gate: with re-grades excluded and no frame adjustment, reproduces `data/baselines/clean_leagues.json` (vMLB, PPL) within rounding; then report the D3 method (re-grades included, frame-relative, trimmed) per league, eMLB included, side by side.
 
-- [ ] Revised D3 (follow-up): detect engine switches per rating group (hitting tools; pitcher stuff / movement / control; current and potential) and neutralize the switch pair (zero development, chain the rest); record switches in `development_rates.json`; remove the MLB-regular frame from the default (peak-age-regular frame as a diagnostic).
-- [ ] Re-run the comparison: old method, revised default, and the "exclude cycles containing a switch" sensitivity; per-cycle closure table for every age (hitters and pitchers); run the full hermetic test suite in the worktree.
+- [x] Revised D3 (follow-up): detect engine switches per rating group (hitting tools; pitcher stuff / movement / control; current and potential) and neutralize the switch pair (zero development, chain the rest); record switches in `development_rates.json`; remove the MLB-regular frame from the default (peak-age-regular frame as a diagnostic).
+- [x] Re-run the comparison: old method, revised default, and the "exclude cycles containing a switch" sensitivity; per-cycle closure table for every age (hitters and pitchers); run the full hermetic test suite in the worktree.
 
 - [x] Second follow-up: quiet-period cycle boundaries (revised R-E4); switch threshold of 2 raw points on the league scale; detection only on pairs ≤ 90 days, longer shifted pairs exclude their cycles. Re-run old | default | excl and the per-cycle tables; full suite, mypy, check_docs.
 
-- [ ] Third follow-up (D3 second revision): exclude cycles containing an engine switch (instead of neutralizing); exclude cycles with any snapshot gap > 180 days; a league with no usable cycle runs on the prior with a report note. Re-run and confirm vMLB / PPL match the clean cycles; full suite, mypy, check_docs.
+- [x] Third follow-up (D3 second revision): exclude cycles containing an engine switch (instead of neutralizing); exclude cycles with any snapshot gap > 180 days; a league with no usable cycle runs on the prior with a report note. Re-run and confirm vMLB / PPL match the clean cycles; full suite, mypy, check_docs.
 
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
 Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).

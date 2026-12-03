@@ -547,7 +547,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
-| Development-rate measurement (report only, Phase 1 of the model finalization) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py` Cycles are quiet-period (one spring update each); engine switches are neutralized; see `tools_reference.md`. |
+| Development-rate measurement (report only, Phase 1 of the model finalization) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py` Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the common prior); see `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
 | Per-league calibration | `data/calibrate.py` |

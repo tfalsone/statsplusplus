@@ -49,7 +49,7 @@ fv_calc.py ───────────────────────
   Writes: prospect_fv, player_surplus                                           │
      │                                                                          │
      ├──► outcome_validation.py    (report only: writes config/outcome_validation.json
-     │                              and config/development_rates.json: quiet-period cycles, engine switches neutralized)              │
+     │                              and config/development_rates.json: quiet-period cycles, cycles with an engine switch excluded)              │
      ├──► farm_analysis.py         (prospect_fv → tmp/farm_scaffold)            │
      ├──► roster_analysis.py       (ratings, stats, contracts → tmp/roster_scaffold)
      ├──► prospect_query.py        (prospect_fv, players, teams — read-only)    │

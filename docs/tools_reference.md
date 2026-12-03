@@ -372,15 +372,14 @@ estimate and the year-to-year reversal table. Engine switches (a snapshot pair w
 league-wide median change in any rating group, current or potential, reaches
 `SWITCH_MIN_RAW_POINTS` raw rating points on the league's own scale; hitting tools as one
 group, pitcher stuff / movement / control separately; seen in either player type, applied to
-both via `league_switch_pairs`) are recorded under `switches`. A pair of at most
-`SWITCH_MAX_DAYS` days is neutralized: it counts as zero development and the cycle is chained
-through the other pairs, each against its own gap. A longer shifted pair cannot be told apart
-from development, so the cycles containing it are excluded (`excluded_cycles`).
-No MLB-regular frame is applied by default; the median change of peak-age (27-28)
-regulars is stored per cycle as a diagnostic. Released players stay in as stalled.
-`measure_type(..., exclude_switch_cycles=True)` is the sensitivity that drops cycles
-containing a switch. `MeasureSpec.legacy()` is the Session 117 research
-method. `outcome_validation.run` writes the result to `config/development_rates.json`.
+both via `league_switch_pairs`, pairs of at most `SWITCH_MAX_DAYS` days only) are recorded
+under `switches`. Cycles that cannot be measured are excluded, not repaired, and listed under
+`excluded_cycles` with the reason: a cycle that contains a switch (a rescale that differs by age
+and level, mixed with development) or a snapshot gap over `UNOBSERVABLE_GAP_DAYS` (a switch could
+hide in it). A league left with no cycle gets `status = "no_usable_cycle"`, a `status_reason` and
+no rates: it runs on the common prior (R-E3). No MLB-regular frame is applied by default; the
+median change of peak-age (27-28) regulars is stored per cycle as a diagnostic. Released players
+stay in as stalled. `MeasureSpec.legacy()` (no exclusions) is the Session 117 research method. `outcome_validation.run` writes the result to `config/development_rates.json`.
 Pure pieces: `evaluation/development.py` (`rates_by_age`, `effective_closure`,
 `estimate_noise`, `shrink_spread`, `bootstrap_ranges`, `reversal_table`); types in
 `models/development.py`.
