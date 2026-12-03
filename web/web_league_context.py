@@ -98,15 +98,8 @@ def get_cfg():
     return config
 
 
-def get_eval_ctx():
-    """EvaluationContext for the current league, loaded once per request."""
-    from statsplusplus.config.evaluation_context import load_evaluation_context
-    if has_request_context() and hasattr(g, "league_dir"):
-        ctx = getattr(g, "eval_ctx", None)
-        if ctx is None:
-            ctx = g.eval_ctx = load_evaluation_context(get_cfg().league_dir)
-        return ctx
-    return load_evaluation_context(get_cfg().league_dir)
+# One implementation, shared with the stub web layer.
+from statsplusplus.web.context import get_eval_ctx  # noqa: E402,F401
 
 
 # Convenience accessors — avoid repeated get_cfg() calls in hot paths

@@ -106,7 +106,7 @@ statsplusplus/
 │   ├── evaluation/                 # Pure computation tests
 │   ├── data/                       # DB integration tests
 │   ├── web/                        # Web context tests
-│   ├── test_architecture.py        # ast import-scan rules (evaluation facades, no web→scripts, no flask in src, weight files) + ratchet allow-list (architecture_allowlist.py)
+│   ├── test_architecture.py        # ast import-scan rules (evaluation facades, no web→scripts, no flask in src outside statsplusplus.web, weight files) + ratchet allow-list (architecture_allowlist.py)
 │   └── test_*.py                   # Integration tests
 │
 ├── data/                       # Runtime data (gitignored)
