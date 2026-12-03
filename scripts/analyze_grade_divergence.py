@@ -31,6 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.evaluation.war import peak_war_from_score
 from statsplusplus.evaluation.surplus import fv_from_peak_war
 from statsplusplus.config.evaluation_context import load_evaluation_context
@@ -74,7 +75,7 @@ def analyze(slug):
     conn.row_factory = sqlite3.Row
     pa = career_pa_map(conn)
 
-    ev = conn.execute("SELECT MAX(eval_date) FROM player_evaluation").fetchone()[0]
+    ev = store.latest_evaluation_date(conn)
     rows = conn.execute(
         "SELECT * FROM player_evaluation WHERE eval_date=?", (ev,)
     ).fetchall()

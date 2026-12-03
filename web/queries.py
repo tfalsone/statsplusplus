@@ -13,6 +13,7 @@ import os, sys, json
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
 from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, pos_order, year, mlb_team_ids, level_map, get_eval_ctx
@@ -81,7 +82,7 @@ def _get_prospect_eval_date():
     if _hrc() and hasattr(_g, "_pf_eval_date_cache"):
         return _g._pf_eval_date_cache
     conn = get_db()
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
     if _hrc():
         _g._pf_eval_date_cache = ed
     return ed
@@ -713,12 +714,9 @@ def get_player_card(pid):
     name, age, role, tid, ptid, level, org = p
     org_id = org or ptid or tid
     is_pitcher = role in (11, 12, 13)
-    bucket_row = conn.execute(
-        "SELECT bucket FROM player_surplus WHERE player_id=? "
-        "UNION ALL SELECT bucket FROM prospect_fv WHERE player_id=? LIMIT 1",
-        (pid, pid)).fetchone()
-    if bucket_row:
-        bucket = bucket_row[0]
+    stored_bucket = store.stored_bucket(conn, pid)
+    if stored_bucket:
+        bucket = stored_bucket
     elif is_pitcher:
         bucket = {11: "SP", 12: "RP", 13: "RP"}.get(role, "SP")
     else:
@@ -812,11 +810,10 @@ def get_prospect_comps(pid):
 
     # Get prospect info
     ed = _get_prospect_eval_date()
-    bucket_row = conn.execute(
-        "SELECT bucket FROM prospect_fv WHERE eval_date=? AND player_id=?", (ed, pid)).fetchone()
+    bucket_row = store.get_prospect(conn, pid, ed)
     if not bucket_row:
         return None
-    def_col = _DEF_COL.get(bucket_row[0], "NULL")
+    def_col = _DEF_COL.get(bucket_row.bucket, "NULL")
     pf = conn.execute(f"""
         SELECT pf.fv, pf.bucket, pf.level, p.age,
                r.cntct, r.gap, r.pow, r.eye, r.ks, r.speed,
@@ -1200,16 +1197,13 @@ def get_draft_pool():
         bucket = inp.bucket
         level = str(p["level"])
         # The batch grades every pool player (data.evaluation_run); read the stored evaluation.
-        pf_row = conn.execute(
-            "SELECT fv, fv_str, risk, surplus, bust_pct, fv_if_works FROM player_evaluation "
-            "WHERE player_id=? AND fv IS NOT NULL ORDER BY eval_date DESC LIMIT 1", (p["ID"],)
-        ).fetchone()
+        pf_row = store.get_graded_evaluation(conn, p["ID"])
         if pf_row:
-            fv_base = pf_row[0]
-            fv_str_display = pf_row[1]
-            pf_risk = pf_row[2]
-            pf_surplus = pf_row[3] or 0
-            pf_bust, pf_iiw = pf_row[4], pf_row[5]
+            fv_base = pf_row.fv
+            fv_str_display = pf_row.fv_str
+            pf_risk = pf_row.risk
+            pf_surplus = pf_row.surplus or 0
+            pf_bust, pf_iiw = pf_row.bust_pct, pf_row.fv_if_works
         else:   # not graded (no ratings snapshot yet): shown last, no grade
             fv_base, fv_str_display, pf_risk, pf_surplus, pf_bust, pf_iiw = 0, "–", None, 0, None, None
         pos_str = ROLE_MAP.get(p.get("role"), _POS_LABEL.get(p.get("pos"), "?"))

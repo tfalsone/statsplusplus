@@ -11,6 +11,7 @@ from datetime import date
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm as _norm_pkg, norm_floor as _norm_floor_pkg
@@ -109,11 +110,7 @@ def load_level(level_key, game_date=None):
     role_map = {str(k): v for k, v in _cfg.role_map.items()}
 
     # Stored FV (the batch grades every org player below the rookie threshold)
-    rows = conn.execute(
-        "SELECT player_id, fv, fv_str, surplus FROM player_evaluation "
-        "WHERE eval_date=(SELECT MAX(eval_date) FROM player_evaluation) AND fv IS NOT NULL"
-    ).fetchall()
-    stored_fv = {r[0]: (r[1], r[2], r[3]) for r in rows}
+    stored_fv = {pid: (e.fv, e.fv_str, e.surplus) for pid, e in store.graded_evaluations(conn).items()}
 
     players = []
     for rat in ratings:

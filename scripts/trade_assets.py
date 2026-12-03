@@ -19,6 +19,7 @@ import argparse, os, sys
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
@@ -49,8 +50,8 @@ def get_assets(team_id=None, bucket=None, min_surplus_m=0,
     team_id = team_id or _cfg.my_team_id
     conn = _get_conn()
 
-    ed_s = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-    ed_f = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed_s = store.latest_surplus_date(conn)
+    ed_f = store.latest_prospect_date(conn)
 
     mlb = []
     if not prospects_only:

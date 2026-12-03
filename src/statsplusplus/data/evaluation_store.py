@@ -110,3 +110,34 @@ def get_surplus(conn: Any, player_id: int, eval_date: Optional[str] = None) -> O
     row = conn.execute(f"SELECT {_SURPLUS_COLS} FROM player_surplus WHERE player_id=? AND eval_date=?",
                        (player_id, ed)).fetchone()
     return SurplusRow(*tuple(row)) if row is not None else None
+
+
+def graded_evaluations(conn: Any, eval_date: Optional[str] = None) -> dict[int, PlayerEvaluation]:
+    """Every stored evaluation that carries an FV grade (latest date unless given), keyed by player id."""
+    ed = eval_date if eval_date is not None else latest_evaluation_date(conn)
+    return {ev.player_id: ev for ev in (
+        _evaluation(r) for r in conn.execute(
+            f"SELECT {_EVAL_COLS} FROM player_evaluation WHERE eval_date=? AND fv IS NOT NULL", (ed,)))}
+
+
+def get_graded_evaluation(conn: Any, player_id: int) -> Optional[PlayerEvaluation]:
+    """The player's latest stored evaluation that carries an FV grade, or None."""
+    row = conn.execute(f"SELECT {_EVAL_COLS} FROM player_evaluation WHERE player_id=? AND fv IS NOT NULL "
+                       "ORDER BY eval_date DESC LIMIT 1", (player_id,)).fetchone()
+    return _evaluation(row) if row is not None else None
+
+
+def stored_bucket(conn: Any, player_id: int) -> Optional[str]:
+    """Bucket of the player's stored evaluation (MLB view first, then the prospect view), or None."""
+    row = conn.execute(
+        "SELECT bucket FROM player_surplus WHERE player_id=? "
+        "UNION ALL SELECT bucket FROM prospect_fv WHERE player_id=? LIMIT 1", (player_id, player_id)).fetchone()
+    return row[0] if row else None
+
+
+def rookie_eligible_ids(conn: Any, surplus_date: str, prospect_date: str) -> set[int]:
+    """Ids present in both the MLB view and the prospect view (rookie-eligible MLB players)."""
+    rows = conn.execute(
+        "SELECT ps.player_id FROM player_surplus ps JOIN prospect_fv pf ON ps.player_id = pf.player_id "
+        "WHERE ps.eval_date = ? AND pf.eval_date = ?", (surplus_date, prospect_date)).fetchall()
+    return {r[0] for r in rows}

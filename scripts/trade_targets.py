@@ -22,6 +22,7 @@ import argparse, os, sys
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
@@ -186,7 +187,7 @@ def find_targets(bucket, min_ovr=50, sellers_only=False, include_controlled=Fals
 
     sellers = _classify_sellers(year)
 
-    eval_date = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
+    eval_date = store.latest_surplus_date(conn)
 
     # Map bucket to player positions
     pos_map = {

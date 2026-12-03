@@ -16,14 +16,14 @@ Phase B (Rule 5 / 40-man) is gated on storing the /players Rule-5 fields and is
 not built here.
 """
 
+from statsplusplus.data import evaluation_store as store
 from web_league_context import get_db, get_cfg, my_team_id, get_eval_ctx
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.data.db import ORG_ID_SQL
 
 
 def _eval_date(conn):
-    row = conn.execute("SELECT MAX(eval_date) FROM player_evaluation").fetchone()
-    return row[0] if row and row[0] else None
+    return store.latest_evaluation_date(conn) or None
 
 
 # Chronological offseason phases (keys) — must match the OFFSEASON_PHASES list

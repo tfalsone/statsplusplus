@@ -9,6 +9,7 @@ from collections import defaultdict
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.evaluation.surplus import calc_pap
 from statsplusplus.utils.positions import ROLE_MAP
@@ -76,7 +77,7 @@ def _get_eval_date():
     if _hrc() and hasattr(_g, "_tq_eval_date_cache"):
         return _g._tq_eval_date_cache
     conn = get_db()
-    ed = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
+    ed = store.latest_surplus_date(conn)
     if _hrc():
         _g._tq_eval_date_cache = ed
     return ed
@@ -662,7 +663,7 @@ def _r3(v):
 def get_farm(team_id=None):
     conn = get_db()
     tid = team_id or my_team_id()
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
 
     rows = conn.execute(f"""
         SELECT p.name, p.age, p.level, pf.fv, pf.fv_str, pf.bucket, pf.prospect_surplus, p.player_id, p.pos,
@@ -816,12 +817,10 @@ def get_payroll_summary(team_id):
             continue
         pid, sal = r[0], r[4]
         try:
-            _pe = cv_conn.execute(
-                "SELECT age, composite, ceiling, bucket FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-                (pid,)).fetchone()
+            _pe = store.get_evaluation(cv_conn, pid)
             if not _pe:
                 continue
-            age, ovr, pot, bucket = _pe["age"], _pe["composite"], _pe["ceiling"], _pe["bucket"]
+            age, ovr, pot, bucket = _pe.age, _pe.composite, _pe.ceiling, _pe.bucket
             est = _estimate_control(cv_conn, pid, age, sal)
             ctrl, _, pre_arb = est
             if not ctrl or ctrl <= 1:
@@ -987,7 +986,7 @@ def get_age_distribution(team_id):
             OR p.player_id IN (SELECT player_id FROM mlb_pitching_stats WHERE year=? AND split_id=1))
     """, (team_id, year, year)).fetchall()
 
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
     farm_ages = conn.execute(f"""
         SELECT p.age FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
@@ -1248,7 +1247,7 @@ def get_stat_leaders(team_id):
 
 def get_farm_depth(team_id):
     conn = get_db()
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
 
     by_bucket = conn.execute(f"""
         SELECT pf.bucket, COUNT(*), COALESCE(SUM(pf.prospect_surplus), 0)
@@ -1405,8 +1404,8 @@ def get_draft_org_depth(team_id):
     Color thresholds are relative to the league average per position.
     """
     conn = get_db()
-    ed_s = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-    ed_f = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed_s = store.latest_surplus_date(conn)
+    ed_f = store.latest_prospect_date(conn)
 
     POS_ORDER = ["C", "1B", "2B", "3B", "SS", "LF/RF", "CF", "SP", "RP"]
     result = {p: {"mlb": 0.0, "farm": 0.0} for p in POS_ORDER}
@@ -1641,15 +1640,13 @@ def get_depth_chart(team_id):
     for p in all_players:
         # Get pre-computed WAR projection from player_evaluation breakdown
         try:
-            _pe_row = conn.execute(
-                "SELECT peak_war, years_control FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-                (p["player_id"],)).fetchone()
+            _pe_row = store.get_evaluation(conn, p["player_id"])
         except Exception:
             _pe_row = None
-        if _pe_row and _pe_row["peak_war"]:
+        if _pe_row and _pe_row.peak_war:
             from statsplusplus.evaluation.war import aging_mult as _am_depth
-            _pw = _pe_row["peak_war"]
-            _yrs = _pe_row["years_control"] or 3
+            _pw = _pe_row.peak_war
+            _yrs = _pe_row.years_control or 3
             war_curves[p["player_id"]] = {
                 year + i: round(_pw * _am_depth(p["age"] + i, p.get("bucket", "COF")), 2)
                 for i in range(_yrs)
@@ -1732,19 +1729,17 @@ def get_depth_chart(team_id):
     for p in all_players:
         if p.get("fv") and p["level"] != "MLB":
             try:
-                _pe_p = conn.execute(
-                    "SELECT peak_war, years_control FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-                    (p["player_id"],)).fetchone()
+                _pe_p = store.get_evaluation(conn, p["player_id"])
             except Exception:
                 _pe_p = None
-            if _pe_p and _pe_p["peak_war"]:
+            if _pe_p and _pe_p.peak_war:
                 from statsplusplus.evaluation.war import aging_mult as _am_depth2
                 from statsplusplus.utils.positions import YEARS_TO_MLB as _ytm
                 _ytm_val = _ytm.get(p["level"].lower(), 2.0) if p["level"] else 2.0
                 eta = _ytm_val
-                _pw_p = _pe_p["peak_war"]
+                _pw_p = _pe_p.peak_war
                 curve = {}
-                for i in range(_pe_p["years_control"] or 6):
+                for i in range(_pe_p.years_control or 6):
                     cal_year = year + eta + i
                     # Map to integer year (round down — partial years count)
                     war_yr = round(_pw_p * _am_depth2(p["age"] + eta + i, p.get("bucket", "COF")), 2)
@@ -1966,8 +1961,8 @@ def get_org_overview(team_id):
     state = _get_state()
     year = state.get("stats_year", state["year"])
     conn = get_db()
-    ed_s = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-    ed_f = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed_s = store.latest_surplus_date(conn)
+    ed_f = store.latest_prospect_date(conn)
 
     def _entry(r, war_key="war"):
         w = r[war_key]
