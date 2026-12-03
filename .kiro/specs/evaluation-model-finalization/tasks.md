@@ -14,37 +14,52 @@ run the app or migrations against live league data.
 
 ## Phase 1 — Measurement module (read-only, zero model change)
 - [ ] `src/statsplusplus/data/development_rates.py`: per league, per player type, per age 17–26 — growth and potential-revision quantiles, their joint pairing, n, years; whole annual cycles **with re-grades included**, every change measured relative to the MLB-regular frame (median change of 400+ PA regulars over the same pair), top-1% gainers per age trimmed from means; rating-noise floor from near-zero-development pairs.
+- [ ] Released players kept in the measurement as stalled at their last snapshot (R-C1); scouting-noise mean correction by gap band (R-I1).
+- [ ] Bootstrap confidence ranges on every rate (R-I5); cycle boundaries per R-E4.
 - [ ] Pure pieces (chain / effective closure, noise deconvolution) in `evaluation/`, with unit tests on synthetic data.
 - [ ] Diagnostics (report only, D4): growth-only closure beside the default (cuts as real erosion); year-to-year reversal of potential changes (window-1 change vs window-2 change by band, as in `design.md` §2.7).
-- [ ] Write `config/development_rates.json` from `outcome_validation.run` (report only; nothing reads it yet).
+- [ ] Write `config/development_rates.json` from `outcome_validation.run` (report only; nothing reads it yet), with a rates version; `eval_baseline.py` freezes it with the data (R-E1).
+- [ ] Start storing fielding ratings in `ratings_history` (R-I3; schema + refresh only, nothing reads them yet).
 - [ ] Gate: with re-grades excluded and no frame adjustment, reproduces `data/baselines/clean_leagues.json` (vMLB, PPL) within rounding; then report the D3 method (re-grades included, frame-relative, trimmed) per league, eMLB included, side by side.
 
 ## Phase 2 — Common prior and per-league blend (zero FV change)
 - [ ] `DEVELOPMENT_PRIOR` in `evaluation/constants.py`: pooled vMLB + PPL rates, documented spans, n, method (source leagues' settings unknown).
 - [ ] Blend `w = S/(S+2)`, once-per-season update, stored with its inputs; D1 safeguards as revised by D3 (whole cycles including their re-grade, restart only on an experimental-settings change, per-age minimum sample, season-break flag). Prior from vMLB + PPL only; every league learns, eMLB included.
 - [ ] Experimental, hidden Settings fields (development speed, aging speed, TCR): regime markers and divergence warning only.
+- [ ] Cold start: < 1 cycle of history runs on the prior with a report note (R-E3).
 - [ ] Gate: V1 and V2 coverage checks (`design.md` §4.5) on the blended rates; report per league.
 
 ## Phase 3 — Mean fix: replace closure tables (hitters and pitchers together)
 - [ ] Hitter distribution reads its closure mean from the league rates; retire `closure_cap_by_age` and the cross-sectional `gap_closure_*` tables in `calibrate.py` (keep their report output for one release for comparison).
 - [ ] Pitcher legacy `calc_fv` reads the same rates (table swap only).
+- [ ] One development source (R-C2): replace the `player_value.py` growth projection (`DEV_BAT`, growth to full ceiling by 28 / 27) with the league rates; retire `calibrate` `age_runway` / `expected_gap`; measure or document `_UNIFIED_WAR_RAMP` as a playing-time assumption.
+- [ ] One documented end of development from the measured rates; aging curves start there (R-I4).
+- [ ] Shared league evaluation context used by every recompute path (R-G16 / §7.3); remove the draft-pool forced norm-age workaround.
 - [ ] Review `stash@{0}` (D7) for reusable pieces (e.g. the youngest-key `closure_cap_for_age` behaviour, test cases), then drop it once Phase 3 lands.
 - [ ] Gate: frozen-data compare — tier counts, FV moves by age/level, surplus by level, hitter/pitcher surplus ratio, TB / CHC / ANA spot checks + 10 biggest FV movers per league (D6).
 
 ## Phase 4 — Shape fix: outcome distribution from the rates
+- [ ] Decide the If it works definition before coding (R-C3).
 - [ ] Replace stall mass + Beta with the convolved growth × revision distribution (`design.md` §4.3), exposed through the same `OutcomeDist` interface (`mean_war`, `p_at_least`, `quantile`, `points`).
 - [ ] Bust % / If it works / Star % from the new object; Star % possible below a 60 ceiling via potential raises.
 - [ ] Accuracy as a measured rate modifier (L, A vs H, VH) if V1 supports it; otherwise keep the −5 and record why.
 - [ ] If V1 shows independent years mispredict (D4), add the measured cross-year reversal to the convolution.
+- [ ] Diagnostics (R-I2): work ethic, MiLB playing time, injuries (pitchers), age-for-level as rate modifiers; keep only if V1 supports.
+- [ ] Performance within budget (R-E2); invariant tests (R-E5).
+- [ ] Spot checks reconfirm FV = mean with the wider distribution (R-I6).
 - [ ] Gate: V1 coverage of predicted vs realized window outcomes; spot checks; display check on snapshot copies.
 
 ## Phase 5 — Surplus, displays, docs, release
 - [ ] Confirm surplus pricing unchanged in code; report per-tier surplus vs FanGraphs (V5, context).
-- [ ] Re-tune display cut-offs that depended on the old odds (draft-board pills, profile labels).
+- [ ] Re-tune display cut-offs that depended on the old odds (draft-board pills, profile labels, `BUST≥60%` flag).
+- [ ] Consumer audit (§7.3): grep every reader and recompute path; remove `draft_value` risk / accuracy double counting for pitchers; migrate waiver wire and draft-sim off the risk label; pitcher career-outcome panel on the new rates.
+- [ ] Cross-path consistency test (§7.3): stored row, player page, trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league.
+- [ ] Update `.kiro/steering/draft-agent.md`, `.kiro/steering/trade-analyst.md` and user docs in the same release.
 - [ ] Docs: `evaluation_system_overview.md`, `valuation_model.md`, `system_overview.md`, `tools_reference.md`, changelog; validation report sections renamed (flow = context).
 - [ ] Release with the held outcome-distribution commits (D5); notes state that each league's rates update once per completed season, starting from a common set.
 
 ## Later
 - [ ] Pitchers onto the full distribution (`pitcher-outcome-distribution`, now unblocked on rates).
 - [ ] V4 realized debut-class value once ≥ 3 seasons of history exist.
-- [ ] Store fielding ratings in `ratings_history` so defensive development can be measured.
+- [ ] Measure defensive development once fielding history covers a full cycle (storage starts in Phase 1, R-I3).
+- [ ] Optional: store OSA ratings and measure development on them (R-I1).

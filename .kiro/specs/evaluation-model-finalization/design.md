@@ -58,6 +58,11 @@ Unit: batting-tool wOBA (contact, gap, power, eye through the league's linear
 - Effective closure by 27 (stall included): chain the per-age rates from the start age
   through 25, `gap ← gap × (1 − growth − cut)`, `total += growth × gap`.
 
+Known bias in the §2.3–2.5 numbers (found in the final review, R-C1): the population
+requires a t1 snapshot, so players released between t0 and t1 drop out. vMLB loses 2.8% of
+the t0 pool, PPL 9.8%, almost all released to free agency; in PPL they had lower ceilings
+(.274 vs .317 bat wOBA). The published rates are therefore somewhat optimistic.
+
 Scripts (gitignored scratch): `data/emlb/tmp/acc/clean_leagues.py` (primary),
 `closure_young.py`, `closure_all_derive.py`, `closure_by_tool.py`, `pertool_proto.py`,
 `crossing_check.py`. Results in `data/baselines/clean_leagues.json` and siblings.
@@ -172,6 +177,9 @@ noise is not the driver.
 | G10 | Validation targets cannot detect level errors | Flow guardrail invalid in all three leagues (§2.5: imports, no steady state, CCPs); tier-$ vs FanGraphs unchanged ($33.6M → $33.3M at FV50) while FV60+ fell 15 → 2; FV–ceiling rank ρ .92–.97 in every version | Earlier phases were "validated" on checks that could not see this |
 | G11 | Development is seasonal (offseason and spring rating steps, little late-season growth) | Sub-window rates in vMLB/PPL; offseason pairs near zero | Windows that do not cover a full annual cycle bias every rate |
 | G12 | eMLB boosts / re-rates are not predictable per player | §2.1, §2.6 | eMLB values remain approximate for boosted players; its league-level crowd-out is learned (D3) |
+| G14 | Released players drop out of the measurement | §2.2: 2.8% (vMLB) / 9.8% (PPL) of the pool, lower ceilings | Rates biased up (busts missing) |
+| G15 | Two more development models outside this spec | `player_value.py` grows young MLB players (stat_confidence > 0.1) toward their full ceiling by 28 (27 pitchers) on the hand-set `DEV_BAT` curve, plus the hand-set `_UNIFIED_WAR_RAMP` debut ramp; `calibrate.py` `age_runway` / `expected_gap` (same cross-sectional bias as G2) feed `fv.py`; `outcomes.py` keeps the legacy 3-scenario engine for pitchers | Young established players over-projected; value jumps at graduation; three development stories |
+| G16 | Several consumers recompute FV / distribution / surplus on the fly | §7.3 | The same player can show different FV / Bust % / surplus on different pages |
 | G13 | Re-grades excluded from development measurement | §2.6: re-grades cut prospects' potential by ~15–25% of the gap relative to stars, every offseason | Every measured rate (and the research numbers in §2.3–2.4) is too optimistic |
 
 Rejected alternatives (keep out of the model):
@@ -209,7 +217,12 @@ take a real share of prospects' ceilings relative to established players. To kee
 part of a re-grade (absorbed by the per-refresh ratings→runs recalibration) out of the rates,
 every change is measured **relative to the MLB-regular frame**: subtract the median change of
 the established MLB regulars (400+ PA last season) over the same pair, for current and for
-potential separately. Means are computed with the top 1% of gainers per age trimmed, so a
+potential separately. **Released players stay in the measurement (R-C1):** a player released before the end of a
+cycle counts as stalled at his last snapshot (no growth, no further revision) for the rest of
+the cycle; his gap stays in the denominators. **Scouting-noise mean correction (R-I1):** the
+average change across adjacent snapshot pairs with near-zero development, by gap band, is
+subtracted from growth (players scouted too low at t0 'grow' when the noise corrects).
+Means are computed with the top 1% of gainers per age trimmed, so a
 handful of extreme jumps (boosts, re-rates, one-off breakouts) cannot move them; the full
 spread still feeds the outcome shape.
 
@@ -258,7 +271,13 @@ Replace the stall mass + Beta(closure, κ) with the distribution implied by the 
   existing run-space spine (hitters) or the pitcher WAR path.
 - Represent the result as weighted points, the same interface `OutcomeDist.points()`
   exposes today, so surplus pricing (`data/prospect_valuation.py`) is unchanged.
-- FV = ladder grade of the mean; If it works = non-bust median or a defined upper quantile;
+- FV = ladder grade of the mean. **If it works must be redefined (R-C3):** with no stall mass
+  there is no 'non-bust' subset; decide before Phase 4 between the median of outcomes at or
+  above the FV-40 WAR and a fixed upper quantile (e.g. P75).
+- FV = mean was signed off in Session 112 with a narrow distribution; with the wider measured
+  shape the mean falls further below the typical outcome. Reconfirm at the Phase 4 spot
+  checks (R-I6).
+- Odds:
   Bust % = P(peak < FV-40 WAR); Star % = P(peak ≥ FV-60 WAR). A Star % above 0 is possible
   below a 60 ceiling through measured potential raises (G4).
 - Accuracy enters as a rate modifier measured by accuracy band (L, A vs H, VH) on the
@@ -307,3 +326,53 @@ eMLB with the eMLB-sourced 17+ caps already showed FV 60+ hitter prospects 15 �
 prospect surplus −54%; the vMLB/PPL-sourced rates are lower still. The shape change (§4.3)
 widens the outcomes and restores some top-end mass through potential raises, which partly
 offsets the mean drop at the top. Final numbers come from Phase 4–5 runs, not this estimate.
+
+## 7. Final review findings (Session 117, before Phase 1)
+
+A skeptical engineering and baseball-analyst review of the finalized spec. All findings are
+adopted (Thomas, Session 117). Each maps to a task in `tasks.md`.
+
+### 7.1 Critical (change numbers or scope)
+
+| # | Finding | Evidence | Resolution |
+|---|---|---|---|
+| R-C1 | Released players drop out of the measurement | 2.8% (vMLB) / 9.8% (PPL) of the t0 pool missing at t1, nearly all released to FA; PPL ceilings .274 vs .317 for those who stayed | Count a release as an outcome: stalled at the last snapshot, gap kept in the totals (§4.1) |
+| R-C2 | Two more development models outside the spec (G15) | `player_value.py` growth to full ceiling by 28 / 27 on `DEV_BAT` for young MLB players; `_UNIFIED_WAR_RAMP`; `calibrate.py` `age_runway` / `expected_gap`; `outcomes.py` pitcher scenarios | One source: `development_rates.json` feeds all of them. Phase 3 replaces the `player_value` growth projection and retires `age_runway` / `expected_gap`; the debut ramp is measured or documented as a playing-time assumption, not development |
+| R-C3 | "If it works" undefined once the stall mass is removed | §4.3 | Define before Phase 4 (median of outcomes ≥ FV-40 WAR, or P75) |
+
+### 7.2 Important (design items and diagnostics)
+
+| # | Finding | Resolution |
+|---|---|---|
+| R-I1 | Scouting noise at t0 biases mean growth (noisy-low current 'grows' when corrected); the noise floor fixes only the spread | Mean correction by gap band from near-zero-development pairs (§4.1). Option: store OSA ratings (`/ratings?osa=1`, anonymous, ~1 per 15 min) and measure on them; separate decision |
+| R-I2 | Known OOTP development drivers untested: work ethic, MiLB playing time, injuries (pitchers), age-for-level | Phase 4 diagnostics, each tested like accuracy; kept only if V1 supports it |
+| R-I3 | Batting-tool closure applied to the whole composite gap (glove included); fielding not in `ratings_history` | Start storing fielding ratings in `ratings_history` in Phase 1 so history accumulates; state the limitation until then |
+| R-I4 | Development and aging ages disagree: rates run to 27, measured growth ends ~25, `player_value` peaks at 28, aging curves start at 27 | One documented end of development, derived from the measured rates; aging curves start there |
+| R-I5 | One to two seasons of evidence | Bootstrap (by player) confidence ranges on every rate in `development_rates.json` and the report; V1 / V2 pass rules stated per age band and pooled |
+| R-I6 | FV = mean signed off with a narrow distribution | Reconfirm at the Phase 4 spot checks |
+
+### 7.3 Consumer integration (G16)
+
+| Kind | Consumers | Requirement |
+|---|---|---|
+| Read stored values | prospect lists / team farm (`web/queries.py`, `web/team_queries.py`), Rule 5 / arb (`web/offseason_queries.py`), trade tab (`web/trade_queries.py`), player page main path, `scripts/prospect_query.py`, web draft board (`league.html`) | Correct after a refresh; audit labels and thresholds |
+| Recompute FV on the fly | player page for minor leaguers without a `prospect_fv` row (`web/player_queries.py` ~1650); draft-pool fallback with forced `_norm_age` / `_level` (`web/queries.py` ~1220); `scripts/farm_analysis.py` | Route through one shared league evaluation context (same rates, weights, run-space); remove the forced norm-age workaround |
+| Recompute distribution / surplus | `scripts/trade_calculator.py` (`prospect_dist`); `compute_player_value` calls in `web/player_queries.py` (~1493, ~1584, ~2182); `outcomes.py` pitcher panel | Same shared context; pitcher panel reads the new rates |
+| Own risk logic | `scripts/draft_board.py` `draft_value` (risk / accuracy penalties still applied to pitchers on top of a risk-adjusted FV), `BUST≥60%` flag, profile pills | Remove double counting; re-tune cut-offs on the new odds |
+| Still on risk labels | waiver wire, draft-sim output (tracked in `task_list.md`) | Migrate to Bust % in the same release |
+| Agent / docs text | `.kiro/steering/draft-agent.md` (`draft_value` formula with risk penalties), `.kiro/steering/trade-analyst.md`, user docs | Update in the same release |
+
+**Consistency test (required):** for a sample of players per league (prospects, a graduated
+young MLB player, a minor-league veteran without a `prospect_fv` row, a draft-pool player),
+every path (stored row, player page, trade calculator, draft board, farm report) returns the
+same FV, Bust % and surplus.
+
+### 7.4 Engineering requirements
+
+| # | Requirement |
+|---|---|
+| R-E1 | Gate snapshots read a frozen `development_rates.json` (copied with the frozen data), never relearn from history; each evaluation run records the rates version |
+| R-E2 | Performance budget: `fv_calc` ≤ 2× its current runtime (~7.6 s eMLB) with the year-by-year distribution |
+| R-E3 | Cold start: new league or < 1 cycle of history runs on the prior (`w = 0`) with a report note; slow calendars (PPL) handled by the cycle rule |
+| R-E4 | "Whole annual cycle" = from a snapshot to the first snapshot on or after the same game date one year later |
+| R-E5 | Invariant tests: FV non-decreasing in ceiling and in floor; hitter / pitcher levels on one scale; plus the §7.3 consistency test |
