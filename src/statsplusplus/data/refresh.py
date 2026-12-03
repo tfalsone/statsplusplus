@@ -230,6 +230,9 @@ def _snapshot_ratings_history(conn, ratings, snapshot_date):
         "pot_fst", "pot_snk", "pot_crv", "pot_sld", "pot_chg", "pot_splt", "pot_cutt",
         "pot_cir_chg", "pot_scr", "pot_frk", "pot_kncrv", "pot_knbl",
         "babip", "hra", "pbabip", "pot_babip", "pot_hra", "pot_pbabip", "prone",
+        "c", "ss", "second_b", "third_b", "first_b", "lf", "cf", "rf",
+        "pot_c", "pot_ss", "pot_second_b", "pot_third_b", "pot_first_b", "pot_lf", "pot_cf", "pot_rf",
+        "ofa", "ifa", "c_arm", "c_blk", "c_frm", "ifr", "ofr", "ife", "ofe", "tdp", "gb",
     )
     _API_KEYS = (
         "ID", None, "Ovr", "Pot",
@@ -241,6 +244,9 @@ def _snapshot_ratings_history(conn, ratings, snapshot_date):
         "PotFst", "PotSnk", "PotCrv", "PotSld", "PotChg", "PotSplt", "PotCutt",
         "PotCirChg", "PotScr", "PotFrk", "PotKncrv", "PotKnbl",
         "BABIP", "HRA", "PBABIP", "PotBABIP", "PotHRA", "PotPBABIP", "Prone",
+        "C", "SS", "2B", "3B", "1B", "LF", "CF", "RF",
+        "PotC", "PotSS", "Pot2B", "Pot3B", "Pot1B", "PotLF", "PotCF", "PotRF",
+        "OFA", "IFA", "CArm", "CBlk", "CFrm", "IFR", "OFR", "IFE", "OFE", "TDP", "GB",
     )
 
     def row(r):

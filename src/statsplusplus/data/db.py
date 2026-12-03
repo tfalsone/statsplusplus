@@ -274,6 +274,12 @@ CREATE TABLE IF NOT EXISTS ratings_history (
     composite_score INTEGER, ceiling_score INTEGER,
     offensive_grade INTEGER, baserunning_value INTEGER,
     defensive_value INTEGER, durability_score INTEGER, offensive_ceiling INTEGER,
+    c INTEGER, ss INTEGER, second_b INTEGER, third_b INTEGER,
+    first_b INTEGER, lf INTEGER, cf INTEGER, rf INTEGER,
+    pot_c INTEGER, pot_ss INTEGER, pot_second_b INTEGER, pot_third_b INTEGER,
+    pot_first_b INTEGER, pot_lf INTEGER, pot_cf INTEGER, pot_rf INTEGER,
+    ofa INTEGER, ifa INTEGER, c_arm INTEGER, c_blk INTEGER, c_frm INTEGER,
+    ifr INTEGER, ofr INTEGER, ife INTEGER, ofe INTEGER, tdp INTEGER, gb INTEGER,
     PRIMARY KEY (player_id, snapshot_date)
 );
 
@@ -658,6 +664,13 @@ def _migrate_ratings(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE ratings ADD COLUMN {col} {typ}")
 
 
+HISTORY_FIELDING_COLS: tuple[str, ...] = (
+    "c", "ss", "second_b", "third_b", "first_b", "lf", "cf", "rf",
+    "pot_c", "pot_ss", "pot_second_b", "pot_third_b", "pot_first_b", "pot_lf", "pot_cf", "pot_rf",
+    "ofa", "ifa", "c_arm", "c_blk", "c_frm", "ifr", "ofr", "ife", "ofe", "tdp", "gb",
+)
+
+
 def _migrate_ratings_history(conn: sqlite3.Connection) -> None:
     """Add columns introduced after the initial ratings_history schema."""
     existing = {row[1] for row in conn.execute("PRAGMA table_info(ratings_history)").fetchall()}
@@ -673,6 +686,11 @@ def _migrate_ratings_history(conn: sqlite3.Connection) -> None:
     # snapshot. Missing on installs created before it was added to the schema.
     if "prone" not in existing:
         conn.execute("ALTER TABLE ratings_history ADD COLUMN prone TEXT")
+    # Fielding ratings (positional ratings and defensive tools), stored from the first refresh
+    # after they were added so a defensive-development history accumulates (R-I3). Nothing reads them yet.
+    for col in HISTORY_FIELDING_COLS:
+        if col not in existing:
+            conn.execute(f"ALTER TABLE ratings_history ADD COLUMN {col} INTEGER")
 
 
 def _migrate_ratings_components(conn: sqlite3.Connection) -> None:
