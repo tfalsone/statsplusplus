@@ -170,6 +170,30 @@ predicts slower later growth (about half), which noise would not. The spread of 
 changes is not wider for Acc=L (vMLB sd .134 vs .176–.216 for other bands), so scout
 noise is not the driver.
 
+### 2.8 Performance relative to ratings (Session 117, D8)
+
+Hitter and pitcher prospects (17–25) at a clean cycle start with >= 150 MiLB PA (pitchers >= 40 IP)
+at one level the season before; outcomes are next-cycle growth and potential change as shares of
+the gap; predictors: performance above what current tools predict (hitters OPS, pitchers FIP, both
+level-relative), young-for-level (level norm age − age), controls age / gap / current ratings.
+Scripts: `data/emlb/tmp/acc/perf_dev.py`, `perf_dev2.py` (scratch).
+
+| | vMLB 2033 | PPL 1953 | PPL 1954 |
+|---|---|---|---|
+| Hitters, per +.100 OPS above ratings: growth / ceiling | +.049±.011 / +.047±.013 | +.035±.012 / +.024±.016 | +.039±.009 / +.027±.013 |
+| Pitchers, per run of FIP better: growth / ceiling | +.036±.011 / +.019±.013 | +.019±.016 / +.038±.022 | +.062±.012 / +.060±.015 |
+| Young-for-level (beyond age): hitters / pitchers growth | −.005 / **+.018±.006** | +.005 / −.001 | +.003 / +.007 |
+
+- Same sign in every league-season and player type; held out (fit on one league-season, score the
+  other two, errors centred per season) it removes error in 11 of 12 fits, but by under 1.5%.
+- No interaction with age-for-level (hitters and pitchers), so PAC's age asymmetry (more credit for
+  young outperformers, more penalty for old underperformers) is not supported: a PAC-shaped transform
+  of the same signal scores no better than linear (−0.31 to +0.11 points of error removed).
+- The effect is as large on growth as on the ceiling; PAC moves only the ceiling. PAC's size is
+  plausible (each PAC point shows up as +0.18 to +0.51 ceiling points within a year).
+- Mechanism is probably scouts' current ratings catching up, not engine development; either way it
+  predicts what the league's ratings will say.
+
 ## 3. Gaps and errors in the current model
 
 | # | Gap | Evidence | Consequence |
@@ -189,6 +213,7 @@ noise is not the driver.
 | G14 | Released players drop out of the measurement | §2.2: 2.8% (vMLB) / 9.8% (PPL) of the pool, lower ceilings | Rates biased up (busts missing) |
 | G15 | Two more development models outside this spec | `player_value.py` grows young MLB players (stat_confidence > 0.1) toward their full ceiling by 28 (27 pitchers) on the hand-set `DEV_BAT` curve, plus the hand-set `_UNIFIED_WAR_RAMP` debut ramp; `calibrate.py` `age_runway` / `expected_gap` (same cross-sectional bias as G2) feed `fv.py`; `outcomes.py` keeps the legacy 3-scenario engine for pitchers | Young established players over-projected; value jumps at graduation; three development stories |
 | G16 | Several consumers recompute FV / distribution / surplus on the fly | §7.3 | The same player can show different FV / Bust % / surplus on different pages |
+| G17 | PAC shape unsupported | §2.8: age multipliers add nothing; effect is on growth as well as the ceiling | Ceiling-only, age-shaped bump mis-attributes a real but small performance signal |
 | G13 | ~~Re-grades excluded from development measurement~~ Superseded: the re-grades are engine switches (§2.6 correction), handled by neutralizing the switch pair (§4.1, revised D3) | §2.6 | — |
 
 Rejected alternatives (keep out of the model):
@@ -298,6 +323,15 @@ Replace the stall mass + Beta(closure, κ) with the distribution implied by the 
 - Odds:
   Bust % = P(peak < FV-40 WAR); Star % = P(peak ≥ FV-60 WAR). A Star % above 0 is possible
   below a 60 ceiling through measured potential raises (G4).
+- **Performance modifier (D8), replacing PAC:** the yearly growth and potential-revision rates are
+  shifted linearly by the player's performance above what his current ratings predict (hitters:
+  level-relative OPS residual; pitchers: level-relative FIP residual), symmetric, no age multipliers,
+  bounded, sample-weighted (MiLB PA / IP), and faded as the player's MLB stat confidence rises.
+  Starting coefficients pooled from vMLB + PPL by season (hitters ≈ +.04 growth / +.03 ceiling per
+  +.100 OPS; pitchers ≈ +.04 / +.04 per run of FIP), learned per league under D1 with the same
+  shrinkage. PAC (`compute_performance_adjusted_ceiling`) is removed from FV, surplus and odds; the
+  separate stat risk modifier is re-tested the same way before it is kept. Young-for-level is not a
+  modifier (no evidence beyond age); re-test for pitchers when more seasons exist.
 - Accuracy enters as a rate modifier measured by accuracy band (L, A vs H, VH) on the
   holdout, replacing the flat −5 (G8), only if the holdout supports it.
 
@@ -333,6 +367,7 @@ The backtest stays a guardrail and is never tuned toward.
 | D5 | The unpushed outcome-distribution commits | **DECIDED (Thomas, Session 117): option C.** Release the independent Phase 1 fix (sub-40 `peak_war_from_fv`, no-FV established players) now as v1.25.1 from `main` (origin + that commit); the outcome-distribution commits, the migration fix and this spec live on branch `model/outcome-distribution`, rebased on `main` as needed, and ship together as one minor release after Phase 5. Rejected: A (hold all: known $17–30M filler-arm overvaluation stays in the released app for weeks; blocks `main`), B (release all: publishes odds and FV known to be too optimistic) |
 | D6 | Spot-check orgs | **DECIDED (Thomas, Session 117):** vMLB Tampa Bay (TB), PPL Chicago Cubs (CHC) and eMLB Los Angeles Angels (ANA, kept even though eMLB rates are learned with boosts in them), plus the 10 biggest FV movers per league at every gate (covers extreme cases a single farm may lack) |
 | D7 | The eMLB-sourced 17+ closure caps | **DECIDED (Thomas, Session 117): keep stashed as a reference** (`stash@{0}`, "D7 pending: eMLB-sourced 17+ closure caps": `constants.py` caps 17–26, `closure_cap_for_age` youngest-key extension, test update). Not applied anywhere. Reviewed for reusable pieces in Phase 3, then dropped once Phase 3 lands |
+| D8 | MiLB performance in development | **DECIDED (Thomas, Session 117): replace PAC with the measured, symmetric performance modifier on growth and potential revision (§4.3, §2.8).** Accepted as grounded and bounded under the Session 102 principle (stats enter only through measured development rates, not as a direct grade adjustment). Rejected: keep PAC (shape unsupported), drop performance entirely (loses a consistent, if small, signal) |
 
 ## 6. Expected impact (frozen data, measured rates with cuts, model shape unchanged)
 
