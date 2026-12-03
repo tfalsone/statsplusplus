@@ -342,11 +342,11 @@ def get_scatter_data(yr=None):
                SUM(b.pa) pa, SUM(b.ab) ab, SUM(b.h) h, SUM(b.d) d, SUM(b.t) t,
                SUM(b.hr) hr, SUM(b.bb) bb, SUM(b.k) k, SUM(b.sb) sb,
                SUM(b.hbp) hbp, SUM(b.sf) sf, SUM(b.war) war,
-               pe.composite, pe.surplus,
+               pe.ovr AS composite, pe.surplus,
                r.cntct, r.pow, r.eye, r.gap, r.speed
         FROM mlb_batting_stats b
         JOIN players p ON p.player_id = b.player_id
-        LEFT JOIN player_evaluation pe ON pe.player_id = b.player_id
+        LEFT JOIN player_surplus pe ON pe.player_id = b.player_id
         LEFT JOIN latest_ratings r ON r.player_id = b.player_id
         WHERE b.year=? AND b.split_id=1 AND p.level='1'
         GROUP BY b.player_id
@@ -392,11 +392,11 @@ def get_scatter_data(yr=None):
                SUM(ps.ip) ip, SUM(ps.outs) outs, SUM(ps.er) er, SUM(ps.k) k,
                SUM(ps.bb) bb, SUM(ps.ha) ha, SUM(ps.hra) hra, SUM(ps.fb) fb,
                SUM(ps.gs) gs, SUM(ps.g) g,
-               SUM(ps.war) war, SUM(ps.ra9war) ra9war, pe.composite,
+               SUM(ps.war) war, SUM(ps.ra9war) ra9war, pe.ovr AS composite,
                r.stf, r.mov, r.ctrl, r.stm
         FROM mlb_pitching_stats ps
         JOIN players p ON p.player_id = ps.player_id
-        LEFT JOIN player_evaluation pe ON pe.player_id = ps.player_id
+        LEFT JOIN player_surplus pe ON pe.player_id = ps.player_id
         LEFT JOIN latest_ratings r ON r.player_id = ps.player_id
         WHERE ps.year=? AND ps.split_id=1 AND p.level='1'
         GROUP BY ps.player_id

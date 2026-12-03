@@ -90,6 +90,10 @@ Output-changing step (decision A1: store every displayed player). Diffs, measure
 
 ## Session 119 (cont.) — Phase R step R5: `data.evaluation_store`
 
+Follow-up (rule 6 narrowed): `web/` and `scripts/` may read the views `prospect_fv`, `player_surplus` and the new full-population view
+`evaluated_player`; the base table `player_evaluation` and `player_value_path` only through the store; dates only from the store helpers;
+writes only from the batch. The page golden harness is committed as `scripts/page_golden.py`.
+
 Behavior-preserving. `eval_baseline` output is identical to the previous step for all three leagues, and 1,006 page and API responses
 (pages, player/team/trade/draft endpoints, trade value, draft simulation) are byte-identical before and after on copies of the frozen leagues.
 

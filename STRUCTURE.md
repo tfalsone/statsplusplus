@@ -211,6 +211,7 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `latest_ratings` | Most recent snapshot only |
 | `prospect_fv` | player_evaluation filtered to prospects (sc < 0.5, age ≤ 25) |
 | `player_surplus` | player_evaluation filtered to MLB level |
+| `evaluated_player` | every stored evaluation (all levels, graded or not); the population view pages join instead of the base table |
 | `mlb_batting_stats` | Batting filtered to MLB: `league_id IS NULL` AND (when set) primary-league players only — see `league_meta` |
 | `mlb_pitching_stats` | Pitching filtered to MLB (primary-league-scoped) |
 | `mlb_fielding_stats` | Fielding filtered to MLB (primary-league-scoped) |

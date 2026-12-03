@@ -431,6 +431,20 @@ The evaluation facade (Phase R, step R3). One call runs the model for any set of
 - `fv_calc.run` calls `evaluate(conn, None, ctx)` and stores the result in `player_evaluation` and `player_value_path`, then runs the
   dev-speed pass and rebuilds the legacy views. `evaluate` with no overrides reproduces the stored rows and path (tested).
 
+### `scripts/page_golden.py`
+
+Before / after proof that a refactor changed no page. Hashes every response of the Flask app (about 1,000 GET and POST requests per
+three leagues: dashboard, league, offseason, team and minors pages, player pages and the `api/*` endpoints for a sample of about 60 players,
+trade value, draft simulation) using the test client on copies of frozen baseline leagues.
+
+- `prepare --from <baseline-tag> --out <tag>`: copies `data/baselines/<tag>/frozen/<league>` to `data/baselines/<out>/<league>` and evaluates
+  them with this tree's `fv_calc` (stored evaluations and value paths).
+- `run --code-root <checkout> --data <tag> --out result.json [--bodies-dir DIR]`: runs the app of that code root (an old commit via `git archive`
+  or a copy of this tree) on `_g_<league>` copies of the data. Only paths under `data/baselines/` are accepted as data, and a code root that holds a
+  real league directory is refused; `data/<league>/` is never read or written.
+- `compare a.json b.json`: lists differing responses; exit 1 when any differ.
+- Live-API endpoints (`/api/draft-picks`) are excluded. Offseason mode is switched on in the copies so the offseason page renders.
+
 ### `statsplusplus.data.evaluation_store`
 
 Typed readers of the stored evaluation (Phase R, step R5). The only module outside the batch that should name

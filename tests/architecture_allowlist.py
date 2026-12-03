@@ -52,6 +52,7 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'scripts/model_regression.py', 'statsplusplus.evaluation.constants.TOOL_TRANSFORM_PRIOR'),
     ('eval-import', 'scripts/model_regression.py', 'statsplusplus.evaluation.war'),
     ('eval-import', 'scripts/model_regression.py', 'statsplusplus.evaluation.war.aging_mult'),
+    ('eval-import', 'scripts/page_golden.py', 'statsplusplus.data.fv_calc'),
     ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.arb.arb_salary'),
     ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.constants'),
@@ -152,27 +153,7 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value'),
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value.compute_player_value'),
     ('src-imports-flask', 'src/statsplusplus/config/league_context.py', 'flask'),
-    ('store-table-read', 'scripts/benchmark.py', 'prospect_fv:1'),
-    ('store-table-read', 'scripts/check_docs.py', 'player_evaluation:1'),
-    ('store-table-read', 'scripts/draft_board.py', 'prospect_fv:3'),
-    ('store-table-read', 'scripts/eval_baseline.py', 'player_evaluation:2'),
-    ('store-table-read', 'scripts/eval_baseline.py', 'prospect_fv:1'),
-    ('store-table-read', 'scripts/free_agents.py', 'player_surplus:1'),
-    ('store-table-read', 'scripts/prospect_query.py', 'prospect_fv:3'),
-    ('store-table-read', 'scripts/prospect_value.py', 'prospect_fv:2'),
-    ('store-table-read', 'scripts/trade_assets.py', 'player_surplus:1'),
-    ('store-table-read', 'scripts/trade_assets.py', 'prospect_fv:1'),
     ('store-table-read', 'scripts/trade_calculator.py', 'player_evaluation:2'),
-    ('store-table-read', 'scripts/trade_targets.py', 'player_surplus:1'),
-    ('store-table-read', 'web/offseason_queries.py', 'player_evaluation:10'),
-    ('store-table-read', 'web/offseason_queries.py', 'prospect_fv:2'),
-    ('store-table-read', 'web/queries.py', 'player_evaluation:2'),
-    ('store-table-read', 'web/queries.py', 'player_surplus:2'),
-    ('store-table-read', 'web/queries.py', 'prospect_fv:10'),
-    ('store-table-read', 'web/team_queries.py', 'player_surplus:12'),
-    ('store-table-read', 'web/team_queries.py', 'prospect_fv:14'),
-    ('store-table-read', 'web/trade_queries.py', 'player_surplus:1'),
-    ('store-table-read', 'web/trade_queries.py', 'prospect_fv:2'),
     ('web-imports-scripts', 'web/api_routes.py', 'draft_board'),
     ('web-imports-scripts', 'web/api_routes.py', 'draft_settings'),
     ('web-imports-scripts', 'web/offseason_queries.py', 'projections'),
@@ -180,5 +161,5 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('web-imports-scripts', 'web/team_queries.py', 'projections'),
 }
 
-ALLOWLIST_PIN = 176
-TABLE_READS_PIN = 74
+ALLOWLIST_PIN = 157
+TABLE_READS_PIN = 2

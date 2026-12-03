@@ -5,9 +5,12 @@ Rules (imports found with ``ast``, including in-function imports):
      ``data.evaluation_store`` and ``config.evaluation_context``.
   2. ``web/`` never imports ``scripts/`` modules.
   3. Nothing in ``src/`` outside ``statsplusplus.web`` imports ``flask``.
-  6. ``web/`` and ``scripts/`` read ``player_evaluation``, ``prospect_fv``, ``player_surplus`` and
-     ``player_value_path`` only through ``data.evaluation_store``: their SQL never names those tables.
-     Entries carry the number of string constants naming a table (``table:count``); counts only go down.
+  6. Stored evaluation access from ``web/`` and ``scripts/``: (a) the base table ``player_evaluation`` and
+     ``player_value_path`` are read only through ``data.evaluation_store`` (their SQL never names them);
+     (b) the views ``prospect_fv`` and ``player_surplus`` may appear in their own SQL (they are the single
+     definition of each population); (c) evaluation dates come only from the store's date helpers (no
+     hand-written ``MAX(eval_date)``); (d) nothing but the batch writes any of the four tables.
+     Entries carry the number of string constants matching (``name:count``); counts only go down.
   5. Nothing under ``src/statsplusplus/evaluation/`` except ``service.py`` (the package's one I/O edge)
      imports ``statsplusplus.data``.
   4. Only ``config.evaluation_context`` names ``model_weights.json``, ``tool_weights.json``
@@ -49,9 +52,12 @@ LOADER = "src/statsplusplus/config/evaluation_context.py"
 
 RULE_EVAL, RULE_SCRIPTS, RULE_FLASK, RULE_FILES = "eval-import", "web-imports-scripts", "src-imports-flask", "weights-file"
 RULE_PURE = "evaluation-imports-data"
-RULE_TABLES = "store-table-read"
-STORED_TABLES = ("player_evaluation", "prospect_fv", "player_surplus", "player_value_path")
-_TABLE_RE = re.compile(r"\b(" + "|".join(STORED_TABLES) + r")\b")
+RULE_TABLES, RULE_DATES, RULE_WRITES = "store-table-read", "store-date-read", "store-write"
+BASE_TABLES = ("player_evaluation", "player_value_path")                  # read only through the store
+STORED_TABLES = BASE_TABLES + ("prospect_fv", "player_surplus")           # written only by the batch
+_TABLE_RE = re.compile(r"\b(" + "|".join(BASE_TABLES) + r")\b(?!\.py)")
+_DATE_RE = re.compile(r"MAX\s*\(\s*(?:\w+\.)?eval_date\s*\)", re.I)
+_WRITE_RE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b[^;]*?\b(" + "|".join(STORED_TABLES) + r")\b", re.I)
 
 
 def _py_files(*dirs: str) -> list[Path]:
@@ -148,8 +154,13 @@ def scan() -> set[tuple[str, str, str]]:
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc:
                 for t in _TABLE_RE.findall(node.value):
                     counts[t] = counts.get(t, 0) + 1
+                for _ in _DATE_RE.findall(node.value):
+                    counts["MAX(eval_date)"] = counts.get("MAX(eval_date)", 0) + 1
+                for t in _WRITE_RE.findall(node.value):
+                    counts["write " + t] = counts.get("write " + t, 0) + 1
         for t, n in counts.items():
-            found.add((RULE_TABLES, _rel(path), f"{t}:{n}"))
+            rule = RULE_DATES if t == "MAX(eval_date)" else RULE_WRITES if t.startswith("write ") else RULE_TABLES
+            found.add((rule, _rel(path), f"{t}:{n}"))
     for path in _py_files("web", "scripts"):      # file names built outside src/
         rel = _rel(path)
         tree = ast.parse(path.read_text(), filename=str(path))
@@ -178,8 +189,8 @@ def test_allowlist_never_grows() -> None:
 
 
 def test_stored_table_reads_never_grow() -> None:
-    total = sum(int(d.split(":")[1]) for r, _, d in ALLOWLIST if r == RULE_TABLES)
-    assert total <= TABLE_READS_PIN, f"{total} string constants name a stored evaluation table, pin is {TABLE_READS_PIN}"
+    total = sum(int(d.split(":")[1]) for r, _, d in ALLOWLIST if r in (RULE_TABLES, RULE_DATES, RULE_WRITES))
+    assert total <= TABLE_READS_PIN, f"{total} constants break the stored-evaluation access rules, pin is {TABLE_READS_PIN}"
 
 
 def test_facade_modules_exist() -> None:
@@ -196,4 +207,4 @@ if __name__ == "__main__":      # regenerate: python tests/test_architecture.py 
         print(f"    {r!r},")
     print("}\n")
     print(f"ALLOWLIST_PIN = {len(rows)}")
-    print(f"TABLE_READS_PIN = {sum(int(d.split(':')[1]) for r, _, d in rows if r == RULE_TABLES)}")
+    print(f"TABLE_READS_PIN = {sum(int(d.split(':')[1]) for r, _, d in rows if r in (RULE_TABLES, RULE_DATES, RULE_WRITES))}")

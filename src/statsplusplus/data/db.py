@@ -338,6 +338,11 @@ CREATE VIEW IF NOT EXISTS prospect_fv AS
     FROM player_evaluation
     WHERE stat_confidence < 0.5 AND fv IS NOT NULL AND age <= 25;
 
+-- Every stored evaluation (all levels, graded or not): the population view pages join, so the base
+-- table stays behind data.evaluation_store and this definition.
+CREATE VIEW IF NOT EXISTS evaluated_player AS
+    SELECT * FROM player_evaluation;
+
 CREATE VIEW IF NOT EXISTS player_surplus AS
     SELECT player_id, eval_date, name, bucket, age,
            composite AS ovr, fv, fv_str, surplus, surplus_yr1,
@@ -643,7 +648,7 @@ def init_schema(league_dir: Optional[Path] = None) -> None:
     # outcome-distribution fv_if_works / bust_pct / star_pct), and IF NOT EXISTS
     # would leave an existing DB on the old list. Only drop actual views — very
     # old DBs may still hold these names as tables (see _migrate_misc).
-    for _v in ("prospect_fv", "player_surplus"):
+    for _v in ("prospect_fv", "player_surplus", "evaluated_player"):
         row = conn.execute("SELECT type FROM sqlite_master WHERE name=?", (_v,)).fetchone()
         if row and row[0] == "view":
             conn.execute(f"DROP VIEW {_v}")

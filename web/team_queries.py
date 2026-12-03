@@ -1639,10 +1639,9 @@ def get_depth_chart(team_id):
           AND pf.level != 'MLB'
           AND (pf.fv >= 50 OR (pf.fv >= 40 AND pf.level IN ('AAA', 'AA')))
           AND r.league_id > 0
-          AND pf.eval_date = (SELECT MAX(pf2.eval_date) FROM prospect_fv pf2
-                              WHERE pf2.player_id = pf.player_id)
+          AND pf.eval_date = ?
         GROUP BY pf.player_id
-    ''', (team_id,)).fetchall()
+    ''', (team_id, store.latest_prospect_date(conn))).fetchall()
 
     # League-wide position rankings (lightweight, ~0.02s)
     lg_rankings = _league_pos_rankings(conn, year)

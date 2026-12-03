@@ -122,7 +122,7 @@ def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
     prospects = {r[0] for r in conn.execute("SELECT player_id FROM prospect_fv")}
     rows = conn.execute("""
         SELECT pe.*, r.ovr, r.pot, r.tool_only_score, r.true_ceiling, r.composite_score AS rating_composite
-        FROM player_evaluation pe JOIN latest_ratings r USING(player_id)""").fetchall()
+        FROM evaluated_player pe JOIN latest_ratings r USING(player_id)""").fetchall()
     out = []
     for r in rows:
         d = dict(r)
@@ -180,7 +180,7 @@ def _metrics(conn: sqlite3.Connection, out: list[dict], my_team) -> dict:
     hit = [d for d in out if d["prospect"] and d["hitter"] and d["fv"]]
     coh = [d for d in hit if 18 <= d["age"] <= 21 and d["R"] is not None]
     reg_cut = _median_regular_grade(conn)
-    n_grade = conn.execute("""SELECT COUNT(*) FROM player_evaluation pe JOIN latest_ratings r USING(player_id)
+    n_grade = conn.execute("""SELECT COUNT(*) FROM evaluated_player pe JOIN latest_ratings r USING(player_id)
         WHERE pe.level='MLB' AND pe.bucket NOT IN ('SP','RP') AND r.tool_only_score>=?""", (reg_cut,)).fetchone()[0]
     tenure = _regular_tenure(conn)
     m["flow"] = {

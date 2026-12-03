@@ -336,7 +336,7 @@ def _farm_contributors(conn, tid, ed):
                pe.peak_war AS peak_war, pe.risk AS risk, pe.bust_pct AS bust_pct, pe.fv_if_works AS fv_if_works, lr.stm AS stm,
                lr.cntct_l, lr.cntct_r, lr.pow_l, lr.pow_r,
                lr.gap_l, lr.gap_r, lr.eye_l, lr.eye_r
-        FROM player_evaluation pe JOIN players p ON pe.player_id = p.player_id
+        FROM evaluated_player pe JOIN players p ON pe.player_id = p.player_id
         LEFT JOIN latest_ratings lr ON lr.player_id = pe.player_id
         WHERE pe.eval_date=? AND {ORG_ID_SQL}=? AND pe.fv >= ?
           AND pe.level IN ('AAA', 'AA')
@@ -587,7 +587,7 @@ def get_arbitration(team_id):
                pe.peak_war, pe.stat_war
         FROM contracts c
         JOIN players p ON p.player_id = c.player_id
-        JOIN player_evaluation pe ON pe.player_id = c.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = c.player_id AND pe.eval_date = ?
         WHERE {ORG_ID_SQL} = ? AND c.is_major = 1
           AND p.level IN ('1', 1)
           AND (c.years - c.current_year) <= 1
@@ -710,7 +710,7 @@ def _incumbent_by_pos(conn, team_id, ed):
     inc = {}
     for r in conn.execute("""
         SELECT p.pos, p.role, MAX(pe.composite)
-        FROM player_evaluation pe JOIN players p ON p.player_id = pe.player_id
+        FROM evaluated_player pe JOIN players p ON p.player_id = pe.player_id
         WHERE pe.eval_date = ? AND pe.team_id = ? AND pe.level = 'MLB'
         GROUP BY p.pos, p.role
     """, (ed, team_id)).fetchall():
@@ -825,7 +825,7 @@ def get_market_board(team_id, limit=60):
         SELECT p.player_id, p.name, p.age, pe.composite, pe.ceiling, pe.peak_war,
                pe.bucket, lr.bats, lr.throws, p.pos, p.role, pe.years_control
         FROM players p
-        JOIN player_evaluation pe ON pe.player_id = p.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = p.player_id AND pe.eval_date = ?
         LEFT JOIN latest_ratings lr ON lr.player_id = p.player_id
         WHERE p.free_agent = 1 AND p.team_id = 0
           AND pe.composite >= ?
@@ -890,7 +890,7 @@ def get_extension_candidates(team_id):
                pe.surplus, pe.composite, pe.ceiling, pe.bucket
         FROM contracts c
         JOIN players p ON p.player_id = c.player_id
-        JOIN player_evaluation pe ON pe.player_id = c.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = c.player_id AND pe.eval_date = ?
         WHERE {ORG_ID_SQL} = ? AND c.is_major = 1 AND p.level IN ('1', 1)
           AND (c.years - c.current_year) BETWEEN 1 AND 2
     """, (ed, team_id)).fetchall()
@@ -990,7 +990,7 @@ def get_option_decisions(team_id):
                pe.composite, pe.ceiling, pe.bucket, pe.peak_war
         FROM contracts c
         JOIN players p ON p.player_id = c.player_id
-        JOIN player_evaluation pe ON pe.player_id = c.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = c.player_id AND pe.eval_date = ?
         WHERE {ORG_ID_SQL} = ? AND c.is_major = 1 AND p.level IN ('1', 1)
           AND (c.last_year_team_option = 1 OR c.last_year_player_option = 1
                OR c.last_year_vesting_option = 1
@@ -1231,7 +1231,7 @@ def _rule5_cut_candidates(conn, team_id, ed, lvl_by_league, level_names, limit=6
     rows = conn.execute(f"""
         SELECT p.player_id, p.name, p.age, pe.fv, pe.fv_str, pe.bucket,
                pe.composite, pe.ceiling, pe.surplus, pe.level
-        FROM player_evaluation pe
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} = ? AND p.is_on_secondary = 1
     """, (ed, team_id)).fetchall()
@@ -1525,7 +1525,7 @@ def get_rule5(team_id):
         SELECT p.player_id, p.name, p.age, p.mlb_service_years, p.role,
                pe.fv, pe.fv_str, pe.bucket, pe.risk, pe.surplus, pe.level,
                pe.bust_pct, pe.fv_if_works
-        FROM player_evaluation pe
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} = ? AND {eligible}
         ORDER BY pe.fv DESC, pe.surplus DESC, p.age ASC
@@ -1584,7 +1584,7 @@ def get_rule5(team_id):
     for r in conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.mlb_service_years, p.role,
                pe.fv, pe.fv_str, pe.bucket, pe.risk, pe.level, pe.bust_pct, pe.fv_if_works, {ORG_ID_SQL} AS org_id
-        FROM player_evaluation pe
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} != ? AND {eligible}
           AND pe.fv >= ?
@@ -1924,7 +1924,7 @@ def _spring_pool(conn, team_id, ed):
                r.ifr, r.ife, r.ifa, r.tdp, r.ofr, r.ofe, r.ofa,
                r.c_frm, r.c_blk, r.c_arm, r.throws, r.bats,
                r.defensive_value, r.baserunning_value, r.proj_woba
-        FROM player_evaluation pe
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         LEFT JOIN latest_ratings r ON pe.player_id = r.player_id
         WHERE pe.eval_date = ?
