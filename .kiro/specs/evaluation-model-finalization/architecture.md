@@ -73,7 +73,10 @@ outcome shape) touch exactly the logic that is duplicated most.
    retention, role, playing time, future year) are overrides passed to the same function,
    never a re-implementation.
 6. **Pure core, thin edges.** Computation stays in `evaluation/` (no I/O, no globals); the
-   data layer loads and stores; web and CLI only call the facade and format.
+   data layer loads and stores; web and CLI only call the facade and format. The one named
+   exception is `evaluation/service.py`, the I/O edge of the package: it takes a connection
+   and delegates to `data.evaluation_run`. No other module under `evaluation/` imports
+   `statsplusplus.data` (enforced by an architecture test).
 7. **Enforced, not hoped for.** Architecture tests fail the build when code crosses these
    boundaries.
 

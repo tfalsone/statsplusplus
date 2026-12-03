@@ -509,7 +509,8 @@ def compute_player_value(
     floor_scale = (final_surplus / exact_total) if exact_total > 0 else 0.0
     path = [
         {"control_year": r["control_year"], "player_age": r["player_age"], "war": w, "market_value": v,
-         "salary": sal, "surplus": sp * combined_mult * floor_scale}
+         "salary": sal, "surplus": sp * combined_mult * floor_scale,
+         "surplus_unfloored": sp * combined_mult}
         for r, (w, v, sal, sp) in zip(rows, exact)
     ]
 
@@ -578,8 +579,12 @@ def compute_prospect_expected_value(
             if i >= len(path):
                 path.append({k: 0.0 for k in ("war", "market_value", "salary", "surplus")}
                             | {"control_year": prow["control_year"], "player_age": prow["player_age"]})
-            for k in ("war", "market_value", "salary", "surplus"):
+            for k in ("war", "market_value", "salary"):
                 path[i][k] += wgt * prow[k]
+            # A year's surplus counts only for points whose total survives the release floor (> 0),
+            # so the years sum to the stored total.
+            if r["surplus"] > 0:
+                path[i]["surplus"] += wgt * prow["surplus_unfloored"]
         for i, row in enumerate(r["breakdown"]):
             if i >= len(rows):
                 rows.append({k: 0.0 for k in ("war", "market_value", "salary", "surplus")}

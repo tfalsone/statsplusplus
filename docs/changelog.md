@@ -56,7 +56,7 @@ previous code for all three test leagues.
   year's share of the stored surplus, so the years sum to it); existing outputs are unchanged.
 - **Tests (`tests/test_evaluation_service.py`):** stored totals equal the sum of the stored years, `evaluate` without overrides reproduces
   the stored rows and path, a subset matches the batch, overrides change the result and are not stored. On the frozen leagues the
-  years sum to the total for all 33,529 players (largest difference 0.5, the rounding of the total).
+  years sum to the total for all 33,529 players (largest difference under $1: integer rounding of the point totals and the total).
 - **Gate:** `player_evaluation` and `dev_speed` are byte-identical to the previous code for eMLB, vMLB and PPL.
 - **`api_draft_detail`** buckets through the inputs loader, so its bucket matches the stored evaluation (main's fix, `bucket_for_ratings_row`).
 

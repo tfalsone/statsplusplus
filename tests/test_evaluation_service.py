@@ -46,7 +46,7 @@ def test_stored_totals_equal_sum_of_stored_years(league):
     for pid, total in rows:
         years = [r["surplus"] for r in _stored_path(conn, pid)]
         with_path += bool(years)
-        assert abs(total - sum(years)) <= 0.5 + 1e-6, (pid, total, sum(years))
+        assert abs(total - sum(years)) <= 1.0 + 1e-6   # integer rounding of the point totals and the total, (pid, total, sum(years))
     assert with_path
 
 

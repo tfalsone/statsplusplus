@@ -257,7 +257,7 @@ def _value_pass(
     perpetual_arb = ctx.perpetual_arb
     out_ctx = outcome_context(ctx)
     war_floor = out_ctx.war_floor if out_ctx is not None else None
-    base_year = int(str(env.game_date)[:4])
+    base_year = env.cfg.year
     ov = overrides or Overrides()
 
     results: dict[int, PlayerEvaluation] = {}
@@ -454,7 +454,7 @@ def _value_pass(
             errors += 1
             continue
 
-        first_season = base_year + int(round(result.get("years_to_mlb") or 0))
+        first_season = int(base_year + (result.get("years_to_mlb") or 0))   # as the player page shows the ETA
         results[pid] = PlayerEvaluation(
             player_id=pid, eval_date=env.game_date, name=p["Name"], bucket=bucket, age=age,
             level=level_str, team_id=p.get("team_id"), parent_team_id=p.get("parent_team_id"),

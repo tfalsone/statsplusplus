@@ -5,6 +5,8 @@ Rules (imports found with ``ast``, including in-function imports):
      ``data.evaluation_store`` and ``config.evaluation_context``.
   2. ``web/`` never imports ``scripts/`` modules.
   3. Nothing in ``src/`` outside ``statsplusplus.web`` imports ``flask``.
+  5. Nothing under ``src/statsplusplus/evaluation/`` except ``service.py`` (the package's one I/O edge)
+     imports ``statsplusplus.data``.
   4. Only ``config.evaluation_context`` names ``model_weights.json``, ``tool_weights.json``
      or ``development_rates.json``.
 
@@ -41,6 +43,7 @@ WEIGHT_FILES = ("model_weights.json", "tool_weights.json", "development_rates.js
 LOADER = "src/statsplusplus/config/evaluation_context.py"
 
 RULE_EVAL, RULE_SCRIPTS, RULE_FLASK, RULE_FILES = "eval-import", "web-imports-scripts", "src-imports-flask", "weights-file"
+RULE_PURE = "evaluation-imports-data"
 
 
 def _py_files(*dirs: str) -> list[Path]:
@@ -122,6 +125,13 @@ def scan() -> set[tuple[str, str, str]]:
                 for f in WEIGHT_FILES:
                     if node.value == f or node.value.endswith("/" + f):
                         found.add((RULE_FILES, rel, f))
+    for path in _py_files("src/statsplusplus/evaluation"):
+        rel = _rel(path)
+        if rel.endswith("/service.py"):
+            continue
+        for m in imported_modules(ast.parse(path.read_text(), filename=str(path))):
+            if m == f"{PKG}.data" or m.startswith(f"{PKG}.data."):
+                found.add((RULE_PURE, rel, m))
     for path in _py_files("web", "scripts"):      # file names built outside src/
         rel = _rel(path)
         tree = ast.parse(path.read_text(), filename=str(path))
