@@ -7,10 +7,10 @@ decisions needed), and a stop for Thomas's approval. Never tune toward the backt
 run the app or migrations against live league data.
 
 ## Phase 0 — Housekeeping and decisions
-- [ ] Thomas answers D1–D7 (`design.md` §5). D1 decided (B + safeguards); D2 decided (no settings by default, experimental hidden fields); D3 decided (A: every league learns, re-grades included frame-relative, no toggle; D1 re-grade restart reversed); D4 decided (A: cuts are real erosion, reversal checked in Phase 1); D5 decided (C: Phase 1 fix released alone as v1.25.1, the rest on `model/outcome-distribution`); D6 decided (TB, CHC, ANA + 10 biggest movers per league); D7 decided (keep the caps stashed as a reference).
+- [x] Thomas answers D1–D7 (`design.md` §5). D1 decided (B + safeguards); D2 decided (no settings by default, experimental hidden fields); D3 decided (A: every league learns, re-grades included frame-relative, no toggle; D1 re-grade restart reversed); D4 decided (A: cuts are real erosion, reversal checked in Phase 1); D5 decided (C: Phase 1 fix released alone as v1.25.1, the rest on `model/outcome-distribution`); D6 decided (TB, CHC, ANA + 10 biggest movers per league); D7 decided (keep the caps stashed as a reference).
 - [x] D7: the uncommitted 17+ caps are stashed (`stash@{0}`), kept as a reference, not applied.
 - [x] Commit this spec, the pitcher spec drafts and the `task_list.md` notes (on `model/outcome-distribution`).
-- [ ] Rebase `model/outcome-distribution` onto `main` after v1.25.1 (drop the duplicated Phase 1 commit `d69d506`).
+- [x] Rebase `model/outcome-distribution` onto `main` after v1.25.1 (drop the duplicated Phase 1 commit `d69d506`).
 
 ## Phase 1 — Measurement module (read-only, zero model change)
 - [ ] `src/statsplusplus/data/development_rates.py`: per league, per player type, per age 17–26 — growth and potential-revision quantiles, their joint pairing, n, years; whole annual cycles **with re-grades included**, every change measured relative to the MLB-regular frame (median change of 400+ PA regulars over the same pair), top-1% gainers per age trimmed from means; rating-noise floor from near-zero-development pairs.
@@ -34,7 +34,7 @@ run the app or migrations against live league data.
 - [ ] Pitcher legacy `calc_fv` reads the same rates (table swap only).
 - [ ] One development source (R-C2): replace the `player_value.py` growth projection (`DEV_BAT`, growth to full ceiling by 28 / 27) with the league rates; retire `calibrate` `age_runway` / `expected_gap`; measure or document `_UNIFIED_WAR_RAMP` as a playing-time assumption.
 - [ ] One documented end of development from the measured rates; aging curves start there (R-I4).
-- [ ] Shared league evaluation context used by every recompute path (R-G16 / §7.3); remove the draft-pool forced norm-age workaround.
+- [ ] Shared league evaluation context used by every recompute path (G16 / §7.3); remove the draft-pool forced norm-age workaround.
 - [ ] Review `stash@{0}` (D7) for reusable pieces (e.g. the youngest-key `closure_cap_for_age` behaviour, test cases), then drop it once Phase 3 lands.
 - [ ] Gate: frozen-data compare — tier counts, FV moves by age/level, surplus by level, hitter/pitcher surplus ratio, TB / CHC / ANA spot checks + 10 biggest FV movers per league (D6).
 
