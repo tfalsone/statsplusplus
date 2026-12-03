@@ -161,16 +161,6 @@ def _stored_hitter_inputs(
     return {"pe": pe, "r": r, "ctx": octx, "w": w, "pa": pa, "ip": ip, "dist": dist}
 
 
-def stored_hitter_dist(
-    conn: sqlite3.Connection,
-    ctx: EvaluationContext,
-    player_id: int,
-) -> Optional[OutcomeDist]:
-    """The stored hitter prospect's outcome distribution (what FV and surplus read), or None."""
-    inp = _stored_hitter_inputs(conn, ctx, player_id)
-    return inp["dist"] if inp else None
-
-
 def stored_outcome_display(
     conn: sqlite3.Connection,
     ctx: EvaluationContext,
@@ -184,62 +174,3 @@ def stored_outcome_display(
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs
     inp = _stored_hitter_inputs(conn, ctx, player_id)
     return hitter_outcome_probs(inp["dist"], inp["pe"]["bucket"]) if inp else None
-
-
-def outcome_display_from_ratings(
-    eval_ctx: EvaluationContext,
-    tool_only: Optional[float],
-    ceiling: Optional[float],
-    age: float,
-    level: str,
-    bucket: str,
-    career_pa: int = 0,
-    career_ip: float = 0.0,
-) -> Optional[dict[str, Any]]:
-    """Display payload for a hitter with no stored evaluation (on-the-fly callers), else None."""
-    from statsplusplus.evaluation.outcomes import hitter_outcome_probs
-    if bucket in ("SP", "RP") or tool_only is None or ceiling is None:
-        return None
-    octx = outcome_context(eval_ctx)
-    if octx is None:
-        return None
-    dist = prospect_dist(octx, tool_only, max(float(ceiling), float(tool_only)),
-                         age, level, bucket, career_pa, career_ip)
-    return hitter_outcome_probs(dist, bucket)
-
-
-def stored_hitter_prospect_value(
-    conn: sqlite3.Connection,
-    eval_ctx: EvaluationContext,
-    player_id: int,
-    dpw: Optional[int] = None,
-    min_sal: Optional[int] = None,
-    perpetual_arb: bool = False,
-    salaries: Optional[list[int]] = None,
-) -> Optional[dict[str, Any]]:
-    """Recompute a hitter prospect's expected-value surplus from the stored evaluation.
-
-    Rebuilds the ``compute_player_value`` inputs exactly as ``fv_calc`` assembles them
-    for a hitter prospect (latest ``player_evaluation`` row, ratings grades, career
-    MLB PA/IP, ``dev_speed``). Returns None when the player has no stored hitter
-    outcome distribution (pitchers, established players, no run-space calibration).
-    """
-    inp = _stored_hitter_inputs(conn, eval_ctx, player_id)
-    if inp is None:
-        return None
-    pe, r, ctx, w, pa, ip, dist = (inp[k] for k in ("pe", "r", "ctx", "w", "pa", "ip", "dist"))
-    ds = conn.execute("SELECT z, confidence FROM dev_speed WHERE player_id=? AND available=1",
-                      (player_id,)).fetchone()
-    scale = eval_ctx.ratings_scale
-    return expected_prospect_value(
-        dist, ctx, penalty=ratings_penalty(r["acc"], r["cntct_l"], r["cntct_r"], scale),
-        bucket=pe["bucket"], age=pe["age"], level=pe["level"],
-        composite=pe["composite"], ceiling=pe["ceiling"],
-        career_pa=pa, career_ip=ip, stat_war=pe["stat_war"],
-        years_control=pe["years_control"] or 6, salaries=salaries,
-        dpw=dpw if dpw is not None else eval_ctx.dollars_per_war,
-        min_sal=min_sal if min_sal is not None else eval_ctx.league_minimum,
-        perpetual_arb=perpetual_arb, weights=w,
-        facet_runs=facet_runs_from_grades(r["offensive_grade"], r["baserunning_value"], r["defensive_value"]),
-        dev_pace=dev_pace_for(ds["z"], ds["confidence"]) if ds else 1.0,
-    )

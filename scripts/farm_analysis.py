@@ -17,7 +17,6 @@ from statsplusplus.config.ratings import norm as _norm_pkg, norm_floor as _norm_
 from statsplusplus.utils.formatting import height_str, fmt_table
 from statsplusplus.utils.positions import assign_bucket, PITCH_FIELDS, PITCH_NAMES, LEVEL_NORM_AGE
 from statsplusplus.evaluation.fv import dev_weight
-from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -109,13 +108,12 @@ def load_level(level_key, game_date=None):
 
     role_map = {str(k): v for k, v in _cfg.role_map.items()}
 
-    # Load cached FV from prospect_fv for today's game_date if available
-    cached_fv = {}
-    if game_date:
-        rows = conn.execute(
-            "SELECT player_id, fv, fv_str, prospect_surplus FROM prospect_fv WHERE eval_date=?", (game_date,)
-        ).fetchall()
-        cached_fv = {r[0]: (r[1], r[2], r[3]) for r in rows}
+    # Stored FV (the batch grades every org player below the rookie threshold)
+    rows = conn.execute(
+        "SELECT player_id, fv, fv_str, surplus FROM player_evaluation "
+        "WHERE eval_date=(SELECT MAX(eval_date) FROM player_evaluation) AND fv IS NOT NULL"
+    ).fetchall()
+    stored_fv = {r[0]: (r[1], r[2], r[3]) for r in rows}
 
     players = []
     for rat in ratings:
@@ -155,13 +153,10 @@ def load_level(level_key, game_date=None):
         p["_is_pitcher"] = is_pitcher
         p["_bucket"] = assign_bucket(p)
 
-        if pid in cached_fv:
-            fv_base, fv_str, surplus = cached_fv[pid]
-            fv_plus = fv_str.endswith("+")
-        else:
-            fv_base, fv_plus = calc_fv(p)
-            fv_str = f"{fv_base}+" if fv_plus else str(fv_base)
-            surplus = None
+        if pid not in stored_fv:      # not graded: past rookie status, or no stored evaluation yet
+            continue
+        fv_base, fv_str, surplus = stored_fv[pid]
+        fv_plus = fv_str.endswith("+")
 
         p["_fv"] = fv_base
         p["_fv_plus"] = fv_plus
@@ -675,7 +670,7 @@ def org_data(top15, all_players):
         "## Org Data (for agent use in Sections 3–5)\n",
         f"FV 50+ by bucket: {dict(fv50_by_bucket.most_common())}",
         f"Top-15 by level: {dict(by_level.most_common())}",
-        f"Age range: {min(ages)}–{max(ages)}, avg {sum(ages)/len(ages):.1f}",
+        (f"Age range: {min(ages)}–{max(ages)}, avg {sum(ages)/len(ages):.1f}" if ages else "Age range: n/a (no graded prospects)"),
         f"No FV 45+ at: {thin_buckets}",
         f"Levels with no top-15 rep: {missing_levels}",
         f"Old-for-level counts: {old_counts}",

@@ -1184,7 +1184,7 @@ def get_draft_pool():
         draft_year = None
 
     from statsplusplus.data.player_inputs import load_player_inputs
-    from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv; from statsplusplus.config.ratings import norm
+    from statsplusplus.config.ratings import norm
 
     n = _norm
     role_map = {str(k): v for k, v in get_cfg().role_map.items()}
@@ -1200,11 +1200,10 @@ def get_draft_pool():
         ng = _norm_floor
         bucket = inp.bucket
         level = str(p["level"])
-        # Amateurs grade at their real level key ("draft") and norm age.
-        fv_base, fv_plus = calc_fv(inp.to_dict(level_default="draft"))
-        # Use prospect_fv table values when available (canonical grades)
+        # The batch grades every pool player (data.evaluation_run); read the stored evaluation.
         pf_row = conn.execute(
-            "SELECT fv, fv_str, risk, prospect_surplus, bust_pct, fv_if_works FROM prospect_fv WHERE player_id=?", (p["ID"],)
+            "SELECT fv, fv_str, risk, surplus, bust_pct, fv_if_works FROM player_evaluation "
+            "WHERE player_id=? AND fv IS NOT NULL ORDER BY eval_date DESC LIMIT 1", (p["ID"],)
         ).fetchone()
         if pf_row:
             fv_base = pf_row[0]
@@ -1212,11 +1211,8 @@ def get_draft_pool():
             pf_risk = pf_row[2]
             pf_surplus = pf_row[3] or 0
             pf_bust, pf_iiw = pf_row[4], pf_row[5]
-        else:
-            fv_str_display = f"{fv_base}+" if fv_plus else str(fv_base)
-            pf_risk = None
-            pf_surplus = 0
-            pf_bust = pf_iiw = None
+        else:   # not graded (no ratings snapshot yet): shown last, no grade
+            fv_base, fv_str_display, pf_risk, pf_surplus, pf_bust, pf_iiw = 0, "–", None, 0, None, None
         pos_str = ROLE_MAP.get(p.get("role"), _POS_LABEL.get(p.get("pos"), "?"))
         college_hs = "College" if level == '10' else "HS" if level == '11' else ("HS" if (p.get("Age") or 0) <= 18 else "College")
         entry = {

@@ -25,3 +25,41 @@ def test_player_card_works_for_an_untracked_hitter(db_conn):
     finally:
         db_conn.execute("DELETE FROM ratings WHERE player_id=?", (UNTRACKED_HITTER,))
         db_conn.execute("DELETE FROM players WHERE player_id=?", (UNTRACKED_HITTER,))
+
+
+def test_player_page_shows_the_stored_value_path_for_a_minor_league_veteran(db_conn):
+    """Regression intent of main's fallback fix: a minor leaguer without a prospect row shows a real
+    surplus and per-year breakdown. R4 reads both from the stored evaluation (player_value_path)."""
+    import player_queries
+    pid = 9302
+    db_conn.executescript("""
+        CREATE TABLE IF NOT EXISTS player_evaluation (
+            player_id INTEGER, eval_date TEXT, name TEXT, bucket TEXT, age INTEGER, level TEXT, team_id INTEGER,
+            parent_team_id INTEGER, composite INTEGER, ceiling INTEGER, fv INTEGER, fv_str TEXT, fv_continuous REAL,
+            risk TEXT, tool_war REAL, stat_war REAL, stat_confidence REAL, peak_war REAL, surplus INTEGER,
+            surplus_yr1 INTEGER, years_control INTEGER, ctrl_type TEXT, fv_if_works REAL, bust_pct REAL, star_pct REAL,
+            PRIMARY KEY (player_id, eval_date));
+        CREATE TABLE IF NOT EXISTS player_value_path (
+            player_id INTEGER, eval_date TEXT, year_index INTEGER, season INTEGER, age REAL, war REAL, salary REAL,
+            value REAL, surplus REAL, PRIMARY KEY (player_id, eval_date, year_index));
+    """)
+    _r(db_conn, "players", player_id=pid, name="Minor Vet", age=31, team_id=1, parent_team_id=1, level="3", pos=6, role=0)
+    r = _ratings(pid)
+    db_conn.execute("INSERT INTO ratings ({}) VALUES ({})".format(", ".join(r), ", ".join("?" * len(r))), list(r.values()))
+    _r(db_conn, "player_evaluation", player_id=pid, eval_date="2033-04-01", name="Minor Vet", bucket="SS", age=31,
+       level="AA", composite=50, ceiling=52, stat_confidence=0.1, peak_war=1.2, surplus=3_000_000,
+       surplus_yr1=1_000_000, years_control=3, ctrl_type="pre-arb")
+    for i, (war, sal, val, sp) in enumerate([(1.0, 800_000, 8_000_000, 1_000_000), (1.2, 800_000, 8_400_000, 1_000_000),
+                                              (1.1, 900_000, 7_900_000, 1_000_000)]):
+        _r(db_conn, "player_value_path", player_id=pid, eval_date="2033-04-01", year_index=i, season=2034 + i,
+           age=31.0 + i, war=war, salary=sal, value=val, surplus=sp)
+    try:
+        d = player_queries.get_player(pid)
+        det = d["surplus_detail"]
+        assert det is not None and [r["year"] for r in det["rows"]] == [2034, 2035, 2036]
+        assert det["total"]["base"] == 3_000_000 == sum(r["surplus"] for r in det["rows"])
+        assert d["valuation"]["surplus"] == 3.0
+    finally:
+        for t in ("player_value_path", "player_evaluation", "ratings", "players"):
+            db_conn.execute(f"DELETE FROM {t} WHERE player_id=?", (pid,))
+        db_conn.execute("DROP TABLE player_value_path"); db_conn.execute("DROP TABLE player_evaluation")
