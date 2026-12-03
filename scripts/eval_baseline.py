@@ -229,6 +229,15 @@ def cmd_snapshot(args) -> None:
         report = work / "config" / "outcome_validation.json"
         if report.exists():
             shutil.copy2(report, tag_dir / f"{lg}_outcome_validation.json")
+        rates = work / "config" / "development_rates.json"
+        if rates.exists():
+            shutil.copy2(rates, tag_dir / f"{lg}_development_rates.json")
+            # R-E1: gate snapshots read a frozen rates file, never relearn. Seed it into the frozen
+            # data once (a snapshot of live data already froze it with the rest of the config).
+            frozen_cfg = tag_dir / "frozen" / lg / "config" if not args.data_from else src / "config"
+            if not (frozen_cfg / "development_rates.json").exists():
+                shutil.copy2(rates, frozen_cfg / "development_rates.json")
+                print(f"[{lg}] froze development_rates.json into {frozen_cfg}")
         manifest["leagues"][lg] = {"game_date": state.get("game_date"), "my_team_id": state.get("my_team_id")}
         h = metrics["hitters"]
         print(f"[{lg}] hitter prospects {h['n']}, FV60+ {sum(v for t, v in h['tier_counts'].items() if t >= 60)}, "

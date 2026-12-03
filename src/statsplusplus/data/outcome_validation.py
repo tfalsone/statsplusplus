@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from statsplusplus.config.ratings import norm_continuous
+from statsplusplus.data import development_rates
 from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT, load_model_weights
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
 
@@ -298,13 +299,44 @@ def build_report(league_dir: Path) -> dict[str, Any]:
 
 
 def run(league_dir: Path) -> Optional[Path]:
-    """Write ``config/outcome_validation.json``; log and continue on any failure."""
+    """Write ``config/outcome_validation.json`` and ``config/development_rates.json``; log and continue on any failure."""
     try:
         report = build_report(league_dir)
         path = league_dir / "config" / REPORT_NAME
         path.write_text(json.dumps(report, indent=2))
         logger.info("outcome validation report written: %s", path)
+        write_development_rates(league_dir)
         return path
     except Exception as e:  # noqa: BLE001 - a report failure must never fail a refresh
         logger.warning("outcome validation report failed (ignored): %s", e)
+        return None
+
+
+DEVELOPMENT_RATES_NAME = "development_rates.json"
+
+
+def write_development_rates(league_dir: Path) -> Optional[Path]:
+    """Write ``config/development_rates.json`` (report only; nothing reads it yet).
+
+    Measures the league's own development rates from ``ratings_history``
+    (``data/development_rates.py``). Logs and returns None on any failure.
+    """
+    try:
+        cfg = _load_json(league_dir / "config" / "league_settings.json")
+        fit = (_load_json(league_dir / "config" / "tool_weights.json").get("run_space") or {}).get("tool_woba_fit")
+        state = _load_json(league_dir / "config" / "state.json")
+        conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
+        try:
+            rates = development_rates.measure_league(
+                conn, scale=str(cfg.get("ratings_scale", "1-100")),
+                woba_fit=fit if isinstance(fit, list) and len(fit) == 5 else None,
+                game_date=state.get("game_date"))
+        finally:
+            conn.close()
+        path = league_dir / "config" / DEVELOPMENT_RATES_NAME
+        path.write_text(json.dumps(development_rates.to_json(rates), indent=1))
+        logger.info("development rates written: %s", path)
+        return path
+    except Exception as e:  # noqa: BLE001 - never fail a refresh for a report-only file
+        logger.warning("development rates failed (ignored): %s", e)
         return None

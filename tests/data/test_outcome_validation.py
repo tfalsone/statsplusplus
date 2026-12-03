@@ -27,6 +27,8 @@ def test_report_writes_json_for_fixture_league():
         assert rep["prior"]["kappa"] == 4.0
         # The fixture league has no run-space calibration: distribution sections are absent.
         assert rep["tiers"] is None
+        rates = json.loads((league_dir / "config" / ov.DEVELOPMENT_RATES_NAME).read_text())
+        assert rates["rates_version"] >= 1 and rates["hitters"] is None   # no run-space fit, no hitter rates
     finally:
         remove_fixture(SLUG)
 
