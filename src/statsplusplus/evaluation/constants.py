@@ -177,6 +177,14 @@ OUTCOME_PRIOR: dict[str, Any] = {
 # outcome-validation transitions and the development-rate measurement.
 REGRADE_MEDIAN_SHIFT: float = 0.5
 
+# Engine switches in the development-rate measurement (revised D3 / R-E4): a snapshot pair
+# whose league-wide median change in any rating group is at least this many RAW rating points
+# on the league's own scale is a rescale (not development) when the pair is at most
+# SWITCH_MAX_DAYS long. A longer pair with such a shift cannot separate a rescale from a
+# stretch of real development, so the cycles that contain it are excluded, not zeroed.
+SWITCH_MIN_RAW_POINTS: int = 2
+SWITCH_MAX_DAYS: int = 90
+
 # ---------------------------------------------------------------------------
 # Prospect surplus model defaults
 # ---------------------------------------------------------------------------

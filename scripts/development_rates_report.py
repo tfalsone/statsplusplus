@@ -90,10 +90,13 @@ def _print_type(lg: str, label: str, old: Optional[TypeRates], new: Optional[Typ
         print(f"\n### {lg} {label}: not available")
         return
     print(f"\n### {lg} {label}")
-    print(f"cycles {len(new.cycles)} (span {new.years:.2f} y); old method: one span {SPANS[lg][0]} -> {SPANS[lg][1]}")
-    print("engine switches detected: " + ("none" if not new.switches else "; ".join(
-        f"{s.start} -> {s.end} " + ", ".join(f"{k} {v:+.1f}" for k, v in s.shifts.items() if abs(v) >= 0.5)
-        for s in new.switches)))
+    print(f"cycle rule: **{new.cycle_rule}**; {len(new.cycles)} cycles (union span {new.years:.2f} y); "
+          f"old method: one span {SPANS[lg][0]} -> {SPANS[lg][1]}" + (f"; NOTE {new.notes[0]}" if new.notes else ""))
+    print("engine switches (league-wide, either type): " + ("none" if not new.switches else "; ".join(
+        f"{s.start} -> {s.end} ({s.days} d, {'neutralized' if s.neutralized else 'LONG: cycles excluded'}) "
+        + ", ".join(f"{k} {v:+.1f}" for k, v in s.shifts.items() if abs(v) >= 0.5) for s in new.switches)))
+    if new.excluded_cycles:
+        print("cycles excluded for a long shifted pair: " + ", ".join(f"{a}→{b}" for a, b in new.excluded_cycles))
     co, cn, ce = _closure(old), _closure(new), _closure(excl)
     print("\nEffective closure by 27, share of the gap (90% player-bootstrap range). Old = research span, no switch "
           "handling; default = switches neutralized; excl = default measured only on cycles with no switch"
@@ -146,11 +149,13 @@ def cmd_compare(args: argparse.Namespace) -> int:
         conn, scale, fit = _open(args.baseline, lg)
         tag = " (reference only: CCP boosts / re-rates)" if lg == "emlb" else ""
         print(f"\n## {lg}{tag}")
+        pairs = dr.league_switch_pairs(conn, scale=scale, woba_fit=fit)
         for kind, label in ((dr.HITTER, "hitters"), (dr.PITCHER, "pitchers")):
             f = fit if kind is dr.HITTER else None
 
             def run(spec: Optional[MeasureSpec] = None, boot: int = 0, **kw: Any) -> Optional[TypeRates]:
-                return dr.measure_type(conn, kind, scale=scale, woba_fit=f, spec=spec, n_boot=boot, **kw)
+                return dr.measure_type(conn, kind, scale=scale, woba_fit=f, spec=spec, n_boot=boot,
+                                       switch_pairs=pairs, **kw)
 
             new = run(boot=args.n_boot)
             excl = run(boot=args.n_boot, exclude_switch_cycles=True)

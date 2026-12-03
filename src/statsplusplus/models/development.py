@@ -121,6 +121,8 @@ class SwitchInfo:
 
     start: str
     end: str
+    days: int
+    neutralized: bool            # pair <= SWITCH_MAX_DAYS: counts as zero development; else its cycles are excluded
     shifts: dict[str, float]     # median change per rating group and side ("stuff_current", "hitting_potential", ...)
     unit_current: float          # median change of the player type's current unit (wOBA or points)
     unit_potential: float
@@ -158,7 +160,9 @@ class TypeRates:
     unit: str                          # "bat_woba" | "pitch_points"
     min_gap: float
     years: float                       # union of the cycles' spans, in years
+    cycle_rule: str                    # "quiet_period" | "anniversary_fallback" | "explicit"
     cycles: tuple[CycleInfo, ...]
+    excluded_cycles: tuple[tuple[str, str], ...]   # cycles dropped because they contain a long shifted pair
     switches: tuple[SwitchInfo, ...]
     noise: NoiseModel
     ages: dict[int, AgeRates]
