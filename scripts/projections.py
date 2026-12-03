@@ -67,33 +67,18 @@ def project_war(ovr, pot, age, bucket, year_offset=0, stat_war=None):
     return ratings_war
 
 
-def _ratings_scale():
-    """Ratings scale for the current context.
-
-    In a Flask request, read the per-request league config (single source of
-    truth); otherwise fall back to the process-global active league (CLI path).
-    """
-    try:
-        from flask import has_request_context, g
-        if has_request_context() and hasattr(g, "league_config"):
-            return g.league_config.ratings_scale
-    except ImportError:
-        pass
-    from statsplusplus.config.league_config import LeagueConfig
-    return LeagueConfig().ratings_scale
-
-
-def _to_model_scale(val):
+def _to_model_scale(val, scale):
     """Convert a tool rating to the 1-100 scale used by projection model coefficients.
     On 1-100 leagues this is a no-op. On 20-80 leagues, maps 20→0, 50→50, 80→100."""
-    if _ratings_scale() == "20-80":
+    if scale == "20-80":
         return (val - 20) / 60 * 100
     return val
 
 
-def project_ops_plus(cntct, gap, pow_, eye):
-    """Ratings -> OPS+ projection. Inputs are auto-converted to model scale."""
-    c, g, p, e = _to_model_scale(cntct), _to_model_scale(gap), _to_model_scale(pow_), _to_model_scale(eye)
+def project_ops_plus(cntct, gap, pow_, eye, scale):
+    """Ratings -> OPS+ projection. Inputs are converted from the league ratings
+    ``scale`` (``EvaluationContext.ratings_scale``) to the model scale."""
+    c, g, p, e = (_to_model_scale(v, scale) for v in (cntct, gap, pow_, eye))
     return _OPS_B0 + _OPS_B["cntct"] * c + _OPS_B["gap"] * g \
         + _OPS_B["pow"] * p + _OPS_B["eye"] * e
 
@@ -108,7 +93,7 @@ def _int_or(val, default=50):
         return default
 
 
-def project_ops_plus_splits(ratings):
+def project_ops_plus_splits(ratings, scale):
     """Weighted OPS+ from L/R splits. ~60% of PA come vs RHP.
 
     ratings: dict with cntct_l, cntct_r, pow_l, pow_r, eye_l, eye_r, gap_l, gap_r
@@ -117,11 +102,11 @@ def project_ops_plus_splits(ratings):
     vl = project_ops_plus(_int_or(ratings.get("cntct_l")) or _int_or(ratings.get("cntct")),
                           _int_or(ratings.get("gap_l")) or _int_or(ratings.get("gap")),
                           _int_or(ratings.get("pow_l")) or _int_or(ratings.get("pow")),
-                          _int_or(ratings.get("eye_l")) or _int_or(ratings.get("eye")))
+                          _int_or(ratings.get("eye_l")) or _int_or(ratings.get("eye")), scale)
     vr = project_ops_plus(_int_or(ratings.get("cntct_r")) or _int_or(ratings.get("cntct")),
                           _int_or(ratings.get("gap_r")) or _int_or(ratings.get("gap")),
                           _int_or(ratings.get("pow_r")) or _int_or(ratings.get("pow")),
-                          _int_or(ratings.get("eye_r")) or _int_or(ratings.get("eye")))
+                          _int_or(ratings.get("eye_r")) or _int_or(ratings.get("eye")), scale)
     weighted = vr * 0.60 + vl * 0.40  # 60% of PA vs RHP
     return weighted, vl, vr
 
@@ -593,9 +578,10 @@ def allocate_pitcher_time(sp_list, rp_list, team_ip=None):
 # for each year in a multi-year projection window.
 # ---------------------------------------------------------------------------
 
-def roster_availability(players, year_offsets=(0, 1, 2)):
+def roster_availability(players, ctx, year_offsets=(0, 1, 2)):
     """Determine which players are available in each projected year.
 
+    ``ctx`` is the league ``EvaluationContext`` ($/WAR, minimum salary).
     Each player dict must include:
         player_id, name, age, level,
         contract: {years, current_year, salaries: [sal0..sal14],
@@ -607,11 +593,8 @@ def roster_availability(players, year_offsets=(0, 1, 2)):
     Returns dict of {year_offset: [player_dict, ...]} with players available
     that year. Players gain 'salary' and 'ctrl_type' fields.
     """
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
-    from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
-    _ld = get_league_dir(get_active_league_slug())
-    dpw = dollars_per_war(_ld)
-    min_sal = league_minimum(_ld)
+    dpw = ctx.dollars_per_war
+    min_sal = ctx.league_minimum
     import math
 
     result = {off: [] for off in year_offsets}

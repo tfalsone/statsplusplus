@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT / "src"))
 BASE = ROOT / "data" / "baselines"
 LEVELS = ["Draft", "Rookie", "A-Short", "A", "AA", "AAA", "MLB"]
 TIERS = [70, 65, 60, 55, 50, 45, 40, 35]
+from statsplusplus.config.evaluation_context import DEVELOPMENT_RATES, load_evaluation_context  # noqa: E402
 from statsplusplus.data.outcome_validation import (  # noqa: E402  (after sys.path insert)
     FG_HITTER, median_regular_grade as _median_regular_grade, regular_tenure as _regular_tenure,
 )
@@ -115,6 +116,7 @@ def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
 
     conn = sqlite3.connect(league_dir / "league.db")
     conn.row_factory = sqlite3.Row
+    eval_ctx = load_evaluation_context(league_dir)
     state = json.loads((league_dir / "config" / "state.json").read_text())
     my_team = state.get("my_team_id")
     prospects = {r[0] for r in conn.execute("SELECT player_id FROM prospect_fv")}
@@ -132,7 +134,7 @@ def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
             # Hitters: the shared-distribution adapter (what every display reads);
             # pitchers: the legacy engine. CSV columns keep the C / R / AS names
             # (AS = Star odds) so older snapshots stay comparable.
-            oc = (stored_outcome_display(conn, league_dir, d["player_id"]) if d["hitter"] else None) \
+            oc = (stored_outcome_display(conn, eval_ctx, d["player_id"]) if d["hitter"] else None) \
                 or career_outcome_probs(d["fv_continuous"] or d["fv"], d["age"], d["level"], d["bucket"],
                                         ovr=d["ovr"], pot=d["pot"])
             th = oc["thresholds"]
@@ -229,14 +231,14 @@ def cmd_snapshot(args) -> None:
         report = work / "config" / "outcome_validation.json"
         if report.exists():
             shutil.copy2(report, tag_dir / f"{lg}_outcome_validation.json")
-        rates = work / "config" / "development_rates.json"
+        rates = work / "config" / DEVELOPMENT_RATES
         if rates.exists():
             shutil.copy2(rates, tag_dir / f"{lg}_development_rates.json")
             # R-E1: gate snapshots read a frozen rates file, never relearn. Seed it into the frozen
             # data once (a snapshot of live data already froze it with the rest of the config).
             frozen_cfg = tag_dir / "frozen" / lg / "config" if not args.data_from else src / "config"
-            if not (frozen_cfg / "development_rates.json").exists():
-                shutil.copy2(rates, frozen_cfg / "development_rates.json")
+            if not (frozen_cfg / DEVELOPMENT_RATES).exists():
+                shutil.copy2(rates, frozen_cfg / DEVELOPMENT_RATES)
                 print(f"[{lg}] froze development_rates.json into {frozen_cfg}")
         manifest["leagues"][lg] = {"game_date": state.get("game_date"), "my_team_id": state.get("my_team_id")}
         h = metrics["hitters"]

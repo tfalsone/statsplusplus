@@ -10,8 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
-from statsplusplus.config.league_config import dollars_per_war as _dollars_per_war_pkg
-from statsplusplus.config.league_config import league_minimum as _league_minimum_pkg
+from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.data.db import get_connection
 from statsplusplus.utils.positions import assign_bucket
 from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr, aging_mult, stat_peak_war
@@ -19,27 +18,27 @@ from statsplusplus.evaluation.arb import estimate_control as _estimate_control_p
 from statsplusplus.evaluation.constants import \
     PEAK_AGE_PITCHER, PEAK_AGE_HITTER, \
     NO_TRACK_RECORD_DISCOUNT, MLB_SCARCITY
-from statsplusplus.evaluation.constants import load_model_weights
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Resolve league context once at module level
 _league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=_league_dir)
-_weights = load_model_weights(_league_dir)
+_ctx = load_evaluation_context(_league_dir)
+_weights = _ctx.weights
 ARB_PCT = _weights.arb_pct
 
 # Local wrappers to maintain no-arg calling convention used throughout this file
 def dollars_per_war():
-    return _dollars_per_war_pkg(_league_dir)
+    return _ctx.dollars_per_war
 
 def league_minimum():
-    return _league_minimum_pkg(_league_dir)
+    return _ctx.league_minimum
 
 def estimate_control(conn, player_id, age, salary, bucket=None):
     return _estimate_control_pkg(conn, player_id, age, salary,
                                   min_sal=league_minimum(),
-                                  perpetual_arb=_cfg.perpetual_arb,
+                                  perpetual_arb=_ctx.perpetual_arb,
                                   bucket=bucket)
 
 # Override load_stat_history to pass league's DH rule
@@ -49,27 +48,11 @@ def load_stat_history(conn, game_date):
     return _load_stat_history_pkg(conn, game_date, dh_rule=_cfg.settings.get("dh_rule", "Universal DH"))
 
 _state_cache = {}
-_perp_arb_model_cache = {}
 
 
 def _load_perp_arb_model():
-    """Load calibrated perpetual arb salary model from model_weights.json.
-
-    Returns the model dict (with "curve" key) or None if not calibrated.
-    Cached after first load.
-    """
-    if "model" not in _perp_arb_model_cache:
-        try:
-            from statsplusplus.config.league_context import get_league_dir
-            mw_path = get_league_dir() / "config" / "model_weights.json"
-            if mw_path.exists():
-                mw = json.load(open(mw_path))
-                _perp_arb_model_cache["model"] = mw.get("ARB_SALARY_MODEL")
-            else:
-                _perp_arb_model_cache["model"] = None
-        except Exception:
-            _perp_arb_model_cache["model"] = None
-    return _perp_arb_model_cache["model"]
+    """Calibrated perpetual arb salary model (``ARB_SALARY_MODEL``) or None if not calibrated."""
+    return _ctx.weights.get("ARB_SALARY_MODEL")
 
 def _get_state():
     if not _state_cache:
@@ -223,8 +206,7 @@ def contract_value(player_id, retention_pct=0.0, _conn=None, _hist=None):
     # For perpetual arb: track cumulative career WAR (used by salary model)
     _career_war_accum = 0.0
     try:
-        from statsplusplus.config.league_config import LeagueConfig; _cfg_init = LeagueConfig()
-        if _cfg_init.perpetual_arb:
+        if _ctx.perpetual_arb:
             # Sum prior career WAR from stats
             _cw_bat = conn.execute(
                 "SELECT COALESCE(SUM(war), 0) FROM mlb_batting_stats WHERE player_id=? AND split_id=1",
@@ -262,8 +244,7 @@ def contract_value(player_id, retention_pct=0.0, _conn=None, _hist=None):
         # Determine salary for this year
         if ctrl_type == "estimated" and i > 0:
             # Year 0 uses actual contract salary; future years are projected
-            from statsplusplus.config.league_config import LeagueConfig; _cfg_cv = LeagueConfig()
-            if _cfg_cv.perpetual_arb:
+            if _ctx.perpetual_arb:
                 # Perpetual arb: salary based on career WAR accumulation + ceiling
                 # Salary can decrease if WAR declines. No pre-arb concept.
                 _perp_model = _load_perp_arb_model()
@@ -283,7 +264,7 @@ def contract_value(player_id, retention_pct=0.0, _conn=None, _hist=None):
             #   value). Only fires after year 2 to avoid early truncation for
             #   players still developing.
             mkt_val = war_base * dpw * scarcity
-            if _cfg_cv.perpetual_arb:
+            if _ctx.perpetual_arb:
                 yr_surplus = mkt_val - sal_full
                 if (i >= 3 and breakdown and breakdown[0].get("surplus", 0) > 0
                         and yr_surplus < breakdown[0]["surplus"] * 0.30):

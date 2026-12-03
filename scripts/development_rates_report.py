@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+from statsplusplus.config.evaluation_context import load_evaluation_context  # noqa: E402
 from statsplusplus.data import development_rates as dr  # noqa: E402
 from statsplusplus.models.development import MeasureSpec, TypeRates  # noqa: E402
 
@@ -36,9 +37,9 @@ TOLERANCE = 1e-6
 
 def _open(baseline: str, lg: str) -> tuple[sqlite3.Connection, str, list[float]]:
     fz = BASE / baseline / "frozen" / lg
-    scale = str(json.loads((fz / "config" / "league_settings.json").read_text()).get("ratings_scale", "1-100"))
-    fit = json.loads((fz / "config" / "tool_weights.json").read_text())["run_space"]["tool_woba_fit"]
-    return sqlite3.connect(f"file:{fz / 'league.db'}?mode=ro", uri=True), scale, fit
+    ctx = load_evaluation_context(fz)
+    fit = (ctx.run_space or {})["tool_woba_fit"]
+    return sqlite3.connect(f"file:{fz / 'league.db'}?mode=ro", uri=True), ctx.ratings_scale, fit
 
 
 def _closure(t: Optional[TypeRates]) -> dict[int, Any]:

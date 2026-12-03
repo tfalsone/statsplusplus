@@ -10,13 +10,10 @@ import argparse, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
-from statsplusplus.config.league_config import LeagueConfig
-from statsplusplus.config.league_config import dollars_per_war as _dollars_per_war_pkg
-from statsplusplus.config.league_config import league_minimum as _league_minimum_pkg
+from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr, aging_mult
 from statsplusplus.evaluation.arb import arb_salary, arb_salary_perpetual as _arb_salary_perp
 from statsplusplus.evaluation.constants import (
-    load_model_weights,
     PROSPECT_DISCOUNT_RATE,
     NO_TRACK_RECORD_DISCOUNT,
 )
@@ -35,8 +32,8 @@ from statsplusplus.evaluation.outcomes import career_outcome_probs, ceiling_fv a
 
 # Resolve league context
 _league_dir = get_league_dir(get_active_league_slug())
-_cfg = LeagueConfig(base_dir=_league_dir)
-_weights = load_model_weights(_league_dir)
+_ctx = load_evaluation_context(_league_dir)
+_weights = _ctx.weights
 
 # Calibrated values from model_weights.json
 ARB_PCT = _weights.arb_pct
@@ -51,10 +48,10 @@ PROSPECT_WAR_RAMP = {1: 0.60, 2: 0.80}
 
 # Local wrappers
 def dollars_per_war():
-    return _dollars_per_war_pkg(_league_dir)
+    return _ctx.dollars_per_war
 
 def league_minimum():
-    return _league_minimum_pkg(_league_dir)
+    return _ctx.league_minimum
 
 # ---------------------------------------------------------------------------
 # Core calculation
@@ -257,25 +254,13 @@ def prospect_surplus(fv, age, level, bucket, positional_adjust=False, fv_plus=Fa
 
         # Arb salary: raise-based model from arb_model.py
         # Arb is a raise system: arb 1 based on quality, arb 2-3 raise from prior
-        try:
-            _is_perpetual = _cfg.perpetual_arb
-        except Exception:
-            _is_perpetual = False
+        _is_perpetual = _ctx.perpetual_arb
 
         if _is_perpetual:
             # Perpetual arb: no pre-arb period. Salary = f(career_WAR, current_WAR).
             # Accumulate projected career WAR from debut.
             _cum_war = sum(r["war"] for r in rows) + war
-            _perp_model = None
-            try:
-                from statsplusplus.config.league_context import get_league_dir
-                import json as _json
-                _mw_path = get_league_dir() / "config" / "model_weights.json"
-                if _mw_path.exists():
-                    _mw = _json.load(open(_mw_path))
-                    _perp_model = _mw.get("ARB_SALARY_MODEL")
-            except Exception:
-                pass
+            _perp_model = _weights.get("ARB_SALARY_MODEL")
             salary = _arb_salary_perp(player_age, war, dpw, lg_min,
                                       career_war=_cum_war, model=_perp_model)
         elif ctrl_year <= 3:

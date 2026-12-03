@@ -54,8 +54,11 @@ from statsplusplus.evaluation.constants import (
     PITCHER_IMBALANCE_WEAKNESS_THRESHOLD,
 )
 from statsplusplus.data.evaluation_engine import (
-    load_tool_weights,
+    resolve_tool_weights,
     DEFAULT_TOOL_WEIGHTS,
+)
+from statsplusplus.config.evaluation_context import (
+    load_evaluation_context, save_model_weights,
 )
 from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS
 from statsplusplus.utils.positions import assign_bucket
@@ -213,7 +216,7 @@ def test_composite_vs_war(conn: sqlite3.Connection, scale: str, league_dir: Path
     if not rows:
         return {"error": "No qualifying player-seasons found"}
 
-    weights = load_tool_weights(league_dir)
+    weights = resolve_tool_weights(load_evaluation_context(league_dir).tool_weights)
     hitter_weights = weights.get("hitter", DEFAULT_TOOL_WEIGHTS["hitter"])
     pitcher_weights = weights.get("pitcher", DEFAULT_TOOL_WEIGHTS["pitcher"])
 
@@ -281,7 +284,7 @@ def test_imbalance_penalty(conn: sqlite3.Connection, scale: str, league_dir: Pat
     if not rows:
         return {"error": "No qualifying player-seasons found"}
 
-    weights = load_tool_weights(league_dir)
+    weights = resolve_tool_weights(load_evaluation_context(league_dir).tool_weights)
     hitter_weights = weights.get("hitter", DEFAULT_TOOL_WEIGHTS["hitter"])
     pitcher_weights = weights.get("pitcher", DEFAULT_TOOL_WEIGHTS["pitcher"])
 
@@ -714,12 +717,7 @@ def run_calibration(conn: sqlite3.Connection, scale: str, league_dir: Path, dry_
 
     if not dry_run:
         # Write to model_weights.json
-        mw_path = league_dir / "config" / "model_weights.json"
-        if mw_path.exists():
-            with open(mw_path) as f:
-                existing = json.load(f)
-        else:
-            existing = {}
+        existing = dict(load_evaluation_context(league_dir).weights.raw)
 
         if aging.get("AGING_CURVE_HITTER"):
             existing["AGING_CURVE_HITTER"] = aging["AGING_CURVE_HITTER"]
@@ -728,8 +726,7 @@ def run_calibration(conn: sqlite3.Connection, scale: str, league_dir: Path, dry_
         if model_params:
             existing.setdefault("MODEL_PARAMS", {}).update(model_params)
 
-        with open(mw_path, "w") as f:
-            json.dump(existing, f, indent=2)
+        mw_path = save_model_weights(league_dir, existing)
         print(f"\nWritten to {mw_path}")
 
     return result
@@ -854,11 +851,7 @@ def test_transform_holdout(conn, scale, league_dir, holdout_year=None):
     if holdout_year is None:
         holdout_year = years[-2] if len(years) >= 2 else years[-1]  # last complete season
 
-    load_tw = None
-    import json as _json
-    tw_path = league_dir / "config" / "tool_weights.json"
-    if tw_path.exists():
-        load_tw = _json.load(open(tw_path))
+    load_tw = load_evaluation_context(league_dir).tool_weights
     hw = (load_tw or {}).get("hitter", {})
     pw = (load_tw or {}).get("pitcher", {})
 

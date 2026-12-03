@@ -391,10 +391,9 @@ def compute_benchmark(league_slug):
         results["fv40_by_bucket"] = fv40_bucket
 
     # --- Weight stability (load if available) ---
-    tw_path = league_dir / "config" / "tool_weights.json"
-    if tw_path.exists():
-        with open(tw_path) as f:
-            tw = json.load(f)
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    tw = load_evaluation_context(league_dir).tool_weights
+    if tw is not None:
         results["tool_weights"] = {
             "hitter": tw.get("hitter", {}),
             "pitcher": tw.get("pitcher", {}),

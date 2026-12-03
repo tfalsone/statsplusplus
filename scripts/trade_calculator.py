@@ -26,20 +26,21 @@ import argparse, json, os, sqlite3, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
-from statsplusplus.config.league_config import LeagueConfig, dollars_per_war, league_minimum
+from statsplusplus.config.evaluation_context import load_evaluation_context
+from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
 from statsplusplus.evaluation.player_value import compute_player_value, stat_confidence
 from statsplusplus.data.prospect_valuation import (
     expected_prospect_value, outcome_context, prospect_dist, ratings_penalty,
 )
 from statsplusplus.evaluation.war import stat_peak_war
-from statsplusplus.evaluation.constants import load_model_weights
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
-_weights = load_model_weights(league_dir)
-_dpw = dollars_per_war(league_dir)
-_min_sal = league_minimum(league_dir)
+_ctx = load_evaluation_context(league_dir)
+_weights = _ctx.weights
+_dpw = _ctx.dollars_per_war
+_min_sal = _ctx.league_minimum
 
 def _get_conn():
     return get_connection(league_dir)
@@ -240,20 +241,20 @@ def value_player(spec):
         career_pa=career_pa, career_ip=career_ip, stat_war=sw,
         years_control=years_ctrl, salaries=salaries,
         dpw=_dpw, min_sal=_min_sal,
-        perpetual_arb=_cfg.perpetual_arb,
+        perpetual_arb=_ctx.perpetual_arb,
         weights=_weights,
     )
     # Hitter prospects with a stored outcome distribution are priced as an
     # expectation over it (same function as the stored surplus), with any age /
     # level / bucket override applied to the distribution. An explicit FV
     # override prices that single FV with the legacy model (a what-if point).
-    ctx = outcome_context(league_dir, _weights)
+    ctx = outcome_context(_ctx)
     dist = None
     if (pe and pe["fv_if_works"] is not None and not spec.get("fv") and ctx is not None
             and bucket not in ("SP", "RP") and tool_only is not None):
         dist = prospect_dist(ctx, tool_only, pe["eval_ceiling"] or ceiling, age, level_str, bucket,
                              career_pa, career_ip)
-    penalty = ratings_penalty(rr["acc"], rr["cntct_l"], rr["cntct_r"], _cfg.ratings_scale)
+    penalty = ratings_penalty(rr["acc"], rr["cntct_l"], rr["cntct_r"], _ctx.ratings_scale)
     result = (expected_prospect_value(dist, ctx, penalty=penalty, **cpv_kw) if dist is not None and ctx is not None
               else compute_player_value(**cpv_kw))
 

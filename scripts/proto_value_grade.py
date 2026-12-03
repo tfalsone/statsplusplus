@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from statsplusplus.evaluation.war import peak_war_from_score
 from statsplusplus.evaluation.surplus import fv_from_peak_war
-from statsplusplus.evaluation.constants import load_model_weights
+from statsplusplus.config.evaluation_context import load_evaluation_context
 
 HITTER_BUCKETS = {"C", "1B", "2B", "3B", "SS", "CF", "COF", "LF", "RF", "DH"}
 ALIGN = 5.0        # within 1 tier → "aligned"
@@ -75,7 +75,7 @@ def build(slug):
     db = league_dir / "league.db"
     if not db.exists():
         return None
-    weights = load_model_weights(league_dir)
+    weights = load_evaluation_context(league_dir).weights
     conn = sqlite3.connect(db)
     conn.row_factory = sqlite3.Row
     pa, ip = career_pa_ip(conn)
