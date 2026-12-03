@@ -46,6 +46,7 @@ class EvalEnv:
     two_way: set[int]
     milb_averages: dict[Any, Any]
     dev_pace_map: dict[int, tuple[float, float]]
+    draft_pool: frozenset[int] = frozenset()   # uploaded draft pool: unsigned members are amateurs, not free agents
 
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
@@ -78,7 +79,17 @@ def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
     except Exception:
         dev_pace_map = {}
 
+    # The uploaded draft pool names the amateurs even where the game's draft_eligible flag is unset.
+    draft_pool: frozenset[int] = frozenset()
+    pool_path = league_dir / "config" / "draft_pool.json"
+    if pool_path.exists():
+        try:
+            draft_pool = frozenset(int(i) for i in json.loads(pool_path.read_text()).get("player_ids", []))
+        except (json.JSONDecodeError, OSError, ValueError, TypeError, AttributeError):
+            pass
+
     return EvalEnv(
+        draft_pool=draft_pool,
         cfg=cfg, game_date=game_date, role_map={str(k): v for k, v in cfg.role_map.items()},
         use_custom_scores=use_custom_scores, bat_hist=bat_hist, pit_hist=pit_hist, two_way=two_way,
         milb_averages=load_milb_averages(league_dir), dev_pace_map=dev_pace_map,
@@ -153,7 +164,7 @@ def _fv_pass(
         # exempt from this skip and falls through to the level-0 "Draft" branch.
         # See is_draft_amateur for how an amateur is told from a veteran FA.
         if (p.get("free_agent") and (p.get("team_id") or 0) == 0
-                and not is_draft_amateur(p)):
+                and not (is_draft_amateur(p) or pid in env.draft_pool)):
             continue
 
         if int(level) == 1:
@@ -334,7 +345,7 @@ def _value_pass(
         ip_career = inp.career_ip
         c = inp.contract
         if (p.get("free_agent") and (p.get("team_id") or 0) == 0
-                and not is_draft_amateur(p)):
+                and not (is_draft_amateur(p) or pid in env.draft_pool)):
             # Free agent: unsigned, zero years of team control. A controlled-asset
             # surplus projection is meaningless for an FA (you can't acquire the
             # control years), so he gets no surplus here. The open-market board
