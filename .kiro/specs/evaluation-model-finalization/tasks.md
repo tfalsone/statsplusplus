@@ -32,8 +32,8 @@ run the app or migrations against live league data.
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
 Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).
 - [x] Thomas decides A1–A4 (`architecture.md` §7). A1 store every displayed player; A2 store the value path; A3 order 1 → R → 2 → 3; A4 ratchet from R1.
-- [ ] R1 architecture tests (four §5 rules, `ast` import scan) with an allow-list of today's violations and a length pin (A4); every later R step shrinks it.
-- [ ] R1 `EvaluationContext` + `load_evaluation_context` (slot for `development_rates.json`, filled in Phase 2); migrate every context reader (zero diff).
+- [x] R1 architecture tests (four §5 rules, `ast` import scan) with an allow-list of today's violations and a length pin (A4); every later R step shrinks it.
+- [x] R1 `EvaluationContext` + `load_evaluation_context` (slot for `development_rates.json`, filled in Phase 2); migrate every context reader (zero diff). Gate passed: `r1-before` vs `r1-after` byte-identical for eMLB, vMLB and PPL.
 - [ ] R2 `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built input dicts (zero diff except the draft-pool norm-age workaround, reported).
 - [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it and writes `player_value_path` (A2); tests: totals = sum of years, no-override `evaluate` reproduces the stored path (zero diff on existing outputs).
 - [ ] R4 Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (reported diff).

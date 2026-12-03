@@ -4,6 +4,32 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 119 — Evaluation model finalization, Phase R step R1 (unification refactor)
+
+Behavior-preserving. Frozen-data snapshots (`players.csv`, `metrics.json`) are byte-identical to the
+previous code for all three test leagues.
+
+- **`EvaluationContext` and `load_evaluation_context`.** `models/evaluation.py` gains the frozen
+  `EvaluationContext`; `config/evaluation_context.py` builds it. It is now the only module that
+  names `model_weights.json`, `tool_weights.json` or `development_rates.json` (readers and the
+  calibration / report writers). The unused per-player `models.EvaluationContext` is renamed
+  `PlayerEvaluationContext`.
+- **Context readers migrated.** `calc_fv_from_dict` (takes `ctx`, no longer reads files for every
+  player), `fv_calc`, `evaluation_engine` (`load_tool_weights` replaced by `resolve_tool_weights(raw)`),
+  `prospect_valuation` (`outcome_context(ctx)`, `stored_*(conn, ctx, pid)`), `outcome_validation`,
+  `calibrate` (writers), `utils.positions.load_positional_models(weights)`, `load_model_weights`
+  removed; web `player_queries`, `queries`, `team_queries`, `offseason_queries`, `trade_queries`;
+  scripts `contract_value`, `prospect_value`, `trade_calculator`, `model_regression`, `benchmark`,
+  `development_rates_report`, `eval_baseline`, `analyze_grade_divergence`, `proto_value_grade`.
+- **`projections` no longer reads `flask.g` or the global active league.** `project_ops_plus` and
+  `project_ops_plus_splits` take the ratings `scale`; `roster_availability` takes the context.
+- **Per-request context cache.** `web_league_context.get_eval_ctx()` and
+  `statsplusplus.web.context.get_eval_ctx()`. The spring page's process-wide run-space cache is gone,
+  so a recalibration shows without a server restart.
+- **Architecture tests.** `tests/test_architecture.py` (four rules, `ast` import scan including
+  in-function imports) with a ratchet allow-list (`tests/architecture_allowlist.py`) and a length pin.
+  Stub modules `evaluation/service.py` and `data/evaluation_store.py` name the future facades.
+
 ## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
 
 Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the

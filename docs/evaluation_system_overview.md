@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 2)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 3)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -550,12 +550,21 @@ script and the whole web layer read these tables. They never recompute value.
 | Development-rate measurement (report only, Phase 1 of the model finalization) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py` Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the common prior); see `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
+| League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |
 | Batch FV and surplus | `data/fv_calc.py` |
 
 All files in `evaluation/` are pure. They have no database access and no global
 state. The files in `data/` do the input and output.
+
+League inputs reach the model through one object. `load_evaluation_context(league_dir)`
+reads `model_weights.json`, `tool_weights.json`, `development_rates.json`, the league
+settings and the finance settings, and returns an immutable `EvaluationContext`. No other
+module opens those three weight files; `tests/test_architecture.py` fails the build if one
+does. The web layer loads the context once per request, and each batch step loads it on
+entry (`calibrate` rewrites the weights between steps). The software design for the rest of
+this unification is in `.kiro/specs/evaluation-model-finalization/architecture.md`.
 
 ---
 

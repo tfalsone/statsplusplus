@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 118
+> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 2)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -401,15 +401,29 @@ Pure hitter peak-WAR distribution. Hitter-prospect FV is the ladder grade of its
   `points(n)` -> `[(weight, war)]`.
 - Beta math (`statsplusplus.utils.beta`): `beta_cdf`, `beta_ppf`. No scipy.
 
+### `statsplusplus.config.evaluation_context`
+
+The one loader of league-level evaluation inputs (Phase R, step R1).
+
+- `load_evaluation_context(league_dir) -> EvaluationContext` (`statsplusplus.models.evaluation`, frozen): `weights` (`ModelWeights`
+  from `model_weights.json`), `tool_weights` (raw `tool_weights.json`, None when missing or unreadable), `run_space` (property),
+  `ratings_scale`, `dollars_per_war`, `league_minimum`, `perpetual_arb`, `finance` (`finance_settings.json`), `development_rates`
+  (`development_rates.json`, read by Phase 2).
+- `save_model_weights`, `save_tool_weights`, `save_development_rates`: the writers used by calibration and the validation report.
+- Web: `web_league_context.get_eval_ctx()` (and `statsplusplus.web.context.get_eval_ctx()`) cache it once per request on `g`. CLI
+  entry points load it once. The batch steps (`evaluation_engine.run`, `fv_calc.run`, `outcome_validation.run`) each load it on entry,
+  because `calibrate` rewrites the weights between steps.
+- `tests/test_architecture.py` enforces that no other module names those three files.
+
 ### `statsplusplus.data.prospect_valuation`
 
 Hitter-prospect surplus as an expectation over the outcome distribution (Phase 4b).
 One path for `fv_calc`, the player-page surplus breakdown and `scripts/trade_calculator.py`.
 
-- `outcome_context(league_dir, weights=None) -> OutcomeContext | None` (prior, run-space mapping, closure table, WAR floor).
+- `outcome_context(eval_ctx) -> OutcomeContext | None` (prior, run-space mapping, closure table, WAR floor; `eval_ctx` is the league `EvaluationContext`).
 - `prospect_dist(ctx, tool_only, ceiling, age, level, bucket, career_pa, career_ip) -> OutcomeDist` (same inputs as the FV grade; `level` accepts `player_evaluation` labels).
 - `expected_prospect_value(dist, ctx, penalty=0.0, **compute_player_value_kwargs)` — per-point pricing with dev / certainty / option off; `penalty` (FV points) becomes a WAR shift on every point (`penalty_war`).
-- `stored_hitter_prospect_value(conn, league_dir, player_id, ...)` — rebuilds `fv_calc`'s inputs from the stored row; None for pitchers / established players / no distribution.
+- `stored_hitter_prospect_value(conn, eval_ctx, player_id, ...)` — rebuilds `fv_calc`'s inputs from the stored row; None for pitchers / established players / no distribution.
 - `ratings_penalty(acc, contact_l, contact_r, scale)`, `facet_runs_from_grades(...)`, `dev_pace_for(z, confidence)`.
 - `evaluation.player_value.compute_prospect_expected_value(dist, war_floor, n_points=9, war_shift=0.0, **kw)` and `compute_player_value(..., neutralize_prospect_risk=False)`.
 
@@ -541,7 +555,7 @@ from evaluation_engine import (
     derive_tool_weights,        # Per-feature r² regression for tool weight derivation
     normalize_coefficients,     # Clamp negatives, normalize to sum 1.0, optional min_weight floor
     recombine_component_weights,# Merge hitting/baserunning/fielding weights by position
-    load_tool_weights,          # Load per-league tool_weights.json (or defaults)
+    resolve_tool_weights,       # Validated tool weights from EvaluationContext.tool_weights (or defaults)
     validate_tool_weights,      # Validate a tool-weights config dict (weight sums, types)
     run,                        # Batch pipeline: compute all scores, write to DB
 )
@@ -571,7 +585,7 @@ Prospect FV grade calculation. Empirical gap closure model with MLB-anchored gra
 from statsplusplus.evaluation.fv import calc_fv_from_dict
 # player_dict needs: Ovr (composite), Pot (true_ceiling/ceiling), Age, _bucket,
 #   _norm_age, _is_pitcher, Acc, WrkEthic, Int (+ split tools for platoon penalty)
-fv_grade, risk = calc_fv_from_dict(player_dict, scale="1-100", league_dir=league_dir)
+fv_grade, risk = calc_fv_from_dict(player_dict, scale="1-100", ctx=eval_ctx)  # ctx: EvaluationContext, None = built-in defaults
 # Hitters (Session 115): grade of the outcome-distribution MEAN —
 #   dist = outcome_distribution(tool grade, PAC ceiling, age, level, ...)  # OUTCOME_PRIOR
 #   FV   = documented FV→WAR ladder⁻¹(dist.mean_war) − accuracy/platoon penalties
@@ -652,7 +666,7 @@ probs = career_outcome_probs(fv=55, age=21, level='AA', bucket='SP', ovr=50, pot
 
 Hitter prospects no longer use that engine for display. `statsplusplus.evaluation.outcomes.hitter_outcome_probs(dist, bucket)`
 adapts the shared `OutcomeDist` to the same return shape (thresholds `Contributor` / `Regular` / `Star` on the FV ladder, plus
-`bust`); `statsplusplus.data.prospect_valuation.stored_outcome_display(conn, league_dir, pid)` builds it from the stored
+`bust`); `statsplusplus.data.prospect_valuation.stored_outcome_display(conn, eval_ctx, pid)` builds it from the stored
 evaluation (None for pitchers or unrefreshed leagues, so callers fall back to `career_outcome_probs`).
 `outcome_display_from_ratings(...)` builds the same payload on the fly for a player with no stored evaluation, and
 `stored_hitter_dist(...)` rebuilds the `OutcomeDist` from the stored row. Star odds show `--` when the ceiling WAR is below the
