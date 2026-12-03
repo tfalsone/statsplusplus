@@ -20,6 +20,7 @@ from statsplusplus.models.evaluation import (
     RecombinationWeights,
     StatSeason,
 )
+from statsplusplus.models.player_inputs import PlayerInputs
 from statsplusplus.models.prospect import (
     ProspectEvaluation,
     RiskLabel,
@@ -42,6 +43,7 @@ from statsplusplus.models.league import (
 __all__ = [
     # player
     "PlayerInfo",
+    "PlayerInputs",
     "PlayerRatings",
     "PitcherRatings",
     "HitterRatings",
