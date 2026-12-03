@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 113 (sub-40 `peak_war_from_fv` fix; no interface change)
+> **Writing standard:** prose · **Last verified against code:** Session 117 (player card + fallback surplus fixes; no interface change)
 
 ## Purpose
 
