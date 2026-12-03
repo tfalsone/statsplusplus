@@ -45,6 +45,8 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 ## Phase 2 — Common prior and per-league blend (zero FV change)
 - [ ] `DEVELOPMENT_PRIOR` in `evaluation/constants.py`: pooled vMLB + PPL rates, documented spans, n, method (source leagues' settings unknown).
 - [ ] Prior and blend load through `EvaluationContext` (R1), no loader of their own (A3).
+- [ ] Count evidence by **season**, not by cycle (Phase 1 finding): `S` = distinct seasons (spring updates) covered by usable cycles, so overlapping cycles that share a season count once (vMLB = 1 season from its 2 overlapping cycles; PPL = 2: the 1954 and 1955 seasons). Pool the prior from vMLB + PPL with weight per season, not per cycle or per player-observation.
+- [ ] Uncertainty for the blend and the V1 pass rule from the between-season spread (e.g. PPL pitchers at 17: .31–.33 in the 1954 season vs .49–.50 in 1955; hitters .36–.43), not the player bootstrap, which overlapping cycles make too narrow. A league with one season contributes no spread estimate of its own.
 - [ ] Blend `w = S/(S+2)`, once-per-season update, stored with its inputs; D1 safeguards as revised by D3 (whole cycles including their re-grade, restart only on an experimental-settings change, per-age minimum sample, season-break flag). Prior from vMLB + PPL only; every league learns, eMLB included.
 - [ ] Experimental, hidden Settings fields (development speed, aging speed, TCR): regime markers and divergence warning only.
 - [ ] Cold start: < 1 cycle of history runs on the prior with a report note (R-E3).
