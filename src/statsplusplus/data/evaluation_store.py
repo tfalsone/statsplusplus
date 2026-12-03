@@ -1,5 +1,112 @@
 """Typed readers of the stored evaluation tables (Phase R, step R5).
 
-Stub until R5; architecture rules already name this module as an allowed import
-target for ``web/`` and ``scripts/``.
+The only place outside the batch that names ``player_evaluation``, ``prospect_fv``,
+``player_surplus`` and ``player_value_path``. Pages and CLI tools read stored
+evaluations here; ``tests/test_architecture.py`` counts the string constants in
+``web/`` and ``scripts/`` that still name those tables (a ratchet that only goes down).
+
+Single and batch readers return the typed models of ``models.player_evaluation``. Every
+reader takes ``eval_date=None`` for "the latest stored evaluation".
 """
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Any, Iterable, Optional
+
+from statsplusplus.models.player_evaluation import (
+    PlayerEvaluation, ProspectRow, SurplusRow, YearValue,
+)
+
+_EVAL_COLS = (
+    "player_id, eval_date, name, bucket, age, level, team_id, parent_team_id, composite, ceiling, "
+    "fv, fv_str, fv_continuous, risk, tool_war, stat_war, stat_confidence, peak_war, surplus, "
+    "surplus_yr1, years_control, ctrl_type, fv_if_works, bust_pct, star_pct"
+)
+_PROSPECT_COLS = ("player_id, eval_date, fv, fv_str, level, bucket, prospect_surplus, risk, fv_continuous, "
+                  "fv_if_works, bust_pct, star_pct")
+_SURPLUS_COLS = ("player_id, eval_date, name, bucket, age, ovr, fv, fv_str, surplus, surplus_yr1, "
+                 "level, team_id, parent_team_id")
+
+
+# ---------------------------------------------------------------------------
+# Evaluation dates
+# ---------------------------------------------------------------------------
+
+def latest_evaluation_date(conn: Any) -> Optional[str]:
+    """Date of the stored evaluation (``player_evaluation``), or None when nothing is stored."""
+    date: Optional[str] = conn.execute("SELECT MAX(eval_date) FROM player_evaluation").fetchone()[0]
+    return date
+
+
+def latest_prospect_date(conn: Any) -> Optional[str]:
+    """Latest ``eval_date`` of the prospect view."""
+    date: Optional[str] = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    return date
+
+
+def latest_surplus_date(conn: Any) -> Optional[str]:
+    """Latest ``eval_date`` of the MLB-player view."""
+    date: Optional[str] = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
+    return date
+
+
+# ---------------------------------------------------------------------------
+# Single and batch readers
+# ---------------------------------------------------------------------------
+
+def _evaluation(row: Any) -> PlayerEvaluation:
+    return PlayerEvaluation(*tuple(row))
+
+
+def get_evaluation(conn: Any, player_id: int, eval_date: Optional[str] = None) -> Optional[PlayerEvaluation]:
+    """The stored evaluation of one player (without its value path), or None."""
+    if eval_date is None:
+        row = conn.execute(f"SELECT {_EVAL_COLS} FROM player_evaluation WHERE player_id=? "
+                           "ORDER BY eval_date DESC LIMIT 1", (player_id,)).fetchone()
+    else:
+        row = conn.execute(f"SELECT {_EVAL_COLS} FROM player_evaluation WHERE player_id=? AND eval_date=?",
+                           (player_id, eval_date)).fetchone()
+    return _evaluation(row) if row is not None else None
+
+
+def get_evaluations(
+    conn: Any, player_ids: Iterable[int], eval_date: Optional[str] = None,
+) -> dict[int, PlayerEvaluation]:
+    """Stored evaluations of many players (latest evaluation date unless given), keyed by player id."""
+    ids = list(player_ids)
+    ed = eval_date if eval_date is not None else latest_evaluation_date(conn)
+    out: dict[int, PlayerEvaluation] = {}
+    for k in range(0, len(ids), 500):
+        chunk = ids[k:k + 500]
+        for row in conn.execute(
+                f"SELECT {_EVAL_COLS} FROM player_evaluation WHERE eval_date=? "
+                f"AND player_id IN ({','.join('?' * len(chunk))})", (ed, *chunk)):
+            ev = _evaluation(row)
+            out[ev.player_id] = ev
+    return out
+
+
+def get_path(conn: Any, player_id: int, eval_date: Optional[str] = None) -> list[YearValue]:
+    """The stored per-year value path of one player (empty when none)."""
+    ed = eval_date if eval_date is not None else latest_evaluation_date(conn)
+    rows = conn.execute(
+        "SELECT year_index, season, age, war, salary, value, surplus FROM player_value_path "
+        "WHERE player_id=? AND eval_date=? ORDER BY year_index", (player_id, ed)).fetchall()
+    return [YearValue(*tuple(r)) for r in rows]
+
+
+def get_prospect(conn: Any, player_id: int, eval_date: Optional[str] = None) -> Optional[ProspectRow]:
+    """The player's row in the prospect view (age <= 25, stat confidence < 0.5, graded), or None."""
+    ed = eval_date if eval_date is not None else latest_prospect_date(conn)
+    row = conn.execute(f"SELECT {_PROSPECT_COLS} FROM prospect_fv WHERE player_id=? AND eval_date=?",
+                       (player_id, ed)).fetchone()
+    return ProspectRow(*tuple(row)) if row is not None else None
+
+
+def get_surplus(conn: Any, player_id: int, eval_date: Optional[str] = None) -> Optional[SurplusRow]:
+    """The player's row in the MLB-player view, or None."""
+    ed = eval_date if eval_date is not None else latest_surplus_date(conn)
+    row = conn.execute(f"SELECT {_SURPLUS_COLS} FROM player_surplus WHERE player_id=? AND eval_date=?",
+                       (player_id, ed)).fetchone()
+    return SurplusRow(*tuple(row)) if row is not None else None

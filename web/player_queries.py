@@ -11,6 +11,7 @@ from statsplusplus.evaluation.surplus import calc_pap
 from statsplusplus.utils.positions import ROLE_MAP
 from statsplusplus.utils.sabermetrics import siera as _siera
 from percentiles import get_hitter_percentiles, get_pitcher_percentiles, get_fielding_percentiles, available_pctile_years, available_pctile_levels, get_percentile_history, get_percentile_history_all_levels, get_fielding_percentile_history
+from statsplusplus.data import evaluation_store as store
 from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, level_map, pos_map, milb_league_map, get_eval_ctx
 
 def _norm(val):
@@ -494,25 +495,23 @@ def _stored_surplus_detail(conn, pid, eval_date, unified_row, valuation, game_ye
     if not unified_row or not eval_date:
         return None
     try:
-        path = conn.execute(
-            "SELECT season, age, war, salary, value, surplus FROM player_value_path "
-            "WHERE player_id=? AND eval_date=? ORDER BY year_index", (pid, eval_date)).fetchall()
+        path = store.get_path(conn, pid, eval_date)
     except sqlite3.OperationalError:    # league DB not yet refreshed on the value-path table
         return None
     if not path:
         return None
     prospect = valuation.get("type") == "prospect"
     detail = {
-        "rows": [{"year": r["season"], "age": r["age"], "war": round(r["war"], 1),
-                  "value": round(r["value"]), "salary": round(r["salary"]), "surplus": round(r["surplus"])}
+        "rows": [{"year": r.season, "age": r.age, "war": round(r.war, 1),
+                  "value": round(r.value), "salary": round(r.salary), "surplus": round(r.surplus)}
                  for r in path],
-        "total": {"base": unified_row["surplus"] or 0},
-        "flags": ([f"ETA: {path[0]['season']}"] if prospect and path[0]["season"] > game_year else []),
+        "total": {"base": unified_row.surplus or 0},
+        "flags": ([f"ETA: {path[0].season}"] if prospect and path[0].season > game_year else []),
     }
     if prospect:
-        detail["discount_note"] = ("expected over outcome range" if unified_row["bust_pct"] is not None
+        detail["discount_note"] = ("expected over outcome range" if unified_row.bust_pct is not None
                                    else "risk-adjusted for development, certainty and scarcity")
-        detail["raw_total"] = sum(round(r["value"]) - round(r["salary"]) for r in path)
+        detail["raw_total"] = sum(round(r.value) - round(r.salary) for r in path)
     return detail
 
 
@@ -811,88 +810,79 @@ def get_player(pid):
     # Surplus / FV — unified evaluation table (single source of truth)
     unified_row = None
     try:
-        ed = conn.execute("SELECT MAX(eval_date) FROM player_evaluation").fetchone()[0]
+        ed = store.latest_evaluation_date(conn)
         if ed:
-            unified_row = conn.execute(
-                "SELECT bucket, fv, fv_str, fv_continuous, risk, surplus, surplus_yr1, "
-                "level, composite, ceiling, stat_confidence, peak_war, tool_war, stat_war, "
-                "fv_if_works, bust_pct, star_pct "
-                "FROM player_evaluation WHERE player_id=? AND eval_date=?",
-                (pid, ed)).fetchone()
+            unified_row = store.get_evaluation(conn, pid, ed)
     except Exception:
         ed = None
 
     # Fallback to legacy tables if unified not available
     if not unified_row:
-        ed = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-    surplus_row = conn.execute(
-        "SELECT bucket, ovr, surplus, fv_str, surplus_yr1 FROM player_surplus WHERE player_id=? AND eval_date=?",
-        (pid, ed)).fetchone() if not unified_row else None
-    prospect_row = conn.execute(
-        "SELECT bucket, fv, fv_str, prospect_surplus, level, risk, fv_continuous FROM prospect_fv WHERE player_id=? AND eval_date=?",
-        (pid, ed)).fetchone() if not unified_row else None
+        ed = store.latest_surplus_date(conn)
+    surplus_row = store.get_surplus(conn, pid, ed) if not unified_row else None
+    prospect_row = store.get_prospect(conn, pid, ed) if not unified_row else None
 
     valuation = {}
     if unified_row:
-        valuation["bucket"] = _display_pos(unified_row["bucket"])
-        valuation["fv"] = unified_row["fv"]
-        valuation["fv_str"] = unified_row["fv_str"]
-        valuation["fv_continuous"] = unified_row["fv_continuous"]
-        valuation["risk"] = unified_row["risk"]
+        valuation["bucket"] = _display_pos(unified_row.bucket)
+        valuation["fv"] = unified_row.fv
+        valuation["fv_str"] = unified_row.fv_str
+        valuation["fv_continuous"] = unified_row.fv_continuous
+        valuation["risk"] = unified_row.risk
         # Hitter prospects: If-it-works grade and Bust % replace the risk label (NULL = pitcher
         # or not yet refreshed on the distribution model, which keeps the risk label).
-        valuation["fv_if_works"] = unified_row["fv_if_works"]
-        valuation["bust_pct"] = unified_row["bust_pct"]
-        valuation["star_pct"] = unified_row["star_pct"]
-        valuation["surplus"] = round(unified_row["surplus"] / 1e6, 1) if unified_row["surplus"] else 0
-        valuation["ovr"] = unified_row["composite"]
-        valuation["pot"] = unified_row["ceiling"]
-        valuation["level"] = unified_row["level"]
-        valuation["stat_confidence"] = unified_row["stat_confidence"]
-        valuation["peak_war"] = unified_row["peak_war"]
+        valuation["fv_if_works"] = unified_row.fv_if_works
+        valuation["bust_pct"] = unified_row.bust_pct
+        valuation["star_pct"] = unified_row.star_pct
+        valuation["surplus"] = round(unified_row.surplus / 1e6, 1) if unified_row.surplus else 0
+        valuation["ovr"] = unified_row.composite
+        valuation["pot"] = unified_row.ceiling
+        valuation["level"] = unified_row.level
+        valuation["stat_confidence"] = unified_row.stat_confidence
+        valuation["peak_war"] = unified_row.peak_war
         # Classify type by stat_confidence for display purposes
-        sc = unified_row["stat_confidence"] or 0
+        sc = unified_row.stat_confidence or 0
         if sc >= 0.75:
             valuation["type"] = "MLB"
-        elif unified_row["risk"]:
+        elif unified_row.risk:
             valuation["type"] = "prospect"
         else:
             valuation["type"] = "MLB"
         _def_keys = {'CF':'pot_cf','SS':'pot_ss','C':'pot_c','2B':'pot_second_b','3B':'pot_third_b'}
-        valuation["def_rating"] = rd.get(_def_keys.get(unified_row["bucket"], "")) or 0 if rd else 0
+        valuation["def_rating"] = rd.get(_def_keys.get(unified_row.bucket, "")) or 0 if rd else 0
     # Legacy fallback: for rookie-eligible MLB players (in both tables), prefer prospect surplus
     elif prospect_row and surplus_row:
-        valuation["bucket"] = _display_pos(prospect_row[0])
-        valuation["fv"] = prospect_row[1]
-        valuation["fv_str"] = prospect_row[2]
-        valuation["surplus"] = round(prospect_row[3] / 1e6, 1) if prospect_row[3] else 0
+        valuation["bucket"] = _display_pos(prospect_row.bucket)
+        valuation["fv"] = prospect_row.fv
+        valuation["fv_str"] = prospect_row.fv_str
+        valuation["surplus"] = round(prospect_row.prospect_surplus / 1e6, 1) if prospect_row.prospect_surplus else 0
         valuation["type"] = "prospect"
-        valuation["level"] = prospect_row[4]
-        valuation["risk"] = prospect_row[5]
-        valuation["fv_continuous"] = prospect_row[6]
+        valuation["level"] = prospect_row.level
+        valuation["risk"] = prospect_row.risk
+        valuation["fv_continuous"] = prospect_row.fv_continuous
         valuation["ovr"] = (rd.get("composite_score") if rd else None) or (ratings["ovr"] if ratings else None)
         valuation["pot"] = (rd.get("true_ceiling") or rd.get("ceiling_score") if rd else None) or (ratings["pot"] if ratings else None)
         _def_keys = {'CF':'pot_cf','SS':'pot_ss','C':'pot_c','2B':'pot_second_b','3B':'pot_third_b'}
-        valuation["def_rating"] = rd.get(_def_keys.get(prospect_row[0], "")) or 0 if rd else 0
+        valuation["def_rating"] = rd.get(_def_keys.get(prospect_row.bucket, "")) or 0 if rd else 0
     elif surplus_row:
-        valuation["bucket"] = _display_pos(surplus_row[0])
-        valuation["ovr"] = surplus_row[1]
-        valuation["surplus"] = round(surplus_row[2] / 1e6, 1) if surplus_row[2] else 0
-        valuation["fv_str"] = surplus_row[3]
+        valuation["bucket"] = _display_pos(surplus_row.bucket)
+        valuation["ovr"] = surplus_row.ovr
+        valuation["surplus"] = round(surplus_row.surplus / 1e6, 1) if surplus_row.surplus else 0
+        valuation["fv_str"] = surplus_row.fv_str
         valuation["type"] = "MLB"
     elif prospect_row:
-        valuation["bucket"] = _display_pos(prospect_row[0])
-        valuation["fv"] = prospect_row[1]
-        valuation["fv_str"] = prospect_row[2]
-        valuation["surplus"] = round(prospect_row[3] / 1e6, 1) if prospect_row[3] else 0
+        valuation["bucket"] = _display_pos(prospect_row.bucket)
+        valuation["fv"] = prospect_row.fv
+        valuation["fv_str"] = prospect_row.fv_str
+        valuation["surplus"] = round(prospect_row.prospect_surplus / 1e6, 1) if prospect_row.prospect_surplus else 0
         valuation["type"] = "prospect"
-        valuation["level"] = prospect_row[4]
-        valuation["risk"] = prospect_row[5]
-        valuation["fv_continuous"] = prospect_row[6]
+        valuation["level"] = prospect_row.level
+        valuation["risk"] = prospect_row.risk
+        valuation["fv_continuous"] = prospect_row.fv_continuous
         valuation["ovr"] = (rd.get("composite_score") if rd else None) or (ratings["ovr"] if ratings else None)
         valuation["pot"] = (rd.get("true_ceiling") or rd.get("ceiling_score") if rd else None) or (ratings["pot"] if ratings else None)
         _def_keys = {'CF':'pot_cf','SS':'pot_ss','C':'pot_c','2B':'pot_second_b','3B':'pot_third_b'}
-        valuation["def_rating"] = rd.get(_def_keys.get(prospect_row[0], "")) or 0 if rd else 0
+        valuation["def_rating"] = rd.get(_def_keys.get(prospect_row.bucket, "")) or 0 if rd else 0
 
     # No stored evaluation: say why instead of leaving the valuation panels blank. The batch skips
     # foreign / independent leagues (levels 7, 8) and players outside the league's organizations.
@@ -1537,9 +1527,9 @@ def get_player(pid):
         # MLB player who is also rookie-eligible (in prospect_fv)
         if valuation.get("type") == "MLB" and prospect_row and outcome_probs is None:
             from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg
-            _fv = prospect_row[1]
-            _bucket = _display_pos(prospect_row[0])
-            _level = prospect_row[4]
+            _fv = prospect_row.fv
+            _bucket = _display_pos(prospect_row.bucket)
+            _level = prospect_row.level
             _comp_kw = dict(offensive_grade=eval_data.get("offensive_grade"),
                             offensive_ceiling=eval_data.get("offensive_ceiling"),
                             defensive_value=eval_data.get("defensive_value"),
@@ -2008,8 +1998,8 @@ def get_player(pid):
             _dpw_v = _ectx_fa.dollars_per_war
             _lm_v = _ectx_fa.league_minimum
             _wt_fa = _ectx_fa.weights
-            _pw_fa = unified_row["peak_war"]
-            _bkt_fa = unified_row["bucket"] or ""
+            _pw_fa = unified_row.peak_war
+            _bkt_fa = unified_row.bucket or ""
             _rec = _rec_fa(_pw_fa, _dpw_v, age, _lm_v, bucket=_bkt_fa, weights=_wt_fa)
             if surplus_detail is None:
                 surplus_detail = {"rows": [], "total": {"base": 0}, "flags": []}
@@ -2028,8 +2018,8 @@ def get_player(pid):
                     fv_continuous=0.0,
                     bucket=_bkt_fa,
                     age=age, level="MLB",
-                    composite=unified_row["composite"] or 50,
-                    ceiling=unified_row["ceiling"] or 50,
+                    composite=unified_row.composite or 50,
+                    ceiling=unified_row.ceiling or 50,
                     career_pa=1000, career_ip=0.0,  # force full stat confidence
                     stat_war=_pw_fa,
                     years_control=_rec_years,
@@ -2188,25 +2178,19 @@ def get_player_popup(pid):
     # Surplus — prefer unified table, fallback to legacy
     _ue = None
     try:
-        ed = conn.execute("SELECT MAX(eval_date) FROM player_evaluation").fetchone()[0]
+        ed = store.latest_evaluation_date(conn)
         if ed:
-            _ue = conn.execute(
-                "SELECT surplus, surplus_yr1, bucket, fv, fv_str, level FROM player_evaluation WHERE player_id=? AND eval_date=?",
-                (pid, ed)).fetchone()
+            _ue = store.get_evaluation(conn, pid, ed)
     except Exception:
         ed = None
     if _ue:
         sur = _ue  # Has surplus, surplus_yr1, bucket
         fv_row = _ue  # Has fv, fv_str, level, bucket
     else:
-        ed = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-        sur = conn.execute(
-            "SELECT surplus, surplus_yr1, bucket FROM player_surplus WHERE player_id=? AND eval_date=?", (pid, ed)
-        ).fetchone()
+        ed = store.latest_surplus_date(conn)
+        sur = store.get_surplus(conn, pid, ed)
         # Prospect FV
-        fv_row = conn.execute(
-            "SELECT fv, fv_str, level, bucket FROM prospect_fv WHERE player_id=? AND eval_date=?", (pid, ed)
-        ).fetchone()
+        fv_row = store.get_prospect(conn, pid, ed)
 
     # PAP from actual production
     _pap = None
@@ -2288,9 +2272,9 @@ def get_player_popup(pid):
         "bats": r["bats"] if r else None, "throws": r["throws"] if r else None,
         "stats": stats, "bat_stats": bat_stats, "ratings": ratings,
         "is_two_way": bat_stats is not None,
-        "surplus": round(sur["surplus"] / 1e6, 1) if sur and sur["surplus"] else None,
+        "surplus": round(sur.surplus / 1e6, 1) if sur and sur.surplus else None,
         "pap": _pap,
-        "bucket": (sur["bucket"] if sur else fv_row["bucket"] if fv_row else None),
-        "fv": fv_row["fv_str"] if fv_row else None,
+        "bucket": (sur.bucket if sur else fv_row.bucket if fv_row else None),
+        "fv": fv_row.fv_str if fv_row else None,
     }
     return result

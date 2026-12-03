@@ -87,3 +87,40 @@ class Overrides:
     bucket: Optional[str] = None
     years_control: Optional[int] = None
     salaries: Optional[tuple[int, ...]] = None
+
+
+@dataclass(frozen=True)
+class ProspectRow:
+    """One row of the ``prospect_fv`` view (stored evaluation of a prospect)."""
+
+    player_id: int
+    eval_date: str
+    fv: Optional[int]
+    fv_str: Optional[str]
+    level: str
+    bucket: str
+    prospect_surplus: Optional[int]
+    risk: Optional[str]
+    fv_continuous: Optional[float]
+    fv_if_works: Optional[float]
+    bust_pct: Optional[float]
+    star_pct: Optional[float]
+
+
+@dataclass(frozen=True)
+class SurplusRow:
+    """One row of the ``player_surplus`` view (stored evaluation of an MLB player)."""
+
+    player_id: int
+    eval_date: str
+    name: str
+    bucket: str
+    age: int
+    ovr: Optional[int]               # the composite
+    fv: Optional[int]
+    fv_str: Optional[str]
+    surplus: Optional[int]
+    surplus_yr1: Optional[int]
+    level: str
+    team_id: Optional[int]
+    parent_team_id: Optional[int]

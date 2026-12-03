@@ -5,6 +5,9 @@ Rules (imports found with ``ast``, including in-function imports):
      ``data.evaluation_store`` and ``config.evaluation_context``.
   2. ``web/`` never imports ``scripts/`` modules.
   3. Nothing in ``src/`` outside ``statsplusplus.web`` imports ``flask``.
+  6. ``web/`` and ``scripts/`` read ``player_evaluation``, ``prospect_fv``, ``player_surplus`` and
+     ``player_value_path`` only through ``data.evaluation_store``: their SQL never names those tables.
+     Entries carry the number of string constants naming a table (``table:count``); counts only go down.
   5. Nothing under ``src/statsplusplus/evaluation/`` except ``service.py`` (the package's one I/O edge)
      imports ``statsplusplus.data``.
   4. Only ``config.evaluation_context`` names ``model_weights.json``, ``tool_weights.json``
@@ -19,7 +22,9 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from architecture_allowlist import ALLOWLIST, ALLOWLIST_PIN
+import re
+
+from architecture_allowlist import ALLOWLIST, ALLOWLIST_PIN, TABLE_READS_PIN
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = "statsplusplus"
@@ -44,6 +49,9 @@ LOADER = "src/statsplusplus/config/evaluation_context.py"
 
 RULE_EVAL, RULE_SCRIPTS, RULE_FLASK, RULE_FILES = "eval-import", "web-imports-scripts", "src-imports-flask", "weights-file"
 RULE_PURE = "evaluation-imports-data"
+RULE_TABLES = "store-table-read"
+STORED_TABLES = ("player_evaluation", "prospect_fv", "player_surplus", "player_value_path")
+_TABLE_RE = re.compile(r"\b(" + "|".join(STORED_TABLES) + r")\b")
 
 
 def _py_files(*dirs: str) -> list[Path]:
@@ -132,6 +140,16 @@ def scan() -> set[tuple[str, str, str]]:
         for m in imported_modules(ast.parse(path.read_text(), filename=str(path))):
             if m == f"{PKG}.data" or m.startswith(f"{PKG}.data."):
                 found.add((RULE_PURE, rel, m))
+    for path in _py_files("web", "scripts", "src/statsplusplus/web", "src/statsplusplus/cli"):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        doc = _docstring_ids(tree)
+        counts: dict[str, int] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc:
+                for t in _TABLE_RE.findall(node.value):
+                    counts[t] = counts.get(t, 0) + 1
+        for t, n in counts.items():
+            found.add((RULE_TABLES, _rel(path), f"{t}:{n}"))
     for path in _py_files("web", "scripts"):      # file names built outside src/
         rel = _rel(path)
         tree = ast.parse(path.read_text(), filename=str(path))
@@ -159,6 +177,11 @@ def test_allowlist_never_grows() -> None:
         f"allow-list has {len(ALLOWLIST)} entries, pin is {ALLOWLIST_PIN}; each Phase R step lowers the pin")
 
 
+def test_stored_table_reads_never_grow() -> None:
+    total = sum(int(d.split(":")[1]) for r, _, d in ALLOWLIST if r == RULE_TABLES)
+    assert total <= TABLE_READS_PIN, f"{total} string constants name a stored evaluation table, pin is {TABLE_READS_PIN}"
+
+
 def test_facade_modules_exist() -> None:
     for f in FACADES:
         assert (ROOT / "src" / (f.replace(".", "/") + ".py")).exists(), f
@@ -173,3 +196,4 @@ if __name__ == "__main__":      # regenerate: python tests/test_architecture.py 
         print(f"    {r!r},")
     print("}\n")
     print(f"ALLOWLIST_PIN = {len(rows)}")
+    print(f"TABLE_READS_PIN = {sum(int(d.split(':')[1]) for r, _, d in rows if r == RULE_TABLES)}")
