@@ -226,7 +226,12 @@ control; current or potential) reaches `REGRADE_MEDIAN_SHIFT` is an OOTP engine 
 rating rescale), not development: the pair counts as zero development for every player and
 the cycle is chained through the remaining pairs. Each pair's share is measured against that
 pair's own gap, so a switch that rescales the gap (eMLB) is handled. Detected switches are
-recorded in `development_rates.json` and the validation report. No MLB-regular frame is
+recorded in `development_rates.json` and the validation report. Detection rules (Phase 1 follow-up):
+the median shift must be at least **2 raw rating points** on the league's own scale (one raw point
+on a 1–100 league is 0.6 grade points, so the 0.5-grade threshold flagged one-point noise), and
+only pairs of **90 days or less** are tested. A longer pair with a shift (PPL 1953-05 → 1954-02,
+280 days spanning a full offseason) cannot be separated from development: its cycles are
+excluded, not zeroed. No MLB-regular frame is
 applied (it existed only to absorb re-grades and adds aging bias); a peak-age-regular frame is
 reported as a diagnostic only. **Released players stay in the measurement (R-C1):** a player released before the end of a
 cycle counts as stalled at his last snapshot (no growth, no further revision) for the rest of
@@ -388,5 +393,5 @@ same FV, Bust % and surplus.
 | R-E1 | Gate snapshots read a frozen `development_rates.json` (copied with the frozen data), never relearn from history; each evaluation run records the rates version |
 | R-E2 | Performance budget: `fv_calc` ≤ 2× its current runtime (~7.6 s eMLB) with the year-by-year distribution |
 | R-E3 | Cold start: new league or < 1 cycle of history runs on the prior (`w = 0`) with a report note; slow calendars (PPL) handled by the cycle rule |
-| R-E4 | "Whole annual cycle" = from a snapshot to the first snapshot on or after the same game date one year later |
+| R-E4 | **Revised (Session 117, after Phase 1 follow-up):** a whole annual cycle runs between two snapshots in the league's **quiet period**, the stretch after the regular season's last game (from the `games` table) and before the next spring rating update, one season apart. Each cycle then contains exactly one spring update and one summer. The original rule (snapshot → first snapshot on or after the same date a year later) let a cycle starting just before one spring end just after the next and count two spring updates (vMLB 2034-03-17 → 2035-04-06: closure at 17 .18 vs .43–.44 for the other cycles; veteran declines of −3.0 and −1.7 grade points in the two spring pairs). Leagues with no observed quiet period yet fall back to the old rule and the report says so |
 | R-E5 | Invariant tests: FV non-decreasing in ceiling and in floor; hitter / pitcher levels on one scale; plus the §7.3 consistency test |
