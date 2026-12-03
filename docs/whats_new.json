@@ -2,6 +2,17 @@
   "_comment": "Curated, user-facing release highlights for the in-app 'What's New' popup and the changelog page's highlights column. Keyed by version (no leading v). Newest entries are shown first; the popup surfaces every entry newer than the user's last-seen version. Tone mirrors the Discord patch notes: short, friendly, one line per highlight. Maintain alongside each release (see the release checklist in .kiro/steering/dev-agent.md). Keep the raw per-session technical detail in docs/changelog.md; this file is the curated highlights only.",
   "versions": [
     {
+      "version": "1.25.1",
+      "date": "2026-12-03",
+      "title": "Prospect Surplus Fix for Sub-40 Players",
+      "highlights": [
+        "Prospects graded below FV 40 were priced as if they were FV 40 in surplus and trade value, so organizational-filler arms could carry $17–30M each; they are now priced on the sub-40 role ladder.",
+        "Pitching prospect surplus drops about 20–28% and hitting prospect surplus about 2–11% as a result; FV grades and the value of FV 45+ prospects do not change. Values update on each league's next refresh.",
+        "Established players with no FV grade no longer have an arbitrary FV-40 WAR floor blended into their projection; their value now comes from their ratings alone.",
+        "Releases now run the full test suite, strict type checking and a documentation check before a version is tagged."
+      ]
+    },
+    {
       "version": "1.25.0",
       "date": "2026-11-03",
       "title": "More accurate fielding valuation",
