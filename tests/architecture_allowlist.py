@@ -77,15 +77,6 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'scripts/proto_value_grade.py', 'statsplusplus.evaluation.surplus.fv_from_peak_war'),
     ('eval-import', 'scripts/proto_value_grade.py', 'statsplusplus.evaluation.war'),
     ('eval-import', 'scripts/proto_value_grade.py', 'statsplusplus.evaluation.war.peak_war_from_score'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.data.prospect_valuation'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.arb'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.arb.service_time'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.player_value'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.player_value.compute_player_value'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.player_value.stat_confidence'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.war'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.war.load_stat_history'),
-    ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.war.stat_peak_war'),
     ('eval-import', 'scripts/trade_targets.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'scripts/trade_targets.py', 'statsplusplus.evaluation.arb.service_time'),
     ('eval-import', 'web/api_routes.py', 'statsplusplus.data.player_inputs'),
@@ -149,7 +140,6 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value'),
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value.compute_player_value'),
     ('src-imports-flask', 'src/statsplusplus/config/league_context.py', 'flask'),
-    ('store-table-read', 'scripts/trade_calculator.py', 'player_evaluation:2'),
     ('web-imports-scripts', 'web/api_routes.py', 'draft_board'),
     ('web-imports-scripts', 'web/api_routes.py', 'draft_settings'),
     ('web-imports-scripts', 'web/offseason_queries.py', 'projections'),
@@ -157,5 +147,5 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('web-imports-scripts', 'web/team_queries.py', 'projections'),
 }
 
-ALLOWLIST_PIN = 153
-TABLE_READS_PIN = 2
+ALLOWLIST_PIN = 143
+TABLE_READS_PIN = 0

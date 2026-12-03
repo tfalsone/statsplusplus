@@ -49,6 +49,11 @@ _TOOLS = [
     ["roster_analysis.py"],
     ["farm_analysis.py"],
     ["benchmark.py"],
+    # What-if path (an override without a bucket): main's regression case, now through evaluate(..., Overrides).
+    ["trade_calculator.py", "--trade",
+     '{"my_team_send": [{"player_id": 103, "fv": 50}], "my_team_receive": [{"player_id": 100}]}'],
+    ["trade_calculator.py", "--trade",
+     '{"my_team_send": [{"player_id": 100, "age": 30, "retention": 0.25}], "my_team_receive": [{"player_id": 103, "level": "AAA"}]}'],
 ]
 
 
