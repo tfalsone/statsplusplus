@@ -76,9 +76,7 @@ def analyze(slug):
     pa = career_pa_map(conn)
 
     ev = store.latest_evaluation_date(conn)
-    rows = conn.execute(
-        "SELECT * FROM player_evaluation WHERE eval_date=?", (ev,)
-    ).fetchall()
+    rows = store.evaluation_records(conn, ev)
 
     hitters = [r for r in rows if r["bucket"] in HITTER_BUCKETS]
 

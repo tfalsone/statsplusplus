@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 5)
+> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 6)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -430,6 +430,21 @@ The evaluation facade (Phase R, step R3). One call runs the model for any set of
   evaluation with overrides is never stored.
 - `fv_calc.run` calls `evaluate(conn, None, ctx)` and stores the result in `player_evaluation` and `player_value_path`, then runs the
   dev-speed pass and rebuilds the legacy views. `evaluate` with no overrides reproduces the stored rows and path (tested).
+
+### `statsplusplus.data.evaluation_store`
+
+Typed readers of the stored evaluation (Phase R, step R5). The only module outside the batch that should name
+`player_evaluation`, `prospect_fv`, `player_surplus` and `player_value_path`. Every reader takes `eval_date=None` for the latest.
+
+- Dates: `latest_evaluation_date(conn)`, `latest_prospect_date(conn)`, `latest_surplus_date(conn)`.
+- Single and batch: `get_evaluation(conn, pid, eval_date=None) -> PlayerEvaluation | None`, `get_evaluations(conn, ids, eval_date=None) -> dict`,
+  `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
+  `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`.
+- Lists and aggregates: `rookie_eligible_ids`, `evaluation_records` (column-name dicts for research scripts), `team_surplus_total`,
+  `org_prospect_surplus_total`, `org_prospect_count`, `surplus_by_team`, `prospect_surplus_by_org`, `positive_surplus_by_bucket`,
+  `positive_prospect_surplus_by_bucket`.
+- `tests/test_architecture.py` rule 6 counts the string constants in `web/` and `scripts/` that still name those tables (a ratchet that only
+  goes down; today's counts are in `tests/architecture_allowlist.py`).
 
 ### `statsplusplus.data.player_inputs`
 

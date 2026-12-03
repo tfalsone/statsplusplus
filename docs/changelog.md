@@ -88,6 +88,19 @@ Output-changing step (decision A1: store every displayed player). Diffs, measure
   `prospect_fv` or outside the organizations).
 - **`data.player_inputs`** keeps one scores mode; `use_custom_scores` is the league setting. Allow-list 162 -> 155.
 
+## Session 119 (cont.) — Phase R step R5: `data.evaluation_store`
+
+Behavior-preserving. `eval_baseline` output is identical to the previous step for all three leagues, and 1,006 page and API responses
+(pages, player/team/trade/draft endpoints, trade value, draft simulation) are byte-identical before and after on copies of the frozen leagues.
+
+- **`data/evaluation_store.py`.** Typed readers of `player_evaluation`, `prospect_fv`, `player_surplus` and `player_value_path`: latest dates,
+  single and batch evaluations, the value path, view rows (`ProspectRow`, `SurplusRow`), graded evaluations, team / org / bucket aggregates.
+- **Migrated:** the player page (`player_queries`), every `MAX(eval_date)` read, the per-player evaluation lookups in `queries`,
+  `team_queries` and `trade_queries`, the team aggregates, the web context eval date, and the research / CLI scripts
+  (`analyze_grade_divergence`, `proto_value_grade`, `comp_validate`, `contract_value`, `farm_analysis`, `free_agents`, `trade_targets`, `trade_assets`).
+- **Architecture rule 6:** string constants in `web/` and `scripts/` naming those tables are counted per file and may only go down
+  (130 at the start of the step, 74 now).
+
 ## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
 
 Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the

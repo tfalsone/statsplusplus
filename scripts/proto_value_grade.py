@@ -81,7 +81,7 @@ def build(slug):
     conn.row_factory = sqlite3.Row
     pa, ip = career_pa_ip(conn)
     ev = store.latest_evaluation_date(conn)
-    rows = conn.execute("SELECT * FROM player_evaluation WHERE eval_date=?", (ev,)).fetchall()
+    rows = store.evaluation_records(conn, ev)
 
     out = []
     for r in rows:

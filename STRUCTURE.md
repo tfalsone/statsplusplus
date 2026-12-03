@@ -51,7 +51,7 @@ statsplusplus/
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
 │   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
-│   │   ├── evaluation_store.py         # Typed readers of the stored evaluation tables (stub until Phase R step R5)
+│   │   ├── evaluation_store.py         # Typed readers of player_evaluation / prospect_fv / player_surplus / player_value_path
 │   │   └── milb.py                     # MiLB stat loading
 │   ├── web/                        # Flask app factory, blueprints, context
 │   │   ├── app.py                      # App creation + middleware

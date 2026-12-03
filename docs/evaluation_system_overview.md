@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 6)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 7)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -554,6 +554,7 @@ script and the whole web layer read these tables. They never recompute value.
 | League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |
+| Typed readers of the stored evaluation tables | `data/evaluation_store.py` |
 | Evaluate players (FV pass, value pass, per-year value path); the single entry point | `evaluation/service.py` (`evaluate`), `data/evaluation_run.py` |
 | Batch run and storage of the evaluations | `data/fv_calc.py` |
 

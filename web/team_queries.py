@@ -160,15 +160,9 @@ def get_summary(team_id=None):
     year = state.get("stats_year", state["year"])
     tid = team_id or my_team_id()
     ed = _get_eval_date()
-    mlb_surplus = conn.execute(
-        "SELECT COALESCE(SUM(surplus),0) FROM player_surplus WHERE eval_date=? AND team_id=?",
-        (ed, tid)).fetchone()[0]
-    farm_surplus = conn.execute(
-        f"SELECT COALESCE(SUM(prospect_surplus),0) FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id WHERE pf.eval_date=? AND {ORG_ID_SQL}=?",
-        (ed, tid)).fetchone()[0]
-    fv50 = conn.execute(
-        f"SELECT COUNT(*) FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND pf.fv>=50",
-        (ed, tid)).fetchone()[0]
+    mlb_surplus = store.team_surplus_total(conn, ed, tid)
+    farm_surplus = store.org_prospect_surplus_total(conn, ed, tid)
+    fv50 = store.org_prospect_count(conn, ed, tid, 50)
     # Determine season phase from actual game data (game_type boundaries).
     phase = _determine_phase(conn, state["game_date"], state["year"])
 
@@ -199,15 +193,8 @@ def get_power_rankings():
 
     # Surplus for display only
     ed = _get_eval_date()
-    surplus_map = dict(conn.execute(
-        "SELECT team_id, SUM(surplus) FROM player_surplus WHERE eval_date=? GROUP BY team_id",
-        (ed,)).fetchall())
-    farm_map = dict(conn.execute(f"""
-        SELECT {ORG_ID_SQL}, SUM(pf.prospect_surplus)
-        FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id
-        WHERE pf.eval_date=?
-        GROUP BY {ORG_ID_SQL}
-    """, (ed,)).fetchall())
+    surplus_map = store.surplus_by_team(conn, ed)
+    farm_map = store.prospect_surplus_by_org(conn, ed)
 
     # Last-10 record and streak
     tids = [r["tid"] for r in standings]
@@ -1411,11 +1398,7 @@ def get_draft_org_depth(team_id):
     result = {p: {"mlb": 0.0, "farm": 0.0} for p in POS_ORDER}
 
     # MLB: positive surplus by bucket
-    for r in conn.execute("""
-        SELECT bucket, SUM(surplus) FROM player_surplus
-        WHERE eval_date=? AND team_id=? AND surplus > 0
-        GROUP BY bucket
-    """, (ed_s, team_id)).fetchall():
+    for r in store.positive_surplus_by_bucket(conn, ed_s, team_id):
         bucket = r[0]
         if not bucket:
             continue
@@ -1425,13 +1408,7 @@ def get_draft_org_depth(team_id):
             result[key]["mlb"] += (r[1] or 0) / 1e6
 
     # Farm: positive prospect_surplus by bucket
-    for r in conn.execute(f"""
-        SELECT pf.bucket, SUM(pf.prospect_surplus)
-        FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id
-        WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND p.level != '1'
-          AND pf.prospect_surplus > 0
-        GROUP BY pf.bucket
-    """, (ed_f, team_id)).fetchall():
+    for r in store.positive_prospect_surplus_by_bucket(conn, ed_f, team_id):
         bucket = r[0]
         if not bucket:
             continue
@@ -1448,11 +1425,7 @@ def get_draft_org_depth(team_id):
     num_teams = len(mlb_team_ids()) or 16
 
     league_avg = {p: 0.0 for p in POS_ORDER}
-    for r in conn.execute("""
-        SELECT bucket, SUM(surplus) FROM player_surplus
-        WHERE eval_date=? AND surplus > 0
-        GROUP BY bucket
-    """, (ed_s,)).fetchall():
+    for r in store.positive_surplus_by_bucket(conn, ed_s):
         bucket = r[0]
         if not bucket:
             continue
@@ -1460,12 +1433,7 @@ def get_draft_org_depth(team_id):
         if key in league_avg:
             league_avg[key] += (r[1] or 0) / 1e6 / num_teams
 
-    for r in conn.execute("""
-        SELECT pf.bucket, SUM(pf.prospect_surplus)
-        FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id
-        WHERE pf.eval_date=? AND p.level != '1' AND pf.prospect_surplus > 0
-        GROUP BY pf.bucket
-    """, (ed_f,)).fetchall():
+    for r in store.positive_prospect_surplus_by_bucket(conn, ed_f):
         bucket = r[0]
         if not bucket:
             continue

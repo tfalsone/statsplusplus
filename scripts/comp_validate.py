@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm_continuous as _norm_c
@@ -183,12 +184,9 @@ def get_prospect_profile(conn, name, use_ceiling=False):
         return None, None, None
 
     # Use prospect_fv bucket if available, else assign
-    pf_row = conn.execute(
-        "SELECT bucket FROM prospect_fv WHERE player_id = ? ORDER BY eval_date DESC LIMIT 1",
-        (row["player_id"],)
-    ).fetchone()
+    pf_row = store.get_prospect(conn, row["player_id"])
     if pf_row:
-        bucket = pf_row[0]
+        bucket = pf_row.bucket
     else:
         try:
             bucket = assign_bucket(dict(row), use_pot=use_ceiling)

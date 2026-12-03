@@ -115,8 +115,8 @@ def get_eval_date() -> Optional[str]:
         return g._eval_date_cache
 
     conn = get_conn()
-    row = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()
-    eval_date = row[0] if row else None
+    from statsplusplus.data import evaluation_store
+    eval_date = evaluation_store.latest_surplus_date(conn)
 
     if has_request_context():
         g._eval_date_cache = eval_date

@@ -141,3 +141,84 @@ def rookie_eligible_ids(conn: Any, surplus_date: str, prospect_date: str) -> set
         "SELECT ps.player_id FROM player_surplus ps JOIN prospect_fv pf ON ps.player_id = pf.player_id "
         "WHERE ps.eval_date = ? AND pf.eval_date = ?", (surplus_date, prospect_date)).fetchall()
     return {r[0] for r in rows}
+
+
+def evaluation_records(conn: Any, eval_date: Optional[str] = None) -> list[dict[str, Any]]:
+    """Every stored evaluation as a column-name dict (latest date unless given), for research scripts."""
+    ed = eval_date if eval_date is not None else latest_evaluation_date(conn)
+    cur = conn.execute(f"SELECT {_EVAL_COLS} FROM player_evaluation WHERE eval_date=?", (ed,))
+    names = [d[0] for d in cur.description]
+    return [dict(zip(names, row)) for row in cur.fetchall()]
+
+
+# ---------------------------------------------------------------------------
+# Aggregates (team / organization / bucket totals)
+# ---------------------------------------------------------------------------
+
+def team_surplus_total(conn: Any, eval_date: str, team_id: int) -> int:
+    """Total stored surplus of the MLB players on a team."""
+    total: int = conn.execute(
+        "SELECT COALESCE(SUM(surplus),0) FROM player_surplus WHERE eval_date=? AND team_id=?",
+        (eval_date, team_id)).fetchone()[0]
+    return total
+
+
+def org_prospect_surplus_total(conn: Any, eval_date: str, org_id: int) -> int:
+    """Total stored prospect surplus of an organization."""
+    from statsplusplus.data.db import ORG_ID_SQL
+    total: int = conn.execute(
+        f"SELECT COALESCE(SUM(prospect_surplus),0) FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id "
+        f"WHERE pf.eval_date=? AND {ORG_ID_SQL}=?", (eval_date, org_id)).fetchone()[0]
+    return total
+
+
+def org_prospect_count(conn: Any, eval_date: str, org_id: int, min_fv: int) -> int:
+    """Number of an organization's prospects graded at ``min_fv`` or better."""
+    from statsplusplus.data.db import ORG_ID_SQL
+    n: int = conn.execute(
+        f"SELECT COUNT(*) FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id "
+        f"WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND pf.fv>=?", (eval_date, org_id, min_fv)).fetchone()[0]
+    return n
+
+
+def surplus_by_team(conn: Any, eval_date: str) -> dict[int, int]:
+    """Stored MLB surplus per team id."""
+    return dict(conn.execute(
+        "SELECT team_id, SUM(surplus) FROM player_surplus WHERE eval_date=? GROUP BY team_id", (eval_date,)).fetchall())
+
+
+def prospect_surplus_by_org(conn: Any, eval_date: str) -> dict[int, int]:
+    """Stored prospect surplus per organization id."""
+    from statsplusplus.data.db import ORG_ID_SQL
+    return dict(conn.execute(
+        f"SELECT {ORG_ID_SQL}, SUM(pf.prospect_surplus) FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id "
+        f"WHERE pf.eval_date=? GROUP BY {ORG_ID_SQL}", (eval_date,)).fetchall())
+
+
+def positive_surplus_by_bucket(conn: Any, eval_date: str, team_id: Optional[int] = None) -> list[tuple[str, int]]:
+    """``(bucket, summed positive MLB surplus)`` for one team, or the whole league."""
+    if team_id is None:
+        rows = conn.execute("SELECT bucket, SUM(surplus) FROM player_surplus WHERE eval_date=? AND surplus > 0 "
+                            "GROUP BY bucket", (eval_date,)).fetchall()
+    else:
+        rows = conn.execute("SELECT bucket, SUM(surplus) FROM player_surplus WHERE eval_date=? AND team_id=? "
+                            "AND surplus > 0 GROUP BY bucket", (eval_date, team_id)).fetchall()
+    return [(r[0], r[1]) for r in rows]
+
+
+def positive_prospect_surplus_by_bucket(
+    conn: Any, eval_date: str, org_id: Optional[int] = None,
+) -> list[tuple[str, int]]:
+    """``(bucket, summed positive prospect surplus)`` of minor-league prospects, for one org or the league."""
+    from statsplusplus.data.db import ORG_ID_SQL
+    if org_id is None:
+        rows = conn.execute(
+            "SELECT pf.bucket, SUM(pf.prospect_surplus) FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id "
+            "WHERE pf.eval_date=? AND p.level != '1' AND pf.prospect_surplus > 0 GROUP BY pf.bucket",
+            (eval_date,)).fetchall()
+    else:
+        rows = conn.execute(
+            f"SELECT pf.bucket, SUM(pf.prospect_surplus) FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id "
+            f"WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND p.level != '1' AND pf.prospect_surplus > 0 "
+            f"GROUP BY pf.bucket", (eval_date, org_id)).fetchall()
+    return [(r[0], r[1]) for r in rows]

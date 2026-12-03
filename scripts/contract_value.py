@@ -8,6 +8,7 @@ Usage:
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.evaluation_context import load_evaluation_context
@@ -362,10 +363,7 @@ def contract_breakdown(query):
     if c["last_year_team_option"]:   flags.append(f"team option yr {years_total}")
     if c["last_year_player_option"]: flags.append(f"player option yr {years_total}")
 
-    stored = conn.execute(
-        "SELECT surplus FROM player_surplus WHERE player_id=? AND eval_date=?",
-        (pid, game_date)
-    ).fetchone()
+    stored = store.get_surplus(conn, pid, game_date)
 
     div_flag = ""
     if stat_war is not None and abs(stat_war - ovr_war) > 1.5:
@@ -410,7 +408,7 @@ def contract_breakdown(query):
     print("-" * 56)
     print(f"{'TOTAL':<11} {total_sal/1e6:>9.1f}M {'':>9} {total_val/1e6:>9.1f}M {total_sur/1e6:>+10.1f}M")
     if stored:
-        print(f"\nStored surplus (fv_calc): ${stored['surplus']/1e6:.1f}M")
+        print(f"\nStored surplus (fv_calc): ${stored.surplus/1e6:.1f}M")
 
 
 if __name__ == "__main__":

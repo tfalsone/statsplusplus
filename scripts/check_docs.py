@@ -50,6 +50,7 @@ DOC_OWNERSHIP: dict[str, list[str]] = {
         "src/statsplusplus/data/player_inputs.py",
         "src/statsplusplus/models/player_inputs.py",
         "src/statsplusplus/data/evaluation_run.py",
+        "src/statsplusplus/data/evaluation_store.py",
         "src/statsplusplus/models/player_evaluation.py",
     ],
     "valuation_model.md": [
