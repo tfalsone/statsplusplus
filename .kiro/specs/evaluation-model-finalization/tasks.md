@@ -22,6 +22,9 @@ run the app or migrations against live league data.
 - [x] Start storing fielding ratings in `ratings_history` (R-I3; schema + refresh only, nothing reads them yet).
 - [ ] Gate: with re-grades excluded and no frame adjustment, reproduces `data/baselines/clean_leagues.json` (vMLB, PPL) within rounding; then report the D3 method (re-grades included, frame-relative, trimmed) per league, eMLB included, side by side.
 
+- [ ] Revised D3 (follow-up): detect engine switches per rating group (hitting tools; pitcher stuff / movement / control; current and potential) and neutralize the switch pair (zero development, chain the rest); record switches in `development_rates.json`; remove the MLB-regular frame from the default (peak-age-regular frame as a diagnostic).
+- [ ] Re-run the comparison: old method, revised default, and the "exclude cycles containing a switch" sensitivity; per-cycle closure table for every age (hitters and pitchers); run the full hermetic test suite in the worktree.
+
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
 Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).
 - [x] Thomas decides A1–A4 (`architecture.md` §7). A1 store every displayed player; A2 store the value path; A3 order 1 → R → 2 → 3; A4 ratchet from R1.
