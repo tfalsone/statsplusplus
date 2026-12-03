@@ -362,10 +362,16 @@ movement, control). `measure_type(conn, kind, scale=, woba_fit=, spec=, cycles=,
 measures one type; `annual_cycles(dates)` builds the whole annual cycles. Per age 17-26 it
 reports trimmed mean growth and potential revision as a share of the gap per year,
 quantiles, the growth/revision pairing, released-player counts and bootstrap ranges, plus
-effective closure by 27 (with cuts and growth-only), the scouting-noise estimate, per-cycle
-frame values and the year-to-year reversal table. Changes are relative to the MLB-regular
-frame (median change of 400+ PA hitters / 60+ IP pitchers over the same pair);
-released players stay in as stalled. `MeasureSpec.legacy()` is the Session 117 research
+effective closure by 27 (with cuts and growth-only; also per cycle), the scouting-noise
+estimate and the year-to-year reversal table. Engine switches (a snapshot pair whose
+league-wide median change in any rating group, current or potential, reaches
+`REGRADE_MEDIAN_SHIFT`; hitting tools as one group, pitcher stuff / movement / control
+separately) are recorded under `switches` and neutralized: the pair counts as zero
+development and the cycle is chained through the other pairs, each against its own gap.
+No MLB-regular frame is applied by default; the median change of peak-age (27-28)
+regulars is stored per cycle as a diagnostic. Released players stay in as stalled.
+`measure_type(..., exclude_switch_cycles=True)` is the sensitivity that drops cycles
+containing a switch. `MeasureSpec.legacy()` is the Session 117 research
 method. `outcome_validation.run` writes the result to `config/development_rates.json`.
 Pure pieces: `evaluation/development.py` (`rates_by_age`, `effective_closure`,
 `estimate_noise`, `shrink_spread`, `bootstrap_ranges`, `reversal_table`); types in
@@ -373,7 +379,7 @@ Pure pieces: `evaluation/development.py` (`rates_by_age`, `effective_closure`,
 
 ```bash
 python3 scripts/development_rates_report.py gate      # legacy method vs data/baselines/clean_leagues.json
-python3 scripts/development_rates_report.py compare   # old method vs D3 method, frame variants (frozen data, read-only)
+python3 scripts/development_rates_report.py compare   # old vs revised default vs exclude-switch-cycles, per-cycle closure, diagnostics (frozen data, read-only)
 ```
 
 ### `statsplusplus.evaluation.outcome_dist`
