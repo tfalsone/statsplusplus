@@ -7,8 +7,8 @@ decisions needed), and a stop for Thomas's approval. Never tune toward the backt
 run the app or migrations against live league data.
 
 ## Phase 0 — Housekeeping and decisions
-- [ ] Thomas answers D1–D7 (`design.md` §5). D1 decided (B + safeguards); D2 decided (no settings by default, experimental hidden fields); D3 decided (A: every league learns, re-grades included frame-relative, no toggle; D1 re-grade restart reversed); D4 decided (A: cuts are real erosion, reversal checked in Phase 1); D5 decided (C: Phase 1 fix released alone as v1.25.1, the rest on `model/outcome-distribution`); D6 decided (TB, CHC, ANA + 10 biggest movers per league).
-- [ ] Revert the uncommitted 17+ caps (`constants.py`, `outcome_dist.py`, `test_fv_distribution.py`), D7.
+- [ ] Thomas answers D1–D7 (`design.md` §5). D1 decided (B + safeguards); D2 decided (no settings by default, experimental hidden fields); D3 decided (A: every league learns, re-grades included frame-relative, no toggle; D1 re-grade restart reversed); D4 decided (A: cuts are real erosion, reversal checked in Phase 1); D5 decided (C: Phase 1 fix released alone as v1.25.1, the rest on `model/outcome-distribution`); D6 decided (TB, CHC, ANA + 10 biggest movers per league); D7 decided (keep the caps stashed as a reference).
+- [x] D7: the uncommitted 17+ caps are stashed (`stash@{0}`), kept as a reference, not applied.
 - [x] Commit this spec, the pitcher spec drafts and the `task_list.md` notes (on `model/outcome-distribution`).
 - [ ] Rebase `model/outcome-distribution` onto `main` after v1.25.1 (drop the duplicated Phase 1 commit `d69d506`).
 
@@ -28,6 +28,7 @@ run the app or migrations against live league data.
 ## Phase 3 — Mean fix: replace closure tables (hitters and pitchers together)
 - [ ] Hitter distribution reads its closure mean from the league rates; retire `closure_cap_by_age` and the cross-sectional `gap_closure_*` tables in `calibrate.py` (keep their report output for one release for comparison).
 - [ ] Pitcher legacy `calc_fv` reads the same rates (table swap only).
+- [ ] Review `stash@{0}` (D7) for reusable pieces (e.g. the youngest-key `closure_cap_for_age` behaviour, test cases), then drop it once Phase 3 lands.
 - [ ] Gate: frozen-data compare — tier counts, FV moves by age/level, surplus by level, hitter/pitcher surplus ratio, TB / CHC / ANA spot checks + 10 biggest FV movers per league (D6).
 
 ## Phase 4 — Shape fix: outcome distribution from the rates
