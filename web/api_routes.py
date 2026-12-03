@@ -500,13 +500,12 @@ def api_draft_detail(pid):
         1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF'
     }.get(p["pos"], "?")
 
-    from statsplusplus.utils.positions import assign_bucket
+    from statsplusplus.data.player_inputs import load_player_inputs
     _cfg = _get_cfg()  # session/request league — not a fresh global LeagueConfig
-    _p = dict(r)
-    _p["pos"] = str(p["pos"]); _p["role"] = p["role"]
-    _p["_role"] = {str(k): v for k, v in _cfg.role_map.items()}.get(str(p["role"] or 0), "position_player")
-    _p["Pos"] = str(p["pos"])
-    bucket = assign_bucket(_p)
+    # Same inputs loader as the batch, so the bucket matches the stored evaluation
+    # (the raw latest_ratings columns are lowercase and assign_bucket ignores them).
+    _inp = load_player_inputs(conn, {str(k): v for k, v in _cfg.role_map.items()}, [pid], scores="legacy")
+    bucket = _inp[0].bucket if _inp else ("SP" if is_pitcher else "COF")
     if bucket in ("SP", "RP"):
         is_pitcher = True
         pos_str = bucket

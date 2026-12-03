@@ -108,3 +108,21 @@ def test_loader_matches_query_rows():
         conn.close()
     finally:
         remove_fixture(SLUG)
+
+
+def test_loader_bucket_matches_stored_evaluation_for_every_player():
+    """The draft-detail panel, the player card and the batch bucket a player the same way."""
+    from statsplusplus.data import fv_calc
+    league_dir = build_fixture(SLUG, with_ovr=True)
+    try:
+        fv_calc.run(league_dir)
+        conn = get_connection(league_dir)
+        stored = {r[0]: r[1] for r in conn.execute("SELECT player_id, bucket FROM player_evaluation")}
+        assert stored
+        from statsplusplus.config.league_config import LeagueConfig
+        rm = {str(k): v for k, v in LeagueConfig(base_dir=league_dir).role_map.items()}
+        loaded = {i.player_id: i.bucket for i in load_player_inputs(conn, rm, scores="legacy")}
+        assert {pid: loaded[pid] for pid in stored} == stored
+        conn.close()
+    finally:
+        remove_fixture(SLUG)

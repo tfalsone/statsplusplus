@@ -68,6 +68,7 @@ _ROUTES = [
     "/settings",
     f"/api/prospect/{PROSPECT_ID}",
     f"/api/player-card/{MLB_HITTER_ID}",
+    f"/api/draft-detail/{PROSPECT_ID}",
     f"/api/player-percentiles/{MLB_HITTER_ID}",
     "/api/log",
     "/changelog",

@@ -88,6 +88,7 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'scripts/trade_calculator.py', 'statsplusplus.evaluation.war.stat_peak_war'),
     ('eval-import', 'scripts/trade_targets.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'scripts/trade_targets.py', 'statsplusplus.evaluation.arb.service_time'),
+    ('eval-import', 'web/api_routes.py', 'statsplusplus.data.player_inputs'),
     ('eval-import', 'web/offseason_queries.py', 'statsplusplus.data.calibrate'),
     ('eval-import', 'web/offseason_queries.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'web/offseason_queries.py', 'statsplusplus.evaluation.arb.arb_salary'),
@@ -165,4 +166,4 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('web-imports-scripts', 'web/team_queries.py', 'projections'),
 }
 
-ALLOWLIST_PIN = 161
+ALLOWLIST_PIN = 162
