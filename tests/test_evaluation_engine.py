@@ -17,11 +17,12 @@ from hypothesis import strategies as st
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
+from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.data.evaluation_engine import (
     DEFAULT_TOOL_WEIGHTS,
     DEFAULT_CARRYING_TOOL_CONFIG,
     EvaluationResult,
-    load_tool_weights,
+    resolve_tool_weights,
     load_carrying_tool_config,
     _validate_carrying_tool_config,
     validate_tool_weights,
@@ -194,7 +195,7 @@ class TestProperty16InvalidConfigFallback:
             # Write invalid JSON
             (config_dir / "tool_weights.json").write_text("{invalid json!!")
 
-            weights = load_tool_weights(league_dir)
+            weights = resolve_tool_weights(load_evaluation_context(league_dir).tool_weights)
             assert weights == DEFAULT_TOOL_WEIGHTS
 
             # Compute a score using the fallback weights
@@ -207,7 +208,7 @@ class TestProperty16InvalidConfigFallback:
     def test_missing_config_file_returns_defaults(self):
         """**Validates: Requirements 5.4** — Missing file returns defaults."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            weights = load_tool_weights(Path(tmpdir))
+            weights = resolve_tool_weights(load_evaluation_context(Path(tmpdir)).tool_weights)
             assert weights == DEFAULT_TOOL_WEIGHTS
 
     def test_weights_not_summing_to_one_rejected(self):

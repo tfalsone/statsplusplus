@@ -48,3 +48,29 @@ def load_evaluation_context(league_dir: Path) -> EvaluationContext:
         finance=finance_settings.load_settings(league_dir),
         development_rates=_read_json(cfg_dir / DEVELOPMENT_RATES),
     )
+
+
+# Writers: calibration and the validation report produce these files; they go through
+# here so this module stays the only one that names them.
+
+def save_model_weights(league_dir: Path, weights: dict[str, Any]) -> Path:
+    """Write ``config/model_weights.json`` (calibration output)."""
+    path = Path(league_dir) / "config" / MODEL_WEIGHTS
+    with open(path, "w") as f:
+        json.dump(weights, f, indent=2)
+    return path
+
+
+def save_tool_weights(league_dir: Path, tool_weights: dict[str, Any]) -> Path:
+    """Write ``config/tool_weights.json`` (calibration output)."""
+    path = Path(league_dir) / "config" / TOOL_WEIGHTS
+    with open(path, "w") as f:
+        json.dump(tool_weights, f, indent=2)
+    return path
+
+
+def save_development_rates(league_dir: Path, rates: dict[str, Any]) -> Path:
+    """Write ``config/development_rates.json`` (measured by ``data.development_rates``)."""
+    path = Path(league_dir) / "config" / DEVELOPMENT_RATES
+    path.write_text(json.dumps(rates, indent=1))
+    return path

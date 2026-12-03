@@ -111,7 +111,6 @@ def run(league_dir: Path | None = None) -> None:
     from statsplusplus.config.league_config import LeagueConfig
     from statsplusplus.utils.positions import assign_bucket, LEVEL_NORM_AGE
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-    from statsplusplus.config.league_config import dollars_per_war as _dpw_fn, league_minimum as _lm_fn
     from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr, aging_mult
     from statsplusplus.evaluation.war import load_stat_history as _lsh_fn
     if league_dir is None:
@@ -119,8 +118,6 @@ def run(league_dir: Path | None = None) -> None:
         league_dir = get_league_dir()
     def load_stat_history(conn, game_date):
         return _lsh_fn(conn, game_date, dh_rule=cfg.settings.get("dh_rule", "Universal DH"))
-    dollars_per_war = lambda: _dpw_fn(league_dir)
-    league_minimum = lambda: _lm_fn(league_dir)
     from statsplusplus.evaluation.composite import compute_combined_value
     from statsplusplus.evaluation.fv import (
         compute_performance_adjusted_ceiling,
@@ -132,7 +129,9 @@ def run(league_dir: Path | None = None) -> None:
     _init_schema(league_dir)
 
     cfg = LeagueConfig(base_dir=league_dir)
-    _scale = cfg.ratings_scale
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    ctx = load_evaluation_context(league_dir)
+    _scale = ctx.ratings_scale
 
     state_path = league_dir / "config" / "state.json"
     with open(state_path) as f:
@@ -170,14 +169,8 @@ def run(league_dir: Path | None = None) -> None:
     _milb_averages = load_milb_averages(league_dir)
     _milb_discounts: dict = {}
     _milb_norm_ages: dict = {}
-    _mw_path = league_dir / "config" / "model_weights.json"
-    if _mw_path.exists():
-        try:
-            _mw_data = json.loads(_mw_path.read_text())
-            _milb_discounts = _mw_data.get("MILB_LEVEL_DISCOUNTS", {})
-            _milb_norm_ages = _mw_data.get("MILB_NORM_AGES", {})
-        except (json.JSONDecodeError, OSError):
-            pass
+    _milb_discounts = ctx.weights.raw.get("MILB_LEVEL_DISCOUNTS", {})
+    _milb_norm_ages = ctx.weights.raw.get("MILB_NORM_AGES", {})
 
     rows = conn.execute(RATINGS_SQL).fetchall()
 
@@ -189,13 +182,6 @@ def run(league_dir: Path | None = None) -> None:
                 or r["organization_id"] in _our_tids
                 or r["team_id"] == 0
                 or (r["parent_team_id"] == 0 and str(r["level"] or "") != "1")]
-
-    # Load COMPOSITE_TO_WAR tables
-    _comp_war_tables: dict = {}
-    if _mw_path.exists():
-        with open(_mw_path) as _f:
-            _mw = json.load(_f)
-        _comp_war_tables = _mw.get("COMPOSITE_TO_WAR", _mw.get("OVR_TO_WAR", {}))
 
     from statsplusplus.evaluation.player_value import stat_confidence as _stat_conf
     prospect_rows: list[tuple] = []
@@ -273,13 +259,13 @@ def run(league_dir: Path | None = None) -> None:
                 _apply_milb_context(p, conn, pid, _milb_averages, _milb_discounts, _milb_norm_ages, load_milb_stat_seasons)
                 _adjusted_ceilings[pid] = int(p.get("Pot") or 0)
                 p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
-                fv_base, fv_risk = calc_fv(p, scale=_scale, league_dir=league_dir)
+                fv_base, fv_risk = calc_fv(p, scale=_scale, ctx=ctx)
                 if p.get("_outcome_dist") is not None:
                     _dists[pid] = (p["_outcome_dist"], float(p.get("_fv_penalty") or 0.0))
                 fv_str = str(fv_base)
                 if bucket == "RP":
                     p["_bucket"] = "SP"
-                    raw_fv, _ = calc_fv(p, scale=_scale, league_dir=league_dir)
+                    raw_fv, _ = calc_fv(p, scale=_scale, ctx=ctx)
                     p["_bucket"] = bucket
                 else:
                     raw_fv = fv_base
@@ -300,14 +286,14 @@ def run(league_dir: Path | None = None) -> None:
             _apply_milb_context(p, conn, pid, _milb_averages, _milb_discounts, _milb_norm_ages, load_milb_stat_seasons)
             _adjusted_ceilings[pid] = int(p.get("Pot") or 0)
             p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
-            fv_base, fv_risk = calc_fv(p, scale=_scale, league_dir=league_dir)
+            fv_base, fv_risk = calc_fv(p, scale=_scale, ctx=ctx)
             if p.get("_outcome_dist") is not None:
                 _dists[pid] = (p["_outcome_dist"], float(p.get("_fv_penalty") or 0.0))
             fv_str = str(fv_base)
             level_label = LEVEL_INT_LABEL.get(int(level), str(level))
             if bucket == "RP":
                 p["_bucket"] = "SP"
-                raw_fv, _ = calc_fv(p, scale=_scale, league_dir=league_dir)
+                raw_fv, _ = calc_fv(p, scale=_scale, ctx=ctx)
                 p["_bucket"] = bucket
             else:
                 raw_fv = fv_base
@@ -342,7 +328,7 @@ def run(league_dir: Path | None = None) -> None:
     _compute_and_store_player_values(
         conn, rows, game_date, role_map, use_custom_scores,
         _career_ab, _career_ip, bat_hist, pit_hist, two_way,
-        cfg, league_dir, _adjusted_ceilings, _fv_lookup, _dists,
+        cfg, ctx, _adjusted_ceilings, _fv_lookup, _dists,
     )
 
     # --- Populate legacy tables from player_evaluation ---
@@ -483,7 +469,7 @@ def _compute_and_store_player_values(
     pit_hist: dict,
     two_way: set,
     cfg,
-    league_dir,
+    ctx,
     adjusted_ceilings: dict[int, int] | None = None,
     prospect_fv_data: dict[int, tuple] | None = None,
     outcome_dists: dict | None = None,
@@ -503,8 +489,6 @@ def _compute_and_store_player_values(
         expected_prospect_value, facet_runs_from_grades, outcome_context,
     )
     from statsplusplus.evaluation.war import stat_peak_war
-    from statsplusplus.evaluation.constants import load_model_weights
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
 
     # Prior-run dev_speed z/confidence for the development-pace projection (P3).
     _dev_pace_map: dict = {}
@@ -519,10 +503,10 @@ def _compute_and_store_player_values(
     from pathlib import Path
 
     try:
-        weights = load_model_weights(league_dir)
-        dpw = dollars_per_war(league_dir)
-        min_sal = league_minimum(league_dir)
-        perpetual_arb = cfg.perpetual_arb
+        weights = ctx.weights
+        dpw = ctx.dollars_per_war
+        min_sal = ctx.league_minimum
+        perpetual_arb = ctx.perpetual_arb
     except Exception as e:
         logger.warning(f"unified eval: failed to load config: {e}")
         return
@@ -548,7 +532,7 @@ def _compute_and_store_player_values(
     except Exception:
         pass
 
-    _out_ctx = outcome_context(Path(league_dir), weights)
+    _out_ctx = outcome_context(ctx)
     _war_floor = _out_ctx.war_floor if _out_ctx is not None else None
 
     # Use provided FV lookup (or empty dict if not available)

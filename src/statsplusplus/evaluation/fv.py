@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from statsplusplus.models.evaluation import EvaluationContext
     from statsplusplus.models.outcome import OutcomeDist
 
 from statsplusplus.evaluation.constants import RP_POT_DISCOUNT
@@ -530,7 +530,7 @@ def positional_access_premium(
 def calc_fv_from_dict(
     p: dict[str, Any],
     scale: str = "1-100",
-    league_dir: "Path | None" = None,
+    ctx: "EvaluationContext | None" = None,
 ) -> tuple[int, str]:
     """Compute FV for a prospect from a player dict (legacy interface).
 
@@ -542,59 +542,40 @@ def calc_fv_from_dict(
            Acc, Cntct_L, Cntct_R, Stf_L, Stf_R, _offensive_ceiling,
            _stat_risk_modifier, WrkEthic, Int, _norm_age.
         scale: Ratings scale for norm_floor.
-        league_dir: League directory for loading calibrated dev curves.
+        ctx: League evaluation context (calibrated dev curves, run-space
+            anchor, FV->WAR tables). None uses the built-in defaults.
 
     Returns:
         (fv_grade, risk_label) tuple.
     """
-    from pathlib import Path
     from statsplusplus.config.ratings import norm_floor as _nf
 
-    # Load calibrated dev curves
+    # Calibrated dev curves
     gap_closure_h = dict(GAP_CLOSURE_HITTER_DEFAULT)
     gap_closure_p = dict(GAP_CLOSURE_PITCHER_DEFAULT)
     expected_gap_h = dict(EXPECTED_GAP_HITTER_DEFAULT)
     expected_gap_p = dict(EXPECTED_GAP_PITCHER_DEFAULT)
 
-    if league_dir is not None:
-        import json
-        mw_path = Path(league_dir) / "config" / "model_weights.json"
-        if mw_path.exists():
-            try:
-                w = json.loads(mw_path.read_text())
-                for key, target in [
-                    ("gap_closure_hitter", gap_closure_h),
-                    ("gap_closure_pitcher", gap_closure_p),
-                    ("expected_gap_hitter", expected_gap_h),
-                    ("expected_gap_pitcher", expected_gap_p),
-                ]:
-                    raw = w.get(key)
-                    if isinstance(raw, dict):
-                        target.clear()
-                        target.update({int(k): v for k, v in raw.items()})
-            except (json.JSONDecodeError, OSError):
-                pass
-
-    # Load run-space anchor + comp_mapping (for the ceiling-anchored hitter path)
+    # Run-space anchor + comp_mapping (for the ceiling-anchored hitter path)
     # and the calibrated FV→WAR tables (ModelWeights) for ladder inversion.
     run_anchor = None
     comp_mapping = None
     _weights = None
-    if league_dir is not None:
-        import json
-        tw_path = Path(league_dir) / "config" / "tool_weights.json"
-        if tw_path.exists():
-            try:
-                _rs = json.loads(tw_path.read_text()).get("run_space", {})
-                run_anchor = _rs.get("anchor")
-                comp_mapping = _rs.get("comp_mapping")
-            except (json.JSONDecodeError, OSError):
-                pass
-        try:
-            from statsplusplus.evaluation.constants import load_model_weights
-            _weights = load_model_weights(Path(league_dir))
-        except Exception:
-            _weights = None
+    if ctx is not None:
+        for key, target in [
+            ("gap_closure_hitter", gap_closure_h),
+            ("gap_closure_pitcher", gap_closure_p),
+            ("expected_gap_hitter", expected_gap_h),
+            ("expected_gap_pitcher", expected_gap_p),
+        ]:
+            raw = ctx.weights.get(key)
+            if isinstance(raw, dict):
+                target.clear()
+                target.update({int(k): v for k, v in raw.items()})
+        _rs = ctx.run_space or {}
+        run_anchor = _rs.get("anchor")
+        comp_mapping = _rs.get("comp_mapping")
+        _weights = ctx.weights
 
     ovr = p.get("Ovr") or 0
     pot = p.get("Pot") or 0

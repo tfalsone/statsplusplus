@@ -24,7 +24,7 @@ Public API (re-exported from evaluation package):
 
 Pipeline-specific:
     run(league_dir, conn) — batch evaluation with DB I/O
-    load_tool_weights(league_dir) -> dict
+    resolve_tool_weights(raw) -> dict
     validate_tool_weights(weights) -> bool
     detect_divergence, classify_archetype, identify_carrying_tools
 """
@@ -39,7 +39,7 @@ import statistics
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Mapping, Optional, cast
 
 # Project root on path for statsplus.client (used indirectly via refresh)
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
@@ -529,35 +529,26 @@ def compute_positional_percentile(
     return count_le / len(grades) * 100.0
 
 
-def load_tool_weights(league_dir: Path) -> dict:
-    """Load tool weights from a league's config directory.
+def resolve_tool_weights(raw: Optional[Mapping[str, Any]]) -> dict:
+    """Validated tool weights from the parsed ``tool_weights.json``.
 
-    Reads ``data/<league>/config/tool_weights.json``. Falls back to
-    ``DEFAULT_TOOL_WEIGHTS`` when the file is missing, unreadable, or invalid.
+    Falls back to ``DEFAULT_TOOL_WEIGHTS`` when the file is missing or unreadable
+    (``raw`` is None) or fails validation.
 
     Args:
-        league_dir: Path to the league data directory (e.g. ``data/emlb``).
+        raw: ``EvaluationContext.tool_weights``.
 
     Returns:
         A validated tool-weights dict matching the ``DEFAULT_TOOL_WEIGHTS``
         schema.
     """
-    config_path = league_dir / "config" / "tool_weights.json"
-    if not config_path.exists():
-        log.info("No tool_weights.json found at %s — using default weights", config_path)
+    if raw is None:
+        log.info("No usable tool_weights.json — using default weights")
         return dict(DEFAULT_TOOL_WEIGHTS)
 
-    try:
-        with open(config_path) as f:
-            weights: dict = json.load(f)
-    except (json.JSONDecodeError, OSError) as exc:
-        log.warning("Failed to read tool_weights.json at %s (%s) — using default weights",
-                     config_path, exc)
-        return dict(DEFAULT_TOOL_WEIGHTS)
-
+    weights = dict(raw)
     if not validate_tool_weights(weights):
-        log.warning("Invalid tool_weights.json at %s (validation failed) — using default weights",
-                     config_path)
+        log.warning("Invalid tool_weights.json (validation failed) — using default weights")
         return dict(DEFAULT_TOOL_WEIGHTS)
 
     return weights
@@ -2032,16 +2023,17 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     from statsplusplus.utils.positions import assign_bucket as _assign_bucket
     from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS
     from statsplusplus.config.league_config import LeagueConfig as _LC
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    ctx = load_evaluation_context(league_dir)
     _lc = _LC(base_dir=league_dir)
-    _scale = _lc.ratings_scale
+    _scale = ctx.ratings_scale
     _primary_lid = _lc.primary_league_id  # None → single-top-league DB (no scoping)
     def _norm(val): return _norm_pkg(val, _scale)
     def _norm_display(val): return _norm_display_pkg(val, _scale)
 
     # Apply league-calibrated model parameters to composite module constants
     import statsplusplus.evaluation.constants as _constants
-    from statsplusplus.evaluation.constants import load_model_weights as _load_mw
-    _mw = _load_mw(league_dir)
+    _mw = ctx.weights
     import statsplusplus.evaluation.composite as _comp_mod
     setattr(_comp_mod, "HITTER_IMBALANCE_SPREAD_THRESHOLD", int(_mw.get_param(
         "HITTER_IMBALANCE_SPREAD_THRESHOLD", _constants.HITTER_IMBALANCE_SPREAD_THRESHOLD)))
@@ -2049,7 +2041,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
         "PITCHER_IMBALANCE_SPREAD_THRESHOLD", _constants.PITCHER_IMBALANCE_SPREAD_THRESHOLD)))
 
     # -- Load tool weights --
-    weights = load_tool_weights(league_dir)
+    weights = resolve_tool_weights(ctx.tool_weights)
     hitter_weights = weights.get("hitter", DEFAULT_TOOL_WEIGHTS["hitter"])
     pitcher_weights = weights.get("pitcher", DEFAULT_TOOL_WEIGHTS["pitcher"])
 
@@ -2064,7 +2056,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     #    the hitter composite falls back to the grade-space blend (legacy). --
     _run_space = weights.get("run_space") or None
     from statsplusplus.utils.positions import load_positional_models as _lpm
-    _positional_models = _lpm(league_dir)
+    _positional_models = _lpm(ctx.weights)
 
 
     # -- Load carrying tool config --
@@ -2085,14 +2077,8 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     milb_averages = _load_milb_averages(league_dir)
     milb_discounts: dict[str, dict[Any, Any]] = {"hitter": {}, "pitcher": {}}
     milb_norm_ages: dict[Any, Any] = {}
-    try:
-        mw_path = league_dir / "config" / "model_weights.json"
-        if mw_path.exists():
-            _mw_data = json.load(open(mw_path))
-            milb_discounts = _mw_data.get("MILB_LEVEL_DISCOUNTS", milb_discounts)
-            milb_norm_ages = _mw_data.get("MILB_NORM_AGES", milb_norm_ages)
-    except (json.JSONDecodeError, OSError):
-        pass
+    milb_discounts = ctx.weights.raw.get("MILB_LEVEL_DISCOUNTS", milb_discounts)
+    milb_norm_ages = ctx.weights.raw.get("MILB_NORM_AGES", milb_norm_ages)
 
     # -- Load stat-based two-way set from war_model --
     # This is the ground truth for players with qualifying seasons in both

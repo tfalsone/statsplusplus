@@ -66,6 +66,17 @@ def get_cfg() -> Any:
     return LeagueConfig()
 
 
+def get_eval_ctx() -> Any:
+    """EvaluationContext for the current request's league, loaded once per request."""
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    if has_request_context():
+        ctx = getattr(g, "eval_ctx", None)
+        if ctx is None:
+            ctx = g.eval_ctx = load_evaluation_context(get_cfg().league_dir)
+        return ctx
+    return load_evaluation_context(get_cfg().league_dir)
+
+
 def get_state() -> dict[str, Any]:
     """Get the current game state (game_date, year), cached per request.
 

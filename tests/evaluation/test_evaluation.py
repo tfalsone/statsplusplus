@@ -35,7 +35,6 @@ from statsplusplus.evaluation.constants import (
     AGING_HITTER,
     AGING_PITCHER,
     OVR_TO_WAR_DEFAULT,
-    load_model_weights,
 )
 
 # Legacy code for comparison
@@ -387,7 +386,8 @@ class TestModelWeights:
         assert mw.ovr_to_war == {"SS": {60: 3.5, 70: 6.0}}
 
     def test_load_missing_file(self, tmp_path):
-        mw = load_model_weights(tmp_path)
+        from statsplusplus.config.evaluation_context import load_evaluation_context
+        mw = load_evaluation_context(tmp_path).weights
         assert mw.raw == {}
         assert mw.fv_to_peak_war is not None  # Falls back to default
 

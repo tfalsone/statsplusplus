@@ -688,7 +688,8 @@ def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_h
     tool_woba_fit = _solve_lstsq(X, Y) if len(X) >= 20 else None
 
     # --- anchor + composite mapping over qualified MLB hitters ---
-    pmodels = load_positional_models(get_league_dir())
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    pmodels = load_positional_models(load_evaluation_context(get_league_dir()).weights)
     qrows = conn.execute("""SELECT r.*,p.pos,p.role,p.player_id,b.war,b.ab,b.h,b.d,b.t,b.hr,b.bb,b.ibb,b.hbp,b.sf
         FROM latest_ratings r JOIN players p ON r.player_id=p.player_id
         JOIN mlb_batting_stats b ON b.player_id=p.player_id AND b.split_id=1
@@ -2001,9 +2002,8 @@ def calibrate(dry_run=False):
             print(f"  {role:<4} N={n:<5} R²: {r2_str}")
 
         if not dry_run:
-            tw_path = league_dir / "config" / "tool_weights.json"
-            with open(tw_path, "w") as f:
-                json.dump(tool_weights, f, indent=2)
+            from statsplusplus.config.evaluation_context import save_tool_weights
+            tw_path = save_tool_weights(league_dir, tool_weights)
             print(f"  Wrote {tw_path}")
     else:
         print("  No tool weight data available — using defaults")
@@ -2019,9 +2019,8 @@ def calibrate(dry_run=False):
         if not dry_run and tool_weights:
             # Store alongside weights so it loads with the same file/loader.
             tool_weights["tool_transforms"] = tool_transforms
-            tw_path = league_dir / "config" / "tool_weights.json"
-            with open(tw_path, "w") as f:
-                json.dump(tool_weights, f, indent=2)
+            from statsplusplus.config.evaluation_context import save_tool_weights
+            tw_path = save_tool_weights(league_dir, tool_weights)
             print(f"  Merged tool_transforms into {tw_path}")
     else:
         print("  Insufficient data — composite uses the global tool transform")
@@ -2259,9 +2258,8 @@ def calibrate(dry_run=False):
         print("\n=== DRY RUN — would write: ===")
         print(json.dumps(weights, indent=2))
     else:
-        out_path = league_dir / "config" / "model_weights.json"
-        with open(out_path, "w") as f:
-            json.dump(weights, f, indent=2)
+        from statsplusplus.config.evaluation_context import save_model_weights
+        out_path = save_model_weights(league_dir, weights)
         print(f"\nWrote {out_path}")
 
     return weights

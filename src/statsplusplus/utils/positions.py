@@ -143,26 +143,18 @@ def level_display(level_int: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-def load_positional_models(league_dir: Path) -> dict[str, Any]:
-    """Load OLS positional models from model_weights.json.
+def load_positional_models(weights: Any) -> dict[str, Any]:
+    """OLS positional models from the league's model weights.
 
     Args:
-        league_dir: Path to the league data directory.
+        weights: ``EvaluationContext.weights`` (a ``ModelWeights``).
 
     Returns:
         Dict mapping position column (e.g. 'pot_ss') to model dict with
         'features' and 'coefficients' keys. Empty dict if unavailable.
     """
-    mw_path = league_dir / "config" / "model_weights.json"
-    if not mw_path.exists():
-        return {}
-    try:
-        import json
-        data = json.loads(mw_path.read_text())
-        result: dict[str, Any] = data.get("POSITIONAL_MODELS", {})
-        return result
-    except (json.JSONDecodeError, OSError):
-        return {}
+    result: dict[str, Any] = weights.get("POSITIONAL_MODELS", {})
+    return result
 
 
 def estimate_positional_rating(

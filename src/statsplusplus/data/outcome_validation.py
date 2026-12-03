@@ -33,7 +33,10 @@ from typing import Any, Optional
 
 from statsplusplus.config.ratings import norm_continuous
 from statsplusplus.data import development_rates
-from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT, load_model_weights
+from statsplusplus.config.evaluation_context import (
+    DEVELOPMENT_RATES, load_evaluation_context, save_development_rates)
+from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT
+from statsplusplus.models.evaluation import EvaluationContext
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
 
 logger = logging.getLogger(__name__)
@@ -112,13 +115,13 @@ def _load_json(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _hitter_prospect_dists(conn: sqlite3.Connection, league_dir: Path) -> Optional[list[dict[str, Any]]]:
+def _hitter_prospect_dists(conn: sqlite3.Connection, ctx: EvaluationContext) -> Optional[list[dict[str, Any]]]:
     """Distribution for every graded hitter prospect, or None without run-space calibration."""
-    run_space = _load_json(league_dir / "config" / "tool_weights.json").get("run_space") or {}
+    run_space = ctx.run_space or {}
     mapping, anchor = run_space.get("comp_mapping"), run_space.get("anchor")
     if not mapping or not anchor:
         return None
-    weights = load_model_weights(league_dir)
+    weights = ctx.weights
     closure_raw = weights.get("gap_closure_hitter")
     closure = {int(k): float(v) for k, v in closure_raw.items()} if isinstance(closure_raw, dict) else None
     params = weights.outcome_prior
@@ -139,9 +142,9 @@ def _hitter_prospect_dists(conn: sqlite3.Connection, league_dir: Path) -> Option
     return out
 
 
-def cohort_and_tiers(conn: sqlite3.Connection, league_dir: Path) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+def cohort_and_tiers(conn: sqlite3.Connection, ctx: EvaluationContext) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
     """Expected regulars per birth cohort and per-FV-tier odds vs FanGraphs."""
-    ps = _hitter_prospect_dists(conn, league_dir)
+    ps = _hitter_prospect_dists(conn, ctx)
     if ps is None:
         return None, None
     coh = [p for p in ps if 18 <= p["age"] <= 21]
@@ -205,13 +208,13 @@ def _pair_shift(a: dict[int, _Ratings], b: dict[int, _Ratings]) -> float:
     return max(abs(st.median(dc)), abs(st.median(dp)))
 
 
-def transitions(conn: sqlite3.Connection, league_dir: Path) -> Optional[dict[str, Any]]:
+def transitions(conn: sqlite3.Connection, ctx: EvaluationContext) -> Optional[dict[str, Any]]:
     """Per-age-band development stats from clean (no re-grade) ratings_history runs."""
-    cfg = _load_json(league_dir / "config" / "league_settings.json")
-    fit = (_load_json(league_dir / "config" / "tool_weights.json").get("run_space") or {}).get("tool_woba_fit")
+    league_dir = ctx.league_dir
+    fit = (ctx.run_space or {}).get("tool_woba_fit")
     if not fit or len(fit) != 5:
         return None
-    scale = str(cfg.get("ratings_scale", "1-100"))
+    scale = ctx.ratings_scale
     snaps = _load_snapshots(conn, scale)
     dates = sorted(snaps)
     if len(dates) < 2:
@@ -281,18 +284,19 @@ def build_report(league_dir: Path) -> dict[str, Any]:
     """Compute the validation report for one league (read-only against the DB)."""
     conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
     try:
+        ctx = load_evaluation_context(league_dir)
         state = _load_json(league_dir / "config" / "state.json")
-        cohort, tiers = cohort_and_tiers(conn, league_dir)
+        cohort, tiers = cohort_and_tiers(conn, ctx)
         flow = slot_inflow(conn)
         if cohort:
             flow.update(cohort)
         return {
             "provisional_prior": True,
             "game_date": state.get("game_date"),
-            "prior": load_model_weights(league_dir).outcome_prior,
+            "prior": ctx.weights.outcome_prior,
             "flow": flow,
             "tiers": tiers,
-            "transitions": transitions(conn, league_dir),
+            "transitions": transitions(conn, ctx),
         }
     finally:
         conn.close()
@@ -312,7 +316,7 @@ def run(league_dir: Path) -> Optional[Path]:
         return None
 
 
-DEVELOPMENT_RATES_NAME = "development_rates.json"
+DEVELOPMENT_RATES_NAME = DEVELOPMENT_RATES
 
 
 def write_development_rates(league_dir: Path) -> Optional[Path]:
@@ -322,19 +326,18 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
     (``data/development_rates.py``). Logs and returns None on any failure.
     """
     try:
-        cfg = _load_json(league_dir / "config" / "league_settings.json")
-        fit = (_load_json(league_dir / "config" / "tool_weights.json").get("run_space") or {}).get("tool_woba_fit")
+        ctx = load_evaluation_context(league_dir)
+        fit = (ctx.run_space or {}).get("tool_woba_fit")
         state = _load_json(league_dir / "config" / "state.json")
         conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
         try:
             rates = development_rates.measure_league(
-                conn, scale=str(cfg.get("ratings_scale", "1-100")),
+                conn, scale=ctx.ratings_scale,
                 woba_fit=fit if isinstance(fit, list) and len(fit) == 5 else None,
                 game_date=state.get("game_date"))
         finally:
             conn.close()
-        path = league_dir / "config" / DEVELOPMENT_RATES_NAME
-        path.write_text(json.dumps(development_rates.to_json(rates), indent=1))
+        path = save_development_rates(league_dir, development_rates.to_json(rates))
         logger.info("development rates written: %s", path)
         return path
     except Exception as e:  # noqa: BLE001 - never fail a refresh for a report-only file

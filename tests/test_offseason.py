@@ -202,10 +202,9 @@ def test_proj_war_matches_player_value(q):
     """Board Proj WAR == the shared compute_player_value breakdown year-1 WAR
     (single source of truth, not a re-derived approximation)."""
     from statsplusplus.evaluation.player_value import compute_player_value
-    from statsplusplus.evaluation.constants import load_model_weights
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
+    from statsplusplus.config.evaluation_context import load_evaluation_context
     from statsplusplus.config.league_context import get_league_dir
-    ld = get_league_dir(_SLUG)
+    ectx = load_evaluation_context(get_league_dir(_SLUG))
 
     board = {p["name"]: p for p in q.get_market_board(TEAM_ID, limit=100)}
     frank = board["Frank Freeagent"]
@@ -213,8 +212,8 @@ def test_proj_war_matches_player_value(q):
         fv_continuous=0.0, bucket="1B", age=29, level="MLB",
         composite=58, ceiling=58, career_pa=500, career_ip=0.0, stat_war=3.0,
         years_control=1, salaries=None,
-        dpw=dollars_per_war(ld), min_sal=league_minimum(ld),
-        weights=load_model_weights(ld))
+        dpw=ectx.dollars_per_war, min_sal=ectx.league_minimum,
+        weights=ectx.weights)
     assert frank["proj_war"] == round(res["breakdown"][0]["war"], 1)
 
 

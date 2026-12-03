@@ -1,13 +1,11 @@
 """Model constants and calibrated weight loading.
 
-All valuation model constants live here. Calibrated values are loaded from
-model_weights.json via load_model_weights(). No module-level I/O — the
-loader must be called explicitly with a league directory path.
+All valuation model constants live here. Calibrated values come from
+model_weights.json, read only by ``config.evaluation_context.load_evaluation_context``,
+which hands them to callers as ``EvaluationContext.weights``. No I/O in this module.
 
-Design: Instead of the old pattern (module-level global `_weights` loaded
-lazily on first access), this module provides:
+Design: this module provides:
   - Default constant values (always available, no I/O)
-  - A `load_model_weights(league_dir)` function that returns calibrated values
   - A `ModelWeights` dataclass that bundles all calibrated tables together
 """
 
@@ -560,29 +558,6 @@ class ModelWeights:
         if params and isinstance(params, dict) and key in params:
             return float(params[key])
         return default
-
-
-def load_model_weights(league_dir: Path) -> ModelWeights:
-    """Load calibrated model weights from a league's config directory.
-
-    Reads model_weights.json. Returns an empty ModelWeights (with all
-    defaults) if the file is missing or invalid.
-
-    Args:
-        league_dir: Path to the league data directory (e.g., data/emlb).
-
-    Returns:
-        ModelWeights instance with parsed calibrated tables.
-    """
-    path = league_dir / "config" / "model_weights.json"
-    if not path.exists():
-        return ModelWeights()
-    try:
-        with open(path) as f:
-            raw = json.load(f)
-        return ModelWeights(raw=raw)
-    except (json.JSONDecodeError, OSError):
-        return ModelWeights()
 
 
 # ---------------------------------------------------------------------------

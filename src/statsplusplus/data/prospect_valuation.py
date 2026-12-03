@@ -13,12 +13,9 @@ multipliers neutralized (``compute_prospect_expected_value``).
 
 from __future__ import annotations
 
-import json
 import sqlite3
-from pathlib import Path
 from typing import Any, Optional
 
-from statsplusplus.evaluation.constants import ModelWeights, load_model_weights
 from statsplusplus.evaluation.facet_runs import dev_pace_from_z
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
 from statsplusplus.evaluation.player_value import (
@@ -26,6 +23,7 @@ from statsplusplus.evaluation.player_value import (
     stat_confidence,
 )
 from statsplusplus.evaluation.surplus import fv_from_peak_war, peak_war_from_fv
+from statsplusplus.models.evaluation import EvaluationContext
 from statsplusplus.models.outcome import OutcomeContext, OutcomeDist
 
 # player_evaluation.level label -> outcome-prior level key (fv_calc grades
@@ -37,16 +35,13 @@ _LEVEL_KEY = {
 _DEV_CONF_W = {"High": 1.0, "Medium": 0.6, "Low": 0.3}
 
 
-def outcome_context(league_dir: Path, weights: Optional[ModelWeights] = None) -> Optional[OutcomeContext]:
+def outcome_context(ctx: EvaluationContext) -> Optional[OutcomeContext]:
     """League inputs of the hitter outcome distribution, or None without run-space calibration."""
-    try:
-        rs = json.loads((Path(league_dir) / "config" / "tool_weights.json").read_text()).get("run_space") or {}
-    except (OSError, json.JSONDecodeError):
-        return None
+    rs = ctx.run_space or {}
     mapping, anchor = rs.get("comp_mapping"), rs.get("anchor")
     if not mapping or not anchor:
         return None
-    w = weights if weights is not None else load_model_weights(Path(league_dir))
+    w = ctx.weights
     raw = w.get("gap_closure_hitter")
     closure = {int(k): float(v) for k, v in raw.items()} if isinstance(raw, dict) else None
     return OutcomeContext(prior=w.outcome_prior, comp_mapping=mapping, run_anchor=anchor,
@@ -125,9 +120,8 @@ def ratings_penalty(acc: Any, contact_l: Any, contact_r: Any, scale: str) -> flo
 
 def _stored_hitter_inputs(
     conn: sqlite3.Connection,
-    league_dir: Path,
+    ctx: EvaluationContext,
     player_id: int,
-    weights: Optional[ModelWeights],
 ) -> Optional[dict[str, Any]]:
     """Stored-evaluation inputs of a hitter prospect's outcome distribution.
 
@@ -144,9 +138,9 @@ def _stored_hitter_inputs(
     if (pe is None or "fv_if_works" not in pe.keys() or pe["fv_if_works"] is None
             or pe["bucket"] in ("SP", "RP")):
         return None
-    w = weights if weights is not None else load_model_weights(Path(league_dir))
-    ctx = outcome_context(league_dir, w)
-    if ctx is None:
+    w = ctx.weights
+    octx = outcome_context(ctx)
+    if octx is None:
         return None
     r = conn.execute(
         "SELECT tool_only_score, offensive_grade, baserunning_value, defensive_value, "
@@ -162,27 +156,25 @@ def _stored_hitter_inputs(
     # pe.ceiling is the evaluated (PAC-adjusted) ceiling, floored at the composite;
     # fv_calc prices the FV's own distribution, whose ceiling skips that floor.
     # The two differ only when a stat-blended composite exceeds the PAC ceiling.
-    dist = prospect_dist(ctx, r["tool_only_score"], pe["ceiling"],
+    dist = prospect_dist(octx, r["tool_only_score"], pe["ceiling"],
                          pe["age"], pe["level"], pe["bucket"], pa, ip)
-    return {"pe": pe, "r": r, "ctx": ctx, "w": w, "pa": pa, "ip": ip, "dist": dist}
+    return {"pe": pe, "r": r, "ctx": octx, "w": w, "pa": pa, "ip": ip, "dist": dist}
 
 
 def stored_hitter_dist(
     conn: sqlite3.Connection,
-    league_dir: Path,
+    ctx: EvaluationContext,
     player_id: int,
-    weights: Optional[ModelWeights] = None,
 ) -> Optional[OutcomeDist]:
     """The stored hitter prospect's outcome distribution (what FV and surplus read), or None."""
-    inp = _stored_hitter_inputs(conn, league_dir, player_id, weights)
+    inp = _stored_hitter_inputs(conn, ctx, player_id)
     return inp["dist"] if inp else None
 
 
 def stored_outcome_display(
     conn: sqlite3.Connection,
-    league_dir: Path,
+    ctx: EvaluationContext,
     player_id: int,
-    weights: Optional[ModelWeights] = None,
 ) -> Optional[dict[str, Any]]:
     """Display payload (``hitter_outcome_probs``) for a stored hitter prospect, else None.
 
@@ -190,12 +182,12 @@ def stored_outcome_display(
     the Phase 4 columns (not refreshed since the upgrade).
     """
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs
-    inp = _stored_hitter_inputs(conn, league_dir, player_id, weights)
+    inp = _stored_hitter_inputs(conn, ctx, player_id)
     return hitter_outcome_probs(inp["dist"], inp["pe"]["bucket"]) if inp else None
 
 
 def outcome_display_from_ratings(
-    league_dir: Path,
+    eval_ctx: EvaluationContext,
     tool_only: Optional[float],
     ceiling: Optional[float],
     age: float,
@@ -208,19 +200,18 @@ def outcome_display_from_ratings(
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs
     if bucket in ("SP", "RP") or tool_only is None or ceiling is None:
         return None
-    ctx = outcome_context(league_dir)
-    if ctx is None:
+    octx = outcome_context(eval_ctx)
+    if octx is None:
         return None
-    dist = prospect_dist(ctx, tool_only, max(float(ceiling), float(tool_only)),
+    dist = prospect_dist(octx, tool_only, max(float(ceiling), float(tool_only)),
                          age, level, bucket, career_pa, career_ip)
     return hitter_outcome_probs(dist, bucket)
 
 
 def stored_hitter_prospect_value(
     conn: sqlite3.Connection,
-    league_dir: Path,
+    eval_ctx: EvaluationContext,
     player_id: int,
-    weights: Optional[ModelWeights] = None,
     dpw: Optional[int] = None,
     min_sal: Optional[int] = None,
     perpetual_arb: bool = False,
@@ -233,24 +224,21 @@ def stored_hitter_prospect_value(
     MLB PA/IP, ``dev_speed``). Returns None when the player has no stored hitter
     outcome distribution (pitchers, established players, no run-space calibration).
     """
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
-
-    inp = _stored_hitter_inputs(conn, league_dir, player_id, weights)
+    inp = _stored_hitter_inputs(conn, eval_ctx, player_id)
     if inp is None:
         return None
     pe, r, ctx, w, pa, ip, dist = (inp[k] for k in ("pe", "r", "ctx", "w", "pa", "ip", "dist"))
     ds = conn.execute("SELECT z, confidence FROM dev_speed WHERE player_id=? AND available=1",
                       (player_id,)).fetchone()
-    from statsplusplus.config.league_config import LeagueConfig
-    scale = LeagueConfig(base_dir=Path(league_dir)).ratings_scale
+    scale = eval_ctx.ratings_scale
     return expected_prospect_value(
         dist, ctx, penalty=ratings_penalty(r["acc"], r["cntct_l"], r["cntct_r"], scale),
         bucket=pe["bucket"], age=pe["age"], level=pe["level"],
         composite=pe["composite"], ceiling=pe["ceiling"],
         career_pa=pa, career_ip=ip, stat_war=pe["stat_war"],
         years_control=pe["years_control"] or 6, salaries=salaries,
-        dpw=dpw if dpw is not None else dollars_per_war(Path(league_dir)),
-        min_sal=min_sal if min_sal is not None else league_minimum(Path(league_dir)),
+        dpw=dpw if dpw is not None else eval_ctx.dollars_per_war,
+        min_sal=min_sal if min_sal is not None else eval_ctx.league_minimum,
         perpetual_arb=perpetual_arb, weights=w,
         facet_runs=facet_runs_from_grades(r["offensive_grade"], r["baserunning_value"], r["defensive_value"]),
         dev_pace=dev_pace_for(ds["z"], ds["confidence"]) if ds else 1.0,
