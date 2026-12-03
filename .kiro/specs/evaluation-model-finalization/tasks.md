@@ -29,12 +29,24 @@ run the app or migrations against live league data.
 - [ ] Cold start: < 1 cycle of history runs on the prior with a report note (R-E3).
 - [ ] Gate: V1 and V2 coverage checks (`design.md` §4.5) on the blended rates; report per league.
 
+## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
+Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).
+- [ ] Thomas decides A1–A4 (`architecture.md` §7).
+- [ ] R1 `EvaluationContext` + `load_evaluation_context`; migrate every context reader (zero diff).
+- [ ] R2 `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built input dicts (zero diff except the draft-pool norm-age workaround, reported).
+- [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it (zero diff).
+- [ ] R4 Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (reported diff).
+- [ ] R5 `data.evaluation_store`; migrate web / scripts readers (zero diff).
+- [ ] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).
+- [ ] R7 Move `projections`, `draft_settings`, `draft_board` core into the package; one presentation adapter; `draft_value` stops re-applying risk (reported).
+- [ ] R8 Architecture tests (fail the build) + cross-path consistency test; delete dead duplicates.
+
 ## Phase 3 — Mean fix: replace closure tables (hitters and pitchers together)
 - [ ] Hitter distribution reads its closure mean from the league rates; retire `closure_cap_by_age` and the cross-sectional `gap_closure_*` tables in `calibrate.py` (keep their report output for one release for comparison).
 - [ ] Pitcher legacy `calc_fv` reads the same rates (table swap only).
 - [ ] One development source (R-C2): replace the `player_value.py` growth projection (`DEV_BAT`, growth to full ceiling by 28 / 27) with the league rates; retire `calibrate` `age_runway` / `expected_gap`; measure or document `_UNIFIED_WAR_RAMP` as a playing-time assumption.
 - [ ] One documented end of development from the measured rates; aging curves start there (R-I4).
-- [ ] Shared league evaluation context used by every recompute path (G16 / §7.3); remove the draft-pool forced norm-age workaround.
+- [ ] Development swap happens only inside `evaluation.service.project_development` (Phase R done first); D-a … D-g collapse into it.
 - [ ] Review `stash@{0}` (D7) for reusable pieces (e.g. the youngest-key `closure_cap_for_age` behaviour, test cases), then drop it once Phase 3 lands.
 - [ ] Gate: frozen-data compare — tier counts, FV moves by age/level, surplus by level, hitter/pitcher surplus ratio, TB / CHC / ANA spot checks + 10 biggest FV movers per league (D6).
 

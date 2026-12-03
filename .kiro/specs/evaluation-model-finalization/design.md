@@ -329,6 +329,9 @@ offsets the mean drop at the top. Final numbers come from Phase 4–5 runs, not 
 
 ## 7. Final review findings (Session 117, before Phase 1)
 
+The software design that removes duplicated evaluation logic (the root cause of G15 / G16)
+is in `architecture.md` (Phase R).
+
 A skeptical engineering and baseball-analyst review of the finalized spec. All findings are
 adopted (Thomas, Session 117). Each maps to a task in `tasks.md`.
 
