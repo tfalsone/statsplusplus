@@ -4,6 +4,20 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 117 — Player card and fallback-surplus fixes
+
+- **Player card no longer errors for untracked hitters.** `queries.get_player_card` derived
+  the bucket for a hitter with no `player_surplus` / `prospect_fv` row (amateurs, untracked
+  players) with `assign_bucket`, which was never imported, so the card raised `NameError`.
+- **Minor leaguers without a prospect row get a surplus again.** The player page's
+  on-the-fly valuation (e.g. an org veteran past the prospect age cutoff) still called the
+  legacy `scripts/prospect_value` module, whose import was removed in an earlier refactor;
+  the error was swallowed, so surplus showed $0 with no breakdown. It now uses the unified
+  model through `_prospect_surplus_detail`, the same helper as the stored-prospect path.
+- Tests: `tests/test_player_fallbacks.py`.
+
+---
+
 ## Session 113 — FV ladder below 40 + no-FV established players
 
 - **`peak_war_from_fv` now reads the sub-40 ladder.** It interpolated only the

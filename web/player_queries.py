@@ -501,6 +501,59 @@ def _compute_insights(rd: dict | None, is_pitcher: bool, composite: int | None,
     return insights
 
 
+def _prospect_surplus_detail(conn, pid, age, fv_continuous, bucket, level, composite, ceiling):
+    """Unified-model prospect surplus and its per-year breakdown for the player page.
+
+    Returns ``(surplus_dollars, surplus_detail)`` or None when the model returns no
+    breakdown. Shared by the stored-prospect path and the on-the-fly fallback for
+    minor leaguers without a ``prospect_fv`` row, so both show the same numbers.
+    """
+    from statsplusplus.evaluation.player_value import compute_player_value
+    from statsplusplus.evaluation.constants import load_model_weights
+    from statsplusplus.config.league_config import dollars_per_war, league_minimum
+
+    league_dir = get_cfg().league_dir
+    career_pa = conn.execute(
+        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
+        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)
+    ).fetchone()[0]
+    career_ip = conn.execute(
+        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1", (pid,)
+    ).fetchone()[0]
+    uval = compute_player_value(
+        fv_continuous=float(fv_continuous),
+        bucket=bucket,
+        age=age,
+        level=level,
+        composite=composite,
+        ceiling=ceiling,
+        career_pa=int(career_pa),
+        career_ip=float(career_ip),
+        stat_war=None,  # stat_peak_war is expensive; use pre-computed
+        years_control=6,
+        dpw=dollars_per_war(league_dir), min_sal=league_minimum(league_dir),
+        weights=load_model_weights(league_dir),
+    )
+    if not uval or not uval.get("breakdown"):
+        return None
+    eta_yr = int(get_cfg().year + uval["years_to_mlb"])
+    detail = {
+        "rows": [{"year": eta_yr + b['control_year'] - 1, "age": b["player_age"],
+                  "war": round(b["war"], 1),
+                  "value": b["market_value"],
+                  "salary": b["salary"],
+                  "surplus": b["surplus"]}
+                 for b in uval["breakdown"]],
+        "total": {"base": uval["surplus"]},
+        "flags": [f"ETA: {uval['years_to_mlb']:.1f} yrs"] if uval["years_to_mlb"] > 0 else [],
+        "discount_note": f"× {uval['dev_discount']:.0%} dev"
+                         + (f" × {uval['scarcity_mult']:.2f} scarcity" if uval['scarcity_mult'] < 1.0 else "")
+                         + (f" × {uval['certainty_mult']:.2f} certainty" if uval['certainty_mult'] != 1.0 else ""),
+        "raw_total": sum(b["market_value"] - b["salary"] for b in uval["breakdown"]),
+    }
+    return uval["surplus"], detail
+
+
 def get_player(pid):
     conn = get_db()
     year = get_cfg().year
@@ -1544,59 +1597,14 @@ def get_player(pid):
                         _pw, _dpw, age, _lm,
                         bucket=valuation.get("bucket", ""), weights=_mw)
         elif valuation.get("type") == "prospect":
-            from statsplusplus.evaluation.player_value import compute_player_value as _compute_player_value
-            from statsplusplus.evaluation.constants import load_model_weights as _load_mw
-            from statsplusplus.config.league_config import dollars_per_war as _dpw_fn, league_minimum as _lm_fn
-            from statsplusplus.evaluation.war import stat_peak_war as _spw
-
             fv = valuation.get("fv", 0)
-            fv_for_surplus = valuation.get("fv_continuous") or fv
             bucket_val = valuation.get("bucket", "")
             level_val = valuation.get("level", level_str)
-            _league_dir = get_cfg().league_dir
-            _mw = _load_mw(_league_dir)
-            _dpw = _dpw_fn(_league_dir)
-            _lm = _lm_fn(_league_dir)
-
-            # Get career stats for stat_confidence
-            _cpa = conn.execute(
-                "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
-                "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)
-            ).fetchone()[0]
-            _cip = conn.execute(
-                "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1", (pid,)
-            ).fetchone()[0]
-
-            _uval = _compute_player_value(
-                fv_continuous=float(fv_for_surplus),
-                bucket=bucket_val,
-                age=age,
-                level=level_val,
-                composite=valuation.get("ovr") or 50,
-                ceiling=valuation.get("pot") or 60,
-                career_pa=int(_cpa),
-                career_ip=float(_cip),
-                stat_war=None,  # stat_peak_war is expensive; use pre-computed
-                years_control=6,
-                dpw=_dpw, min_sal=_lm, weights=_mw,
-            )
-
-            if _uval and _uval.get("breakdown"):
-                eta_yr = int(get_cfg().year + _uval["years_to_mlb"])
-                surplus_detail = {
-                    "rows": [{"year": eta_yr + b['control_year'] - 1, "age": b["player_age"],
-                              "war": round(b["war"], 1),
-                              "value": b["market_value"],
-                              "salary": b["salary"],
-                              "surplus": b["surplus"]}
-                             for b in _uval["breakdown"]],
-                    "total": {"base": _uval["surplus"]},
-                    "flags": [f"ETA: {_uval['years_to_mlb']:.1f} yrs"] if _uval["years_to_mlb"] > 0 else [],
-                    "discount_note": f"× {_uval['dev_discount']:.0%} dev"
-                                     + (f" × {_uval['scarcity_mult']:.2f} scarcity" if _uval['scarcity_mult'] < 1.0 else "")
-                                     + (f" × {_uval['certainty_mult']:.2f} certainty" if _uval['certainty_mult'] != 1.0 else ""),
-                    "raw_total": sum(b["market_value"] - b["salary"] for b in _uval["breakdown"]),
-                }
+            _ps = _prospect_surplus_detail(
+                conn, pid, age, float(valuation.get("fv_continuous") or fv), bucket_val, level_val,
+                valuation.get("ovr") or 50, valuation.get("pot") or 60)
+            if _ps:
+                surplus_detail = _ps[1]
 
             # Career outcome probabilities
             from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_oc
@@ -1668,32 +1676,15 @@ def get_player(pid):
                     }
                     outcome_probs = _career_outcome_probs_pkg(
                         _fv, age, _lvl_key, _bucket, ovr=_p["Ovr"], pot=_p["Pot"], def_rating=_dr)
-                    pv = _pv.prospect_surplus(_fv_continuous, age, _lvl_key, _bucket,
-                                              ovr=_p["Ovr"], pot=_p["Pot"], def_rating=_dr)
-                    opt_total = _pv.prospect_surplus_with_option(
-                        _fv_continuous, age, _lvl_key, _bucket,
-                        ovr=_p["Ovr"], pot=_p["Pot"], def_rating=_dr)
-                    if pv and pv.get("breakdown"):
-                        cert = pv.get("certainty_mult", 1.0)
-                        scar = pv.get("scarcity_mult", 1.0)
-                        raw_total = sum(b["market_value"] - b["salary"] for b in pv["breakdown"])
-                        eta_yr = int(get_cfg().year + pv["years_to_mlb"])
-                        valuation["surplus"] = round(opt_total / 1e6, 1)
-                        surplus_detail = {
-                            "rows": [{"year": eta_yr + b['control_year'] - 1, "age": b["player_age"],
-                                      "war": round(b["war"], 1),
-                                      "value": b["market_value"],
-                                      "salary": b["salary"],
-                                      "surplus": b["surplus"]}
-                                     for b in pv["breakdown"]],
-                            "total": {"base": opt_total},
-                            "flags": [f"ETA: {pv['years_to_mlb']:.1f} yrs"],
-                            "discount_note": f"× {pv['dev_discount']:.0%} dev"
-                                             + (f" × {scar:.2f} scarcity" if scar < 1.0 else "")
-                                             + (f" × {cert:.2f} certainty" if cert != 1.0 else "")
-                                             + f" = {_fmt_money_py(opt_total)}",
-                            "raw_total": raw_total,
-                        }
+                    # Same unified surplus model as the stored-prospect path above
+                    # (this used the legacy scripts/prospect_value module, whose
+                    # import was removed in 7c61bc5, so it failed silently).
+                    _ps = _prospect_surplus_detail(
+                        _conn2, pid, age, float(_fv_continuous), _bucket, _lvl_key,
+                        _p["Ovr"] or 50, _p["Pot"] or 60)
+                    if _ps:
+                        valuation["surplus"] = round(_ps[0] / 1e6, 1)
+                        surplus_detail = _ps[1]
             except Exception:
                 pass
     except Exception:

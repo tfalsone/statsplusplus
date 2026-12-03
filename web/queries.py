@@ -731,6 +731,7 @@ def get_player_card(pid):
                          ("Pot3B","pot_third_b"),("Pot1B","pot_first_b"),
                          ("PotCF","pot_cf"),("PotLF","pot_lf"),("PotRF","pot_rf")]:
                 p_dict[f] = rd_tmp.get(c, 0)
+            from statsplusplus.utils.positions import assign_bucket
             bucket = assign_bucket(p_dict)
         else:
             bucket = "?"
