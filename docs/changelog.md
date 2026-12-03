@@ -9,6 +9,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the
 previous code).
 
+- **Cycle boundaries and switch rules (follow-up 2, rates version 3).** Cycles run between
+  quiet-period snapshots (after the last regular-season game, before the next season's first
+  game), one season apart, so each holds one spring update; leagues with no observed quiet
+  period fall back to the anniversary rule and say so. Switches need a median shift of at
+  least 2 raw rating points on the league's own scale in a pair of at most 90 days, seen in
+  either player type and applied league-wide; a longer shifted pair excludes its cycles.
 - **`data/development_rates.py`, `evaluation/development.py`, `models/development.py`.** Per
   league and player type, per age 17-26: growth and potential revision per year as a share of
   the gap (trimmed means, quantiles, growth/revision pairing), over whole annual cycles with
@@ -17,7 +23,7 @@ previous code).
   released players kept as stalled, a scouting-noise mean correction and spread floor from near-zero-development
   pairs, by-player bootstrap ranges, effective closure by 27 (with cuts and growth only), and
   the year-to-year reversal diagnostic.
-- `outcome_validation.run` writes `config/development_rates.json` (rates version 2). Nothing
+- `outcome_validation.run` writes `config/development_rates.json` (rates version 3). Nothing
   reads it. `eval_baseline.py` saves it per snapshot and freezes it with the data.
 - `ratings_history` now stores fielding ratings (positional ratings cur+pot, defensive tools).
   Schema, migration and refresh write only.

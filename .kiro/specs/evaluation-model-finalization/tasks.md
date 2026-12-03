@@ -25,7 +25,7 @@ run the app or migrations against live league data.
 - [ ] Revised D3 (follow-up): detect engine switches per rating group (hitting tools; pitcher stuff / movement / control; current and potential) and neutralize the switch pair (zero development, chain the rest); record switches in `development_rates.json`; remove the MLB-regular frame from the default (peak-age-regular frame as a diagnostic).
 - [ ] Re-run the comparison: old method, revised default, and the "exclude cycles containing a switch" sensitivity; per-cycle closure table for every age (hitters and pitchers); run the full hermetic test suite in the worktree.
 
-- [ ] Second follow-up: quiet-period cycle boundaries (revised R-E4); switch threshold of 2 raw points on the league scale; detection only on pairs ≤ 90 days, longer shifted pairs exclude their cycles. Re-run old | default | excl and the per-cycle tables; full suite, mypy, check_docs.
+- [x] Second follow-up: quiet-period cycle boundaries (revised R-E4); switch threshold of 2 raw points on the league scale; detection only on pairs ≤ 90 days, longer shifted pairs exclude their cycles. Re-run old | default | excl and the per-cycle tables; full suite, mypy, check_docs.
 
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
 Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).

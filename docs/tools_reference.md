@@ -359,15 +359,23 @@ it yet; Phase 1 of `.kiro/specs/evaluation-model-finalization`).
 `measure_league(conn, scale=, woba_fit=, game_date=, n_boot=)` returns a `DevelopmentRates`
 (hitters: batting-tool wOBA from the league `tool_woba_fit`; pitchers: mean of stuff,
 movement, control). `measure_type(conn, kind, scale=, woba_fit=, spec=, cycles=, n_boot=)`
-measures one type; `annual_cycles(dates)` builds the whole annual cycles. Per age 17-26 it
+measures one type. Cycles default to `quiet_cycles(conn, dates)`: snapshots between a
+complete season's last regular-season game and the next season's first game (where the
+spring rating update lands), one season apart (within 60 days of one year), so each cycle
+holds one spring update and one summer. A league with no observed quiet period falls back to
+`annual_cycles(dates)` (first snapshot on or after the same date a year later) and the result
+carries `cycle_rule` and a note. Per age 17-26 it
 reports trimmed mean growth and potential revision as a share of the gap per year,
 quantiles, the growth/revision pairing, released-player counts and bootstrap ranges, plus
 effective closure by 27 (with cuts and growth-only; also per cycle), the scouting-noise
 estimate and the year-to-year reversal table. Engine switches (a snapshot pair whose
 league-wide median change in any rating group, current or potential, reaches
-`REGRADE_MEDIAN_SHIFT`; hitting tools as one group, pitcher stuff / movement / control
-separately) are recorded under `switches` and neutralized: the pair counts as zero
-development and the cycle is chained through the other pairs, each against its own gap.
+`SWITCH_MIN_RAW_POINTS` raw rating points on the league's own scale; hitting tools as one
+group, pitcher stuff / movement / control separately; seen in either player type, applied to
+both via `league_switch_pairs`) are recorded under `switches`. A pair of at most
+`SWITCH_MAX_DAYS` days is neutralized: it counts as zero development and the cycle is chained
+through the other pairs, each against its own gap. A longer shifted pair cannot be told apart
+from development, so the cycles containing it are excluded (`excluded_cycles`).
 No MLB-regular frame is applied by default; the median change of peak-age (27-28)
 regulars is stored per cycle as a diagnostic. Released players stay in as stalled.
 `measure_type(..., exclude_switch_cycles=True)` is the sensitivity that drops cycles
