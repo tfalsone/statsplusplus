@@ -7,9 +7,13 @@ operates on these types exclusively — no raw dicts, no DB rows.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from statsplusplus.models.player import PositionalBucket
+
+if TYPE_CHECKING:
+    from statsplusplus.evaluation.constants import ModelWeights
 
 
 @dataclass(slots=True)
@@ -58,7 +62,7 @@ class StatSeason:
 
 
 @dataclass(slots=True)
-class EvaluationContext:
+class PlayerEvaluationContext:
     """Context required for FV calculation beyond raw ratings.
 
     This packages the "extra state" that calc_fv needs: age-for-level context,
@@ -133,3 +137,30 @@ class EvaluationResult:
     # Positional context
     positional_percentile: Optional[float] = None
     positional_median: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class EvaluationContext:
+    """Every league-level input to the evaluation model, loaded once.
+
+    Built by ``config.evaluation_context.load_evaluation_context``; the only
+    reader of ``model_weights.json``, ``tool_weights.json`` and
+    ``development_rates.json``. Passed explicitly, never mutated.
+    """
+
+    league_dir: Path
+    weights: "ModelWeights"                      # model_weights.json
+    tool_weights: Optional[Mapping[str, Any]]    # raw tool_weights.json (None: missing/unreadable)
+    ratings_scale: str
+    dollars_per_war: int
+    league_minimum: int
+    perpetual_arb: bool
+    finance: Mapping[str, Any]                   # finance_settings.json (defaults when absent)
+    development_rates: Optional[Mapping[str, Any]] = None  # development_rates.json; read by Phase 2
+
+    @property
+    def run_space(self) -> Optional[Mapping[str, Any]]:
+        """Run-space calibration block of ``tool_weights.json``, or None."""
+        if not self.tool_weights:
+            return None
+        return self.tool_weights.get("run_space") or None

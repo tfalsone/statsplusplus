@@ -13,7 +13,7 @@ from statsplusplus.models.player import (
 )
 from statsplusplus.models.evaluation import (
     EvaluationResult,
-    EvaluationContext,
+    PlayerEvaluationContext,
     CompositeWeights,
     RecombinationWeights,
     StatSeason,
@@ -294,12 +294,12 @@ class TestLeagueSettings:
 
 
 # ---------------------------------------------------------------------------
-# EvaluationContext
+# PlayerEvaluationContext
 # ---------------------------------------------------------------------------
 
 class TestEvaluationContext:
     def test_construction(self):
-        ctx = EvaluationContext(
+        ctx = PlayerEvaluationContext(
             bucket=PositionalBucket.SS,
             norm_age=24,
             level="aa",
