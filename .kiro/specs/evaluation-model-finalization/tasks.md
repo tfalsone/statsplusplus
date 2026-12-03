@@ -27,6 +27,8 @@ run the app or migrations against live league data.
 
 - [x] Second follow-up: quiet-period cycle boundaries (revised R-E4); switch threshold of 2 raw points on the league scale; detection only on pairs ≤ 90 days, longer shifted pairs exclude their cycles. Re-run old | default | excl and the per-cycle tables; full suite, mypy, check_docs.
 
+- [ ] Third follow-up (D3 second revision): exclude cycles containing an engine switch (instead of neutralizing); exclude cycles with any snapshot gap > 180 days; a league with no usable cycle runs on the prior with a report note. Re-run and confirm vMLB / PPL match the clean cycles; full suite, mypy, check_docs.
+
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
 Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).
 - [x] Thomas decides A1–A4 (`architecture.md` §7). A1 store every displayed player; A2 store the value path; A3 order 1 → R → 2 → 3; A4 ratchet from R1.

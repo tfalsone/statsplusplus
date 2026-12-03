@@ -220,18 +220,20 @@ A league's development rates are, per player type (hitter, pitcher) and age 17�
   e.g. vMLB 2033-10 → 2033-11, growth .005/yr), subtracted from the dispersion.
 
 Measured over whole annual cycles (or sub-windows summed over a cycle) so seasonality
-cancels (G11). **Engine switches are neutralized (revised D3).** A snapshot pair whose
-league-wide median change in any rating group (hitting tools; pitcher stuff, movement,
-control; current or potential) reaches `REGRADE_MEDIAN_SHIFT` is an OOTP engine switch (a
-rating rescale), not development: the pair counts as zero development for every player and
-the cycle is chained through the remaining pairs. Each pair's share is measured against that
-pair's own gap, so a switch that rescales the gap (eMLB) is handled. Detected switches are
-recorded in `development_rates.json` and the validation report. Detection rules (Phase 1 follow-up):
-the median shift must be at least **2 raw rating points** on the league's own scale (one raw point
-on a 1–100 league is 0.6 grade points, so the 0.5-grade threshold flagged one-point noise), and
-only pairs of **90 days or less** are tested. A longer pair with a shift (PPL 1953-05 → 1954-02,
-280 days spanning a full offseason) cannot be separated from development: its cycles are
-excluded, not zeroed. No MLB-regular frame is
+cancels (G11). **Cycles containing an engine switch are excluded (D3, second revision).** A
+snapshot pair whose league-wide median change in any rating group (hitting tools; pitcher
+stuff, movement, control; current or potential) is at least **2 raw rating points** on the
+league's own scale, on a pair of **90 days or less**, is an OOTP engine switch (a rating
+rescale). A switch seen in either player type marks the pair for both. Every cycle containing a
+switch is excluded from the rates; switches are recorded in `development_rates.json` and the
+validation report. **Cycles with any snapshot gap over 180 days are excluded as unobservable**
+(a switch cannot be detected inside a gap that long; PPL 1953-05 → 1954-02, 280 days). A league
+with no usable cycle runs on the common prior (R-E3) and the report says so (eMLB until it
+completes a clean season). Why not neutralize (zero the switch pair, the first revision): the
+2034 vMLB switch pair also carried the winter development step (young hitters' current fell 2–4
+points less than veterans', potential −12.7 vs −5 to −6, wOBA×1000), and the rescale differs by
+age and level, so neither zeroing nor subtracting a rescale is unbiased; neutralizing put vMLB
+hitters .04–.07 (pitchers ~.11) below the two clean cycles. No MLB-regular frame is
 applied (it existed only to absorb re-grades and adds aging bias); a peak-age-regular frame is
 reported as a diagnostic only. **Released players stay in the measurement (R-C1):** a player released before the end of a
 cycle counts as stalled at his last snapshot (no growth, no further revision) for the rest of
@@ -326,7 +328,7 @@ The backtest stays a guardrail and is never tuned toward.
 |---|---|---|
 | D1 | Per-league rates learned from the league's own history | **DECIDED (Thomas, Session 117): option B.** Learn once per completed season, `w = S/(S+2)`, shrunk toward the common prior. Safeguards: (1) whole annual cycles only; (2) restart the learned history after a league settings change (the re-grade restart was reversed by D3); (3) per-age minimum sample, below it that age uses the prior. Rejected: A (one global set, misses PPL's .05–.10 lower closure), C (every refresh: seasonal bias, FV churn), D (measure once and freeze: manual, goes stale). Evidence: PPL season 1 vs season 2 effective closure 17/19/21/23 = .42/.41/.31/.15 vs .46/.49/.45/.27 (season 2 is a 0.73 y partial year), so a single season is noisy |
 | D2 | League OOTP development settings | **DECIDED (Thomas, Session 117): proceed without them by default.** Users may not have access to or know them. Optional experimental, hidden Settings fields; when filled, regime markers and divergence warnings only, never multipliers until an effect size is measured. The common prior is documented as "vMLB + PPL at their (unknown) settings" |
-| D3 | How eMLB (CCP boosts, re-rates) gets its rates, and how re-grades are handled | **REVISED (Thomas, Session 117, after Phase 1).** No toggle, no CCP list; prior from vMLB + PPL only; every league, eMLB included, learns under D1; top-1% gainers trimmed from means. **Engine switches** (one-off league-wide rescales detected per rating group, including stuff-only) are **neutralized**: the switch pair counts as zero development and the cycle is chained through the rest; switches are recorded. **No MLB-regular frame** (it added aging bias; peak-age-regular frame kept as a diagnostic). D1 safeguard 2 stays reversed (no restart; neutralizing keeps the cycle). Superseded: the original D3 (re-grades included, all-regular frame) rested on the crowd-out reading of §2.6, retracted. Rejected: excluding whole cycles that contain a switch (loses eMLB's only cycles). Phase 1 reports both handlings as a sensitivity |
+| D3 | How eMLB (CCP boosts, re-rates) gets its rates, and how re-grades are handled | **REVISED TWICE (Thomas, Session 117, after Phase 1 follow-ups).** No toggle, no CCP list; prior from vMLB + PPL only; every league, eMLB included, learns under D1; top-1% gainers trimmed from means; no MLB-regular frame (aging bias; peak-age frame diagnostic only). The league-wide re-grades are **OOTP engine switches** (§2.6 correction): detected on pairs ≤ 90 days with a median shift ≥ 2 raw points in any rating group, applied to both player types; **cycles containing a switch are excluded**, as are cycles with any snapshot gap > 180 days (unobservable). A league with no usable cycle runs on the prior (R-E3). Superseded: (1) re-grades included with an all-regular frame (rested on the retracted crowd-out reading); (2) neutralizing the switch pair (the switch pair also carried the winter development step and the rescale is not uniform: −.04 to −.07 bias for vMLB hitters, ~−.11 pitchers). Rejected: subtracting an estimated rescale (the per-player rescale is unknowable). Expected: vMLB hitters ≈ .44 / .49 / .40 / .16 at 17 / 19 / 21 / 23, pitchers ≈ .57 / .60 / .53 / .39; PPL hitters ≈ .40 at 17 |
 | D4 | Are ceiling cuts real erosion or scouting noise | **DECIDED (Thomas, Session 117): option A.** Cuts count as real erosion, modelled jointly with growth (cut players grow slower); growth-only closure reported beside it as a sensitivity. Year-to-year reversal measured in Phase 1 as a diagnostic; added to the model (option C) only if V1 shows independent years mispredict. Evidence §2.7. Rejected: B (noise: contradicted by the reversal test and the cut→slower-growth link), C now (one window pair per league is too little to fit a cross-year link) |
 | D5 | The unpushed outcome-distribution commits | **DECIDED (Thomas, Session 117): option C.** Release the independent Phase 1 fix (sub-40 `peak_war_from_fv`, no-FV established players) now as v1.25.1 from `main` (origin + that commit); the outcome-distribution commits, the migration fix and this spec live on branch `model/outcome-distribution`, rebased on `main` as needed, and ship together as one minor release after Phase 5. Rejected: A (hold all: known $17–30M filler-arm overvaluation stays in the released app for weeks; blocks `main`), B (release all: publishes odds and FV known to be too optimistic) |
 | D6 | Spot-check orgs | **DECIDED (Thomas, Session 117):** vMLB Tampa Bay (TB), PPL Chicago Cubs (CHC) and eMLB Los Angeles Angels (ANA, kept even though eMLB rates are learned with boosts in them), plus the 10 biggest FV movers per league at every gate (covers extreme cases a single farm may lack) |
@@ -392,6 +394,6 @@ same FV, Bust % and surplus.
 |---|---|
 | R-E1 | Gate snapshots read a frozen `development_rates.json` (copied with the frozen data), never relearn from history; each evaluation run records the rates version |
 | R-E2 | Performance budget: `fv_calc` ≤ 2× its current runtime (~7.6 s eMLB) with the year-by-year distribution |
-| R-E3 | Cold start: new league or < 1 cycle of history runs on the prior (`w = 0`) with a report note; slow calendars (PPL) handled by the cycle rule |
+| R-E3 | Cold start: new league or < 1 cycle of history runs on the prior (`w = 0`) with a report note; slow calendars (PPL) handled by the cycle rule; also a league whose only cycles contain an engine switch or an unobservable gap (eMLB as of Session 117) |
 | R-E4 | **Revised (Session 117, after Phase 1 follow-up):** a whole annual cycle runs between two snapshots in the league's **quiet period**, the stretch after the regular season's last game (from the `games` table) and before the next spring rating update, one season apart. Each cycle then contains exactly one spring update and one summer. The original rule (snapshot → first snapshot on or after the same date a year later) let a cycle starting just before one spring end just after the next and count two spring updates (vMLB 2034-03-17 → 2035-04-06: closure at 17 .18 vs .43–.44 for the other cycles; veteran declines of −3.0 and −1.7 grade points in the two spring pairs). Leagues with no observed quiet period yet fall back to the old rule and the report says so |
 | R-E5 | Invariant tests: FV non-decreasing in ceiling and in floor; hitter / pitcher levels on one scale; plus the §7.3 consistency test |
