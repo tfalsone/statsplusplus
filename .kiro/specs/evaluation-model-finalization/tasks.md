@@ -1,0 +1,48 @@
+# Evaluation Model Finalization — Tasks
+
+Design: `design.md`. Each phase is its own session, starts from a clean tree, ends with a
+frozen-data snapshot (`python3 scripts/eval_baseline.py snapshot --tag <phase> --data-from
+baseline-s112`), a compare against the previous phase, a short gate report (tables plus the
+decisions needed), and a stop for Thomas's approval. Never tune toward the backtest. Never
+run the app or migrations against live league data.
+
+## Phase 0 — Housekeeping and decisions
+- [ ] Thomas answers D1–D7 (`design.md` §5). D1 decided (B + safeguards); D2 decided (no settings by default, experimental hidden fields); D3 decided (A: every league learns, re-grades included frame-relative, no toggle; D1 re-grade restart reversed); D4 decided (A: cuts are real erosion, reversal checked in Phase 1).
+- [ ] Revert the uncommitted 17+ caps (`constants.py`, `outcome_dist.py`, `test_fv_distribution.py`), D7.
+- [ ] Commit this spec, the pitcher spec drafts and the `task_list.md` notes.
+
+## Phase 1 — Measurement module (read-only, zero model change)
+- [ ] `src/statsplusplus/data/development_rates.py`: per league, per player type, per age 17–26 — growth and potential-revision quantiles, their joint pairing, n, years; whole annual cycles **with re-grades included**, every change measured relative to the MLB-regular frame (median change of 400+ PA regulars over the same pair), top-1% gainers per age trimmed from means; rating-noise floor from near-zero-development pairs.
+- [ ] Pure pieces (chain / effective closure, noise deconvolution) in `evaluation/`, with unit tests on synthetic data.
+- [ ] Diagnostics (report only, D4): growth-only closure beside the default (cuts as real erosion); year-to-year reversal of potential changes (window-1 change vs window-2 change by band, as in `design.md` §2.7).
+- [ ] Write `config/development_rates.json` from `outcome_validation.run` (report only; nothing reads it yet).
+- [ ] Gate: with re-grades excluded and no frame adjustment, reproduces `data/baselines/clean_leagues.json` (vMLB, PPL) within rounding; then report the D3 method (re-grades included, frame-relative, trimmed) per league, eMLB included, side by side.
+
+## Phase 2 — Common prior and per-league blend (zero FV change)
+- [ ] `DEVELOPMENT_PRIOR` in `evaluation/constants.py`: pooled vMLB + PPL rates, documented spans, n, method (source leagues' settings unknown).
+- [ ] Blend `w = S/(S+2)`, once-per-season update, stored with its inputs; D1 safeguards as revised by D3 (whole cycles including their re-grade, restart only on an experimental-settings change, per-age minimum sample, season-break flag). Prior from vMLB + PPL only; every league learns, eMLB included.
+- [ ] Experimental, hidden Settings fields (development speed, aging speed, TCR): regime markers and divergence warning only.
+- [ ] Gate: V1 and V2 coverage checks (`design.md` §4.5) on the blended rates; report per league.
+
+## Phase 3 — Mean fix: replace closure tables (hitters and pitchers together)
+- [ ] Hitter distribution reads its closure mean from the league rates; retire `closure_cap_by_age` and the cross-sectional `gap_closure_*` tables in `calibrate.py` (keep their report output for one release for comparison).
+- [ ] Pitcher legacy `calc_fv` reads the same rates (table swap only).
+- [ ] Gate: frozen-data compare — tier counts, FV moves by age/level, surplus by level, hitter/pitcher surplus ratio, ANA + vMLB + PPL spot checks.
+
+## Phase 4 — Shape fix: outcome distribution from the rates
+- [ ] Replace stall mass + Beta with the convolved growth × revision distribution (`design.md` §4.3), exposed through the same `OutcomeDist` interface (`mean_war`, `p_at_least`, `quantile`, `points`).
+- [ ] Bust % / If it works / Star % from the new object; Star % possible below a 60 ceiling via potential raises.
+- [ ] Accuracy as a measured rate modifier (L, A vs H, VH) if V1 supports it; otherwise keep the −5 and record why.
+- [ ] If V1 shows independent years mispredict (D4), add the measured cross-year reversal to the convolution.
+- [ ] Gate: V1 coverage of predicted vs realized window outcomes; spot checks; display check on snapshot copies.
+
+## Phase 5 — Surplus, displays, docs, release
+- [ ] Confirm surplus pricing unchanged in code; report per-tier surplus vs FanGraphs (V5, context).
+- [ ] Re-tune display cut-offs that depended on the old odds (draft-board pills, profile labels).
+- [ ] Docs: `evaluation_system_overview.md`, `valuation_model.md`, `system_overview.md`, `tools_reference.md`, changelog; validation report sections renamed (flow = context).
+- [ ] Release with the held outcome-distribution commits (D5); notes state that each league's rates update once per completed season, starting from a common set.
+
+## Later
+- [ ] Pitchers onto the full distribution (`pitcher-outcome-distribution`, now unblocked on rates).
+- [ ] V4 realized debut-class value once ≥ 3 seasons of history exist.
+- [ ] Store fielding ratings in `ratings_history` so defensive development can be measured.

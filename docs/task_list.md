@@ -51,6 +51,42 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 
 ### Model simplification / correctness review (post-FV-reframe)
 
+- [ ] **Pitcher outcome distribution (blocks the outcome-distribution release)** — Planned
+  Session 116. Pitchers are still on the legacy FV / multiplier / risk-label path while
+  hitters use the distribution. Blocker: pitcher composite→WAR tables cover only 40–80 and
+  clamp below, while 93–97% of pitcher prospects have current tools < 40 (MLB pitchers sit
+  at ≥ 42). Spec: `.kiro/specs/pitcher-outcome-distribution/` (design + tasks); decisions
+  D1–D7 to confirm, then a Phase 0 measurement gate. **LOE: High.**
+
+- [ ] **Evaluation model finalization: measured, per-league development rates (blocks the
+  outcome-distribution release)** — Session 117 measured development from ratings history
+  (vMLB + PPL; eMLB excluded for CCP boosts / re-rates). The model's closure is too high at
+  every age for hitters and pitchers (e.g. 17–20 effective closure .65–.72 vs measured
+  .38–.49), ceilings are cut yearly but the model holds them fixed, and the stall mass and
+  spread are unmeasured priors. Plan: common prior + per-league blend from league settings and
+  the league's own history, then a distribution built from the rates. Spec:
+  `.kiro/specs/evaluation-model-finalization/`. **LOE: High.**
+- [ ] **FV meaning: peak-season role vs team-control value (research noted, no change)** —
+  Session 116 research into how public prospect outlets define FV. Decision (Thomas): keep
+  FV as the risk-adjusted **peak per-season WAR** grade on the documented ladder; do not
+  overhaul. Recorded so the question doesn't get re-litigated from scratch. Findings:
+  - FanGraphs uses two conventions. Kiley McDaniel, [Scouting Explained: The 20-80 Scouting
+    Scale](https://blogs.fangraphs.com/scouting-explained-the-20-80-scouting-scale/) (2014):
+    the overall grade is a per-season true-talent WAR ladder (80 = 7.0, 70 = 5.0, 60 = 3.0,
+    55 = 2.5, 50 = 2.0, 45 = 1.5, 40 = 1.0, 35 = 0), with risk and distance to ceiling folded
+    into the one number. Our ladder follows this convention.
+  - Eric Longenhagen, [How to Use The Board](https://blogs.fangraphs.com/how-to-use-the-board-a-tutorial-2022/)
+    (2022): FV maps **pre-free-agency WAR** onto 20-80; "Risk" is a separate variance column.
+    The [2025 Top 100](https://blogs.fangraphs.com/2025-top-100-prospects/) outcome charts use
+    Craig Edwards' base rates over the six controlled years. Ben Clemens' 2026 valuation
+    articles measure team-control WAR by tier (hitters: 60 = 12.5, 50 = 7, 45 = 2.5, 40 = 0.75).
+  - Baseball America (grade + separate risk rating), Baseball Prospectus (OFP + likely role)
+    and MLB Pipeline (overall grade, no risk) were not verified from primary sources (BA
+    blocked the fetch).
+  - Consequence for us: arrival timing and age-at-debut affect **surplus** (team-control
+    value), not FV. "Value over the rookie contract" lives in surplus. If that is ever wanted
+    in FV, derive FV from the surplus expected control-window WAR (one source, no drift) with
+    league-scaled control-window anchors, and validate against realized debut-class WAR.
 - [ ] **Migrate the waiver wire and draft-sim output off the risk label** — both still show
   the old `risk` letter for hitter prospects; switch them to Bust % (with the risk label
   kept for pitchers), as the other prospect displays did in outcome-distribution Phase 5.

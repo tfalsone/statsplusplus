@@ -1,0 +1,309 @@
+# Evaluation Model Finalization — Measured, Per-League Development Rates
+
+Status: DRAFT (Session 117). Core-model change: run each phase in its own session from a
+clean tree, with frozen-data before/after validation (`scripts/eval_baseline.py`).
+Supersedes the development-rate parts of `outcome-distribution` (§0 item 2, §9.8 "prior,
+not fit", `OUTCOME_PRIOR` bust mass / kappa / `closure_cap_by_age`) and the cross-sectional
+closure tables in `data/calibrate.py`. Keeps that spec's structure (one FV ladder, FV = mean
+of an outcome distribution, surplus = expectation over it, shared outcome vocabulary).
+
+## 1. Purpose
+
+The hitter outcome-distribution work (local commits `b44119c`..`e4f5eb8`) fixed the model's
+structure but left the numbers that set FV and surplus levels as a hand-set prior. Session
+117 measured those numbers directly from ratings history. The model is too optimistic about
+development at every age, for hitters and pitchers, and its outcome shape is wrong. This
+spec records the gaps, the evidence, and a staged plan to replace the prior with measured,
+per-league development rates that start from a common set and adjust to each league.
+
+FV meaning is unchanged: risk-adjusted **peak per-season WAR** on the documented ladder
+(decided Session 117; research in `docs/task_list.md`). Value over the rookie contract lives
+in surplus, which inherits the same distribution, so fixing development fixes both.
+
+## 2. Evidence base
+
+### 2.1 Sources and why eMLB is excluded from the common prior
+
+| League | Clean span (no league-wide re-grade inside) | Use |
+|---|---|---|
+| vMLB | 2033-09-16 → 2034-11-04 (1.13 y) | Primary |
+| PPL | 1954-02-08 → 1955-11-19 (1.78 y) | Primary |
+| eMLB | 2033-11-09 → 2034-07-03 (0.65 y) | Reference only |
+
+- **eMLB** has rating changes outside the game's development model: community-created-player
+  (CCP) boosts bought with real-life actions, and re-rates of real players. Its potential
+  changes are erratic (−80%/yr of the gap in one month, +41%/yr in another). No closure table
+  can model these, so eMLB data does not feed rates.
+- **PPL** start moved from 1953-04 to 1954-02: 1953-05 → 1954-02 carries a +1.25-point
+  league-wide shift in current ratings. PPL also imports historical players (95 hitters
+  appeared above the regular line in spring 1954, ages 19–39), so its regular stock is not
+  prospect supply.
+- **vMLB** re-grades between 2034-11-04 and 2034-12-09 (median current −1.25 points).
+- Re-grade detection: median change of the four hitting tools across all hitters
+  ≥ `REGRADE_MEDIAN_SHIFT` (0.5 points, `data/outcome_validation.py`).
+- The §2.3–2.5 numbers below EXCLUDE re-grades (the Session 117 research method). D3 reverses
+  that: the Phase 1 measurement includes re-grades relative to the MLB-regular frame (§4.1),
+  and eMLB's own history feeds its learned rates (not the common prior). Expect the re-measured
+  rates to come out lower than §2.3–2.4.
+
+### 2.2 Method
+
+Unit: batting-tool wOBA (contact, gap, power, eye through the league's linear
+`tool_woba_fit`, the same fit at both dates). Pitchers: mean of stuff, movement, control
+(20-80). Population defined at t0 so graduates stay in: age 17–25 from `date_of_birth`,
+< 250 MLB PA before t0's season, gap ≥ 0.010 wOBA (pitchers ≥ 3 points).
+
+- growth/yr = Σ(current₁ − current₀) / Σ gap₀ / years
+- ceiling change/yr = Σ(potential₁ − potential₀) / Σ gap₀ / years
+- Effective closure by 27 (stall included): chain the per-age rates from the start age
+  through 25, `gap ← gap × (1 − growth − cut)`, `total += growth × gap`.
+
+Scripts (gitignored scratch): `data/emlb/tmp/acc/clean_leagues.py` (primary),
+`closure_young.py`, `closure_all_derive.py`, `closure_by_tool.py`, `pertool_proto.py`,
+`crossing_check.py`. Results in `data/baselines/clean_leagues.json` and siblings.
+
+### 2.3 Hitter development (primary leagues)
+
+| Age at t0 | vMLB growth / ceiling Δ per yr | PPL growth / ceiling Δ per yr | vMLB ceiling cut ≥ 25% of gap | PPL ceiling cut ≥ 25% | Raise ≥ 25% (v / P) |
+|---|---|---|---|---|---|
+| 17 | +.014 / −.058 | +.036 / −.057 | 5% | 13% | 1% / 0% |
+| 18 | +.045 / −.089 | +.083 / −.077 | 11% | 23% | 0% / 0% |
+| 19 | +.122 / −.089 | +.119 / −.075 | 15% | 22% | 2% / 2% |
+| 20 | +.158 / −.073 | +.127 / −.068 | 12% | 24% | 2% / 4% |
+| 21 | +.167 / −.059 | +.143 / −.084 | 18% | 34% | 6% / 10% |
+| 22 | +.168 / −.098 | +.138 / −.089 | 28% | 40% | 9% / 14% |
+| 23 | +.127 / −.093 | +.092 / −.080 | 27% | 39% | 9% / 15% |
+| 24 | +.070 / −.108 | +.031 / −.176 | 32% | 59% | 10% / 10% |
+| 25 | −.033 / −.349 | −.004 / −.351 | 57% | 81% | 3% / 4% |
+
+Effective closure by 27 (stall included), measured vs the committed model:
+
+| Start age | vMLB with cuts | PPL with cuts | vMLB growth only | PPL growth only | Model (committed, vMLB / PPL) | eMLB with cuts (ref) |
+|---|---|---|---|---|---|---|
+| 17–18 | .45–.47 | .44 | .60–.61 | .54–.56 | .71–.72 / .69 | .56–.57 |
+| 19–20 | .47–.49 | .38–.43 | .53–.58 | .43–.50 | .69–.71 / .67 | .54–.55 |
+| 21 | .40 | .32 | .44 | .35 | .68 / .65 | .47 |
+| 22 | .30 | .23 | .32 | .24 | .66 / .59 | .36 |
+| 23 | .18 | .12 | .19 | .12 | .53 / .44 | .24 |
+| 24 | .07 | .03 | .07 | .03 | .31 / .30 | .10 |
+| 25 | .00 | .00 | .00 | .00 | .15 / .14 | .03 |
+
+Spread (share of gap closed in the window, P25 / P50 / P75), age 21: vMLB .00 / .18 / .34,
+PPL .09 / .25 / .43. The model's Beta (mean .84, κ 4) over the same window implies
+.10 / .15 / .17 for vMLB.
+
+### 2.4 Pitcher development
+
+Effective closure with cuts / growth only (stuff, movement, control):
+
+| Age | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 |
+|---|---|---|---|---|---|---|---|---|---|
+| vMLB | .55/.64 | .57/.63 | .56/.61 | .53/.56 | .48/.49 | .43/.43 | .34/.34 | .24/.24 | .16/.16 |
+| PPL | .47/.59 | .48/.57 | .47/.53 | .45/.49 | .40/.42 | .32/.33 | .21/.22 | .12/.13 | .04/.04 |
+| Pitcher table in use (vMLB calibrated) | .88 | .88 | .87 | .85 | .82 | .80 | .73 | .63 | .49 |
+
+### 2.5 Other measurements
+
+| Finding | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| Stall persistence: P(no growth yr 2 \| none yr 1) vs P(no growth yr 2 \| grew yr 1), same in-season stretch | 84% vs 64% (weak: late-season windows) | 55% vs 33% | 60% vs 42% |
+| Latest-developing tools | eye, gap | contact | eye |
+| Per-tool vs single bat-wOBA closure, out-of-league prediction of window gain (r) | — | — | .34–.40 both ways, no difference |
+| Accuracy: growth / ceiling Δ per yr, ages 18–23, L vs A vs H/VH | .11/−.12, .12/−.11, .15–.18/−.08 | not run | .11/−.13, .14/−.10, .17–.19/−.01–.03 |
+| Regular stock at/above the bat line over the span | 180 → 157, swings to 199 at offseason/spring rating updates; no entrants | 101 → 196 by imports, then 190 → 160 | 154–164 |
+| Hitters crossing up into the regular line | 20.3/yr (3.5 from well below) | 12.9/yr (6.8) | 27.9/yr (7.7) |
+
+### 2.6 Re-grades and the eMLB crowd-out (Session 117, D3)
+
+Matched Nov → Jul windows, hitters 17–27 with a gap: development is not more concentrated in
+eMLB (top 1% / top 5% of gainers take 6.4% / 23.2% of all growth vs vMLB 7.2% / 27.0%, PPL
+7.8% / 28.5%), and normal eMLB prospects grow at least as fast (bottom-95% median share of gap
++.038 vs .000). The top end is far higher in eMLB: top-5 MLB regulars sit +101 wOBA×1000 above
+the median regular (vMLB +48, PPL +59), consistent with boosted / re-rated stars.
+
+League-wide re-grades are where ordinary players lose ground (median change, wOBA×1000,
+current / potential, by starting current band):
+
+| Band | eMLB 2033-09-05 → 2033-11-09 | vMLB 2034-11-04 → 2034-12-09 |
+|---|---|---|
+| Bottom half | −6.1 / −11.1 | −2.6 / −14.6 |
+| 50–80% | −9.3 / −7.8 | −2.8 / −5.4 |
+| 80–95% | −7.3 / −5.1 | −2.8 / −2.6 |
+| 95–99% | −0.6 / +0.8 | .0 / .0 |
+| Top 1% | +2.6 / +3.0 | +7.9 / +2.8 |
+| Prospects ≤ 23 with a gap | −6.6 / −10.0 | −2.6 / −12.3 |
+
+Stars hold while everyone else drops, in both leagues; eMLB's drop for good-but-not-elite
+players is ~3× vMLB's (Thomas's crowd-out hypothesis: the engine re-normalizes around the
+boosted top end). A 0.010–0.012 potential cut is ~15–25% of a typical prospect's gap, about a
+year of growth. Uncertainty: one re-grade observed per league; PPL's one offseason shift
+(1953-05 → 1954-02) went the other way (+1.25 on current).
+
+### 2.7 Are ceiling cuts real? (Session 117, D4)
+
+Two consecutive windows per primary league (vMLB 2033-09 → 2034-03 → 2034-11, PPL
+1954-02 → 1954-12 → 1955-11), hitters 17–23, potential change as a share of the starting gap:
+
+| Window-1 change | vMLB window-2 potential (baseline −.087) | PPL window-2 potential (baseline −.067) | Window-2 growth vMLB / PPL |
+|---|---|---|---|
+| Cut ≥ 25% (mean −.48 / −.42) | +.016 | −.145 | .057 / .048 |
+| Cut 10–25% | −.048 | −.134 | .049 / .085 |
+| Flat | −.087 | −.067 | .093 / .112 |
+| Raised ≥ 10% (mean +.28 / +.27) | −.169 | −.025 | .113 / .184 |
+
+Big cuts mostly stick (vMLB recovers ~20% relative to baseline; PPL keeps falling). A cut
+predicts slower later growth (about half), which noise would not. The spread of potential
+changes is not wider for Acc=L (vMLB sd .134 vs .176–.216 for other bands), so scout
+noise is not the driver.
+
+## 3. Gaps and errors in the current model
+
+| # | Gap | Evidence | Consequence |
+|---|---|---|---|
+| G1 | Development closure too high at every age, hitters and pitchers | §2.3–2.4: model .65–.72 vs measured .38–.49 at 17–20, .44–.53 vs .12–.18 at 23 | Young-prospect FV 5–10 points high; If it works / Regular % / Star % far too high; surplus inflated |
+| G2 | `calibrate._calibrate_development_curves` is cross-sectional OVR/POT realization, biased upward by POT cuts relabelling failures as "realized", and unshrunk at ages ≤ 20 | Its own comment; §2.3 | The source of G1 for both hitters and pitchers |
+| G3 | Committed 23+ caps (.60/.32/.15) measured with eMLB at half weight and a straight-line path to 27 | Measured 23 .12–.18, 24 .03–.07 | Older prospects overvalued (Kiefer, Kaplan, Josh Smith types) |
+| G4 | No ceiling-revision outcome: the ceiling is fixed | 5–59% of prospects per age lose ≥ 25% of their gap in potential within about a year; 0–15% gain ≥ 25% | Partial failure cannot happen; Bust % only counts a full stall; upside above the ceiling cannot happen |
+| G5 | Stall point mass (bust_base .225 Draft/Rookie → .025 MLB) is a hand-set prior | Stalls are sticky but not permanent (§2.5) | Wrong shape; two-humped outcomes ("stall or reach the ceiling") |
+| G6 | Spread too narrow (κ 4) | §2.3 spread: P25–P75 of 0–.34 vs .10–.17 | Odds displays overconfident |
+| G7 | Pitchers stay on the legacy path with the same over-optimistic table | §2.4 | Fixing hitters alone shifts trade value: eMLB hitter/pitcher prospect surplus ratio 1.41 pre-spec, 1.66 now, 0.77 with hitter-only caps |
+| G8 | Scouting accuracy handled as a flat −5 FV on Acc=L only | §2.5: Acc=A develops like L | A-accuracy prospects overvalued, L penalty arbitrary |
+| G9 | One global development table for every league, no league settings | PPL closes less than vMLB at every age; leagues set Batter/Pitcher Development Speed, Aging Speed and Talent Change Randomness (`docs/ootp/aging_and_development.md`) | League-specific development is invisible to the model |
+| G10 | Validation targets cannot detect level errors | Flow guardrail invalid in all three leagues (§2.5: imports, no steady state, CCPs); tier-$ vs FanGraphs unchanged ($33.6M → $33.3M at FV50) while FV60+ fell 15 → 2; FV–ceiling rank ρ .92–.97 in every version | Earlier phases were "validated" on checks that could not see this |
+| G11 | Development is seasonal (offseason and spring rating steps, little late-season growth) | Sub-window rates in vMLB/PPL; offseason pairs near zero | Windows that do not cover a full annual cycle bias every rate |
+| G12 | eMLB boosts / re-rates are not predictable per player | §2.1, §2.6 | eMLB values remain approximate for boosted players; its league-level crowd-out is learned (D3) |
+| G13 | Re-grades excluded from development measurement | §2.6: re-grades cut prospects' potential by ~15–25% of the gap relative to stars, every offseason | Every measured rate (and the research numbers in §2.3–2.4) is too optimistic |
+
+Rejected alternatives (keep out of the model):
+- **Per-tool closure.** No predictive gain out of league (§2.5), and the late-developing tool
+  differs by league (eye/gap in vMLB, contact in PPL).
+- **Flow-matched development level** (spec §9.8 hybrid). Its target is invalid in every
+  league (G10).
+- **Growth-only closure (ignore ceiling cuts as noise).** In vMLB and PPL cuts arrive steadily
+  through the season plus spring steps, unlike eMLB's erratic pattern; they behave like engine
+  potential erosion. Kept as a sensitivity, not the default.
+
+Kept from the current model (the devil's-advocate pass found these sound): one documented FV
+ladder; FV = distribution mean; surplus = expectation over the distribution with the dev /
+certainty / option multipliers removed; the sub-40 `peak_war_from_fv` fix (pitcher surplus
+−19–28% was correct: FV-35 arms had been valued at $17–30M); shared outcome vocabulary on the
+ladder; the `init_schema` migration-order fix (`e4f5eb8`).
+
+## 4. Target design
+
+### 4.1 Development rates as a measured object
+
+A league's development rates are, per player type (hitter, pitcher) and age 17–26:
+- `growth[a]`: distribution of yearly current-rating growth as a share of the gap
+  (quantiles, not just the mean),
+- `revision[a]`: distribution of yearly potential change as a share of the gap
+  (negative = cut, positive = raise),
+- the joint pairing of the two (players who grow are less often cut; measured, not assumed),
+- a rating-noise floor (variance of changes over short pairs with ~zero development,
+  e.g. vMLB 2033-10 → 2033-11, growth .005/yr), subtracted from the dispersion.
+
+Measured over whole annual cycles (or sub-windows summed over a cycle) so seasonality
+cancels (G11). **League-wide re-grades are included (D3), not excluded.** They recur every
+offseason and are not uniform: stars hold or rise while everyone else drops (§2.6), so they
+take a real share of prospects' ceilings relative to established players. To keep the uniform
+part of a re-grade (absorbed by the per-refresh ratings→runs recalibration) out of the rates,
+every change is measured **relative to the MLB-regular frame**: subtract the median change of
+the established MLB regulars (400+ PA last season) over the same pair, for current and for
+potential separately. Means are computed with the top 1% of gainers per age trimmed, so a
+handful of extreme jumps (boosts, re-rates, one-off breakouts) cannot move them; the full
+spread still feeds the outcome shape.
+
+### 4.2 Common prior plus per-league adjustment
+
+```
+league_rates = blend( prior × settings_adjustment , league_observed , w )
+w = S / (S + S0)
+```
+- **Common prior** (`DEVELOPMENT_PRIOR`, `evaluation/constants.py`): pooled vMLB + PPL
+  measurement, documented with spans and n. Replaces `GAP_CLOSURE_*_DEFAULT`,
+  `OUTCOME_PRIOR["closure_cap_by_age"]`, `bust_base` and `kappa`.
+- **No settings adjustment by default (D2).** OOTP's development settings (Batter / Pitcher
+  Development Speed, Aging Speed, Talent Change Randomness) are not in the StatsPlus API and
+  users may not know them, so the model works without them: league differences come only
+  from the league's own learned history (`w`). An **experimental, hidden** Settings section
+  may record them; when filled in they are used only as regime markers (D1 restart) and to
+  flag a league whose settings differ from the prior's source leagues. They are never
+  applied as rate multipliers until their effect size is measured across leagues.
+- **League observed:** the same measurement on the league's own history, re-grades included.
+  Every league learns, eMLB included (D3); there is no per-league toggle and no CCP list. The
+  prior is built from vMLB + PPL only, so eMLB's boost economy does not leak into other leagues.
+- **Weight by seasons, not player-years.** Per-age samples are already large (hundreds of
+  player-years); the uncertainty is between seasons (seasonality, re-grades, scouting
+  changes). `S` = full annual cycles of clean history, `S0` = 2 (one season → one third,
+  four seasons → two thirds).
+- **Update cadence:** recomputed once per completed season (when a new full cycle exists),
+  not every refresh, so FV does not move between refreshes for rate reasons. Stored in
+  `config/development_rates.json` with the inputs and `w`. The validation report records
+  each update with before/after rates.
+- **Safeguards (D1, revised by D3):** whole annual cycles only (each cycle contains its
+  re-grade); the learned history restarts only after a change in the experimental settings
+  fields when they are filled in; any age below a minimum sample uses the prior rate for
+  that age.
+  Without settings, a commissioner's settings change is not detected directly: the report
+  flags a season whose rates differ from the learned rates by more than the measured
+  season-to-season spread (flag only, no automatic restart).
+
+### 4.3 Outcome distribution from the rates
+
+Replace the stall mass + Beta(closure, κ) with the distribution implied by the rates:
+- For a player at age a with floor (tool grade) and ceiling, run the yearly growth and
+  revision distributions forward to age 27 (deterministic quantile convolution or a fixed
+  stratified path set, no random draws, so results are reproducible).
+- Peak = current rating at 27, capped by the revised potential. Map to WAR through the
+  existing run-space spine (hitters) or the pitcher WAR path.
+- Represent the result as weighted points, the same interface `OutcomeDist.points()`
+  exposes today, so surplus pricing (`data/prospect_valuation.py`) is unchanged.
+- FV = ladder grade of the mean; If it works = non-bust median or a defined upper quantile;
+  Bust % = P(peak < FV-40 WAR); Star % = P(peak ≥ FV-60 WAR). A Star % above 0 is possible
+  below a 60 ceiling through measured potential raises (G4).
+- Accuracy enters as a rate modifier measured by accuracy band (L, A vs H, VH) on the
+  holdout, replacing the flat −5 (G8), only if the holdout supports it.
+
+### 4.4 Pitchers
+
+Pitchers share the measurement and the prior from step one. In the first release they keep
+their legacy FV path but read their closure from the new rates (a table swap in
+`calc_fv`), so hitter and pitcher levels move together (G7). Moving pitchers onto the full
+distribution stays in `pitcher-outcome-distribution`, now unblocked on rates.
+
+### 4.5 Validation (replaces the old guardrails)
+
+| Check | What it tests | Pass rule (decided before running) |
+|---|---|---|
+| V1 Time holdout | Rates from one year predict the next year's transitions in the same league (PPL 1954 → 1955; vMLB pre/post re-grade halves) | Predicted P10 / P50 / P90 of window gains cover 10 / 50 / 90% ± 5 points; mean gain within its CI |
+| V2 League holdout | Prior from one primary league, settings-adjusted, predicts the other | Same coverage rule, wider tolerance (± 10) |
+| V3 Spot checks | Named prospects Thomas knows: ANA (eMLB, reference), plus a vMLB and a PPL org | Thomas signs off |
+| V4 Realized debut value | Expected team-control WAR vs realized for debut classes | Report only until ≥ 3 seasons of history |
+| V5 Surplus level | Per-tier mean surplus vs FanGraphs (Clemens 2026) | Directional context only |
+
+Retired as pass/fail: the flow guardrail (kept in the report as context with its documented
+limits), FV rank correlation against later ratings (`acc_report`), and tier-$ matching.
+The backtest stays a guardrail and is never tuned toward.
+
+## 5. Decisions needed from Thomas
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | Per-league rates learned from the league's own history | **DECIDED (Thomas, Session 117): option B.** Learn once per completed season, `w = S/(S+2)`, shrunk toward the common prior. Safeguards: (1) whole annual cycles only; (2) restart the learned history after a league settings change (the re-grade restart was reversed by D3); (3) per-age minimum sample, below it that age uses the prior. Rejected: A (one global set, misses PPL's .05–.10 lower closure), C (every refresh: seasonal bias, FV churn), D (measure once and freeze: manual, goes stale). Evidence: PPL season 1 vs season 2 effective closure 17/19/21/23 = .42/.41/.31/.15 vs .46/.49/.45/.27 (season 2 is a 0.73 y partial year), so a single season is noisy |
+| D2 | League OOTP development settings | **DECIDED (Thomas, Session 117): proceed without them by default.** Users may not have access to or know them. Optional experimental, hidden Settings fields; when filled, regime markers and divergence warnings only, never multipliers until an effect size is measured. The common prior is documented as "vMLB + PPL at their (unknown) settings" |
+| D3 | How eMLB (CCP boosts, re-rates) gets its rates | **DECIDED (Thomas, Session 117): option A.** No toggle, no CCP list (impractical for users). Prior from vMLB + PPL only; every league, eMLB included, learns under D1 over whole cycles **with re-grades included**, measured relative to the MLB-regular frame, top-1% gainers trimmed from means. Reverses D1 safeguard 2 (no restart after a re-grade). Evidence §2.6: eMLB in-season development of normal prospects is not suppressed; the crowd-out happens at re-grades (stars hold, others drop; eMLB's drop for the 50–95% band ~3× vMLB's). Rejected: B (keep excluding re-grades: too optimistic everywhere), C (eMLB on prior only: needs a toggle, misses its stronger crowd-out). Caveat: boost-driven outcomes for individual eMLB players remain unpredictable |
+| D4 | Are ceiling cuts real erosion or scouting noise | **DECIDED (Thomas, Session 117): option A.** Cuts count as real erosion, modelled jointly with growth (cut players grow slower); growth-only closure reported beside it as a sensitivity. Year-to-year reversal measured in Phase 1 as a diagnostic; added to the model (option C) only if V1 shows independent years mispredict. Evidence §2.7. Rejected: B (noise: contradicted by the reversal test and the cut→slower-growth link), C now (one window pair per league is too little to fit a cross-year link) |
+| D5 | The 14 unpushed commits (outcome distribution + migration fix): ship with the corrected rates as one release after Phase 4, or release the structure now | Hold, ship together |
+| D6 | Spot-check orgs for vMLB and PPL | Thomas to name |
+| D7 | Revert the uncommitted 17+ caps (eMLB-sourced) | Yes |
+
+## 6. Expected impact (frozen data, measured rates with cuts, model shape unchanged)
+
+| | vMLB | PPL |
+|---|---|---|
+| Expected regulars per cohort (prospects 18–21), committed model → measured | 22.4 → 9.1 (growth only 13.5) | 39.9 → 13.1 (19.1) |
+
+eMLB with the eMLB-sourced 17+ caps already showed FV 60+ hitter prospects 15 → 2 and hitter
+prospect surplus −54%; the vMLB/PPL-sourced rates are lower still. The shape change (§4.3)
+widens the outcomes and restores some top-end mass through potential raises, which partly
+offsets the mean drop at the top. Final numbers come from Phase 4–5 runs, not this estimate.
