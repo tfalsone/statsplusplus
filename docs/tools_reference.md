@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 6)
+> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 7)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -426,8 +426,12 @@ The evaluation facade (Phase R, step R3). One call runs the model for any set of
   `env=` when calling `evaluate` in a loop.
 - `PlayerEvaluation` (`statsplusplus.models.player_evaluation`): one `player_evaluation` row (`to_row()`) plus `path: list[YearValue]`
   (`year_index, season, age, war, salary, value, surplus`; `path_rows()` gives the `player_value_path` tuples).
-- `Overrides(composite, ceiling, age, level, bucket, years_control, salaries)`: what-ifs applied to the value pass only. An
-  evaluation with overrides is never stored.
+- `Overrides(composite, ceiling, age, level, bucket, years_control, salaries, salary_retention, fv_continuous, stat_war, career_pa,
+  career_ip, established)`: what-ifs applied to the value pass only (an age / level / bucket override re-prices a hitter prospect's
+  outcome distribution; `fv_continuous` prices one FV; `salaries=()` means no known schedule; `established` prices an established MLB
+  player from `stat_war`). An evaluation with overrides is never stored. Web callers pass `env=get_eval_env()` (built once per request).
+- Callers: `scripts/trade_calculator.py` (overrides), offseason FA board / team-option value and the player-page FA contract
+  projection (`established`). The depth chart and the spring builder read the stored value path.
 - `fv_calc.run` calls `evaluate(conn, None, ctx)` and stores the result in `player_evaluation` and `player_value_path`, then runs the
   dev-speed pass and rebuilds the legacy views. `evaluate` with no overrides reproduces the stored rows and path (tested).
 
@@ -443,7 +447,8 @@ trade value, draft simulation) using the test client on copies of frozen baselin
   or a copy of this tree) on `_g_<league>` copies of the data. Only paths under `data/baselines/` are accepted as data, and a code root that holds a
   real league directory is refused; `data/<league>/` is never read or written.
 - `compare a.json b.json`: lists differing responses; exit 1 when any differ.
-- Live-API endpoints (`/api/draft-picks`) are excluded. Offseason mode is switched on in the copies so the offseason page renders.
+- Live-API endpoints (`/api/draft-picks`) are excluded. Offseason mode is switched on in the copies so the offseason page renders,
+  and the offseason page is rendered once more in the Spring phase (Opening Day builder).
 
 ### `statsplusplus.data.evaluation_store`
 

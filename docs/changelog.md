@@ -88,6 +88,27 @@ Output-changing step (decision A1: store every displayed player). Diffs, measure
   `prospect_fv` or outside the organizations).
 - **`data.player_inputs`** keeps one scores mode; `use_custom_scores` is the league setting. Allow-list 162 -> 155.
 
+## Session 119 (cont.) — Phase R step R6: what-ifs through `evaluate(..., overrides)`
+
+- **`Overrides`** gained `salary_retention`, `fv_continuous` (price one FV, no distribution), `stat_war`, `career_pa`, `career_ip`
+  and the `established` scenario (FV 0, level MLB, whole-player aging, no development pace, single point). An age / level / bucket
+  override re-prices a hitter prospect's outcome distribution. `statsplusplus.web.context.get_eval_env()` builds the league-wide
+  inputs once per request.
+- **Trade calculator:** the no-override path reads the stored evaluation (zero diff on 144 specs); overrides go through `evaluate`.
+  On this branch every override (fv / age / level / bucket) raised `AttributeError` (`sqlite3.Row` has no `.get`); all now work,
+  including an override without a bucket.
+- **Offseason** (FA board next-season WAR, team-option value) and the **player-page FA contract** projection use `evaluate` with the
+  `established` scenario and the stored age / bucket / composite / ceiling: zero page diff.
+- **Depth chart and spring (output change, intended):** per-season WAR comes from the stored value path, so they agree with the
+  player page. Previously the depth chart used `peak_war × aging` (and `projections.project_war` for current-season WAR) and
+  spring used `peak_war × aging` for MLB players. Measured on the frozen leagues, own team only: depth-chart full-season WAR
+  changed for 85 / 86 / 83 player slots (eMLB / vMLB / PPL), median −0.2 to −0.3 WAR, range −1.4 to +1.1; team WAR year 1
+  40.0 → 38.1, 37.5 → 32.0, 45.4 → 41.9; a few roster slots change (playing time follows the WAR). Spring: MLB pool WAR changed for
+  15 of 45, 22 of 44 and 33 of 60 players (median −0.14 to −0.24), the auto bench changes in all three, and the projected record
+  moves by +0.1, +1.7 and −0.4 wins. Minor leaguers in the spring pool keep the readiness-discounted peak rate (their path
+  starts at the ETA). Team-option and non-tender decisions in the depth chart use the path WAR.
+- **Page harness** also renders the offseason page in the Spring phase.
+
 ## Session 119 (cont.) — Phase R step R5: `data.evaluation_store`
 
 Follow-up (rule 6 narrowed): `web/` and `scripts/` may read the views `prospect_fv`, `player_surplus` and the new full-population view
