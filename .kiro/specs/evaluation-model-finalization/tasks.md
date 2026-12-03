@@ -24,7 +24,8 @@ run the app or migrations against live league data.
 
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
 Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).
-- [ ] Thomas decides A1–A4 (`architecture.md` §7). A1 store every displayed player; A2 store the value path; A3 order 1 → R → 2 → 3.
+- [x] Thomas decides A1–A4 (`architecture.md` §7). A1 store every displayed player; A2 store the value path; A3 order 1 → R → 2 → 3; A4 ratchet from R1.
+- [ ] R1 architecture tests (four §5 rules, `ast` import scan) with an allow-list of today's violations and a length pin (A4); every later R step shrinks it.
 - [ ] R1 `EvaluationContext` + `load_evaluation_context` (slot for `development_rates.json`, filled in Phase 2); migrate every context reader (zero diff).
 - [ ] R2 `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built input dicts (zero diff except the draft-pool norm-age workaround, reported).
 - [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it and writes `player_value_path` (A2); tests: totals = sum of years, no-override `evaluate` reproduces the stored path (zero diff on existing outputs).
@@ -32,7 +33,7 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [ ] R5 `data.evaluation_store`; migrate web / scripts readers (zero diff).
 - [ ] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).
 - [ ] R7 Move `projections`, `draft_settings`, `draft_board` core into the package; one presentation adapter; `draft_value` stops re-applying risk (reported).
-- [ ] R8 Architecture tests (fail the build) + cross-path consistency test; delete dead duplicates.
+- [ ] R8 Allow-list empty (exit condition) + cross-path consistency test; delete dead duplicates.
 
 ## Phase 2 — Common prior and per-league blend (zero FV change)
 - [ ] `DEVELOPMENT_PRIOR` in `evaluation/constants.py`: pooled vMLB + PPL rates, documented spans, n, method (source leagues' settings unknown).
