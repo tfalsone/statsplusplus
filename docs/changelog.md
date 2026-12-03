@@ -43,6 +43,7 @@ previous code for all three test leagues.
 - **Output changes (reported, intended):** the draft board grades amateurs at their real level key and norm age (`draft`, 18)
   instead of the forced `a-short` / age + 4 (no calc_fv value changes on the frozen leagues); `get_player_card` derives the bucket
   of an untracked non-pitcher from the real listed position (it passed the role code as the position).
+  Release note: bucket changes for 684 / 198 / 209 untracked non-pitchers in eMLB / vMLB / PPL (of 17,818 / 29,165 / 13,379).
 
 ## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
 

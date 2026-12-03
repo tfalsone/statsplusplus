@@ -36,8 +36,10 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [x] R1 `EvaluationContext` + `load_evaluation_context` (slot for `development_rates.json`, filled in Phase 2); migrate every context reader (zero diff). Gate passed: `r1-before` vs `r1-after` byte-identical for eMLB, vMLB and PPL.
 - [x] R2 `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built input dicts (zero diff except the draft-pool norm-age workaround, reported).
 - [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it and writes `player_value_path` (A2); tests: totals = sum of years, no-override `evaluate` reproduces the stored path (zero diff on existing outputs).
+- [ ] R4 Exit check: only the `batch` scores mode of `data.player_inputs` remains (`composite` / `legacy` modes and `PlayerInputs.to_dict(level_default)` deleted with the on-the-fly paths); diffs reported. Keep main's fixed behavior when replacing the player-page fallback (real surplus from the unified model, as `_prospect_surplus_detail` on main) and `get_player_card` (works for an untracked hitter).
 - [ ] R4 Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (reported diff).
 - [ ] R5 `data.evaluation_store`; migrate web / scripts readers (zero diff).
+- [ ] R6 The trade calculator slow path moves onto `evaluate(..., overrides)` and keeps main's fixed behavior: an override without a bucket works (bucket from the stored evaluation or the inputs loader), and no `sqlite3.Row.get` / lowercase `pot_*` keys (regression intent: `tests/test_cli_smoke.py` override case on main).
 - [ ] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).
 - [ ] R7 Move `projections`, `draft_settings`, `draft_board` core into the package; one presentation adapter; `draft_value` stops re-applying risk (reported).
 - [ ] R8 Allow-list empty (exit condition) + cross-path consistency test; delete dead duplicates.

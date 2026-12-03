@@ -35,6 +35,7 @@ EVAL_DATA_MODULES = {
     "statsplusplus.data.development_rates",
     "statsplusplus.data.outcome_validation",
     "statsplusplus.data.calibrate",
+    "statsplusplus.data.player_inputs",   # inputs loader: the service loads inputs itself (R3)
 }
 WEIGHT_FILES = ("model_weights.json", "tool_weights.json", "development_rates.json")
 LOADER = "src/statsplusplus/config/evaluation_context.py"
