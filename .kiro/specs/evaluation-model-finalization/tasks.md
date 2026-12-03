@@ -7,9 +7,10 @@ decisions needed), and a stop for Thomas's approval. Never tune toward the backt
 run the app or migrations against live league data.
 
 ## Phase 0 — Housekeeping and decisions
-- [ ] Thomas answers D1–D7 (`design.md` §5). D1 decided (B + safeguards); D2 decided (no settings by default, experimental hidden fields); D3 decided (A: every league learns, re-grades included frame-relative, no toggle; D1 re-grade restart reversed); D4 decided (A: cuts are real erosion, reversal checked in Phase 1).
+- [ ] Thomas answers D1–D7 (`design.md` §5). D1 decided (B + safeguards); D2 decided (no settings by default, experimental hidden fields); D3 decided (A: every league learns, re-grades included frame-relative, no toggle; D1 re-grade restart reversed); D4 decided (A: cuts are real erosion, reversal checked in Phase 1); D5 decided (C: Phase 1 fix released alone as v1.25.1, the rest on `model/outcome-distribution`).
 - [ ] Revert the uncommitted 17+ caps (`constants.py`, `outcome_dist.py`, `test_fv_distribution.py`), D7.
-- [ ] Commit this spec, the pitcher spec drafts and the `task_list.md` notes.
+- [x] Commit this spec, the pitcher spec drafts and the `task_list.md` notes (on `model/outcome-distribution`).
+- [ ] Rebase `model/outcome-distribution` onto `main` after v1.25.1 (drop the duplicated Phase 1 commit `d69d506`).
 
 ## Phase 1 — Measurement module (read-only, zero model change)
 - [ ] `src/statsplusplus/data/development_rates.py`: per league, per player type, per age 17–26 — growth and potential-revision quantiles, their joint pairing, n, years; whole annual cycles **with re-grades included**, every change measured relative to the MLB-regular frame (median change of 400+ PA regulars over the same pair), top-1% gainers per age trimmed from means; rating-noise floor from near-zero-development pairs.
