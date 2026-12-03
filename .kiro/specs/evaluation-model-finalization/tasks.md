@@ -22,17 +22,10 @@ run the app or migrations against live league data.
 - [ ] Start storing fielding ratings in `ratings_history` (R-I3; schema + refresh only, nothing reads them yet).
 - [ ] Gate: with re-grades excluded and no frame adjustment, reproduces `data/baselines/clean_leagues.json` (vMLB, PPL) within rounding; then report the D3 method (re-grades included, frame-relative, trimmed) per league, eMLB included, side by side.
 
-## Phase 2 — Common prior and per-league blend (zero FV change)
-- [ ] `DEVELOPMENT_PRIOR` in `evaluation/constants.py`: pooled vMLB + PPL rates, documented spans, n, method (source leagues' settings unknown).
-- [ ] Blend `w = S/(S+2)`, once-per-season update, stored with its inputs; D1 safeguards as revised by D3 (whole cycles including their re-grade, restart only on an experimental-settings change, per-age minimum sample, season-break flag). Prior from vMLB + PPL only; every league learns, eMLB included.
-- [ ] Experimental, hidden Settings fields (development speed, aging speed, TCR): regime markers and divergence warning only.
-- [ ] Cold start: < 1 cycle of history runs on the prior with a report note (R-E3).
-- [ ] Gate: V1 and V2 coverage checks (`design.md` §4.5) on the blended rates; report per league.
-
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
 Each step its own commit; frozen-data `eval_baseline` output byte-identical to the previous step unless the step is marked as changing output (then a report).
-- [ ] Thomas decides A1–A4 (`architecture.md` §7).
-- [ ] R1 `EvaluationContext` + `load_evaluation_context`; migrate every context reader (zero diff).
+- [ ] Thomas decides A1–A4 (`architecture.md` §7). A1 store every displayed player; A2 store the value path; A3 order 1 → R → 2 → 3.
+- [ ] R1 `EvaluationContext` + `load_evaluation_context` (slot for `development_rates.json`, filled in Phase 2); migrate every context reader (zero diff).
 - [ ] R2 `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built input dicts (zero diff except the draft-pool norm-age workaround, reported).
 - [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it and writes `player_value_path` (A2); tests: totals = sum of years, no-override `evaluate` reproduces the stored path (zero diff on existing outputs).
 - [ ] R4 Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (reported diff).
@@ -40,6 +33,14 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [ ] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).
 - [ ] R7 Move `projections`, `draft_settings`, `draft_board` core into the package; one presentation adapter; `draft_value` stops re-applying risk (reported).
 - [ ] R8 Architecture tests (fail the build) + cross-path consistency test; delete dead duplicates.
+
+## Phase 2 — Common prior and per-league blend (zero FV change)
+- [ ] `DEVELOPMENT_PRIOR` in `evaluation/constants.py`: pooled vMLB + PPL rates, documented spans, n, method (source leagues' settings unknown).
+- [ ] Prior and blend load through `EvaluationContext` (R1), no loader of their own (A3).
+- [ ] Blend `w = S/(S+2)`, once-per-season update, stored with its inputs; D1 safeguards as revised by D3 (whole cycles including their re-grade, restart only on an experimental-settings change, per-age minimum sample, season-break flag). Prior from vMLB + PPL only; every league learns, eMLB included.
+- [ ] Experimental, hidden Settings fields (development speed, aging speed, TCR): regime markers and divergence warning only.
+- [ ] Cold start: < 1 cycle of history runs on the prior with a report note (R-E3).
+- [ ] Gate: V1 and V2 coverage checks (`design.md` §4.5) on the blended rates; report per league.
 
 ## Phase 3 — Mean fix: replace closure tables (hitters and pitchers together)
 - [ ] Hitter distribution reads its closure mean from the league rates; retire `closure_cap_by_age` and the cross-sectional `gap_closure_*` tables in `calibrate.py` (keep their report output for one release for comparison).

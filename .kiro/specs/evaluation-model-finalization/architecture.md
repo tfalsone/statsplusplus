@@ -118,13 +118,13 @@ outcome shape) touch exactly the logic that is duplicated most.
 
 ## 6. Refactor plan (Phase R)
 
-Runs after Phase 1–2 (read-only measurement and the rates object) and **before Phase 3**, so
-Phase 3 swaps the development model in one place. Each step is its own commit with a
+Runs after Phase 1 (read-only measurement) and **before Phase 2** (A3): Phase 2 loads the
+rates through the context R1 builds, and Phase 3 swaps the development model in one place. Each step is its own commit with a
 frozen-data gate.
 
 | Step | Change | Output change |
 |---|---|---|
-| R1 | `EvaluationContext` + loader; migrate every context reader | none (zero diff) |
+| R1 | `EvaluationContext` + loader (with a slot for `development_rates.json`, filled in Phase 2); migrate every context reader | none (zero diff) |
 | R2 | `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built dicts | none, except the draft-pool forced norm-age workaround (reported) |
 | R3 | `evaluation.service.evaluate` wrapping today's code paths (FV, distribution, `compute_player_value`); `fv_calc` calls it and writes `player_value_path` (A2) | none (new table only) |
 | R4 | Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (player page fallback, draft pool, `farm_analysis`, legacy `prospect_value.prospect_surplus` on the player page) | yes, where fallbacks disagreed with the batch (reported) |
@@ -143,5 +143,5 @@ distribution shape, and every page follows automatically.
 |---|---|---|
 | A1 | Players without a stored row | **DECIDED (Thomas, Session 117): store every displayed player.** The batch covers every population a page or CLI tool can show (prospects, MLB, minor-league veterans, draft pool, free agents); a coverage test asserts every displayable player has a stored row. Rejected: compute on demand (values can differ by computation time; model work on every page load; a second calling pattern) |
 | A2 | Per-year value path | **DECIDED (Thomas, Session 117): store it for batch players; what-ifs recompute through `evaluate(..., overrides)`.** New table `player_value_path` (player_id, year index, season, age, WAR, salary, value, surplus; ~45–65k rows per league), written by the batch from the same `evaluate` call as the totals, read through `data.evaluation_store`. Tests: stored totals equal the sum of the stored years; `evaluate` with no overrides reproduces the stored path. Rejected: recompute per page load (model work on every view), pre-storing common what-ifs (scenario keys and invalidation for one contract length the user may not pick) |
-| A3 | Sequencing: Phase R between Phase 2 and Phase 3 | Yes; Phases 1–2 are read-only and can proceed first |
+| A3 | Sequencing | **DECIDED (Thomas, Session 117): Phase 1 → Phase R → Phase 2 → Phase 3.** Phase 2's prior and per-league blend load through the `EvaluationContext` built in R1 instead of a loader of its own. Phase 1 is written to the §5 rules (typed, pure core in `evaluation/`, no config reads of its own); each step is reviewed against §5 until the R8 tests are on. Rejected: 1 → 2 → R → 3 (Phase 2 adds a loader R must migrate), R first (delays Phase 1 for no reason), parallel branch (two designs of the same loader) |
 | A4 | Architecture-test strictness: fail the build from R8, or warn first | Fail from R8; warn during R1–R7 |
