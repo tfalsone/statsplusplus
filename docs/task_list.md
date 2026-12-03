@@ -64,7 +64,8 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
   .38–.49), ceilings are cut yearly but the model holds them fixed, and the stall mass and
   spread are unmeasured priors. Plan: common prior + per-league blend from league settings and
   the league's own history, then a distribution built from the rates. Spec:
-  `.kiro/specs/evaluation-model-finalization/`. **LOE: High.**
+  `.kiro/specs/evaluation-model-finalization/`. Phase 1 (measurement, report only) done in
+  Session 118; next is the Phase 1 gate decision, then Phase R. **LOE: High.**
 - [ ] **FV meaning: peak-season role vs team-control value (research noted, no change)** —
   Session 116 research into how public prospect outlets define FV. Decision (Thomas): keep
   FV as the risk-adjusted **peak per-season WAR** grade on the documented ladder; do not

@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 117
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -526,7 +526,9 @@ because later stages read the output of earlier stages.
        │
        ▼
    outcome_validation.run()   (report only, never changes a value)
-       Write config/outcome_validation.json. A failure is logged and ignored.
+       Write config/outcome_validation.json.
+       Write config/development_rates.json (measured development rates; nothing reads it yet).
+       A failure in either is logged and ignored.
 ```
 
 **Rule:** `fv_calc` is the only writer of the final value tables. Every other
@@ -545,6 +547,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
+| Development-rate measurement (report only, Phase 1 of the model finalization) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py` |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
 | Per-league calibration | `data/calibrate.py` |

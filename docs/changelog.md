@@ -4,6 +4,30 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
+
+Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the
+previous code).
+
+- **`data/development_rates.py`, `evaluation/development.py`, `models/development.py`.** Per
+  league and player type, per age 17-26: growth and potential revision per year as a share of
+  the gap (trimmed means, quantiles, growth/revision pairing), over whole annual cycles with
+  re-grades included, measured relative to the MLB-regular frame, released players kept as
+  stalled, a scouting-noise mean correction and spread floor from near-zero-development
+  pairs, by-player bootstrap ranges, effective closure by 27 (with cuts and growth only), and
+  the year-to-year reversal diagnostic.
+- `outcome_validation.run` writes `config/development_rates.json` (rates version 1). Nothing
+  reads it. `eval_baseline.py` saves it per snapshot and freezes it with the data.
+- `ratings_history` now stores fielding ratings (positional ratings cur+pot, defensive tools).
+  Schema, migration and refresh write only.
+- `scripts/development_rates_report.py`: `gate` reproduces `clean_leagues.json` with the
+  Session 117 method; `compare` prints old vs new tables and frame variants.
+- `REGRADE_MEDIAN_SHIFT` moved to `evaluation/constants.py`.
+- Tests: `tests/evaluation/test_development.py`, `tests/data/test_development_rates.py`,
+  `tests/data/test_history_fielding.py`.
+
+---
+
 ## Session 117 — Outcome-distribution release (outcome-distribution Phase 6)
 
 Docs and release only; no stored number changes. Rewrote the FV sections of `README.md`,

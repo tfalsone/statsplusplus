@@ -44,7 +44,8 @@ statsplusplus/
 │   │   ├── refresh.py                  # API → DB pipeline
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
-│   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json)
+│   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
+│   │   ├── development_rates.py        # Measured development rates from ratings_history (report only)
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   └── milb.py                     # MiLB stat loading
 │   ├── web/                        # Flask app factory, blueprints, context
@@ -80,6 +81,7 @@ statsplusplus/
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed
 │   ├── analyze_grade_divergence.py # Research: composite/ceiling vs WAR-anchored value grade (read-only)
 │   ├── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
+│   ├── development_rates_report.py # Development-rate measurement on frozen data: legacy gate and old-vs-new tables (read-only)
 │   └── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
 │
 ├── web/                        # Flask web application

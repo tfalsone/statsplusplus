@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 117
+> **Writing standard:** prose · **Last verified against code:** Session 118
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -342,12 +342,38 @@ established-player totals, top lists, my-org list). `--data-from <tag>` reruns o
 earlier snapshot's frozen data, so a diff isolates code changes. `compare` prints
 metric deltas, FanGraphs per-tier reference values, largest FV movers and the
 my-org table. Live league data is never written: the run is pinned to the copy and
-aborts if any write resolves outside it.
+aborts if any write resolves outside it. The run also saves `<lg>_development_rates.json`
+in the tag directory and, if the frozen data has none, freezes it into the frozen
+`config/` so later runs read the same rates (R-E1).
 
 ```bash
 python3 scripts/eval_baseline.py snapshot --tag before
 python3 scripts/eval_baseline.py snapshot --tag after --data-from before
 python3 scripts/eval_baseline.py compare before after [--leagues emlb]
+```
+
+### `statsplusplus.data.development_rates` and `scripts/development_rates_report.py`
+
+Report-only measurement of prospect development from `ratings_history` (nothing reads
+it yet; Phase 1 of `.kiro/specs/evaluation-model-finalization`).
+`measure_league(conn, scale=, woba_fit=, game_date=, n_boot=)` returns a `DevelopmentRates`
+(hitters: batting-tool wOBA from the league `tool_woba_fit`; pitchers: mean of stuff,
+movement, control). `measure_type(conn, kind, scale=, woba_fit=, spec=, cycles=, n_boot=)`
+measures one type; `annual_cycles(dates)` builds the whole annual cycles. Per age 17-26 it
+reports trimmed mean growth and potential revision as a share of the gap per year,
+quantiles, the growth/revision pairing, released-player counts and bootstrap ranges, plus
+effective closure by 27 (with cuts and growth-only), the scouting-noise estimate, per-cycle
+frame values and the year-to-year reversal table. Changes are relative to the MLB-regular
+frame (median change of 400+ PA hitters / 60+ IP pitchers over the same pair);
+released players stay in as stalled. `MeasureSpec.legacy()` is the Session 117 research
+method. `outcome_validation.run` writes the result to `config/development_rates.json`.
+Pure pieces: `evaluation/development.py` (`rates_by_age`, `effective_closure`,
+`estimate_noise`, `shrink_spread`, `bootstrap_ranges`, `reversal_table`); types in
+`models/development.py`.
+
+```bash
+python3 scripts/development_rates_report.py gate      # legacy method vs data/baselines/clean_leagues.json
+python3 scripts/development_rates_report.py compare   # old method vs D3 method, frame variants (frozen data, read-only)
 ```
 
 ### `statsplusplus.evaluation.outcome_dist`

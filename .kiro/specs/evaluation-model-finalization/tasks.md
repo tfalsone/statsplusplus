@@ -13,13 +13,13 @@ run the app or migrations against live league data.
 - [x] Rebase `model/outcome-distribution` onto `main` after v1.25.1 (drop the duplicated Phase 1 commit `d69d506`).
 
 ## Phase 1 — Measurement module (read-only, zero model change)
-- [ ] `src/statsplusplus/data/development_rates.py`: per league, per player type, per age 17–26 — growth and potential-revision quantiles, their joint pairing, n, years; whole annual cycles **with re-grades included**, every change measured relative to the MLB-regular frame (median change of 400+ PA regulars over the same pair), top-1% gainers per age trimmed from means; rating-noise floor from near-zero-development pairs.
-- [ ] Released players kept in the measurement as stalled at their last snapshot (R-C1); scouting-noise mean correction by gap band (R-I1).
-- [ ] Bootstrap confidence ranges on every rate (R-I5); cycle boundaries per R-E4.
-- [ ] Pure pieces (chain / effective closure, noise deconvolution) in `evaluation/`, with unit tests on synthetic data.
-- [ ] Diagnostics (report only, D4): growth-only closure beside the default (cuts as real erosion); year-to-year reversal of potential changes (window-1 change vs window-2 change by band, as in `design.md` §2.7).
-- [ ] Write `config/development_rates.json` from `outcome_validation.run` (report only; nothing reads it yet), with a rates version; `eval_baseline.py` freezes it with the data (R-E1).
-- [ ] Start storing fielding ratings in `ratings_history` (R-I3; schema + refresh only, nothing reads them yet).
+- [x] `src/statsplusplus/data/development_rates.py`: per league, per player type, per age 17–26 — growth and potential-revision quantiles, their joint pairing, n, years; whole annual cycles **with re-grades included**, every change measured relative to the MLB-regular frame (median change of 400+ PA regulars over the same pair), top-1% gainers per age trimmed from means; rating-noise floor from near-zero-development pairs.
+- [x] Released players kept in the measurement as stalled at their last snapshot (R-C1); scouting-noise mean correction by gap band (R-I1).
+- [x] Bootstrap confidence ranges on every rate (R-I5); cycle boundaries per R-E4.
+- [x] Pure pieces (chain / effective closure, noise deconvolution) in `evaluation/`, with unit tests on synthetic data.
+- [x] Diagnostics (report only, D4): growth-only closure beside the default (cuts as real erosion); year-to-year reversal of potential changes (window-1 change vs window-2 change by band, as in `design.md` §2.7).
+- [x] Write `config/development_rates.json` from `outcome_validation.run` (report only; nothing reads it yet), with a rates version; `eval_baseline.py` freezes it with the data (R-E1).
+- [x] Start storing fielding ratings in `ratings_history` (R-I3; schema + refresh only, nothing reads them yet).
 - [ ] Gate: with re-grades excluded and no frame adjustment, reproduces `data/baselines/clean_leagues.json` (vMLB, PPL) within rounding; then report the D3 method (re-grades included, frame-relative, trimmed) per league, eMLB included, side by side.
 
 ## Phase R — Unification refactor (behavior-preserving; `architecture.md`)
