@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 5)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 6)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -358,8 +358,7 @@ single source for hitter-prospect FV, surplus and the outcome displays** (spec:
 `.kiro/specs/outcome-distribution/`). `fv_calc` builds it once per player; FV is the
 ladder grade of its mean, surplus is the expectation over its points, and
 `fv_if_works`, `bust_pct` and `star_pct` are stored with the FV. The displays read the
-stored values through `data/prospect_valuation.py` (`stored_outcome_display`,
-`outcome_display_from_ratings` for players without a stored evaluation), which hands
+stored values through `data/prospect_valuation.py` (`stored_outcome_display`), which hands
 `evaluation/outcomes.py:hitter_outcome_probs` the distribution. `prospect_valuation` is
 the one pricing entry point, so the stored surplus, the player-page breakdown and the
 trade calculator agree. The templates share `_prospect_macros.html`. Star % displays

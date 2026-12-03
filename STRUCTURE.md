@@ -108,6 +108,8 @@ statsplusplus/
 │   ├── evaluation/                 # Pure computation tests
 │   ├── data/                       # DB integration tests
 │   ├── web/                        # Web context tests
+│   ├── test_evaluation_service.py  # evaluate(): stored totals = sum of stored years; no-override reproduces the stored path
+│   ├── test_evaluation_coverage.py # every displayable player has a stored evaluation row (decision A1)
 │   ├── test_architecture.py        # ast import-scan rules (evaluation facades, no web→scripts, no flask in src outside statsplusplus.web, weight files) + ratchet allow-list (architecture_allowlist.py)
 │   └── test_*.py                   # Integration tests
 │

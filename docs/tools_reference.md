@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 4)
+> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 5)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -437,12 +437,12 @@ The one loader of per-player model inputs (Phase R, step R2). `fv_calc`, the pla
 `get_player_card` build their inputs here.
 
 - `PLAYER_INPUTS_SQL`: the single ratings query (latest snapshot per player, aliased column names).
-- `build_player_inputs(row, role_map, scores="batch") -> PlayerInputs | None` (`statsplusplus.models.player_inputs`): role class,
+- `build_player_inputs(row, role_map, use_custom_scores=True) -> PlayerInputs | None` (`statsplusplus.models.player_inputs`): role class,
   bucket, `level_key` / `norm_age` (MLB grades at the `aaa` norm), `composite` / `ceiling` (value pass), `fv_floor` / `fv_ceiling`
-  (what the FV grade reads). `scores`: `"batch"` (primary / secondary combined, component extras, `_mlb_median`), `"composite"`
-  (composite and true ceiling only), `"legacy"` (raw OOTP `Ovr` / `Pot`). None for a malformed rating.
-- `load_player_inputs(conn, role_map, player_ids=None, scores=..., extra_select="", where="", suffix="", with_history=False)`: query plus builder; `with_history` adds the MLB career totals (`career_ab`, `career_pa`, `career_ip`) and the `contract` (`ContractTerms`).
-- `PlayerInputs.to_dict(level_default=None)`: the legacy mutable dict `calc_fv_from_dict` reads.
+  (what the FV grade reads). `use_custom_scores` is the league setting: True reads the app's composite / ceiling (primary and
+  secondary combined, component extras), False the raw OOTP `Ovr` / `Pot`. None for a malformed rating.
+- `load_player_inputs(conn, role_map, player_ids=None, use_custom_scores=True, extra_select="", where="", suffix="", with_history=False)`: query plus builder; `with_history` adds the MLB career totals (`career_ab`, `career_pa`, `career_ip`) and the `contract` (`ContractTerms`).
+- `PlayerInputs.to_dict()`: the legacy mutable dict `calc_fv_from_dict` reads.
 - `classify_player(row, role_map) -> (role, pos, is_pitcher)`, `level_key_for(level)`, `is_draft_amateur(row)`, `LEVEL_INT_KEY`, `LEVEL_INT_LABEL`.
 
 ### `statsplusplus.data.prospect_valuation`
@@ -453,7 +453,6 @@ One path for `fv_calc`, the player-page surplus breakdown and `scripts/trade_cal
 - `outcome_context(eval_ctx) -> OutcomeContext | None` (prior, run-space mapping, closure table, WAR floor; `eval_ctx` is the league `EvaluationContext`).
 - `prospect_dist(ctx, tool_only, ceiling, age, level, bucket, career_pa, career_ip) -> OutcomeDist` (same inputs as the FV grade; `level` accepts `player_evaluation` labels).
 - `expected_prospect_value(dist, ctx, penalty=0.0, **compute_player_value_kwargs)` — per-point pricing with dev / certainty / option off; `penalty` (FV points) becomes a WAR shift on every point (`penalty_war`).
-- `stored_hitter_prospect_value(conn, eval_ctx, player_id, ...)` — rebuilds `fv_calc`'s inputs from the stored row; None for pitchers / established players / no distribution.
 - `ratings_penalty(acc, contact_l, contact_r, scale)`, `facet_runs_from_grades(...)`, `dev_pace_for(z, confidence)`.
 - `evaluation.player_value.compute_prospect_expected_value(dist, war_floor, n_points=9, war_shift=0.0, **kw)` and `compute_player_value(..., neutralize_prospect_risk=False)`.
 
@@ -698,8 +697,8 @@ Hitter prospects no longer use that engine for display. `statsplusplus.evaluatio
 adapts the shared `OutcomeDist` to the same return shape (thresholds `Contributor` / `Regular` / `Star` on the FV ladder, plus
 `bust`); `statsplusplus.data.prospect_valuation.stored_outcome_display(conn, eval_ctx, pid)` builds it from the stored
 evaluation (None for pitchers or unrefreshed leagues, so callers fall back to `career_outcome_probs`).
-`outcome_display_from_ratings(...)` builds the same payload on the fly for a player with no stored evaluation, and
-`stored_hitter_dist(...)` rebuilds the `OutcomeDist` from the stored row. Star odds show `--` when the ceiling WAR is below the
+The player page, draft board and farm report read the stored evaluation only (no on-the-fly FV, odds or surplus for hitters).
+Star odds show `--` when the ceiling WAR is below the
 FV-60 WAR. Web lists render FV, If it works and Bust % through the shared `web/templates/_prospect_macros.html`
 (`risk_tag`, `if_works`); a NULL `bust_pct` falls back to the risk label.
 

@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 5)
+> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 6)
 
 ## Purpose
 
@@ -465,7 +465,7 @@ Risk labels (Low/Medium/High/Extreme) from development confidence (pitchers; hit
 - Zero surplus floor
 - Component-aware scenario adjustments: `_adjust_scenario_probs()` shifts base/mid/ceiling probabilities based on offensive grade, offensive ceiling, defensive value, and durability score. Premium defense at SS/C/CF boosts development probability; low-durability SP increases bust risk; balanced profiles tighten distributions.
 
-**Career outcome probabilities** — hitters read the shared outcome distribution through `hitter_outcome_probs()` (`evaluation/outcomes.py`; FV-ladder thresholds, `prospect_valuation.stored_outcome_display`); `prospect_valuation.outcome_display_from_ratings` serves players with no stored evaluation, and Star % shows `--` when the ceiling WAR is below the FV-60 WAR). The text below describes the legacy engine, still used for pitchers and leagues not yet refreshed: `career_outcome_probs()` in `prospect_value.py`. Three-scenario model (base/mid/ceiling) with logistic CDF for WAR variance within each scenario. Component scores adjust both scenario weights and development probability. Displayed as cumulative P(WAR ≥ threshold) bars on the player page.
+**Career outcome probabilities** — hitters read the shared outcome distribution through `hitter_outcome_probs()` (`evaluation/outcomes.py`; FV-ladder thresholds, `prospect_valuation.stored_outcome_display`); every rated player in the league's organizations has a stored evaluation, so no display computes odds on the fly for hitters; Star % shows `--` when the ceiling WAR is below the FV-60 WAR). The text below describes the legacy engine, still used for pitchers and leagues not yet refreshed: `career_outcome_probs()` in `prospect_value.py`. Three-scenario model (base/mid/ceiling) with logistic CDF for WAR variance within each scenario. Component scores adjust both scenario weights and development probability. Displayed as cumulative P(WAR ≥ threshold) bars on the player page.
 
 **$/WAR** — FA market rate. Calibrated from multi-year contracts to players aged 28+ (past arbitration, salary ≥$5M). Represents the true open-market price for WAR. Falls back to all contracts if <30 FA deals available. Stored in `config/league_averages.json`, recalculated each league refresh.
 

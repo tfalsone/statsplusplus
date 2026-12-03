@@ -60,6 +60,27 @@ previous code for all three test leagues.
 - **Gate:** `player_evaluation` and `dev_speed` are byte-identical to the previous code for eMLB, vMLB and PPL.
 - **`api_draft_detail`** buckets through the inputs loader, so its bucket matches the stored evaluation (main's fix, `bucket_for_ratings_row`).
 
+## Session 119 (cont.) — Phase R step R4: read the stored evaluation, no on-the-fly paths
+
+Output-changing step (decision A1: store every displayed player). Diffs, measured on the frozen leagues (eMLB / vMLB / PPL):
+
+- **Newly stored rows: none.** The batch already stored every displayed population (prospects, MLB, minor-league veterans past the
+  prospect age, free agents, draft amateurs). Not evaluated, by design: foreign / independent-league players (levels 7 and 8) and players
+  outside the league's organizations (eMLB 4,381 + 1,210; vMLB 1,062; PPL 1,031 + 583). They no longer get an on-the-fly page valuation.
+- **Draft pool.** The uploaded `draft_pool.json` now marks its unsigned members as amateurs, so the batch grades them (pre-arb control)
+  even where the game's `draft_eligible` flag is unset. PPL: 60 pool players were stored as free agents with no FV and shown on the board
+  with an on-the-fly FV of 20 (no OVR/POT in that league); they now carry a stored FV (25 to 45) and appear in `prospect_fv`. eMLB and vMLB
+  `player_evaluation` are byte-identical. Draft-board bucket equals the stored evaluation bucket for 100% of every frozen pool.
+- **Player page.** The surplus table reads `player_value_path`; the total is the stored surplus. MLB-type pages previously re-priced the
+  player with `peak_war` as the stat WAR, so their breakdown differed from the stored value: |diff| over $1M for 324 of 865 (eMLB) and 425 of
+  728 (vMLB) players, none in PPL. Non-distribution prospects (pitchers): 9 players per big league differ by over $1M. Years of a floored
+  (zero-surplus) player show 0. The `_pv` fallback block and its legacy `prospect_value.prospect_surplus` calls are deleted;
+  `outcome_display_from_ratings`, `stored_hitter_dist`, `stored_hitter_prospect_value` and the on-the-fly draft-board and farm-report
+  gradings are removed. Pitcher odds still use the legacy career-outcome engine.
+- **Farm report** reads the latest stored FV and skips players with none (past rookie status). No frozen-league player changes (all in
+  `prospect_fv` or outside the organizations).
+- **`data.player_inputs`** keeps one scores mode; `use_custom_scores` is the league setting. Allow-list 162 -> 155.
+
 ## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
 
 Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the
