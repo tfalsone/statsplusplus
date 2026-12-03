@@ -15,7 +15,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
-from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, pos_order, year, mlb_team_ids, level_map
+from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, pos_order, year, mlb_team_ids, level_map, get_eval_ctx
 from statsplusplus.utils.positions import ROLE_MAP
 
 # Wrap norm functions to use the request-scoped scale
@@ -863,7 +863,7 @@ def get_prospect_comps(pid):
     # Get outcome probabilities for the tier WAR targets
     from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg
     from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
-    outcome = _sod(conn, get_cfg().league_dir, pid) or _career_outcome_probs_pkg(
+    outcome = _sod(conn, get_eval_ctx(), pid) or _career_outcome_probs_pkg(
         fv, age, level, bucket, ovr=pf[21], pot=pf[22])
     # Extract p75/p50/p25 WAR from the tier distribution
     total_area = sum(t["prob"] for t in outcome["tiers"])
@@ -1344,14 +1344,12 @@ def get_draft_pool():
             # prospect development/certainty/option multipliers off. Hitters only.
             if pf_iiw is not None:
                 from statsplusplus.evaluation.player_value import compute_player_value as _cpv_raw
-                from statsplusplus.evaluation.constants import load_model_weights as _lmw_raw
-                from statsplusplus.config.league_config import league_minimum as _lmin_raw, dollars_per_war as _dpw_raw
-                _ld_raw = get_cfg().league_dir
+                _ectx_raw = get_eval_ctx()
                 _raw_result = _cpv_raw(
                     fv_continuous=float(pf_iiw), bucket=bucket, age=p["Age"],
                     level=_oc_level, composite=_ovr, ceiling=_pot or _ovr,
-                    dpw=_dpw_raw(_ld_raw), min_sal=_lmin_raw(_ld_raw),
-                    weights=_lmw_raw(_ld_raw), neutralize_prospect_risk=True)
+                    dpw=_ectx_raw.dollars_per_war, min_sal=_ectx_raw.league_minimum,
+                    weights=_ectx_raw.weights, neutralize_prospect_risk=True)
                 if _raw_result and _raw_result.get("breakdown"):
                     raw_total = sum(b["market_value"] - b["salary"] for b in _raw_result["breakdown"])
                     entry["raw_surplus"] = max(entry["surplus"], round(max(0, raw_total) / 1e6, 3))

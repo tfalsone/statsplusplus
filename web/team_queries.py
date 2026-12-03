@@ -11,21 +11,20 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.evaluation.surplus import calc_pap
-from statsplusplus.config.league_config import dollars_per_war as _dpw_pkg, league_minimum as _lm_pkg
 from statsplusplus.utils.positions import ROLE_MAP
 from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
 from statsplusplus.data.db import ORG_ID_SQL
 from web_league_context import (get_db, get_cfg, team_abbr_map, team_names_map,
                                  level_map, pos_map, pos_order, pyth_exp, my_team_id,
                                  mlb_team_ids, league_averages as _load_la,
-                                 dev_cell as _dev_cell)
+                                 dev_cell as _dev_cell, get_eval_ctx)
 
 # Local wrappers using request-scoped league_dir
 def _dollars_per_war():
-    return _dpw_pkg(get_cfg().league_dir)
+    return get_eval_ctx().dollars_per_war
 
 def league_minimum():
-    return _lm_pkg(get_cfg().league_dir)
+    return get_eval_ctx().league_minimum
 
 
 # SQL fragment + params to filter contracts to players currently in a given org.
@@ -802,9 +801,9 @@ def get_payroll_summary(team_id):
 
     # Project salaries for 1yr contract players using arb model (no non-tender gate)
     from statsplusplus.evaluation.arb import estimate_control as _estimate_control_raw
-    from statsplusplus.config.league_config import league_minimum as _lm_fn; from statsplusplus.evaluation.war import aging_mult
+    from statsplusplus.evaluation.war import aging_mult
     _lmin = league_minimum()
-    _perp = get_cfg().perpetual_arb
+    _perp = get_eval_ctx().perpetual_arb
     def _estimate_control(conn, pid, age, sal, bucket=None):
         return _estimate_control_raw(conn, pid, age, sal, min_sal=_lmin, perpetual_arb=_perp, bucket=bucket)
     from statsplusplus.data import db as _scripts_db
@@ -845,7 +844,7 @@ def get_payroll_summary(team_id):
 
     horizon = 6
     future_years = [year + i for i in range(horizon)]
-    min_sal = get_cfg().minimum_salary
+    min_sal = get_eval_ctx().league_minimum
     players = []
     totals = [0] * horizon
     for r in rows:
@@ -1506,13 +1505,10 @@ def get_depth_chart(team_id):
     )
     from statsplusplus.evaluation.war import stat_peak_war, load_stat_history
     from statsplusplus.evaluation.player_value import compute_player_value as _cpv_depth
-    from statsplusplus.evaluation.constants import load_model_weights as _lmw_depth
     from statsplusplus.evaluation.arb import estimate_control as _ec_raw
     _lmin2 = league_minimum()
-    _perp2 = get_cfg().perpetual_arb
-    _ld_depth = get_cfg().league_dir
-    _weights_depth = _lmw_depth(_ld_depth)
-    _dpw_depth = _lmin2  # Will get actual dpw below
+    _ectx = get_eval_ctx()
+    _perp2 = _ectx.perpetual_arb
     def _estimate_control(conn, pid, age, sal, bucket=None):
         return _ec_raw(conn, pid, age, sal, min_sal=_lmin2, perpetual_arb=_perp2, bucket=bucket)
 
@@ -1573,8 +1569,8 @@ def get_depth_chart(team_id):
         war = project_war(_ovr, _pot, row["age"], bucket, 0, sw)
 
         if role == 0:
-            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"])
-            split_ops, vl, vr = project_ops_plus_splits(dict(row))
+            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
+            split_ops, vl, vr = project_ops_plus_splits(dict(row), _ectx.ratings_scale)
         else:
             ovr_ops, split_ops, vl, vr = 0, 0, 0, 0
 
@@ -1702,8 +1698,8 @@ def get_depth_chart(team_id):
         war = project_war(_ovr, _pot, row["age"],
                           bucket if bucket in ("SP", "RP") else "CF", 0)
         if role == 0:
-            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"])
-            split_ops, vl, vr = project_ops_plus_splits(dict(row))
+            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
+            split_ops, vl, vr = project_ops_plus_splits(dict(row), _ectx.ratings_scale)
         else:
             ovr_ops, split_ops, vl, vr = 0, 0, 0, 0
 
@@ -1756,7 +1752,7 @@ def get_depth_chart(team_id):
                 war_curves[p["player_id"]] = curve
 
     # ── Roster availability across 3 years ──────────────────────────────
-    avail = roster_availability(all_players, (0, 1, 2))
+    avail = roster_availability(all_players, _ectx, (0, 1, 2))
 
     LEVEL_ORDER = ["Intl", "Rookie", "A", "A-Short", "AA", "AAA", "MLB"]
 
@@ -1809,7 +1805,7 @@ def get_depth_chart(team_id):
             # Hitters — compute OPS+ from projected ratings if future year
             if proj_r:
                 ovr_ops = project_ops_plus(proj_r["cntct"], proj_r["gap"],
-                                           proj_r["pow"], proj_r["eye"])
+                                           proj_r["pow"], proj_r["eye"], _ectx.ratings_scale)
                 # Re-derive splits from projected overall (rough — splits stay proportional)
                 ratio_l = p["ops_vs_l"] / p["ovr_ops_plus"] if p["ovr_ops_plus"] else 1.0
                 ratio_r = p["ops_vs_r"] / p["ovr_ops_plus"] if p["ovr_ops_plus"] else 1.0
@@ -2118,7 +2114,7 @@ def get_org_overview(team_id):
     # ── Retention priorities: positive surplus, ≤2 years estimated control ──
     from statsplusplus.evaluation.arb import estimate_control as _ec_raw3
     _lmin3 = league_minimum()
-    _perp3 = get_cfg().perpetual_arb
+    _perp3 = get_eval_ctx().perpetual_arb
     def _estimate_control(conn, pid, age, sal, bucket=None):
         return _ec_raw3(conn, pid, age, sal, min_sal=_lmin3, perpetual_arb=_perp3, bucket=bucket)
     retention = []

@@ -19,11 +19,10 @@ from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_
 from statsplusplus.utils.formatting import height_str as _height_str
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.evaluation.surplus import calc_pap
-from statsplusplus.config.league_config import dollars_per_war as _dpw_pkg
 from statsplusplus.utils.positions import ROLE_MAP
 from statsplusplus.utils.sabermetrics import siera as _siera
 from percentiles import get_hitter_percentiles, get_pitcher_percentiles, get_fielding_percentiles, available_pctile_years, available_pctile_levels, get_percentile_history, get_percentile_history_all_levels, get_fielding_percentile_history
-from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, level_map, pos_map, milb_league_map
+from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, level_map, pos_map, milb_league_map, get_eval_ctx
 
 def _norm(val):
     return _norm_raw(val, get_cfg().ratings_scale)
@@ -51,7 +50,7 @@ def _norm_floor(val, floor=20):
     return _norm_floor_raw(val, get_cfg().ratings_scale, floor)
 
 def _dollars_per_war():
-    return _dpw_pkg(get_cfg().league_dir)
+    return get_eval_ctx().dollars_per_war
 
 
 # ---------------------------------------------------------------------------
@@ -1491,14 +1490,12 @@ def get_player(pid):
     try:
         if valuation.get("type") == "MLB":
             from statsplusplus.evaluation.player_value import compute_player_value as _cpv_mlb
-            from statsplusplus.evaluation.constants import load_model_weights as _load_mw_mlb
-            from statsplusplus.config.league_config import dollars_per_war as _dpw_mlb, league_minimum as _lm_mlb
             from statsplusplus.evaluation.war import stat_peak_war as _spw_mlb
 
-            _ld = get_cfg().league_dir
-            _mw = _load_mw_mlb(_ld)
-            _dpw = _dpw_mlb(_ld)
-            _lm = _lm_mlb(_ld)
+            _ectx = get_eval_ctx()
+            _mw = _ectx.weights
+            _dpw = _ectx.dollars_per_war
+            _lm = _ectx.league_minimum
             _cpa = conn.execute(
                 "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
                 "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)).fetchone()[0]
@@ -1551,18 +1548,16 @@ def get_player(pid):
                         bucket=valuation.get("bucket", ""), weights=_mw)
         elif valuation.get("type") == "prospect":
             from statsplusplus.evaluation.player_value import compute_player_value as _compute_player_value
-            from statsplusplus.evaluation.constants import load_model_weights as _load_mw
-            from statsplusplus.config.league_config import dollars_per_war as _dpw_fn, league_minimum as _lm_fn
             from statsplusplus.evaluation.war import stat_peak_war as _spw
 
             fv = valuation.get("fv", 0)
             fv_for_surplus = valuation.get("fv_continuous") or fv
             bucket_val = valuation.get("bucket", "")
             level_val = valuation.get("level", level_str)
-            _league_dir = get_cfg().league_dir
-            _mw = _load_mw(_league_dir)
-            _dpw = _dpw_fn(_league_dir)
-            _lm = _lm_fn(_league_dir)
+            _ectx = get_eval_ctx()
+            _mw = _ectx.weights
+            _dpw = _ectx.dollars_per_war
+            _lm = _ectx.league_minimum
 
             # Get career stats for stat_confidence
             _cpa = conn.execute(
@@ -1577,8 +1572,8 @@ def get_player(pid):
             # (outcome-distribution Phase 4b), so this breakdown and the stored
             # surplus agree. Pitchers keep the legacy single-point model.
             from statsplusplus.data.prospect_valuation import stored_hitter_prospect_value as _shpv
-            _uval = _shpv(conn, _league_dir, pid, weights=_mw, dpw=_dpw, min_sal=_lm,
-                          perpetual_arb=get_cfg().perpetual_arb)
+            _uval = _shpv(conn, _ectx, pid, dpw=_dpw, min_sal=_lm,
+                          perpetual_arb=_ectx.perpetual_arb)
             _expected = _uval is not None
             if _uval is None:
                 _uval = _compute_player_value(
@@ -1625,7 +1620,7 @@ def get_player(pid):
             # Hitters read the shared distribution (FV ladder thresholds); pitchers, and
             # leagues not yet refreshed on the distribution model, keep the legacy engine.
             from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
-            outcome_probs = _sod(conn, _league_dir, pid, weights=_mw) or _career_oc(
+            outcome_probs = _sod(conn, _ectx, pid) or _career_oc(
                 fv, age, level_val, bucket_val,
                 ovr=valuation.get("ovr") or eval_data.get("composite_score"),
                 pot=valuation.get("pot") or eval_data.get("ceiling_score"),
@@ -1641,7 +1636,7 @@ def get_player(pid):
                             defensive_value=eval_data.get("defensive_value"),
                             durability_score=eval_data.get("durability_score"))
             from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
-            outcome_probs = _sod(conn, get_cfg().league_dir, pid) or _career_outcome_probs_pkg(
+            outcome_probs = _sod(conn, get_eval_ctx(), pid) or _career_outcome_probs_pkg(
                 _fv, age, _level, _bucket,
                 ovr=ratings["ovr"] if ratings else None,
                 pot=ratings["pot"] if ratings else None,
@@ -1689,7 +1684,7 @@ def get_player(pid):
                     }
                     from statsplusplus.data.prospect_valuation import outcome_display_from_ratings as _odr
                     outcome_probs = _odr(
-                        get_cfg().league_dir, _p.get("ToolOnly"), _p["Pot"], age, _lvl_key, _bucket,
+                        get_eval_ctx(), _p.get("ToolOnly"), _p["Pot"], age, _lvl_key, _bucket,
                     ) or _career_outcome_probs_pkg(
                         _fv, age, _lvl_key, _bucket, ovr=_p["Ovr"], pot=_p["Pot"], def_rating=_dr)
                     pv = _pv.prospect_surplus(_fv_continuous, age, _lvl_key, _bucket,
@@ -2006,14 +2001,9 @@ def get_player(pid):
                 _mp_conn = get_db()
                 _milb_s = _load_milb_stat_seasons(_mp_conn, pid, is_pitcher, _ma)
                 if _milb_s:
-                    import json as _json_perf
-                    _mw_path = _league_dir / "config" / "model_weights.json"
-                    _disc_map = {}
-                    _norm_ages = {}
-                    if _mw_path.exists():
-                        _mw = _json_perf.loads(_mw_path.read_text())
-                        _disc_map = _mw.get("MILB_LEVEL_DISCOUNTS", {})
-                        _norm_ages = _mw.get("MILB_NORM_AGES", {})
+                    _mw = get_eval_ctx().weights
+                    _disc_map = _mw.get("MILB_LEVEL_DISCOUNTS", {})
+                    _norm_ages = _mw.get("MILB_NORM_AGES", {})
                     _disc_key = "pitcher" if is_pitcher else "hitter"
                     _ws = 0.0
                     _tw = 0.0
@@ -2177,14 +2167,11 @@ def get_player(pid):
     if is_free_agent and (unified_row is not None):
         try:
             from statsplusplus.config.finance_settings import recommended_contract as _rec_fa
-            from statsplusplus.config.league_config import (
-                dollars_per_war as _dpw_fa, league_minimum as _lm_fa)
             from statsplusplus.evaluation.player_value import compute_player_value as _cpv_fa
-            from statsplusplus.evaluation.constants import load_model_weights as _mw_fa
-            _ld_fa = get_cfg().league_dir
-            _dpw_v = _dpw_fa(_ld_fa)
-            _lm_v = _lm_fa(_ld_fa)
-            _wt_fa = _mw_fa(_ld_fa)
+            _ectx_fa = get_eval_ctx()
+            _dpw_v = _ectx_fa.dollars_per_war
+            _lm_v = _ectx_fa.league_minimum
+            _wt_fa = _ectx_fa.weights
             _pw_fa = unified_row["peak_war"]
             _bkt_fa = unified_row["bucket"] or ""
             _rec = _rec_fa(_pw_fa, _dpw_v, age, _lm_v, bucket=_bkt_fa, weights=_wt_fa)

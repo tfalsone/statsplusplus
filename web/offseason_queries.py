@@ -16,7 +16,7 @@ Phase B (Rule 5 / 40-man) is gated on storing the /players Rule-5 fields and is
 not built here.
 """
 
-from web_league_context import get_db, get_cfg, my_team_id
+from web_league_context import get_db, get_cfg, my_team_id, get_eval_ctx
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.data.db import ORG_ID_SQL
 
@@ -529,20 +529,13 @@ def get_season_review(team_id):
 # Arbitration
 # ---------------------------------------------------------------------------
 
-def _load_perp_model(cfg):
-    """Load the league's calibrated perpetual-arb salary model, or None.
+def _load_perp_model(ctx):
+    """The league's calibrated perpetual-arb salary model, or None.
 
     Without this, arb_salary_perpetual falls back to million-dollar-scaled
     defaults that floor to the minimum in low-salary-scale leagues.
     """
-    import json
-    mw_path = cfg.league_dir / "config" / "model_weights.json"
-    if mw_path.exists():
-        try:
-            return json.load(open(mw_path)).get("ARB_SALARY_MODEL")
-        except Exception:
-            return None
-    return None
+    return ctx.weights.get("ARB_SALARY_MODEL")
 
 
 def _career_war(conn, pid):
@@ -570,16 +563,15 @@ def get_arbitration(team_id):
     ed = _eval_date(conn)
     if ed is None:
         return []
-    cfg = get_cfg()
-    min_sal = cfg.minimum_salary
-    perp = cfg.perpetual_arb
+    ectx = get_eval_ctx()
+    min_sal = ectx.league_minimum
+    perp = ectx.perpetual_arb
 
     from statsplusplus.evaluation.arb import (
         service_time, arb_salary, arb_salary_perpetual,
     )
-    from statsplusplus.config.league_config import dollars_per_war
-    dpw = dollars_per_war(cfg.league_dir)
-    perp_model = _load_perp_model(cfg) if perp else None
+    dpw = ectx.dollars_per_war
+    perp_model = _load_perp_model(ectx) if perp else None
 
     # Tender tiers scaled to the league: a clear tender has surplus worth roughly
     # a win or more; anything positive is at least a marginal tender.
@@ -825,11 +817,10 @@ def get_market_board(team_id, limit=60):
     cfg = get_cfg()
     need_positions = _team_need_positions(team_id)
     incumbent = _incumbent_by_pos(conn, team_id, ed)
-    from statsplusplus.evaluation.constants import load_model_weights
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
-    weights = load_model_weights(cfg.league_dir)
-    dpw = dollars_per_war(cfg.league_dir)
-    min_sal = league_minimum(cfg.league_dir)
+    ectx = get_eval_ctx()
+    weights = ectx.weights
+    dpw = ectx.dollars_per_war
+    min_sal = ectx.league_minimum
     rows = conn.execute("""
         SELECT p.player_id, p.name, p.age, pe.composite, pe.ceiling, pe.peak_war,
                pe.bucket, lr.bats, lr.throws, p.pos, p.role, pe.years_control
@@ -892,9 +883,7 @@ def get_extension_candidates(team_id):
     ed = _eval_date(conn)
     if ed is None:
         return []
-    from statsplusplus.config.league_config import dollars_per_war
-    cfg = get_cfg()
-    threshold = 0.75 * dollars_per_war(cfg.league_dir)  # ~0.75 WAR of surplus, league-scaled
+    threshold = 0.75 * get_eval_ctx().dollars_per_war  # ~0.75 WAR of surplus, league-scaled
     # Current-org attribution (not stale c.contract_team_id) — see get_arbitration.
     rows = conn.execute(f"""
         SELECT c.player_id, p.name, p.age, c.years, c.current_year,
@@ -983,11 +972,10 @@ def get_option_decisions(team_id):
     if ed is None:
         return {"this_offseason": [], "upcoming": []}
     cfg = get_cfg()
-    from statsplusplus.evaluation.constants import load_model_weights
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
-    weights = load_model_weights(cfg.league_dir)
-    dpw = dollars_per_war(cfg.league_dir)
-    min_sal = league_minimum(cfg.league_dir)
+    ectx = get_eval_ctx()
+    weights = ectx.weights
+    dpw = ectx.dollars_per_war
+    min_sal = ectx.league_minimum
 
     # Current-org attribution (not stale c.contract_team_id) — see get_arbitration.
     rows = conn.execute(f"""
@@ -1774,29 +1762,16 @@ _SPRING_SLOT_DEF_BUCKET = {
 _SPRING_FACET_PA = 600.0
 
 
-def _spring_run_space(league_dir):
-    """Load the per-league run-space facet calibration from tool_weights.json.
+def _spring_run_space(ctx):
+    """The per-league run-space facet calibration (``tool_weights.json`` run_space).
 
     Returns the `run_space` dict ({woba_scale, lg_woba, br_curve, def_curve,
     anchor, ...}) or None when the league hasn't been re-run on the run-space
     model (older calibration) — callers then fall back to the scalar war_proj.
-    Cached per league_dir.
     """
-    key = ("run_space", str(league_dir))
-    if key in _SPRING_CALIB_CACHE:
-        return _SPRING_CALIB_CACHE[key]
-    import json as _json
-    out = None
-    try:
-        tw = _json.loads((league_dir / "config" / "tool_weights.json").read_text())
-        rs = tw.get("run_space") or {}
-        # Require the pieces the facet math needs; else treat as unavailable.
-        if rs.get("woba_scale") and rs.get("anchor"):
-            out = rs
-    except Exception:
-        out = None
-    _SPRING_CALIB_CACHE[key] = out
-    return out
+    rs = ctx.run_space or {}
+    # Require the pieces the facet math needs; else treat as unavailable.
+    return dict(rs) if rs.get("woba_scale") and rs.get("anchor") else None
 
 
 def _spring_bat_runs_for(_raw, hand, rs, lg_woba, weights):
@@ -1908,7 +1883,6 @@ def _spring_pool(conn, team_id, ed):
     Org membership via ORG_ID_SQL (contract_team_id is stale after trades).
     """
     from statsplusplus.evaluation.war import aging_mult
-    from statsplusplus.evaluation.constants import load_model_weights
     import sys as _sys
     league_dir = get_cfg().league_dir
     _sys.path.insert(0, str(league_dir.parent.parent / "scripts"))
@@ -1917,13 +1891,14 @@ def _spring_pool(conn, team_id, ed):
         LEVEL_DISCOUNT, POS_THRESHOLDS,
     )
 
-    weights = load_model_weights(league_dir)
+    _ectx = get_eval_ctx()
+    weights = _ectx.weights
     # Run-space facet calibration (woba_scale, lg_woba, br/def curves, WAR
     # anchor) — the SAME per-league calibration the evaluation engine uses. The
     # spring roster is valued facet-by-facet in RUNS from this, not off the
     # pre-bundled scalar war_proj. Missing (league not re-run on this model
     # version) → _spring_facets falls back to the scalar path gracefully.
-    _rs = _spring_run_space(league_dir)
+    _rs = _spring_run_space(_ectx)
     # Per-league full-season SP/RP total IP — used for role-based pitcher WAR on
     # the pool rows (sp_war / rp_war): value an arm at the workload of the role
     # he'd fill, so the swap menu ranks relievers by relief value.
@@ -1988,8 +1963,8 @@ def _spring_pool(conn, team_id, ed):
                 d["ops_vs_l"] = 100
                 d["ops_vs_r"] = 100
             else:
-                d["ovr_ops_plus"] = project_ops_plus(r["cntct"], r["gap"], r["pow"], r["eye"])
-                sp_ops, vl, vr = project_ops_plus_splits(dict(r))
+                d["ovr_ops_plus"] = project_ops_plus(r["cntct"], r["gap"], r["pow"], r["eye"], _ectx.ratings_scale)
+                sp_ops, vl, vr = project_ops_plus_splits(dict(r), _ectx.ratings_scale)
                 d["split_ops_plus"] = sp_ops
                 d["ops_vs_l"] = vl
                 d["ops_vs_r"] = vr
