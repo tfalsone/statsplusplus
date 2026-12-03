@@ -16,10 +16,10 @@ then `python3 scripts/eval_baseline.py compare baseline-s112 <phase>`.
 - [x] Flow report (slot-based) for the record — not a fit target.
 - [x] Thomas spot-checks and signs off — **signed off Session 112** on: documented FV→WAR ladder (§0 item 1; percentile anchors dropped), half-strength provisional bust prior, FV = mean, If it works = non-bust median, Bust = peak below FV 40, Star = FV 60+, thresholds on the ladder (§0 item 7), FanGraphs table as external sanity check (§12). Watch item carried into Phase 4: Rookie/Draft surplus ×1.3 (§11 item 2).
 
-## Phase 1 — Independent bug fixes (own commit, own diff)
-- [ ] `surplus.peak_war_from_fv`: extend with `FV_SUB40_WAR_LADDER` (exact inverse of `fv_from_peak_war`).
-- [ ] `player_value`: established players with fv_continuous = 0 use composite WAR only (no ladder-floor blend).
-- [ ] git-stash baseline → real pipeline → diff (pitchers + sub-40 rows move; FV ≥ 45 unchanged).
+## Phase 1 — Independent bug fixes (own commit, own diff) — released alone as v1.25.1
+- [x] `surplus.peak_war_from_fv`: extend with `FV_SUB40_WAR_LADDER` (exact inverse of `fv_from_peak_war`).
+- [x] `player_value`: established players with fv_continuous = 0 use composite WAR only (no ladder-floor blend).
+- [x] git-stash baseline → real pipeline → diff (pitchers + sub-40 rows move; FV ≥ 45 unchanged).
 
 ## Phase 2 — Pure modules + tests
 - [x] `evaluation/outcome_dist.py`: `OutcomeDist` (dataclass in `statsplusplus.models`) with mean / quantile / p_at_least / non-bust median / bust %; `outcome_distribution(floor_score, ceiling_score, age, level, bucket, sc, params, mapping)`.
