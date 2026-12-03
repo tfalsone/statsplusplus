@@ -277,7 +277,7 @@ distribution stays in `pitcher-outcome-distribution`, now unblocked on rates.
 |---|---|---|
 | V1 Time holdout | Rates from one year predict the next year's transitions in the same league (PPL 1954 → 1955; vMLB pre/post re-grade halves) | Predicted P10 / P50 / P90 of window gains cover 10 / 50 / 90% ± 5 points; mean gain within its CI |
 | V2 League holdout | Prior from one primary league, settings-adjusted, predicts the other | Same coverage rule, wider tolerance (± 10) |
-| V3 Spot checks | Named prospects Thomas knows: ANA (eMLB, reference), plus a vMLB and a PPL org | Thomas signs off |
+| V3 Spot checks | TB (vMLB), CHC (PPL), ANA (eMLB) farms + the 10 biggest FV movers per league (D6) | Thomas signs off |
 | V4 Realized debut value | Expected team-control WAR vs realized for debut classes | Report only until ≥ 3 seasons of history |
 | V5 Surplus level | Per-tier mean surplus vs FanGraphs (Clemens 2026) | Directional context only |
 
@@ -294,7 +294,7 @@ The backtest stays a guardrail and is never tuned toward.
 | D3 | How eMLB (CCP boosts, re-rates) gets its rates | **DECIDED (Thomas, Session 117): option A.** No toggle, no CCP list (impractical for users). Prior from vMLB + PPL only; every league, eMLB included, learns under D1 over whole cycles **with re-grades included**, measured relative to the MLB-regular frame, top-1% gainers trimmed from means. Reverses D1 safeguard 2 (no restart after a re-grade). Evidence §2.6: eMLB in-season development of normal prospects is not suppressed; the crowd-out happens at re-grades (stars hold, others drop; eMLB's drop for the 50–95% band ~3× vMLB's). Rejected: B (keep excluding re-grades: too optimistic everywhere), C (eMLB on prior only: needs a toggle, misses its stronger crowd-out). Caveat: boost-driven outcomes for individual eMLB players remain unpredictable |
 | D4 | Are ceiling cuts real erosion or scouting noise | **DECIDED (Thomas, Session 117): option A.** Cuts count as real erosion, modelled jointly with growth (cut players grow slower); growth-only closure reported beside it as a sensitivity. Year-to-year reversal measured in Phase 1 as a diagnostic; added to the model (option C) only if V1 shows independent years mispredict. Evidence §2.7. Rejected: B (noise: contradicted by the reversal test and the cut→slower-growth link), C now (one window pair per league is too little to fit a cross-year link) |
 | D5 | The unpushed outcome-distribution commits | **DECIDED (Thomas, Session 117): option C.** Release the independent Phase 1 fix (sub-40 `peak_war_from_fv`, no-FV established players) now as v1.25.1 from `main` (origin + that commit); the outcome-distribution commits, the migration fix and this spec live on branch `model/outcome-distribution`, rebased on `main` as needed, and ship together as one minor release after Phase 5. Rejected: A (hold all: known $17–30M filler-arm overvaluation stays in the released app for weeks; blocks `main`), B (release all: publishes odds and FV known to be too optimistic) |
-| D6 | Spot-check orgs for vMLB and PPL | Thomas to name |
+| D6 | Spot-check orgs | **DECIDED (Thomas, Session 117):** vMLB Tampa Bay (TB), PPL Chicago Cubs (CHC) and eMLB Los Angeles Angels (ANA, kept even though eMLB rates are learned with boosts in them), plus the 10 biggest FV movers per league at every gate (covers extreme cases a single farm may lack) |
 | D7 | Revert the uncommitted 17+ caps (eMLB-sourced) | Yes |
 
 ## 6. Expected impact (frozen data, measured rates with cuts, model shape unchanged)
