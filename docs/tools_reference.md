@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 3)
+> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 4)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -415,6 +415,22 @@ The one loader of league-level evaluation inputs (Phase R, step R1).
   because `calibrate` rewrites the weights between steps.
 - `tests/test_architecture.py` enforces that no other module names those three files.
 
+### `statsplusplus.evaluation.service`
+
+The evaluation facade (Phase R, step R3). One call runs the model for any set of players.
+
+- `evaluate(conn, player_ids, ctx, overrides=None, *, env=None) -> dict[int, PlayerEvaluation]`. `player_ids=None` evaluates every
+  rated player in the league's organizations (the batch). Inputs load internally through `data.player_inputs` (with career totals
+  and contract). Players the model cannot value are absent from the result.
+- `build_env(conn, ctx)`: the league-wide inputs (stat history, MiLB averages, dev-speed pace map, game date). Pass it back as
+  `env=` when calling `evaluate` in a loop.
+- `PlayerEvaluation` (`statsplusplus.models.player_evaluation`): one `player_evaluation` row (`to_row()`) plus `path: list[YearValue]`
+  (`year_index, season, age, war, salary, value, surplus`; `path_rows()` gives the `player_value_path` tuples).
+- `Overrides(composite, ceiling, age, level, bucket, years_control, salaries)`: what-ifs applied to the value pass only. An
+  evaluation with overrides is never stored.
+- `fv_calc.run` calls `evaluate(conn, None, ctx)` and stores the result in `player_evaluation` and `player_value_path`, then runs the
+  dev-speed pass and rebuilds the legacy views. `evaluate` with no overrides reproduces the stored rows and path (tested).
+
 ### `statsplusplus.data.player_inputs`
 
 The one loader of per-player model inputs (Phase R, step R2). `fv_calc`, the player page fallback, the draft board and
@@ -425,7 +441,7 @@ The one loader of per-player model inputs (Phase R, step R2). `fv_calc`, the pla
   bucket, `level_key` / `norm_age` (MLB grades at the `aaa` norm), `composite` / `ceiling` (value pass), `fv_floor` / `fv_ceiling`
   (what the FV grade reads). `scores`: `"batch"` (primary / secondary combined, component extras, `_mlb_median`), `"composite"`
   (composite and true ceiling only), `"legacy"` (raw OOTP `Ovr` / `Pot`). None for a malformed rating.
-- `load_player_inputs(conn, role_map, player_ids=None, scores=..., extra_select="", where="", suffix="")`: query plus builder.
+- `load_player_inputs(conn, role_map, player_ids=None, scores=..., extra_select="", where="", suffix="", with_history=False)`: query plus builder; `with_history` adds the MLB career totals (`career_ab`, `career_pa`, `career_ip`) and the `contract` (`ContractTerms`).
 - `PlayerInputs.to_dict(level_default=None)`: the legacy mutable dict `calc_fv_from_dict` reads.
 - `classify_player(row, role_map) -> (role, pos, is_pitcher)`, `level_key_for(level)`, `is_draft_amateur(row)`, `LEVEL_INT_KEY`, `LEVEL_INT_LABEL`.
 

@@ -1,0 +1,98 @@
+"""evaluation.service.evaluate and the stored value path (Phase R, step R3; decision A2).
+
+Invariants:
+  * the stored years sum to the stored total (``player_value_path.surplus`` vs ``player_evaluation.surplus``);
+  * ``evaluate`` without overrides reproduces the stored rows and path;
+  * overrides change the result and are never stored.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from statsplusplus.config.evaluation_context import load_evaluation_context
+from statsplusplus.data import fv_calc
+from statsplusplus.data.db import get_connection
+from statsplusplus.evaluation.player_value import compute_player_value
+from statsplusplus.evaluation.service import Overrides, build_env, evaluate
+from tests._fixture_league import build_fixture, remove_fixture
+
+SLUG = "evaluation_service_test"
+
+
+@pytest.fixture(scope="module")
+def league():
+    league_dir = build_fixture(SLUG, with_ovr=True)
+    fv_calc.run(league_dir)
+    conn = get_connection(league_dir)
+    try:
+        yield league_dir, conn, load_evaluation_context(league_dir)
+    finally:
+        conn.close()
+        remove_fixture(SLUG)
+
+
+def _stored_path(conn, pid):
+    return conn.execute(
+        "SELECT year_index, season, age, war, salary, value, surplus FROM player_value_path "
+        "WHERE player_id=? ORDER BY year_index", (pid,)).fetchall()
+
+
+def test_stored_totals_equal_sum_of_stored_years(league):
+    _, conn, _ = league
+    rows = conn.execute("SELECT player_id, surplus FROM player_evaluation").fetchall()
+    assert rows
+    with_path = 0
+    for pid, total in rows:
+        years = [r["surplus"] for r in _stored_path(conn, pid)]
+        with_path += bool(years)
+        assert abs(total - sum(years)) <= 0.5 + 1e-6, (pid, total, sum(years))
+    assert with_path
+
+
+def test_evaluate_without_overrides_reproduces_stored_rows_and_path(league):
+    _, conn, ctx = league
+    stored = {r["player_id"]: tuple(r) for r in conn.execute("SELECT * FROM player_evaluation")}
+    evals = evaluate(conn, None, ctx)
+    assert set(evals) == set(stored)
+    for pid, e in evals.items():
+        assert e.to_row() == stored[pid]
+        got = [(y.year_index, y.season, y.age, y.war, y.salary, y.value, y.surplus) for y in e.path]
+        assert got == [tuple(r) for r in _stored_path(conn, pid)]
+
+
+def test_evaluate_a_subset_matches_the_batch(league):
+    _, conn, ctx = league
+    pids = [r[0] for r in conn.execute("SELECT player_id FROM player_evaluation")]
+    env = build_env(conn, ctx)
+    batch = evaluate(conn, None, ctx, env=env)
+    for pid in pids:
+        assert evaluate(conn, [pid], ctx, env=env)[pid] == batch[pid]
+    assert evaluate(conn, [987654321], ctx, env=env) == {}
+
+
+def test_overrides_change_the_result_and_are_not_stored(league):
+    _, conn, ctx = league
+    pid = conn.execute("SELECT player_id FROM player_evaluation WHERE years_control > 0 LIMIT 1").fetchone()[0]
+    before = conn.execute("SELECT * FROM player_evaluation WHERE player_id=?", (pid,)).fetchone()
+    base = evaluate(conn, [pid], ctx)[pid]
+    cheap = evaluate(conn, [pid], ctx, Overrides(years_control=3, salaries=(900_000, 900_000, 900_000)))[pid]
+    dear = evaluate(conn, [pid], ctx, Overrides(years_control=3, salaries=(30_000_000,) * 3))[pid]
+    assert cheap.surplus > dear.surplus
+    assert len(cheap.path) == 3 and base.to_row() == tuple(before)
+    assert tuple(conn.execute("SELECT * FROM player_evaluation WHERE player_id=?", (pid,)).fetchone()) == tuple(before)
+
+
+@pytest.mark.parametrize("kw", [
+    dict(fv_continuous=55, bucket="SS", age=21, level="AA", composite=45, ceiling=62),
+    dict(fv_continuous=45, bucket="SP", age=23, level="AAA", composite=48, ceiling=55),
+    dict(fv_continuous=40, bucket="RP", age=24, level="AAA", composite=45, ceiling=50),
+    dict(fv_continuous=0, bucket="CF", age=29, level="MLB", composite=58, ceiling=58, career_pa=2000,
+         stat_war=3.5, years_control=3, salaries=[9_000_000, 9_000_000, 9_000_000]),
+    dict(fv_continuous=0, bucket="1B", age=33, level="MLB", composite=45, ceiling=45, career_pa=3000,
+         stat_war=0.2, years_control=3, salaries=[25_000_000, 25_000_000, 25_000_000]),   # floored at 0
+])
+def test_path_sums_to_total_for_the_pure_value_function(kw):
+    r = compute_player_value(dpw=8_000_000, min_sal=800_000, **kw)
+    assert abs(r["surplus"] - sum(y["surplus"] for y in r["path"])) <= 1e-6
+    assert [round(y["war"], 2) for y in r["path"]] == [y["war"] for y in r["breakdown"]]

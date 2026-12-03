@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 4)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 5)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -520,8 +520,9 @@ because later stages read the output of earlier stages.
        │
        ▼
    fv_calc.run()
-       Compute FV, risk, and surplus for every player.
-       Write player_evaluation (and the prospect_fv / player_surplus views).
+       Compute FV, risk, and surplus for every player, through evaluation.service.evaluate
+       (implementation: data/evaluation_run.py).
+       Write player_evaluation and player_value_path (and the prospect_fv / player_surplus views).
        Compute the dev_speed metric.
        │
        ▼
@@ -554,7 +555,8 @@ script and the whole web layer read these tables. They never recompute value.
 | League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |
-| Batch FV and surplus | `data/fv_calc.py` |
+| Evaluate players (FV pass, value pass, per-year value path); the single entry point | `evaluation/service.py` (`evaluate`), `data/evaluation_run.py` |
+| Batch run and storage of the evaluations | `data/fv_calc.py` |
 
 All files in `evaluation/` are pure. They have no database access and no global
 state. The files in `data/` do the input and output.

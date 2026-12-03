@@ -45,6 +45,21 @@ previous code for all three test leagues.
   of an untracked non-pitcher from the real listed position (it passed the role code as the position).
   Release note: bucket changes for 684 / 198 / 209 untracked non-pitchers in eMLB / vMLB / PPL (of 17,818 / 29,165 / 13,379).
 
+## Session 119 (cont.) — Phase R step R3: `evaluation.service.evaluate` and the value path
+
+- **`evaluate(conn, player_ids, ctx, overrides=None) -> dict[int, PlayerEvaluation]`.** The FV pass and value pass moved out of
+  `fv_calc` into `data/evaluation_run.py`; `fv_calc.run` now calls the service for every player and stores the result. Inputs load
+  inside through `data.player_inputs` (`PlayerInputs` gained `career_ab/pa/ip` and `contract`). Typed `PlayerEvaluation`,
+  `YearValue` and `Overrides` live in `models/player_evaluation.py`.
+- **New table `player_value_path`** (decision A2): per player and year, WAR, salary, time-discounted value and surplus, written from the
+  same `evaluate` call. `compute_player_value` and the hitter-prospect expectation return an extra `path` key (unrounded years, each
+  year's share of the stored surplus, so the years sum to it); existing outputs are unchanged.
+- **Tests (`tests/test_evaluation_service.py`):** stored totals equal the sum of the stored years, `evaluate` without overrides reproduces
+  the stored rows and path, a subset matches the batch, overrides change the result and are not stored. On the frozen leagues the
+  years sum to the total for all 33,529 players (largest difference 0.5, the rounding of the total).
+- **Gate:** `player_evaluation` and `dev_speed` are byte-identical to the previous code for eMLB, vMLB and PPL.
+- **`api_draft_detail`** buckets through the inputs loader, so its bucket matches the stored evaluation (main's fix, `bucket_for_ratings_row`).
+
 ## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
 
 Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the

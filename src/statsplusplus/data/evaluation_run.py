@@ -1,0 +1,489 @@
+"""The evaluation run: FV pass + value pass for a set of players (Phase R, step R3).
+
+``evaluation.service.evaluate`` is the public entry point; this module is its
+implementation and the only code that turns player inputs into ``PlayerEvaluation``
+objects. ``fv_calc`` calls it for every player and stores the results.
+
+Two passes, as the batch has always run them:
+
+1. FV pass: grade every rookie-eligible player (outcome distribution for hitters,
+   legacy gap closure for pitchers), apply the MiLB stat context (PAC ceiling and
+   stat-risk modifier).
+2. Value pass: per player, control years and salary schedule, then
+   ``compute_player_value`` (or the expectation over the outcome distribution for
+   hitter prospects) into surplus and a per-year value path.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+from statsplusplus.config.league_config import LeagueConfig
+from statsplusplus.data.player_inputs import (
+    LEVEL_INT_LABEL, is_draft_amateur, load_player_inputs,
+)
+from statsplusplus.models.evaluation import EvaluationContext
+from statsplusplus.models.player_evaluation import Overrides, PlayerEvaluation, YearValue
+from statsplusplus.models.player_inputs import PlayerInputs
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class EvalEnv:
+    """League-wide inputs every evaluation shares. Built once, reused across calls."""
+
+    cfg: LeagueConfig
+    game_date: str
+    role_map: dict[str, str]
+    use_custom_scores: bool
+    bat_hist: Any
+    pit_hist: Any
+    two_way: set[int]
+    milb_averages: dict[Any, Any]
+    dev_pace_map: dict[int, tuple[float, float]]
+
+
+def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
+    """Load the league-wide inputs of an evaluation run."""
+    from statsplusplus.data.milb import load_milb_averages
+    from statsplusplus.evaluation.war import load_stat_history
+
+    league_dir = Path(ctx.league_dir)
+    cfg = LeagueConfig(base_dir=league_dir)
+    with open(league_dir / "config" / "state.json") as f:
+        game_date = json.load(f)["game_date"]
+    use_custom_scores = True
+    settings_path = league_dir / "config" / "league_settings.json"
+    if settings_path.exists():
+        try:
+            with open(settings_path) as f:
+                use_custom_scores = json.load(f).get("use_custom_scores", True)
+        except (json.JSONDecodeError, OSError):
+            pass
+    bat_hist, pit_hist, two_way = load_stat_history(
+        conn, game_date, dh_rule=cfg.settings.get("dh_rule", "Universal DH"))
+
+    # Prior-run dev_speed z/confidence for the development-pace projection (P3).
+    dev_pace_map: dict[int, tuple[float, float]] = {}
+    try:
+        conf_w = {"High": 1.0, "Medium": 0.6, "Low": 0.3}
+        for r in conn.execute("SELECT player_id, z, confidence FROM dev_speed WHERE available=1"):
+            if r[1] is not None:
+                dev_pace_map[r[0]] = (r[1], conf_w.get(r[2], 0.3))
+    except Exception:
+        dev_pace_map = {}
+
+    return EvalEnv(
+        cfg=cfg, game_date=game_date, role_map={str(k): v for k, v in cfg.role_map.items()},
+        use_custom_scores=use_custom_scores, bat_hist=bat_hist, pit_hist=pit_hist, two_way=two_way,
+        milb_averages=load_milb_averages(league_dir), dev_pace_map=dev_pace_map,
+    )
+
+
+def evaluate_players(
+    conn: Any,
+    ctx: EvaluationContext,
+    player_ids: Optional[Iterable[int]] = None,
+    overrides: Optional[Overrides] = None,
+    env: Optional[EvalEnv] = None,
+) -> dict[int, PlayerEvaluation]:
+    """Evaluate ``player_ids`` (None = every rated player in the league's organizations)."""
+    env = env or build_env(conn, ctx)
+    ids = None if player_ids is None else list(player_ids)
+    inputs = load_player_inputs(conn, env.role_map, ids, with_history=True,
+                                scores="batch" if env.use_custom_scores else "legacy")
+    if ids is None:
+        # Filter to our league's organizations
+        tids = env.cfg.mlb_team_ids
+        if tids:
+            inputs = [i for i in inputs if i.row["team_id"] in tids
+                      or i.row["parent_team_id"] in tids
+                      or i.row["organization_id"] in tids
+                      or i.row["team_id"] == 0
+                      or (i.row["parent_team_id"] == 0 and str(i.row["level"] or "") != "1")]
+    fv_lookup, dists, adjusted_ceilings = _fv_pass(conn, ctx, env, inputs)
+    return _value_pass(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, overrides)
+
+
+# ---------------------------------------------------------------------------
+# FV pass
+# ---------------------------------------------------------------------------
+
+def _fv_pass(
+    conn: Any, ctx: EvaluationContext, env: EvalEnv, inputs: list[PlayerInputs],
+) -> tuple[dict[int, tuple[Any, ...]], dict[int, tuple[Any, ...]], dict[int, int]]:
+    """Grade rookie-eligible players. Returns (fv lookup, outcome dists, PAC-adjusted ceilings)."""
+    from statsplusplus.data.milb import load_milb_stat_seasons
+    from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
+    from statsplusplus.evaluation.player_value import stat_confidence as stat_conf
+
+    scale = ctx.ratings_scale
+    milb_discounts = ctx.weights.raw.get("MILB_LEVEL_DISCOUNTS", {})
+    milb_norm_ages = ctx.weights.raw.get("MILB_NORM_AGES", {})
+    fv_lookup: dict[int, tuple[Any, ...]] = {}
+    dists: dict[int, tuple[Any, ...]] = {}              # pid -> (hitter OutcomeDist, FV penalty points)
+    adjusted_ceilings: dict[int, int] = {}    # pid -> PAC-adjusted ceiling
+
+    for inp in inputs:
+        p = inp.to_dict()
+        pid = inp.player_id
+        level = p["level"]
+        bucket = inp.bucket
+
+        # Skip foreign/independent league players
+        if str(level) in ("7", "8"):
+            continue
+
+        # Free agents are not prospects. A free agent (team_id=0, free_agent=1)
+        # is an unsigned player on the open market, not a farm-system prospect,
+        # so he gets no prospect FV grade. (A genuinely young FA prospect still
+        # surfaces on the open-market board, which computes its own projection.)
+        # Without this, veteran FAs with no career stats in this DB fell into the
+        # minor-leaguer branch below and were graded as prospects.
+        #
+        # EXCEPTION: draft-eligible amateurs. In the pre-draft window OOTP moves
+        # the amateur draft pool onto level 0 and flags them unsigned
+        # (free_agent=1, team_id=0) — identical to open-market FAs. They ARE
+        # prospects (the draft board needs their FV), so a draft amateur is
+        # exempt from this skip and falls through to the level-0 "Draft" branch.
+        # See is_draft_amateur for how an amateur is told from a veteran FA.
+        if (p.get("free_agent") and (p.get("team_id") or 0) == 0
+                and not is_draft_amateur(p)):
+            continue
+
+        if int(level) == 1:
+            # Rookie-eligible: compute FV if low service time
+            if inp.career_ab < 130 and inp.career_ip < 50:
+                level_label = "MLB"
+            else:
+                continue
+        else:
+            # Minor leaguer — compute FV if below rookie threshold
+            if inp.career_ab >= 130 or inp.career_ip >= 50:
+                continue
+            if not inp.level_key:
+                continue
+            level_label = LEVEL_INT_LABEL.get(int(level), str(level))
+
+        _apply_milb_context(p, conn, pid, env.milb_averages, milb_discounts, milb_norm_ages, load_milb_stat_seasons)
+        adjusted_ceilings[pid] = int(p.get("Pot") or 0)
+        p["_stat_confidence"] = stat_conf(inp.career_pa, inp.career_ip)
+        fv_base, fv_risk = calc_fv(p, scale=scale, ctx=ctx)
+        if p.get("_outcome_dist") is not None:
+            dists[pid] = (p["_outcome_dist"], float(p.get("_fv_penalty") or 0.0))
+        if bucket == "RP":
+            p["_bucket"] = "SP"
+            raw_fv, _ = calc_fv(p, scale=scale, ctx=ctx)
+            p["_bucket"] = bucket
+        else:
+            raw_fv = fv_base
+        fv_continuous = p.get("_fv_continuous", raw_fv)
+        fv_lookup[pid] = (pid, fv_base, str(fv_base), fv_continuous, level_label, bucket, fv_risk)
+    return fv_lookup, dists, adjusted_ceilings
+
+
+def _apply_milb_context(
+    p: dict[str, Any], conn: Any, pid: int, milb_averages: dict[str, Any], milb_discounts: dict[str, Any], milb_norm_ages: dict[str, Any], load_fn: Any,
+) -> None:
+    """Apply MiLB stat context (PAC and risk modifier) to a player dict in-place."""
+    from statsplusplus.evaluation.fv import (
+        compute_performance_adjusted_ceiling,
+        compute_stat_risk_modifier,
+    )
+
+    if not milb_averages:
+        return
+    milb_s = load_fn(conn, pid, p["_is_pitcher"], milb_averages)
+    if not milb_s:
+        return
+
+    disc_key = "pitcher" if p["_is_pitcher"] else "hitter"
+    weighted_sum = 0.0
+    total_w = 0.0
+    for ms in milb_s[:3]:
+        lv = str(ms.get("level", 0))
+        disc = float(milb_discounts.get(disc_key, {}).get(lv, 0.0))
+        if disc <= 0:
+            continue
+        pa = ms.get("pa", 0) if not p["_is_pitcher"] else ms.get("ip", 0) * 4.3
+        w = pa * disc
+        weighted_sum += ms["stat_2080"] * w
+        total_w += w
+
+    if total_w > 0:
+        stat_2080 = weighted_sum / total_w
+        eff_pa = total_w
+        level_str = str(int(p.get("level", 2)))
+        norm_age_lv = int(milb_norm_ages.get(level_str, p["_norm_age"]))
+        tool_only = p.get("composite_score") or p.get("Ovr") or 0
+
+        p["Pot"] = compute_performance_adjusted_ceiling(
+            p["Pot"], stat_2080, p["Age"], norm_age_lv, eff_pa, tool_only
+        )
+        p["_stat_risk_modifier"] = compute_stat_risk_modifier(
+            stat_2080, p["Age"], norm_age_lv, eff_pa, tool_only
+        )
+
+
+# ---------------------------------------------------------------------------
+# Value pass
+# ---------------------------------------------------------------------------
+
+def _value_pass(
+    conn: Any,
+    ctx: EvaluationContext,
+    env: EvalEnv,
+    inputs: list[PlayerInputs],
+    fv_lookup: dict[int, tuple[Any, ...]],
+    dists: dict[int, tuple[Any, ...]],
+    adjusted_ceilings: dict[int, int],
+    overrides: Optional[Overrides],
+) -> dict[int, PlayerEvaluation]:
+    from statsplusplus.data.prospect_valuation import (
+        expected_prospect_value, facet_runs_from_grades, outcome_context,
+    )
+    from statsplusplus.evaluation.player_value import compute_player_value
+    from statsplusplus.evaluation.surplus import fv_from_peak_war
+    from statsplusplus.evaluation.war import stat_peak_war
+
+    weights = ctx.weights
+    dpw = ctx.dollars_per_war
+    min_sal = ctx.league_minimum
+    perpetual_arb = ctx.perpetual_arb
+    out_ctx = outcome_context(ctx)
+    war_floor = out_ctx.war_floor if out_ctx is not None else None
+    base_year = int(str(env.game_date)[:4])
+    ov = overrides or Overrides()
+
+    results: dict[int, PlayerEvaluation] = {}
+    errors = 0
+
+    for inp in inputs:
+        p = inp.row
+        pid = inp.player_id
+        age = inp.age
+        level = p["level"]
+
+        if level is None or str(level) in ("7", "8"):
+            continue
+
+        # Current-ability / ceiling scores (custom composite, or the raw OOTP columns)
+        composite = inp.composite
+        ceiling = inp.ceiling
+
+        # Use PAC-adjusted ceiling when available (from the prospect pipeline)
+        if adjusted_ceilings and pid in adjusted_ceilings:
+            ceiling = adjusted_ceilings[pid]
+
+        # Ceiling can never be below the composite — the composite reflects
+        # realized/current ability (incl. observed stat blend), which is always a
+        # valid floor for the peak. PAC and the tool-projected ceiling are both
+        # computed without the observed-stat blend, so an over-performer's blended
+        # composite can exceed them; floor here as the final guarantee.
+        if composite and ceiling and ceiling < composite:
+            ceiling = composite
+
+        if not composite or not ceiling:
+            continue
+
+        bucket = inp.bucket
+
+        # Level string
+        level_int = int(level)
+        level_str = LEVEL_INT_LABEL.get(level_int, "MLB") if level_int != 1 else "MLB"
+
+        # FV data
+        pf = fv_lookup.get(pid)
+        if pf:
+            fv = pf[1]
+            fv_str = pf[2]
+            fv_continuous = pf[3] or float(pf[1])
+            risk = pf[6]
+            # Use prospect_fv's bucket (which may differ from raw assignment)
+            bucket = pf[5] or bucket
+            # RP FV cap: fv_continuous for RPs may be the uncapped SP-based value
+            # (fv_calc computes SP-based FV for surplus interpolation). Cap it here
+            # to prevent RPs from appearing with inflated FV in rankings.
+            # Real baseball caps RP prospect FV at 50 (elite closer ceiling).
+            if bucket == "RP":
+                fv_continuous = min(fv_continuous, 50.0)
+                fv = min(fv, 50)
+                fv_str = str(fv)
+        else:
+            # Established player without prospect FV — no FV grade needed.
+            # Surplus is driven by stat_war at high stat_confidence.
+            fv_continuous = 0.0
+            fv = None
+            fv_str = None
+            risk = None
+
+        # Career stats
+        pa = inp.career_pa
+        ip = inp.career_ip
+
+        # Stat peak WAR
+        sw = stat_peak_war(pid, bucket, env.bat_hist, env.pit_hist, two_way=env.two_way)
+
+        # Estimate control period
+        ab = inp.career_ab
+        ip_career = inp.career_ip
+        c = inp.contract
+        if (p.get("free_agent") and (p.get("team_id") or 0) == 0
+                and not is_draft_amateur(p)):
+            # Free agent: unsigned, zero years of team control. A controlled-asset
+            # surplus projection is meaningless for an FA (you can't acquire the
+            # control years), so he gets no surplus here. The open-market board
+            # (get_market_board) computes its own value-based cost estimate.
+            #
+            # Draft-eligible amateurs are EXEMPT: once drafted and signed they
+            # come with a full pre-arb/arb control period, so their surplus is
+            # real and is exactly what makes a draft pick valuable. They fall
+            # through to the pre-arb branch below (ab/ip are 0 for an amateur).
+            years_ctrl = 0
+            ctrl_type = "fa"
+        elif ab < 130 and ip_career < 50:
+            years_ctrl = 6
+            ctrl_type = "pre-arb"
+        else:
+            # Check contract
+            if c and c.years:
+                contract_years_left = max(1, c.years - c.current_year)
+                contract_salary = c.salaries[0] or 0
+                # If it's a 1-year deal at min salary, player is likely pre-arb
+                # Use service time to estimate true control
+                if contract_years_left == 1 and contract_salary <= min_sal * 1.1:
+                    from statsplusplus.evaluation.arb import service_time as _svc
+                    svc_years = _svc(conn, pid).completed_years
+                    if svc_years < 3:
+                        years_ctrl = max(1, 6 - svc_years)
+                        ctrl_type = "pre-arb"
+                    elif svc_years < 6:
+                        years_ctrl = max(1, 6 - svc_years)
+                        ctrl_type = "arb"
+                    else:
+                        years_ctrl = 1
+                        ctrl_type = "contract"
+                else:
+                    years_ctrl = contract_years_left
+                    ctrl_type = "contract"
+            else:
+                years_ctrl = 3  # Default arb-eligible
+                ctrl_type = "arb"
+
+        # Get salary schedule from contract if available
+        salaries = None
+        if ctrl_type == "contract" and c is not None:
+            sals = []
+            for i in range(c.current_year, c.years):
+                if i < len(c.salaries):
+                    sals.append(c.salaries[i] or min_sal)
+            if len(sals) >= years_ctrl:
+                salaries = sals[:years_ctrl]
+
+        # Per-facet aging weights (spec: per-facet-aging-projection, P1). Derive
+        # approximate facet run-shares from the stored grade-space components
+        # (offensive_grade / baserunning_value / defensive_value, 20-80). Exact
+        # run values aren't needed — only relative shares to weight the three
+        # facet aging curves. Grade 50 ≈ league-average ≈ 0 marginal runs; the
+        # spread above/below scales the contribution. Hitters only.
+        facet_runs = None
+        if bucket not in ("SP", "RP"):
+            facet_runs = facet_runs_from_grades(
+                p.get("offensive_grade"), p.get("baserunning_value"), p.get("defensive_value"))
+
+        # Development pace (P3): map the player's prior dev_speed z to a clamped
+        # growth-rate modifier. Bat-driven development only; TIMING, not ceiling.
+        dev_pace = 1.0
+        if bucket not in ("SP", "RP") and pid in env.dev_pace_map:
+            from statsplusplus.evaluation.facet_runs import dev_pace_from_z
+            z, conf = env.dev_pace_map[pid]
+            dev_pace = dev_pace_from_z(z, conf)
+
+        dist, fv_pen = dists.get(pid, (None, 0.0))
+
+        # What-if overrides (value pass only)
+        if ov.composite is not None:
+            composite = ov.composite
+        if ov.ceiling is not None:
+            ceiling = ov.ceiling
+        if ov.age is not None:
+            age = ov.age
+        if ov.level is not None:
+            level_str = ov.level
+        if ov.bucket is not None:
+            bucket = ov.bucket
+        if ov.years_control is not None:
+            years_ctrl = ov.years_control
+        if ov.salaries is not None:
+            salaries = list(ov.salaries)
+
+        try:
+            cpv_kw: dict[str, Any] = dict(
+                fv_continuous=fv_continuous,
+                bucket=bucket,
+                age=age,
+                level=level_str,
+                composite=composite,
+                ceiling=ceiling,
+                career_pa=pa,
+                career_ip=ip,
+                stat_war=sw,
+                years_control=years_ctrl,
+                salaries=salaries,
+                dpw=dpw,
+                min_sal=min_sal,
+                perpetual_arb=perpetual_arb,
+                weights=weights,
+                facet_runs=facet_runs,
+                dev_pace=dev_pace,
+            )
+            # Hitters with an outcome distribution (outcome-distribution Phase 4b):
+            # surplus = expectation over the distribution's points, prospect
+            # dev / certainty / option multipliers neutralized. Everyone else
+            # (pitchers, established players) keeps the legacy stack.
+            if dist is not None and bucket not in ("SP", "RP") and out_ctx is not None:
+                result = expected_prospect_value(dist, out_ctx, penalty=fv_pen, **cpv_kw)
+            else:
+                result = compute_player_value(**cpv_kw)
+        except Exception:
+            errors += 1
+            continue
+
+        first_season = base_year + int(round(result.get("years_to_mlb") or 0))
+        results[pid] = PlayerEvaluation(
+            player_id=pid, eval_date=env.game_date, name=p["Name"], bucket=bucket, age=age,
+            level=level_str, team_id=p.get("team_id"), parent_team_id=p.get("parent_team_id"),
+            composite=composite, ceiling=ceiling,
+            fv=fv, fv_str=fv_str, fv_continuous=fv_continuous, risk=risk,
+            tool_war=result["tool_war"], stat_war=result.get("stat_war"),
+            stat_confidence=result["stat_confidence"], peak_war=result["peak_war"],
+            surplus=result["surplus"], surplus_yr1=result["surplus_yr1"],
+            years_control=years_ctrl, ctrl_type=ctrl_type,
+            **_dist_cols(dist, bucket, war_floor, fv_from_peak_war),
+            path=[YearValue(year_index=i, season=first_season + i, age=row["player_age"], war=row["war"],
+                            salary=row["salary"], value=row["market_value"], surplus=row["surplus"])
+                  for i, row in enumerate(result.get("path", []))],
+        )
+
+    logger.info(f"unified eval: {len(results)} players evaluated, {errors} errors")
+    return results
+
+
+def _dist_cols(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any) -> dict[str, Optional[float]]:
+    """(fv_if_works, bust_pct, star_pct) for a hitter prospect, else NULLs.
+
+    fv_if_works is the continuous ladder FV of the non-bust median; bust_pct and
+    star_pct are percentages (0-100) of the same distribution.
+    """
+    if dist is None or bucket in ("SP", "RP"):
+        return {"fv_if_works": None, "bust_pct": None, "star_pct": None}
+    return {
+        "fv_if_works": round(fv_from_peak_war(dist.nonbust_median_war, bucket, None, war_floor=war_floor), 2),
+        "bust_pct": round(100.0 * dist.bust_prob, 1),
+        "star_pct": round(100.0 * dist.star_prob, 1),
+    }

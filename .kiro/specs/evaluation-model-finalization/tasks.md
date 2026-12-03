@@ -35,7 +35,7 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [x] R1 architecture tests (four §5 rules, `ast` import scan) with an allow-list of today's violations and a length pin (A4); every later R step shrinks it.
 - [x] R1 `EvaluationContext` + `load_evaluation_context` (slot for `development_rates.json`, filled in Phase 2); migrate every context reader (zero diff). Gate passed: `r1-before` vs `r1-after` byte-identical for eMLB, vMLB and PPL.
 - [x] R2 `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built input dicts (zero diff except the draft-pool norm-age workaround, reported).
-- [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it and writes `player_value_path` (A2); tests: totals = sum of years, no-override `evaluate` reproduces the stored path (zero diff on existing outputs).
+- [x] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it and writes `player_value_path` (A2); tests: totals = sum of years, no-override `evaluate` reproduces the stored path (zero diff on existing outputs).
 - [ ] R4 Exit check: only the `batch` scores mode of `data.player_inputs` remains (`composite` / `legacy` modes and `PlayerInputs.to_dict(level_default)` deleted with the on-the-fly paths); diffs reported. Keep main's fixed behavior when replacing the player-page fallback (real surplus from the unified model, as `_prospect_surplus_detail` on main) and `get_player_card` (works for an untracked hitter).
 - [ ] R4 Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (reported diff).
 - [ ] R5 `data.evaluation_store`; migrate web / scripts readers (zero diff).

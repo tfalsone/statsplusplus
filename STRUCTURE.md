@@ -30,7 +30,7 @@ statsplusplus/
 │   │   ├── arb.py                      # Arb salary, service time, team control
 │   │   ├── carrying_tools.py           # Carrying tool bonus
 │   │   ├── team_projection.py          # Spring Opening Day team projection (WAR→record→run-diff→facets)
-│   │   ├── service.py                  # Evaluation facade for web/CLI (stub until Phase R step R3)
+│   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation
 │   │   └── constants.py                # All model constants, ModelWeights container
 │   ├── config/                     # League resolution, ratings normalization
 │   │   ├── league_config.py            # LeagueConfig class, dollars_per_war, league_minimum
@@ -50,6 +50,7 @@ statsplusplus/
 │   │   ├── development_rates.py        # Measured development rates from ratings_history (report only)
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
+│   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
 │   │   ├── evaluation_store.py         # Typed readers of the stored evaluation tables (stub until Phase R step R5)
 │   │   └── milb.py                     # MiLB stat loading
 │   ├── web/                        # Flask app factory, blueprints, context
@@ -197,6 +198,7 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `standings` | refresh | Real W-L-GB from StatsPlus API |
 | `trade_block` | refresh | Players confirmed available |
 | `player_evaluation` | fv_calc | Unified player value (surplus, WAR projection, FV) |
+| `player_value_path` | fv_calc | Per-year value path of every evaluated player (WAR, salary, value, surplus); years sum to `player_evaluation.surplus` |
 | `prospect_fv` | fv_calc | View on player_evaluation (prospects only) |
 | `player_surplus` | fv_calc | View on player_evaluation (MLB only) |
 | `dev_speed` | fv_calc | Development-speed metric per player (separate axis; not blended into FV/surplus) |
