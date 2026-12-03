@@ -500,13 +500,15 @@ def api_draft_detail(pid):
         1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF'
     }.get(p["pos"], "?")
 
-    from statsplusplus.utils.positions import assign_bucket
+    from statsplusplus.data.fv_calc import RATINGS_SQL
+    from statsplusplus.utils.positions import bucket_for_ratings_row
     _cfg = _get_cfg()  # session/request league — not a fresh global LeagueConfig
-    _p = dict(r)
-    _p["pos"] = str(p["pos"]); _p["role"] = p["role"]
-    _p["_role"] = {str(k): v for k, v in _cfg.role_map.items()}.get(str(p["role"] or 0), "position_player")
-    _p["Pos"] = str(p["pos"])
-    bucket = assign_bucket(_p)
+    # RATINGS_SQL aliases the positional / pitch grades the way assign_bucket reads
+    # them (PotC, Stm, PotFst); the raw latest_ratings columns are lowercase.
+    _cur = conn.execute(RATINGS_SQL + " AND r.player_id = ?", (pid,))
+    _brow = _cur.fetchone()
+    bucket = (bucket_for_ratings_row(dict(zip([d[0] for d in _cur.description], _brow)), _cfg.role_map)
+              if _brow else ("SP" if is_pitcher else "COF"))
     if bucket in ("SP", "RP"):
         is_pitcher = True
         pos_str = bucket

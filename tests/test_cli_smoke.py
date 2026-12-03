@@ -49,6 +49,10 @@ _TOOLS = [
     ["roster_analysis.py"],
     ["farm_analysis.py"],
     ["benchmark.py"],
+    # Slow path (an override without a bucket): used to raise AttributeError
+    # (sqlite3.Row has no .get) and ignore positional grades.
+    ["trade_calculator.py", "--trade",
+     '{"my_team_send": [{"player_id": 103, "fv": 50}], "my_team_receive": [{"player_id": 100}]}'],
 ]
 
 

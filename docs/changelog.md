@@ -15,6 +15,18 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
   the error was swallowed, so surplus showed $0 with no breakdown. It now uses the unified
   model through `_prospect_surplus_detail`, the same helper as the stored-prospect path.
 - Tests: `tests/test_player_fallbacks.py`.
+- **Trade calculator what-ifs no longer crash.** The slow path (an override such as a
+  hypothetical FV without a bucket, or a player with no stored row) called `.get()` on a
+  `sqlite3.Row` and raised `AttributeError`; it also passed lowercase rating columns, so
+  positional grades were ignored. It now buckets from the `RATINGS_SQL` row.
+- **Draft detail panel shows the batch's position bucket.** `api_draft_detail` passed
+  lowercase `latest_ratings` columns to `assign_bucket`, so positional and pitch grades were
+  ignored: every pitcher without a stamina alias read as RP and hitters fell back to their
+  listed position. It now uses the same `RATINGS_SQL` aliases; on the draft pools it matches
+  the stored evaluation bucket for 100% of players (was 53–76%).
+- New shared helper `utils.positions.bucket_for_ratings_row` (used by both).
+  Tests: `tests/models/test_bucket_for_ratings_row.py`, a trade-calculator override case in
+  `tests/test_cli_smoke.py`.
 
 ---
 

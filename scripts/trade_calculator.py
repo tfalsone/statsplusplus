@@ -161,14 +161,15 @@ def value_player(spec):
         }}
 
     # Slow path: recompute with overrides or when pre-computed not available
-    # Resolve bucket
-    from statsplusplus.utils.positions import assign_bucket
-    role_map = {str(k): v for k, v in _cfg.role_map.items()}
-    p = {"_role": role_map.get(str(rr.get("role") if hasattr(rr, "keys") else 0), "position_player"),
-         "Pos": str(player.get("pos") if hasattr(player, "keys") else ""),
-         "Ovr": composite, "Pot": ceiling}
-    p["_is_pitcher"] = (p["Pos"] == "P" or p["_role"] in ("starter", "reliever", "closer"))
-    bucket = spec.get("bucket") or (pe["bucket"] if pe else None) or assign_bucket(p)
+    # Resolve bucket (only when neither the spec nor a stored row supplies one)
+    bucket = spec.get("bucket") or (pe["bucket"] if pe else None)
+    if not bucket:
+        from statsplusplus.data.fv_calc import RATINGS_SQL
+        from statsplusplus.utils.positions import bucket_for_ratings_row
+        cur = conn.execute(RATINGS_SQL + " AND r.player_id = ?", (pid,))
+        brow = cur.fetchone()
+        bucket = (bucket_for_ratings_row(dict(zip([d[0] for d in cur.description], brow)), _cfg.role_map)
+                  if brow else "COF")
     level_str = spec.get("level") or (pe["level"] if pe else ("MLB" if player["level"] == 1 else "AAA"))
     fv_continuous = float(spec.get("fv") or (pe["fv_continuous"] if pe else None) or
                           min(ceiling - 3, composite + (ceiling - composite) * 0.4))

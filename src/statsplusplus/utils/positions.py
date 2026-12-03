@@ -329,3 +329,22 @@ def assign_bucket(
     pos_fallback = {"2": "C", "3": "1B", "4": "2B", "5": "3B", "6": "SS",
                     "7": "COF", "8": "CF", "9": "COF", "10": "COF"}
     return pos_fallback.get(pos_str, "1B")
+
+
+def bucket_for_ratings_row(row: dict[str, Any], role_map: dict[Any, str]) -> str:
+    """Bucket for one ``fv_calc.RATINGS_SQL`` row (its ``PotC`` / ``Stm`` / ``PotFst`` aliases).
+
+    Shared by the single-player paths (trade calculator slow path, draft detail panel)
+    so they bucket exactly like the batch: the raw ``latest_ratings`` columns are
+    lowercase (``pot_c``, ``stm``) and ``assign_bucket`` would ignore them.
+
+    Args:
+        row: A RATINGS_SQL row as a dict (includes raw ``pos`` and ``role``).
+        role_map: League role map (role code -> role string), int or str keys.
+    """
+    p = dict(row)
+    roles = {str(k): v for k, v in role_map.items()}
+    p["_role"] = roles.get(str(p.get("role") or 0), "position_player")
+    p["Pos"] = str(p.get("pos") or "")
+    p["_is_pitcher"] = p["Pos"] == "P" or p["_role"] in ("starter", "reliever", "closer")
+    return assign_bucket(p)
