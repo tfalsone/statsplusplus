@@ -34,7 +34,7 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [ ] Thomas decides A1–A4 (`architecture.md` §7).
 - [ ] R1 `EvaluationContext` + `load_evaluation_context`; migrate every context reader (zero diff).
 - [ ] R2 `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built input dicts (zero diff except the draft-pool norm-age workaround, reported).
-- [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it (zero diff).
+- [ ] R3 `evaluation.service.evaluate` wrapping today's paths; `fv_calc` calls it and writes `player_value_path` (A2); tests: totals = sum of years, no-override `evaluate` reproduces the stored path (zero diff on existing outputs).
 - [ ] R4 Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (reported diff).
 - [ ] R5 `data.evaluation_store`; migrate web / scripts readers (zero diff).
 - [ ] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).

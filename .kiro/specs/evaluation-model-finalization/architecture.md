@@ -126,7 +126,7 @@ frozen-data gate.
 |---|---|---|
 | R1 | `EvaluationContext` + loader; migrate every context reader | none (zero diff) |
 | R2 | `PlayerInputs` + loader; migrate `RATINGS_SQL` copies and hand-built dicts | none, except the draft-pool forced norm-age workaround (reported) |
-| R3 | `evaluation.service.evaluate` wrapping today's code paths (FV, distribution, `compute_player_value`); `fv_calc` calls it | none |
+| R3 | `evaluation.service.evaluate` wrapping today's code paths (FV, distribution, `compute_player_value`); `fv_calc` calls it and writes `player_value_path` (A2) | none (new table only) |
 | R4 | Batch coverage for every displayed population; remove on-the-fly FV / odds / surplus paths (player page fallback, draft pool, `farm_analysis`, legacy `prospect_value.prospect_surplus` on the player page) | yes, where fallbacks disagreed with the batch (reported) |
 | R5 | `data.evaluation_store`; web / scripts readers migrate | none |
 | R6 | What-ifs through `evaluate(..., overrides)`: trade calculator, offseason (`_proj_next_war`, `_proj_value_at_year`, FA contract terms), depth chart, spring | none for trade / offseason; depth chart and spring change to agree with the player page (reported) |
@@ -142,6 +142,6 @@ distribution shape, and every page follows automatically.
 | # | Decision | Recommendation |
 |---|---|---|
 | A1 | Players without a stored row | **DECIDED (Thomas, Session 117): store every displayed player.** The batch covers every population a page or CLI tool can show (prospects, MLB, minor-league veterans, draft pool, free agents); a coverage test asserts every displayable player has a stored row. Rejected: compute on demand (values can differ by computation time; model work on every page load; a second calling pattern) |
-| A2 | Store the per-year value path (one row per player-year) or recompute it for the player page | Store for batch players; what-ifs recompute through the facade |
+| A2 | Per-year value path | **DECIDED (Thomas, Session 117): store it for batch players; what-ifs recompute through `evaluate(..., overrides)`.** New table `player_value_path` (player_id, year index, season, age, WAR, salary, value, surplus; ~45–65k rows per league), written by the batch from the same `evaluate` call as the totals, read through `data.evaluation_store`. Tests: stored totals equal the sum of the stored years; `evaluate` with no overrides reproduces the stored path. Rejected: recompute per page load (model work on every view), pre-storing common what-ifs (scenario keys and invalidation for one contract length the user may not pick) |
 | A3 | Sequencing: Phase R between Phase 2 and Phase 3 | Yes; Phases 1–2 are read-only and can proceed first |
 | A4 | Architecture-test strictness: fail the build from R8, or warn first | Fail from R8; warn during R1–R7 |
