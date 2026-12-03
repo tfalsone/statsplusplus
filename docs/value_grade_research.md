@@ -1,7 +1,7 @@
 # Value Grade Research — Findings
 
 > **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/analyze_grade_divergence.py`, `scripts/proto_value_grade.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 110 (rechecked after mypy typing pass)
+> **Writing standard:** prose · **Last verified against code:** Session 113 (sub-40 `peak_war_from_fv` fix)
 
 Research into whether composite/ceiling grades mislead users on non-prospect
 players, and whether a separate WAR-anchored "value grade" should be added.
@@ -99,6 +99,10 @@ scale-floor artifact of inversion, not a talent disagreement.
 
 **This removed the main objection to a value grade:** there is no deep
 `peak_war` ↔ FV incoherence to fix first.
+
+Since Session 113 the FV → WAR direction (`surplus.peak_war_from_fv`) also reads the
+sub-40 ladder, so the two directions are exact inverses and a sub-40 prospect's WAR is
+priced as sub-40 rather than as FV 40. The findings above (FV 36+) are unaffected.
 
 ---
 
