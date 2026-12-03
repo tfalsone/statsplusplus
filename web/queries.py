@@ -725,7 +725,7 @@ def get_player_card(pid):
         # Derive bucket from ratings for amateur/untracked players
         from statsplusplus.data.player_inputs import load_player_inputs
         _rm = {str(k): v for k, v in get_cfg().role_map.items()}
-        _inp = load_player_inputs(conn, _rm, [pid], scores="legacy")
+        _inp = load_player_inputs(conn, _rm, [pid])
         bucket = _inp[0].bucket if _inp else "?"
 
     r = conn.execute("SELECT * FROM latest_ratings WHERE player_id=?", (pid,)).fetchone()
@@ -1190,9 +1190,8 @@ def get_draft_pool():
     role_map = {str(k): v for k, v in get_cfg().role_map.items()}
 
     def _load_pool(**kw):
-        # Draft board reads the legacy OOTP Ovr / Pot columns and adds bats / throws.
-        return load_player_inputs(conn, role_map, scores="legacy",
-                                  extra_select="r.bats AS Bats, r.throws AS Throws", **kw)
+        # Draft board adds bats / throws.
+        return load_player_inputs(conn, role_map, extra_select="r.bats AS Bats, r.throws AS Throws", **kw)
     _POS_LABEL = {1:'P',2:'C',3:'1B',4:'2B',5:'3B',6:'SS',7:'LF',8:'CF',9:'RF',10:'DH'}
 
     def _build_prospect(inp):

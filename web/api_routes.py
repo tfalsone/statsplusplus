@@ -504,7 +504,7 @@ def api_draft_detail(pid):
     _cfg = _get_cfg()  # session/request league — not a fresh global LeagueConfig
     # Same inputs loader as the batch, so the bucket matches the stored evaluation
     # (the raw latest_ratings columns are lowercase and assign_bucket ignores them).
-    _inp = load_player_inputs(conn, {str(k): v for k, v in _cfg.role_map.items()}, [pid], scores="legacy")
+    _inp = load_player_inputs(conn, {str(k): v for k, v in _cfg.role_map.items()}, [pid])
     bucket = _inp[0].bucket if _inp else ("SP" if is_pitcher else "COF")
     if bucket in ("SP", "RP"):
         is_pitcher = True

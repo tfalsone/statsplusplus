@@ -107,7 +107,7 @@ def evaluate_players(
     env = env or build_env(conn, ctx)
     ids = None if player_ids is None else list(player_ids)
     inputs = load_player_inputs(conn, env.role_map, ids, with_history=True,
-                                scores="batch" if env.use_custom_scores else "legacy")
+                                use_custom_scores=env.use_custom_scores)
     if ids is None:
         # Filter to our league's organizations
         tids = env.cfg.mlb_team_ids

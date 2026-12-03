@@ -45,12 +45,8 @@ class PlayerInputs:
     career_ip: float = 0.0
     contract: Optional[ContractTerms] = None
 
-    def to_dict(self, level_default: Optional[str] = None) -> dict[str, Any]:
-        """The legacy mutable dict ``calc_fv_from_dict`` and its helpers read.
-
-        ``level_default`` supplies the level key for a level that maps to none
-        (the player-page fallback uses ``"a-short"``).
-        """
+    def to_dict(self) -> dict[str, Any]:
+        """The legacy mutable dict ``calc_fv_from_dict`` and its helpers read."""
         p = dict(self.row)
         p["Ovr"] = self.fv_floor
         p["Pot"] = self.fv_ceiling
@@ -59,10 +55,7 @@ class PlayerInputs:
         p["Pos"] = self.pos
         p["_is_pitcher"] = self.is_pitcher
         p["_bucket"] = self.bucket
-        key = self.level_key or level_default
-        if key is not None:
-            from statsplusplus.utils.positions import LEVEL_NORM_AGE
-            p["_level"] = key
-            p["_norm_age"] = self.norm_age if (self.level_key and self.norm_age is not None) \
-                else LEVEL_NORM_AGE.get(key, 22)
+        if self.level_key is not None and self.norm_age is not None:
+            p["_level"] = self.level_key
+            p["_norm_age"] = self.norm_age
         return p

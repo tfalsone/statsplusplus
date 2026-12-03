@@ -29,7 +29,7 @@ def _row(**kw: Any) -> dict[str, Any]:
 
 
 def test_batch_scores_extras_and_bucket():
-    p = build_player_inputs(_row(), ROLE_MAP, scores="batch")
+    p = build_player_inputs(_row(), ROLE_MAP)
     assert p is not None
     assert (p.fv_floor, p.fv_ceiling) == (52, 66) and (p.composite, p.ceiling) == (52, 66)
     assert p.bucket == "SS" and not p.is_pitcher and p.role == "position_player"
@@ -40,20 +40,16 @@ def test_batch_scores_extras_and_bucket():
 
 
 def test_batch_combines_secondary_composite():
-    p = build_player_inputs(_row(secondary_composite=60), ROLE_MAP, scores="batch")
+    p = build_player_inputs(_row(secondary_composite=60), ROLE_MAP)
     assert p is not None and p.fv_floor > 52 and p.composite == 52
 
 
-def test_composite_scores_have_no_extras():
-    d = build_player_inputs(_row(secondary_composite=60), ROLE_MAP, scores="composite").to_dict()  # type: ignore[union-attr]
-    assert d["Ovr"] == 52 and "_defensive_value" not in d and "_mlb_median" not in d
-
-
-def test_legacy_scores_read_raw_columns():
-    p = build_player_inputs(_row(), ROLE_MAP, scores="legacy")
+def test_raw_scores_when_the_league_does_not_use_custom_scores():
+    p = build_player_inputs(_row(), ROLE_MAP, use_custom_scores=False)
     assert p is not None and (p.composite, p.ceiling, p.fv_floor, p.fv_ceiling) == (40, 60, 40, 60)
-    assert "_defensive_value" not in p.to_dict()
-    assert build_player_inputs(_row(Ovr=None, Pot=None), ROLE_MAP, scores="legacy").fv_floor == 0  # type: ignore[union-attr]
+    d = p.to_dict()
+    assert "_defensive_value" not in d and d["_mlb_median"] == 50
+    assert build_player_inputs(_row(Ovr=None, Pot=None), ROLE_MAP, use_custom_scores=False).fv_floor == 0  # type: ignore[union-attr]
 
 
 def test_malformed_rating_is_dropped():
@@ -70,12 +66,10 @@ def test_level_keys(level, key, norm):
     assert p is not None and (p.level_key, p.norm_age) == (key, norm)
 
 
-def test_unmapped_level_uses_default():
+def test_unmapped_level_has_no_level_key():
     p = build_player_inputs(_row(level=7), ROLE_MAP)
     assert p is not None and p.level_key is None and p.norm_age is None
     assert "_level" not in p.to_dict()
-    d = p.to_dict(level_default="a-short")
-    assert d["_level"] == "a-short" and d["_norm_age"] == 21
 
 
 def test_pitcher_classification():
@@ -121,7 +115,7 @@ def test_loader_bucket_matches_stored_evaluation_for_every_player():
         assert stored
         from statsplusplus.config.league_config import LeagueConfig
         rm = {str(k): v for k, v in LeagueConfig(base_dir=league_dir).role_map.items()}
-        loaded = {i.player_id: i.bucket for i in load_player_inputs(conn, rm, scores="legacy")}
+        loaded = {i.player_id: i.bucket for i in load_player_inputs(conn, rm)}
         assert {pid: loaded[pid] for pid in stored} == stored
         conn.close()
     finally:

@@ -10,15 +10,11 @@ their inputs here instead of by hand.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Iterable, Literal, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from statsplusplus.evaluation.composite import compute_combined_value
 from statsplusplus.models.player_inputs import ContractTerms, PlayerInputs
 from statsplusplus.utils.positions import LEVEL_NORM_AGE, assign_bucket
-
-# "batch": the FV batch's scores (primary/secondary combined, component extras);
-# "composite": composite / ceiling only; "legacy": the raw OOTP Ovr / Pot columns.
-Scores = Literal["batch", "composite", "legacy"]
 
 LEVEL_INT_KEY = {0: "draft", 2: "aaa", 3: "aa", 4: "a", 5: "a-short", 6: "usl", 8: "intl", 10: "draft", 11: "draft"}
 LEVEL_INT_LABEL = {0: "Draft", 1: "MLB", 2: "AAA", 3: "AA", 4: "A", 5: "A-Short", 6: "Rookie", 8: "International", 10: "College", 11: "HS"}
@@ -116,12 +112,16 @@ def build_player_inputs(
     row: Mapping[str, Any],
     role_map: Mapping[str, str],
     *,
-    scores: Scores = "batch",
+    use_custom_scores: bool = True,
 ) -> Optional[PlayerInputs]:
-    """Typed inputs from one ``PLAYER_INPUTS_SQL`` row, or None for a malformed rating."""
+    """Typed inputs from one ``PLAYER_INPUTS_SQL`` row, or None for a malformed rating.
+
+    ``use_custom_scores`` is the league setting: True reads the app's composite / ceiling
+    (primary and secondary combined, component extras); False reads the raw OOTP Ovr / Pot.
+    """
     r = dict(row)
     extras: dict[str, Any] = {}
-    if scores == "batch":
+    if use_custom_scores:
         if r.get("secondary_composite") is not None:
             ovr: Any = compute_combined_value(r.get("composite_score") or r.get("Ovr") or 0,
                                               r.get("secondary_composite") or 0)
@@ -132,14 +132,10 @@ def build_player_inputs(
                          ("offensive_ceiling", "_offensive_ceiling")):
             if r.get(src) is not None:
                 extras[key] = r[src]
-    elif scores == "composite":
-        ovr = r.get("composite_score") or r.get("Ovr") or 0
-        pot = r.get("true_ceiling") or r.get("ceiling_score") or r.get("Pot") or 0
     else:
         ovr = r.get("Ovr") or 0
         pot = r.get("Pot") or 0
-    if scores != "composite":
-        extras["_mlb_median"] = 50
+    extras["_mlb_median"] = 50
     if not isinstance(ovr, (int, float)):
         try:
             ovr = int(ovr)
@@ -152,9 +148,9 @@ def build_player_inputs(
         player_id=r["ID"], age=r["Age"], level=r.get("level"),  # type: ignore[arg-type]
         role=role, pos=pos, is_pitcher=is_pitcher, bucket=assign_bucket(probe),
         level_key=level_key, norm_age=LEVEL_NORM_AGE.get(level_key) if level_key else None,
-        composite=(r.get("Ovr") or 0) if scores == "legacy" else (r.get("composite_score") or r.get("Ovr") or 0),
-        ceiling=(r.get("Pot") or 0) if scores == "legacy"
-        else (r.get("true_ceiling") or r.get("ceiling_score") or r.get("Pot") or 0),
+        composite=(r.get("composite_score") or r.get("Ovr") or 0) if use_custom_scores else (r.get("Ovr") or 0),
+        ceiling=(r.get("true_ceiling") or r.get("ceiling_score") or r.get("Pot") or 0) if use_custom_scores
+        else (r.get("Pot") or 0),
         fv_floor=ovr, fv_ceiling=pot, row=r, extras=extras,
     )
 
@@ -164,7 +160,7 @@ def load_player_inputs(
     role_map: Mapping[str, str],
     player_ids: Optional[Iterable[int]] = None,
     *,
-    scores: Scores = "batch",
+    use_custom_scores: bool = True,
     extra_select: str = "",
     where: str = "",
     suffix: str = "",
@@ -193,7 +189,7 @@ def load_player_inputs(
         sql += " " + suffix
     out = []
     for row in conn.execute(sql, params).fetchall():
-        pi = build_player_inputs(row, role_map, scores=scores)
+        pi = build_player_inputs(row, role_map, use_custom_scores=use_custom_scores)
         if pi is not None:
             out.append(pi)
     if with_history:
