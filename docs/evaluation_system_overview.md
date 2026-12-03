@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 3)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 4)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -550,6 +550,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Development-rate measurement (report only, Phase 1 of the model finalization) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py` Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the common prior); see `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
+| Per-player model inputs (ratings row, role class, bucket, level key, norm age, floor / ceiling scores) | `data/player_inputs.py`, `models/player_inputs.py` (`PlayerInputs`) |
 | League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |

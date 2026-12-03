@@ -723,21 +723,10 @@ def get_player_card(pid):
         bucket = {11: "SP", 12: "RP", 13: "RP"}.get(role, "SP")
     else:
         # Derive bucket from ratings for amateur/untracked players
-        r_tmp = conn.execute("SELECT * FROM latest_ratings WHERE player_id=?", (pid,)).fetchone()
-        if r_tmp:
-            cols_tmp = [d[0] for d in conn.execute("SELECT * FROM latest_ratings LIMIT 0").description]
-            rd_tmp = dict(zip(cols_tmp, r_tmp))
-            n = _norm
-            p_dict = {"Age": age, "Pos": "P" if is_pitcher else str(role or ""),
-                       "_role": {11:"starter",12:"reliever",13:"closer"}.get(role, "position_player"),
-                       "_is_pitcher": is_pitcher, "Pot": rd_tmp.get("pot", 0)}
-            for f, c in [("PotC","pot_c"),("PotSS","pot_ss"),("Pot2B","pot_second_b"),
-                         ("Pot3B","pot_third_b"),("Pot1B","pot_first_b"),
-                         ("PotCF","pot_cf"),("PotLF","pot_lf"),("PotRF","pot_rf")]:
-                p_dict[f] = rd_tmp.get(c, 0)
-            bucket = assign_bucket(p_dict)
-        else:
-            bucket = "?"
+        from statsplusplus.data.player_inputs import load_player_inputs
+        _rm = {str(k): v for k, v in get_cfg().role_map.items()}
+        _inp = load_player_inputs(conn, _rm, [pid], scores="legacy")
+        bucket = _inp[0].bucket if _inp else "?"
 
     r = conn.execute("SELECT * FROM latest_ratings WHERE player_id=?", (pid,)).fetchone()
     if not r:
@@ -1194,34 +1183,25 @@ def get_draft_pool():
     except Exception:
         draft_year = None
 
-    from statsplusplus.data.fv_calc import RATINGS_SQL
-    from statsplusplus.utils.positions import assign_bucket, LEVEL_NORM_AGE; from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv; from statsplusplus.config.ratings import norm
-
-    # Extend RATINGS_SQL with bats/throws which aren't in the base query
-    _DRAFT_SQL = RATINGS_SQL.replace("r.league_id AS LeagueId",
-        "r.league_id AS LeagueId, r.bats AS Bats, r.throws AS Throws")
+    from statsplusplus.data.player_inputs import load_player_inputs
+    from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv; from statsplusplus.config.ratings import norm
 
     n = _norm
     role_map = {str(k): v for k, v in get_cfg().role_map.items()}
-    _LVL_KEY = {'11': 'intl', '10': 'a', '0': 'dsl'}
+
+    def _load_pool(**kw):
+        # Draft board reads the legacy OOTP Ovr / Pot columns and adds bats / throws.
+        return load_player_inputs(conn, role_map, scores="legacy",
+                                  extra_select="r.bats AS Bats, r.throws AS Throws", **kw)
     _POS_LABEL = {1:'P',2:'C',3:'1B',4:'2B',5:'3B',6:'SS',7:'LF',8:'CF',9:'RF',10:'DH'}
 
-    def _build_prospect(rat):
-        p = dict(rat)
+    def _build_prospect(inp):
+        p = inp.row
         ng = _norm_floor
-        role_str = role_map.get(str(p.get("role") or 0), "position_player")
-        p["_role"] = role_str
-        p["Pos"] = str(p.get("pos") or "")
-        p["_is_pitcher"] = (p["Pos"] == "P" or role_str in ("starter", "reliever", "closer"))
-        bucket = assign_bucket(p)
-        p["_bucket"] = bucket
+        bucket = inp.bucket
         level = str(p["level"])
-        level_key = _LVL_KEY.get(level, 'dsl')
-        # Draft prospects: weight Pot heavily — Ovr reflects pre-pro development,
-        # not talent ceiling. HS gets slightly more Pot weight than college.
-        p["_norm_age"] = p["Age"] + 4  # force diff >= 3 → base 0.65
-        p["_level"] = "a-short"  # +0.10 low_level bonus, no cap → dw = 0.75
-        fv_base, fv_plus = calc_fv(p)
+        # Amateurs grade at their real level key ("draft") and norm age.
+        fv_base, fv_plus = calc_fv(inp.to_dict(level_default="draft"))
         # Use prospect_fv table values when available (canonical grades)
         pf_row = conn.execute(
             "SELECT fv, fv_str, risk, prospect_surplus, bust_pct, fv_if_works FROM prospect_fv WHERE player_id=?", (p["ID"],)
@@ -1250,7 +1230,7 @@ def get_draft_pool():
             "acc": p.get("Acc", ""), "we": p.get("WrkEthic", ""),
             "lead": p.get("Lead", ""), "int": p.get("Int", ""),
         }
-        if p["_is_pitcher"]:
+        if inp.is_pitcher:
             # Count viable pitches (pot >= 45)
             from statsplusplus.utils.positions import PITCH_FIELDS
             _pitch_names = {'Fst':'FB','Snk':'SI','Crv':'CB','Sld':'SL','Chg':'CH',
@@ -1431,10 +1411,7 @@ def get_draft_pool():
 
     if state == "uploaded":
         # Use exact uploaded pool. Discard API picks — they're from the prior draft.
-        placeholders = ",".join("?" * len(uploaded_pids))
-        sql = _DRAFT_SQL + f" AND r.player_id IN ({placeholders})"
-        rows = conn.execute(sql, uploaded_pids).fetchall()
-        results = [_build_prospect(r) for r in rows]
+        results = [_build_prospect(i) for i in _load_pool(player_ids=uploaded_pids)]
         results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
@@ -1446,13 +1423,7 @@ def get_draft_pool():
         pick_pids = [p["pid"] for p in picks]
         if not pick_pids:
             return {"state": state, "players": [], "picks": picks, "year": draft_year}
-        placeholders = ",".join("?" * len(pick_pids))
-        sql = _DRAFT_SQL + f" AND r.player_id IN ({placeholders})"
-        rows = conn.execute(sql, pick_pids).fetchall()
-        by_pid = {dict(r)["ID"]: r for r in rows}
-        results = []
-        for r in rows:
-            results.append(_build_prospect(r))
+        results = [_build_prospect(i) for i in _load_pool(player_ids=pick_pids)]
         results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
@@ -1466,9 +1437,7 @@ def get_draft_pool():
             min_age = 19 if lvl == '10' else 18
             clauses.append(f"(p.level = '{lvl}' AND p.age >= {min_age})")
         where = " OR ".join(clauses)
-        sql = _DRAFT_SQL + f" AND ({where}) ORDER BY r.pot DESC LIMIT 800"
-        rows = conn.execute(sql).fetchall()
-        results = [_build_prospect(r) for r in rows]
+        results = [_build_prospect(i) for i in _load_pool(where=where, suffix="ORDER BY r.pot DESC LIMIT 800")]
         results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):

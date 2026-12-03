@@ -1650,27 +1650,16 @@ def get_player(pid):
         if not valuation and outcome_probs is None and level_str != 'MLB':
             try:
                 from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg
-                from statsplusplus.utils.positions import assign_bucket, LEVEL_NORM_AGE; from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-                from statsplusplus.data.fv_calc import RATINGS_SQL, LEVEL_INT_KEY
-                _conn2 = get_db()
-                _rat = _conn2.execute(RATINGS_SQL + " AND r.player_id = ?", (pid,)).fetchone()
+                from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
+                from statsplusplus.data.player_inputs import load_player_inputs
+                _role_map = {str(k): v for k, v in get_cfg().role_map.items()}
+                _rat = load_player_inputs(get_db(), _role_map, [pid], scores="composite")
                 if _rat:
-                    _p = dict(_rat)
-                    # RATINGS_SQL's Ovr/Pot are the legacy OOTP columns, which this
-                    # evaluation engine never populates — use composite_score/
-                    # true_ceiling (falling back to ceiling_score) instead, same
-                    # override fv_calc.py applies for the batch pipeline.
-                    _p["Ovr"] = _p.get("composite_score") or _p.get("Ovr") or 0
-                    _p["Pot"] = _p.get("true_ceiling") or _p.get("ceiling_score") or _p.get("Pot") or 0
-                    _role_map = {str(k): v for k, v in get_cfg().role_map.items()}
-                    _p["_role"] = _role_map.get(str(_p.get("role") or 0), "position_player")
-                    _p["Pos"] = str(_p.get("pos") or "")
-                    _p["_is_pitcher"] = (_p["Pos"] == "P" or _p["_role"] in ("starter","reliever","closer"))
-                    _bucket = assign_bucket(_p)
-                    _p["_bucket"] = _bucket
-                    _lvl_key = LEVEL_INT_KEY.get(int(_p.get("level") or 0), "a-short")
-                    _p["_norm_age"] = LEVEL_NORM_AGE.get(_lvl_key, 22)
-                    _p["_level"] = _lvl_key
+                    # Composite / true-ceiling scores in place of the legacy OOTP Ovr / Pot
+                    # columns, same as the batch; an unmapped level grades at "a-short".
+                    _p = _rat[0].to_dict(level_default="a-short")
+                    _bucket = _rat[0].bucket
+                    _lvl_key = _p["_level"]
                     _fv, _fv_plus = calc_fv(_p)
                     _fv_str = f"{_fv}+" if _fv_plus else str(_fv)
                     _fv_continuous = _p.get("_fv_continuous", _fv)

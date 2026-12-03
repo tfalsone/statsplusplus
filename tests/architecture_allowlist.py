@@ -108,7 +108,6 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'web/offseason_queries.py', 'statsplusplus.evaluation.war'),
     ('eval-import', 'web/offseason_queries.py', 'statsplusplus.evaluation.war.aging_mult'),
     ('eval-import', 'web/player_queries.py', 'statsplusplus.data.evaluation_engine'),
-    ('eval-import', 'web/player_queries.py', 'statsplusplus.data.fv_calc'),
     ('eval-import', 'web/player_queries.py', 'statsplusplus.data.prospect_valuation'),
     ('eval-import', 'web/player_queries.py', 'statsplusplus.evaluation.fv'),
     ('eval-import', 'web/player_queries.py', 'statsplusplus.evaluation.fv.calc_fv_from_dict'),
@@ -123,7 +122,6 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'web/player_queries.py', 'statsplusplus.evaluation.war'),
     ('eval-import', 'web/player_queries.py', 'statsplusplus.evaluation.war.stat_peak_war'),
     ('eval-import', 'web/queries.py', 'statsplusplus.data.evaluation_engine'),
-    ('eval-import', 'web/queries.py', 'statsplusplus.data.fv_calc'),
     ('eval-import', 'web/queries.py', 'statsplusplus.data.prospect_valuation'),
     ('eval-import', 'web/queries.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'web/queries.py', 'statsplusplus.evaluation.arb.service_time'),
@@ -164,4 +162,4 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('web-imports-scripts', 'web/team_queries.py', 'projections'),
 }
 
-ALLOWLIST_PIN = 160
+ALLOWLIST_PIN = 158

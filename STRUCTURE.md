@@ -49,6 +49,7 @@ statsplusplus/
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
 │   │   ├── development_rates.py        # Measured development rates from ratings_history (report only)
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
+│   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
 │   │   ├── evaluation_store.py         # Typed readers of the stored evaluation tables (stub until Phase R step R5)
 │   │   └── milb.py                     # MiLB stat loading
 │   ├── web/                        # Flask app factory, blueprints, context

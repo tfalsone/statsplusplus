@@ -30,6 +30,20 @@ previous code for all three test leagues.
   in-function imports) with a ratchet allow-list (`tests/architecture_allowlist.py`) and a length pin.
   Stub modules `evaluation/service.py` and `data/evaluation_store.py` name the future facades.
 
+## Session 119 (cont.) — Phase R step R2: one per-player inputs loader
+
+- **`data/player_inputs.py` + `models/player_inputs.py`.** `PLAYER_INPUTS_SQL` (moved from `fv_calc.RATINGS_SQL`), `build_player_inputs`,
+  `load_player_inputs`, `classify_player`, `level_key_for`, `is_draft_amateur`; the typed `PlayerInputs` carries bucket, level key,
+  norm age and the floor / ceiling scores.
+- **Migrated:** both `fv_calc` loops (FV pass and value pass), the player-page fallback valuation, the draft board
+  (`queries.get_draft_pool`, three queries), the non-pitcher bucket derivation in `queries.get_player_card`, and the role / position
+  class derivation in `scripts/benchmark.py`.
+- **Rule 3 amended:** `flask` is allowed under `statsplusplus.web` (allow-list 167 -> 160). `get_eval_ctx` has one implementation
+  (`statsplusplus.web.context`); `web_league_context` re-exports it.
+- **Output changes (reported, intended):** the draft board grades amateurs at their real level key and norm age (`draft`, 18)
+  instead of the forced `a-short` / age + 4 (no calc_fv value changes on the frozen leagues); `get_player_card` derives the bucket
+  of an untracked non-pitcher from the real listed position (it passed the role code as the position).
+
 ## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
 
 Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the

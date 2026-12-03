@@ -25,6 +25,7 @@ from statsplusplus.config.league_context import get_league_dir, get_active_leagu
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm as _norm_pkg
 from statsplusplus.data.db import get_connection
+from statsplusplus.data.player_inputs import classify_player
 from statsplusplus.utils.positions import assign_bucket
 
 
@@ -116,12 +117,7 @@ def _load_mlb_data(conn, cfg, year):
     data = []
     for r in rows:
         p = dict(r)
-        role_str = role_map.get(str(p.get("role") or 0), "position_player")
-        p["_role"] = role_str
-        p["Pos"] = str(p.get("pos") or "")
-        p["_is_pitcher"] = p["Pos"] == "P" or role_str in (
-            "starter", "reliever", "closer",
-        )
+        p["_role"], p["Pos"], p["_is_pitcher"] = classify_player(p, role_map)
         bucket = assign_bucket(p)
 
         bat_war = r["bat_war"] or 0
@@ -177,12 +173,7 @@ def _load_prospect_data(conn, cfg):
     data = []
     for r in rows:
         p = dict(r)
-        role_str = role_map.get(str(p.get("role") or 0), "position_player")
-        p["_role"] = role_str
-        p["Pos"] = str(p.get("pos") or "")
-        p["_is_pitcher"] = p["Pos"] == "P" or role_str in (
-            "starter", "reliever", "closer",
-        )
+        p["_role"], p["Pos"], p["_is_pitcher"] = classify_player(p, role_map)
         bucket = assign_bucket(p)
 
         try:

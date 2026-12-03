@@ -22,76 +22,9 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 # Level mappings
-LEVEL_INT_KEY = {0: "draft", 2: "aaa", 3: "aa", 4: "a", 5: "a-short", 6: "usl", 8: "intl", 10: "draft", 11: "draft"}
-LEVEL_INT_LABEL = {0: "Draft", 1: "MLB", 2: "AAA", 3: "AA", 4: "A", 5: "A-Short", 6: "Rookie", 8: "International", 10: "College", 11: "HS"}
-
-
-def _is_draft_amateur(p: dict) -> bool:
-    """True if this player is a draft-eligible amateur rather than an
-    open-market free agent.
-
-    In the pre-draft window OOTP presents the amateur draft pool with the exact
-    same unsigned flags as a free agent (``free_agent=1``, ``team_id=0``,
-    ``level=0``), so those alone cannot tell them apart. Two signals do, and
-    both must hold:
-
-      - ``draft_eligible = 1`` — the game flags the player as draft-eligible; and
-      - ``pro_service_years`` is a real value (not blank/NULL) — the game is
-        tracking his professional service, i.e. he is a current amateur. A
-        retired/old free agent that still carries ``draft_eligible`` in a
-        post-draft league has BLANK service and is correctly excluded.
-
-    Validated across eMLB + PPL (pre-draft) and vMLB (post-draft): recalls the
-    full draft-eligible class in the pre-draft leagues and admits none of the
-    post-draft veteran-FA cohort.
-    """
-    if not p.get("draft_eligible"):
-        return False
-    psy = p.get("pro_service_years")
-    return psy is not None and not (isinstance(psy, str) and psy.strip() == "")
-
-RATINGS_SQL = """
-    SELECT r.player_id AS ID,
-           p.name AS Name, p.age AS Age, p.team_id, p.parent_team_id, p.organization_id, p.level, p.pos, p.role,
-           p.free_agent AS free_agent,
-           p.draft_eligible AS draft_eligible,
-           p.pro_service_years AS pro_service_years,
-           r.ovr AS Ovr, r.pot AS Pot,
-           r.composite_score, r.ceiling_score, r.secondary_composite, r.tool_only_score AS ToolOnly,
-           r.cntct AS Cntct, r.gap AS Gap, r.pow AS Pow, r.eye AS Eye, r.ks AS Ks,
-           r.speed AS Speed, r.steal AS Steal,
-           r.stf AS Stf, r.mov AS Mov, r.ctrl AS Ctrl, r.ctrl_r AS Ctrl_R, r.ctrl_l AS Ctrl_L,
-           r.fst AS Fst, r.snk AS Snk, r.crv AS Crv, r.sld AS Sld, r.chg AS Chg,
-           r.splt AS Splt, r.cutt AS Cutt, r.cir_chg AS CirChg, r.scr AS Scr,
-           r.frk AS Frk, r.kncrv AS Kncrv, r.knbl AS Knbl, r.stm AS Stm, r.vel AS Vel,
-           r.pot_stf AS PotStf, r.pot_mov AS PotMov, r.pot_ctrl AS PotCtrl,
-           r.pot_fst AS PotFst, r.pot_snk AS PotSnk, r.pot_crv AS PotCrv,
-           r.pot_sld AS PotSld, r.pot_chg AS PotChg, r.pot_splt AS PotSplt,
-           r.pot_cutt AS PotCutt, r.pot_cir_chg AS PotCirChg, r.pot_scr AS PotScr,
-           r.pot_frk AS PotFrk, r.pot_kncrv AS PotKncrv, r.pot_knbl AS PotKnbl,
-           r.pot_cntct AS PotCntct, r.pot_gap AS PotGap, r.pot_pow AS PotPow,
-           r.pot_eye AS PotEye, r.pot_ks AS PotKs,
-           r.c AS C, r.ss AS SS, r.second_b AS "2B", r.third_b AS "3B",
-           r.first_b AS "1B", r.lf AS LF, r.cf AS CF, r.rf AS RF,
-           r.pot_c AS PotC, r.pot_ss AS PotSS, r.pot_second_b AS Pot2B,
-           r.pot_third_b AS Pot3B, r.pot_first_b AS Pot1B,
-           r.pot_lf AS PotLF, r.pot_cf AS PotCF, r.pot_rf AS PotRF,
-           r.ofa AS OFA, r.ifa AS IFA, r.c_arm AS CArm, r.c_blk AS CBlk, r.c_frm AS CFrm,
-           r.ifr AS IFR, r.ofr AS OFR, r.ife AS IFE, r.ofe AS OFE, r.tdp AS TDP,
-           r.height AS Height,
-           r.cntct_l AS Cntct_L, r.cntct_r AS Cntct_R,
-           r.stf_l AS Stf_L, r.stf_r AS Stf_R,
-           r.int_ AS Int, r.wrk_ethic AS WrkEthic, r.greed AS Greed,
-           r.loy AS Loy, r.lead AS Lead, r.acc AS Acc,
-           r.league_id AS LeagueId,
-           r.offensive_grade, r.baserunning_value, r.defensive_value,
-           r.durability_score, r.offensive_ceiling, r.true_ceiling
-    FROM ratings r
-    JOIN players p ON r.player_id = p.player_id
-    WHERE r.snapshot_date = (
-        SELECT MAX(r2.snapshot_date) FROM ratings r2 WHERE r2.player_id = r.player_id
-    )
-"""
+from statsplusplus.data.player_inputs import (  # noqa: E402
+    LEVEL_INT_LABEL, is_draft_amateur, load_player_inputs,
+)
 
 
 def run(league_dir: Path | None = None) -> None:
@@ -109,7 +42,6 @@ def run(league_dir: Path | None = None) -> None:
 
     from statsplusplus.data.db import get_connection as _get_conn, init_schema as _init_schema
     from statsplusplus.config.league_config import LeagueConfig
-    from statsplusplus.utils.positions import assign_bucket, LEVEL_NORM_AGE
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
     from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr, aging_mult
     from statsplusplus.evaluation.war import load_stat_history as _lsh_fn
@@ -118,7 +50,6 @@ def run(league_dir: Path | None = None) -> None:
         league_dir = get_league_dir()
     def load_stat_history(conn, game_date):
         return _lsh_fn(conn, game_date, dh_rule=cfg.settings.get("dh_rule", "Universal DH"))
-    from statsplusplus.evaluation.composite import compute_combined_value
     from statsplusplus.evaluation.fv import (
         compute_performance_adjusted_ceiling,
         compute_stat_risk_modifier,
@@ -172,62 +103,28 @@ def run(league_dir: Path | None = None) -> None:
     _milb_discounts = ctx.weights.raw.get("MILB_LEVEL_DISCOUNTS", {})
     _milb_norm_ages = ctx.weights.raw.get("MILB_NORM_AGES", {})
 
-    rows = conn.execute(RATINGS_SQL).fetchall()
+    inputs = load_player_inputs(conn, role_map, scores="batch" if use_custom_scores else "legacy")
 
     # Filter to our league's organizations
     _our_tids = cfg.mlb_team_ids
     if _our_tids:
-        rows = [r for r in rows if r["team_id"] in _our_tids
-                or r["parent_team_id"] in _our_tids
-                or r["organization_id"] in _our_tids
-                or r["team_id"] == 0
-                or (r["parent_team_id"] == 0 and str(r["level"] or "") != "1")]
+        inputs = [i for i in inputs if i.row["team_id"] in _our_tids
+                  or i.row["parent_team_id"] in _our_tids
+                  or i.row["organization_id"] in _our_tids
+                  or i.row["team_id"] == 0
+                  or (i.row["parent_team_id"] == 0 and str(i.row["level"] or "") != "1")]
 
     from statsplusplus.evaluation.player_value import stat_confidence as _stat_conf
     prospect_rows: list[tuple] = []
     _dists: dict[int, tuple] = {}      # pid -> (hitter OutcomeDist, FV penalty points)
     _adjusted_ceilings: dict[int, int] = {}  # pid → PAC-adjusted ceiling
 
-    for rat in rows:
-        p = dict(rat)
-        pid = p["ID"]
-        age = p["Age"]
+    for inp in inputs:
+        p = inp.to_dict()
+        pid = inp.player_id
+        age = inp.age
         level = p["level"]
-
-        if use_custom_scores:
-            if p.get("secondary_composite") is not None:
-                primary = p.get("composite_score") or p.get("Ovr") or 0
-                secondary = p.get("secondary_composite") or 0
-                combined = compute_combined_value(primary, secondary)
-                p["Ovr"] = combined
-            else:
-                p["Ovr"] = p.get("composite_score") or p.get("Ovr") or 0
-            p["Pot"] = p.get("true_ceiling") or p.get("ceiling_score") or p.get("Pot") or 0
-            if p.get("defensive_value") is not None:
-                p["_defensive_value"] = p["defensive_value"]
-            if p.get("offensive_grade") is not None:
-                p["_offensive_grade"] = p["offensive_grade"]
-            if p.get("offensive_ceiling") is not None:
-                p["_offensive_ceiling"] = p["offensive_ceiling"]
-        else:
-            p["Ovr"] = p.get("Ovr") or 0
-            p["Pot"] = p.get("Pot") or 0
-
-        # Skip malformed ratings
-        ovr_raw = p.get("Ovr", 0)
-        if not isinstance(ovr_raw, (int, float)):
-            try:
-                p["Ovr"] = int(ovr_raw)
-            except (ValueError, TypeError):
-                continue
-
-        role_str = role_map.get(str(p.get("role") or 0), "position_player")
-        p["_role"] = role_str
-        p["Pos"] = str(p.get("pos") or "")
-        p["_is_pitcher"] = (p["Pos"] == "P" or role_str in ("starter", "reliever", "closer"))
-        bucket = assign_bucket(p)
-        p["_bucket"] = bucket
-        p["_mlb_median"] = 50
+        bucket = inp.bucket
 
         # Skip foreign/independent league players
         if str(level) in ("7", "8"):
@@ -247,15 +144,13 @@ def run(league_dir: Path | None = None) -> None:
         # exempt from this skip and falls through to the level-0 "Draft" branch.
         # See _is_draft_amateur for how an amateur is told from a veteran FA.
         if (p.get("free_agent") and (p.get("team_id") or 0) == 0
-                and not _is_draft_amateur(p)):
+                and not is_draft_amateur(p)):
             continue
 
         if int(level) == 1:
             # Rookie-eligible: compute FV grade
             # Rookie-eligible: compute FV if low service time
             if _career_ab.get(pid, 0) < 130 and _career_ip.get(pid, 0) < 50:
-                p["_norm_age"] = LEVEL_NORM_AGE["aaa"]
-                p["_level"] = "aaa"
                 _apply_milb_context(p, conn, pid, _milb_averages, _milb_discounts, _milb_norm_ages, load_milb_stat_seasons)
                 _adjusted_ceilings[pid] = int(p.get("Pot") or 0)
                 p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
@@ -278,11 +173,8 @@ def run(league_dir: Path | None = None) -> None:
             # Minor leaguer — compute FV if below rookie threshold
             if _career_ab.get(pid, 0) >= 130 or _career_ip.get(pid, 0) >= 50:
                 continue
-            level_key = LEVEL_INT_KEY.get(int(level))
-            if not level_key:
+            if not inp.level_key:
                 continue
-            p["_norm_age"] = LEVEL_NORM_AGE[level_key]
-            p["_level"] = level_key
             _apply_milb_context(p, conn, pid, _milb_averages, _milb_discounts, _milb_norm_ages, load_milb_stat_seasons)
             _adjusted_ceilings[pid] = int(p.get("Pot") or 0)
             p["_stat_confidence"] = _stat_conf(int(_career_pa_fv.get(pid) or 0), float(_career_ip.get(pid) or 0.0))
@@ -326,7 +218,7 @@ def run(league_dir: Path | None = None) -> None:
 
     # --- Compute player values (surplus) for all rated players ---
     _compute_and_store_player_values(
-        conn, rows, game_date, role_map, use_custom_scores,
+        conn, inputs, game_date,
         _career_ab, _career_ip, bat_hist, pit_hist, two_way,
         cfg, ctx, _adjusted_ceilings, _fv_lookup, _dists,
     )
@@ -459,10 +351,8 @@ def _create_legacy_views(conn, game_date: str) -> None:
 
 def _compute_and_store_player_values(
     conn,
-    rows: list,
+    inputs: list,
     game_date: str,
-    role_map: dict,
-    use_custom_scores: bool,
     career_ab: dict,
     career_ip: dict,
     bat_hist: dict,
@@ -499,7 +389,6 @@ def _compute_and_store_player_values(
                 _dev_pace_map[_r[0]] = (_r[1], _conf_w.get(_r[2], 0.3))
     except Exception:
         _dev_pace_map = {}
-    from statsplusplus.utils.positions import assign_bucket
     from pathlib import Path
 
     try:
@@ -555,22 +444,18 @@ def _compute_and_store_player_values(
     _dev_bucket: dict[int, tuple] = {}   # pid -> (bucket, age) for the dev-speed pass
     errors = 0
 
-    for rat in rows:
-        p = dict(rat)
-        pid = p["ID"]
-        age = p["Age"]
+    for inp in inputs:
+        p = inp.row
+        pid = inp.player_id
+        age = inp.age
         level = p["level"]
 
         if level is None or str(level) in ("7", "8"):
             continue
 
-        # Resolve composite/ceiling
-        if use_custom_scores:
-            composite = p.get("composite_score") or p.get("Ovr") or 0
-            ceiling = p.get("true_ceiling") or p.get("ceiling_score") or p.get("Pot") or 0
-        else:
-            composite = p.get("Ovr") or 0
-            ceiling = p.get("Pot") or 0
+        # Current-ability / ceiling scores (custom composite, or the raw OOTP columns)
+        composite = inp.composite
+        ceiling = inp.ceiling
 
         # Use PAC-adjusted ceiling when available (from the prospect pipeline)
         if adjusted_ceilings and pid in adjusted_ceilings:
@@ -587,12 +472,7 @@ def _compute_and_store_player_values(
         if not composite or not ceiling:
             continue
 
-        # Determine bucket
-        role_str = role_map.get(str(p.get("role") or 0), "position_player")
-        p["_role"] = role_str
-        p["Pos"] = str(p.get("pos") or "")
-        p["_is_pitcher"] = (p["Pos"] == "P" or role_str in ("starter", "reliever", "closer"))
-        bucket = assign_bucket(p)
+        bucket = inp.bucket
 
         # Level string
         level_int = int(level)
@@ -634,7 +514,7 @@ def _compute_and_store_player_values(
         ab = career_ab.get(pid, 0) or 0
         ip_career = career_ip.get(pid, 0) or 0
         if (p.get("free_agent") and (p.get("team_id") or 0) == 0
-                and not _is_draft_amateur(p)):
+                and not is_draft_amateur(p)):
             # Free agent: unsigned, zero years of team control. A controlled-asset
             # surplus projection is meaningless for an FA (you can't acquire the
             # control years), so he gets no surplus here. The open-market board

@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 2)
+> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 3)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -414,6 +414,20 @@ The one loader of league-level evaluation inputs (Phase R, step R1).
   entry points load it once. The batch steps (`evaluation_engine.run`, `fv_calc.run`, `outcome_validation.run`) each load it on entry,
   because `calibrate` rewrites the weights between steps.
 - `tests/test_architecture.py` enforces that no other module names those three files.
+
+### `statsplusplus.data.player_inputs`
+
+The one loader of per-player model inputs (Phase R, step R2). `fv_calc`, the player page fallback, the draft board and
+`get_player_card` build their inputs here.
+
+- `PLAYER_INPUTS_SQL`: the single ratings query (latest snapshot per player, aliased column names).
+- `build_player_inputs(row, role_map, scores="batch") -> PlayerInputs | None` (`statsplusplus.models.player_inputs`): role class,
+  bucket, `level_key` / `norm_age` (MLB grades at the `aaa` norm), `composite` / `ceiling` (value pass), `fv_floor` / `fv_ceiling`
+  (what the FV grade reads). `scores`: `"batch"` (primary / secondary combined, component extras, `_mlb_median`), `"composite"`
+  (composite and true ceiling only), `"legacy"` (raw OOTP `Ovr` / `Pot`). None for a malformed rating.
+- `load_player_inputs(conn, role_map, player_ids=None, scores=..., extra_select="", where="", suffix="")`: query plus builder.
+- `PlayerInputs.to_dict(level_default=None)`: the legacy mutable dict `calc_fv_from_dict` reads.
+- `classify_player(row, role_map) -> (role, pos, is_pitcher)`, `level_key_for(level)`, `is_draft_amateur(row)`, `LEVEL_INT_KEY`, `LEVEL_INT_LABEL`.
 
 ### `statsplusplus.data.prospect_valuation`
 
