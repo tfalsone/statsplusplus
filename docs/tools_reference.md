@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 117 (get_player_card fix; no interface change)
+> **Writing standard:** prose · **Last verified against code:** Session 117 (bucket_for_ratings_row added; player-card fix)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -564,6 +564,7 @@ Bucketing, display helpers, and formatting. (Session 77 refactor: the old
 ```python
 from statsplusplus.utils.positions import (
     assign_bucket,    # Determine positional bucket from ratings dict
+    bucket_for_ratings_row,  # Bucket for one fv_calc.RATINGS_SQL row (single-player paths)
     display_pos,      # Convert bucket to display string (COF → OF)
     PITCH_FIELDS,     # Pitch rating field names
 )
