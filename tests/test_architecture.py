@@ -4,7 +4,7 @@ Rules (imports found with ``ast``, including in-function imports):
   1. ``web/`` and ``scripts/`` reach evaluation only through ``evaluation.service``,
      ``data.evaluation_store`` and ``config.evaluation_context``.
   2. ``web/`` never imports ``scripts/`` modules.
-  3. Nothing in ``src/`` imports ``flask`` (the web layer in ``src/statsplusplus/web`` is listed).
+  3. Nothing in ``src/`` outside ``statsplusplus.web`` imports ``flask``.
   4. Only ``config.evaluation_context`` names ``model_weights.json``, ``tool_weights.json``
      or ``development_rates.json``.
 
@@ -110,7 +110,8 @@ def scan() -> set[tuple[str, str, str]]:
     for path in _py_files("src"):
         tree = ast.parse(path.read_text(), filename=str(path))
         rel = _rel(path)
-        if any(m == "flask" or m.startswith("flask.") for m in imported_modules(tree)):
+        if not rel.startswith("src/statsplusplus/web/") and any(
+                m == "flask" or m.startswith("flask.") for m in imported_modules(tree)):
             found.add((RULE_FLASK, rel, "flask"))
         if rel == LOADER:
             continue

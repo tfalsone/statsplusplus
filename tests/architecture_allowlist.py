@@ -157,13 +157,6 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value'),
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value.compute_player_value'),
     ('src-imports-flask', 'src/statsplusplus/config/league_context.py', 'flask'),
-    ('src-imports-flask', 'src/statsplusplus/web/app.py', 'flask'),
-    ('src-imports-flask', 'src/statsplusplus/web/context.py', 'flask'),
-    ('src-imports-flask', 'src/statsplusplus/web/routes/api.py', 'flask'),
-    ('src-imports-flask', 'src/statsplusplus/web/routes/league.py', 'flask'),
-    ('src-imports-flask', 'src/statsplusplus/web/routes/player.py', 'flask'),
-    ('src-imports-flask', 'src/statsplusplus/web/routes/settings.py', 'flask'),
-    ('src-imports-flask', 'src/statsplusplus/web/routes/team.py', 'flask'),
     ('web-imports-scripts', 'web/api_routes.py', 'draft_board'),
     ('web-imports-scripts', 'web/api_routes.py', 'draft_settings'),
     ('web-imports-scripts', 'web/offseason_queries.py', 'projections'),
@@ -171,4 +164,4 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('web-imports-scripts', 'web/team_queries.py', 'projections'),
 }
 
-ALLOWLIST_PIN = 167
+ALLOWLIST_PIN = 160

@@ -110,7 +110,7 @@ outcome shape) touch exactly the logic that is duplicated most.
 
 | Mechanism | Rule |
 |---|---|
-| Architecture tests (pytest, no new dependency: parse imports with `ast`; ratchet allow-list from R1, A4) | `web/` and `scripts/` import evaluation only through `evaluation.service`, `data.evaluation_store`, `config.evaluation_context`; `web/` never imports `scripts/`; nothing in `src/` touches `flask`; only `config.evaluation_context` opens `*_weights.json` / `development_rates.json` |
+| Architecture tests (pytest, no new dependency: parse imports with `ast`; ratchet allow-list from R1, A4) | `web/` and `scripts/` import evaluation only through `evaluation.service`, `data.evaluation_store`, `config.evaluation_context`; `web/` never imports `scripts/`; nothing in `src/` outside `statsplusplus.web` imports `flask` (amended after R1: the web layer in `src/statsplusplus/web` is allowed to; retiring or finishing that stub package stays with the task-list item "Finish web layer migration", outside Phase R); only `config.evaluation_context` opens `*_weights.json` / `development_rates.json` |
 | Cross-path consistency test (`design.md` §7.3) | stored row, player page, trade calculator, draft board and farm report agree on FV, Bust % and surplus for a fixture sample |
 | Characterization gate | refactor steps are behavior-preserving: `eval_baseline.py snapshot` on frozen data must be byte-identical to the previous step; a step that intentionally changes output says so and gets its own report |
 | Types | new modules typed and mypy-clean; dataclasses for every cross-module interface (`EvaluationContext`, `PlayerInputs`, `Overrides`, `PlayerEvaluation`) |
