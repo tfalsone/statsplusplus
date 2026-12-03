@@ -12,7 +12,7 @@ from statsplusplus.utils.positions import ROLE_MAP
 from statsplusplus.utils.sabermetrics import siera as _siera
 from percentiles import get_hitter_percentiles, get_pitcher_percentiles, get_fielding_percentiles, available_pctile_years, available_pctile_levels, get_percentile_history, get_percentile_history_all_levels, get_fielding_percentile_history
 from statsplusplus.data import evaluation_store as store
-from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, level_map, pos_map, milb_league_map, get_eval_ctx
+from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, level_map, pos_map, milb_league_map, get_eval_ctx, get_eval_env
 
 def _norm(val):
     return _norm_raw(val, get_cfg().ratings_scale)
@@ -1993,7 +1993,6 @@ def get_player(pid):
     if is_free_agent and (unified_row is not None):
         try:
             from statsplusplus.config.finance_settings import recommended_contract as _rec_fa
-            from statsplusplus.evaluation.player_value import compute_player_value as _cpv_fa
             _ectx_fa = get_eval_ctx()
             _dpw_v = _ectx_fa.dollars_per_war
             _lm_v = _ectx_fa.league_minimum
@@ -2014,19 +2013,14 @@ def get_player(pid):
             _rec_years = int(_rec.get("years") or 0)
             _rec_aav = int(_rec.get("aav") or 0)
             if _rec_years > 0 and not surplus_detail.get("rows"):
-                _cv_fa = _cpv_fa(
-                    fv_continuous=0.0,
-                    bucket=_bkt_fa,
-                    age=age, level="MLB",
-                    composite=unified_row.composite or 50,
-                    ceiling=unified_row.ceiling or 50,
+                from statsplusplus.evaluation.service import Overrides as _Ov, evaluate as _evaluate
+                _ev_fa = _evaluate(conn, [pid], _ectx_fa, _Ov(
+                    established=True, stat_war=_pw_fa, bucket=_bkt_fa, age=age,
+                    composite=unified_row.composite or 50, ceiling=unified_row.ceiling or 50,
                     career_pa=1000, career_ip=0.0,  # force full stat confidence
-                    stat_war=_pw_fa,
-                    years_control=_rec_years,
-                    salaries=[_rec_aav] * _rec_years,
-                    dpw=_dpw_v, min_sal=_lm_v, weights=_wt_fa,
-                )
-                if _cv_fa and _cv_fa.get("breakdown"):
+                    years_control=_rec_years, salaries=(_rec_aav,) * _rec_years),
+                    env=get_eval_env(conn)).get(pid)
+                if _ev_fa and _ev_fa.path:
                     game_year = int(get_cfg().year)
                     # Surplus for a signing is simply projected value minus the
                     # AAV we'd pay — NOT the engine's trade-value number, which
@@ -2035,11 +2029,11 @@ def get_player(pid):
                     # market price). We reuse the engine's WAR aging + market
                     # value, then recompute surplus = value − salary per year.
                     _rows_fa = [
-                        {"year": game_year + b["control_year"] - 1,
-                         "age": b["player_age"], "war": round(b["war"], 1),
-                         "value": b["market_value"], "salary": b["salary"],
-                         "surplus": b["market_value"] - b["salary"]}
-                        for b in _cv_fa["breakdown"]
+                        {"year": game_year + y.year_index,
+                         "age": y.age, "war": round(round(y.war, 2), 1),
+                         "value": round(y.value), "salary": round(y.salary),
+                         "surplus": round(y.value) - round(y.salary)}
+                        for y in _ev_fa.path
                     ]
                     surplus_detail["rows"] = _rows_fa
                     surplus_detail["total"] = {"base": sum(r["surplus"] for r in _rows_fa)}

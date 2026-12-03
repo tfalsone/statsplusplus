@@ -86,7 +86,15 @@ class Overrides:
     level: Optional[str] = None            # display label ("MLB", "AAA", ...)
     bucket: Optional[str] = None
     years_control: Optional[int] = None
-    salaries: Optional[tuple[int, ...]] = None
+    salaries: Optional[tuple[int, ...]] = None    # () = no known schedule (salaries estimated)
+    salary_retention: float = 0.0                 # share of the salary schedule paid by someone else (trades)
+    fv_continuous: Optional[float] = None         # price this one FV (single point, no outcome distribution)
+    stat_war: Optional[float] = None              # replaces the stat-history peak WAR
+    career_pa: Optional[int] = None               # replaces career MLB PA (stat confidence)
+    career_ip: Optional[float] = None             # replaces career MLB IP (stat confidence)
+    # Scenario: price as an established MLB player from ``stat_war`` — FV 0, level MLB, whole-player
+    # aging (no per-facet split), no development pace, a single point (no outcome distribution).
+    established: bool = False
 
 
 @dataclass(frozen=True)

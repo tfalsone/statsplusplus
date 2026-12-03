@@ -77,6 +77,17 @@ def get_eval_ctx() -> Any:
     return load_evaluation_context(get_cfg().league_dir)
 
 
+def get_eval_env(conn: Any = None) -> Any:
+    """League-wide inputs of ``evaluation.service.evaluate`` (stat history etc.), built once per request."""
+    from statsplusplus.evaluation.service import build_env
+    if has_request_context():
+        env = getattr(g, "eval_env", None)
+        if env is None:
+            env = g.eval_env = build_env(conn if conn is not None else get_conn(), get_eval_ctx())
+        return env
+    return build_env(conn if conn is not None else get_conn(), get_eval_ctx())
+
+
 def get_state() -> dict[str, Any]:
     """Get the current game state (game_date, year), cached per request.
 

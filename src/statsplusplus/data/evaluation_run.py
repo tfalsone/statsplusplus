@@ -431,7 +431,26 @@ def _value_pass(
         if ov.years_control is not None:
             years_ctrl = ov.years_control
         if ov.salaries is not None:
-            salaries = list(ov.salaries)
+            salaries = list(ov.salaries) or None
+        if ov.salary_retention and salaries:
+            salaries = [max(0, int(s * (1 - ov.salary_retention))) for s in salaries]
+        if ov.stat_war is not None:
+            sw = ov.stat_war
+        if ov.career_pa is not None:
+            pa = ov.career_pa
+        if ov.career_ip is not None:
+            ip = ov.career_ip
+        if ov.established:
+            fv_continuous, level_str, facet_runs, dev_pace, dist = 0.0, "MLB", None, 1.0, None
+        if ov.fv_continuous is not None:
+            fv_continuous, dist = float(ov.fv_continuous), None
+        elif dist is not None and out_ctx is not None and (
+                ov.age is not None or ov.level is not None or ov.bucket is not None):
+            # The distribution follows an age / level / bucket what-if (same inputs as the FV grade).
+            from statsplusplus.data.prospect_valuation import prospect_dist
+            tool_only = p.get("ToolOnly")
+            if tool_only is not None:
+                dist = prospect_dist(out_ctx, tool_only, ceiling, age, level_str, bucket, pa, ip)
 
         try:
             cpv_kw: dict[str, Any] = dict(

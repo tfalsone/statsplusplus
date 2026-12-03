@@ -99,7 +99,7 @@ def get_cfg():
 
 
 # One implementation, shared with the stub web layer.
-from statsplusplus.web.context import get_eval_ctx  # noqa: E402,F401
+from statsplusplus.web.context import get_eval_ctx, get_eval_env  # noqa: E402,F401
 
 
 # Convenience accessors — avoid repeated get_cfg() calls in hot paths

@@ -17,7 +17,7 @@ not built here.
 """
 
 from statsplusplus.data import evaluation_store as store
-from web_league_context import get_db, get_cfg, my_team_id, get_eval_ctx
+from web_league_context import get_db, get_cfg, my_team_id, get_eval_ctx, get_eval_env
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.data.db import ORG_ID_SQL
 
@@ -767,29 +767,21 @@ def _last_season(conn, pid, is_pitcher):
 
 def _proj_next_war(conn, pid, age, bucket, composite, ceiling, peak_war,
                    years_control, dpw, min_sal, weights):
-    """Next-season projected WAR — the SAME number the player valuation page
-    shows, by calling the shared compute_player_value and reading the first
-    control-year of its breakdown. Single source of truth; do NOT re-derive
+    """Next-season projected WAR — the player-value model priced as an established
+    MLB player from the stored peak WAR (``evaluate`` with the ``established``
+    scenario), first control year. Single source of truth; do NOT re-derive
     (peak_war × aging_mult misses the development/confidence discount that
-    dominates for unproven players).
+    dominates for unproven players). The stored evaluation's age / bucket / composite /
+    ceiling are passed as overrides; ``dpw``/``min_sal``/``weights`` come from the context.
     """
-    from statsplusplus.evaluation.player_value import compute_player_value
-    cpa = conn.execute(
-        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)).fetchone()[0]
-    cip = conn.execute(
-        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0]
+    from statsplusplus.evaluation.service import Overrides, evaluate
     try:
-        res = compute_player_value(
-            fv_continuous=0.0, bucket=bucket, age=age, level="MLB",
-            composite=composite or 50, ceiling=ceiling or 50,
-            career_pa=int(cpa), career_ip=float(cip), stat_war=peak_war,
-            years_control=years_control or 1, salaries=None,
-            dpw=dpw, min_sal=min_sal, weights=weights)
-        bd = res.get("breakdown")
-        if bd:
-            return round(bd[0]["war"], 1)
+        ev = evaluate(conn, [pid], get_eval_ctx(), Overrides(
+            established=True, stat_war=peak_war, years_control=years_control or 1, salaries=(),
+            composite=composite or 50, ceiling=ceiling or 50, age=age, bucket=bucket),
+            env=get_eval_env(conn)).get(pid)
+        if ev and ev.path:
+            return round(round(ev.path[0].war, 2), 1)
     except Exception:
         pass
     return None
@@ -918,28 +910,19 @@ def get_extension_candidates(team_id):
 def _proj_value_at_year(conn, pid, age, bucket, composite, ceiling, peak_war,
                         target_control_year, dpw, min_sal, weights):
     """Projected market VALUE (dollars) for a player at a given control year
-    ahead, via the shared compute_player_value (single source of truth). Reads
-    the matching row of its breakdown. Returns None on failure.
+    ahead: ``evaluate`` with the ``established`` scenario (single source of truth),
+    the matching year of its value path. Returns None on failure.
     """
-    from statsplusplus.evaluation.player_value import compute_player_value
-    cpa = conn.execute(
-        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)).fetchone()[0]
-    cip = conn.execute(
-        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0]
+    from statsplusplus.evaluation.service import Overrides, evaluate
     try:
-        res = compute_player_value(
-            fv_continuous=0.0, bucket=bucket, age=age, level="MLB",
-            composite=composite or 50, ceiling=ceiling or 50,
-            career_pa=int(cpa), career_ip=float(cip), stat_war=peak_war,
-            years_control=max(target_control_year, 1), salaries=None,
-            dpw=dpw, min_sal=min_sal, weights=weights)
-        bd = res.get("breakdown") or []
-        if not bd:
+        ev = evaluate(conn, [pid], get_eval_ctx(), Overrides(
+            established=True, stat_war=peak_war, years_control=max(target_control_year, 1), salaries=(),
+            composite=composite or 50, ceiling=ceiling or 50, age=age, bucket=bucket),
+            env=get_eval_env(conn)).get(pid)
+        if not ev or not ev.path:
             return None
-        idx = min(max(target_control_year - 1, 0), len(bd) - 1)
-        return bd[idx].get("market_value")
+        idx = min(max(target_control_year - 1, 0), len(ev.path) - 1)
+        return round(ev.path[idx].value)
     except Exception:
         return None
 
