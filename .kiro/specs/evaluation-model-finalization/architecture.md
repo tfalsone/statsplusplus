@@ -141,7 +141,7 @@ distribution shape, and every page follows automatically.
 
 | # | Decision | Recommendation |
 |---|---|---|
-| A1 | Players without a stored row: store everyone the app displays (batch) or compute on demand through the facade | Store (principle 1); cost is batch runtime, budgeted under R-E2 |
+| A1 | Players without a stored row | **DECIDED (Thomas, Session 117): store every displayed player.** The batch covers every population a page or CLI tool can show (prospects, MLB, minor-league veterans, draft pool, free agents); a coverage test asserts every displayable player has a stored row. Rejected: compute on demand (values can differ by computation time; model work on every page load; a second calling pattern) |
 | A2 | Store the per-year value path (one row per player-year) or recompute it for the player page | Store for batch players; what-ifs recompute through the facade |
 | A3 | Sequencing: Phase R between Phase 2 and Phase 3 | Yes; Phases 1–2 are read-only and can proceed first |
 | A4 | Architecture-test strictness: fail the build from R8, or warn first | Fail from R8; warn during R1–R7 |
