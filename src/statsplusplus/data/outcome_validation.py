@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from statsplusplus.config.ratings import norm_continuous
-from statsplusplus.evaluation.constants import load_model_weights
+from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT, load_model_weights
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
 
 logger = logging.getLogger(__name__)
@@ -48,10 +48,6 @@ FG_HITTER: dict[int, tuple[float, float]] = {
 }
 TIERS = [70, 65, 60, 55, 50, 45, 40, 35]
 
-# A consecutive snapshot pair whose median change in the four current (or
-# potential) hitting tools reaches this many 20-80 grade points is a league-wide
-# re-grade (the game re-scaled every rating), not development.
-REGRADE_MEDIAN_SHIFT = 0.5
 MIN_RUN_DAYS = 180
 GAP_MIN_WOBA = 0.04
 AGE_BANDS: list[tuple[str, int, int]] = [

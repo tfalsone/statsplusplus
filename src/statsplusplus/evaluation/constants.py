@@ -169,6 +169,15 @@ OUTCOME_PRIOR: dict[str, Any] = {
 }
 
 # ---------------------------------------------------------------------------
+# Development-rate measurement (report only until Phase 2)
+# ---------------------------------------------------------------------------
+# A consecutive snapshot pair whose median change in the four current (or
+# potential) hitting tools reaches this many 20-80 grade points is a league-wide
+# re-grade (the game re-scaled every rating), not development. Used by the
+# outcome-validation transitions and the development-rate measurement.
+REGRADE_MEDIAN_SHIFT: float = 0.5
+
+# ---------------------------------------------------------------------------
 # Prospect surplus model defaults
 # ---------------------------------------------------------------------------
 
