@@ -162,6 +162,15 @@ def cmd_run(args: argparse.Namespace) -> None:
                     record(f"{lg}:{r}", client.get(r))
                 except Exception as e:  # noqa: BLE001
                     results[f"{lg}:{r}"] = {"status": "EXC", "md5": repr(e)[:200], "len": 0}
+            # The offseason page once more in the Spring phase (Opening Day builder panel).
+            state_path = droot / f"_g_{lg}" / "config" / "state.json"
+            state = json.loads(state_path.read_text())
+            state_path.write_text(json.dumps({**state, "offseason_phase": "spring"}))
+            try:
+                record(f"{lg}:/offseason [spring phase]", client.get("/offseason"))
+            except Exception as e:  # noqa: BLE001
+                results[f"{lg}:/offseason [spring phase]"] = {"status": "EXC", "md5": repr(e)[:200], "len": 0}
+            state_path.write_text(json.dumps(state))
     out.write_text(json.dumps(results, indent=1, sort_keys=True))
     counts = {s: sum(1 for v in results.values() if v["status"] == s) for s in {v["status"] for v in results.values()}}
     print(f"responses: {len(results)}  status counts: {counts}")

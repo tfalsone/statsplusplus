@@ -1918,12 +1918,23 @@ def _spring_pool(conn, team_id, ed):
     """, (ed, team_id)).fetchall()
 
     pool = []
+    _spring_year = int(get_cfg().year)
     for r in rows:
         age = r["age"] or 27
         bucket = r["bucket"] or "COF"
         lvl = _SPRING_LEVEL_NAME.get(r["level"], r["level"])
-        cur_war = (r["peak_war"] or 0) * aging_mult(age, bucket, weights)
-        cur_war *= _SPRING_READINESS.get(lvl, 0.5)
+        # MLB players: this season's WAR from the stored value path (what the player page
+        # shows). Minor leaguers have no MLB season on their path yet (it starts at the ETA),
+        # so they keep the peak rate aged to now, discounted by readiness.
+        _season_war = None
+        if lvl == "MLB":
+            _season_war = next((y.war for y in store.get_path(conn, r["player_id"], ed)
+                                if y.season == _spring_year), None)
+        if _season_war is not None:
+            cur_war = _season_war
+        else:
+            cur_war = (r["peak_war"] or 0) * aging_mult(age, bucket, weights)
+            cur_war *= _SPRING_READINESS.get(lvl, 0.5)
         is_pitcher = bucket in ("SP", "RP")
         d = {
             "player_id": r["player_id"], "name": r["name"], "age": age,

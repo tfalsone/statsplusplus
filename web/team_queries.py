@@ -1454,6 +1454,14 @@ def get_draft_org_depth(team_id):
     return out
 
 
+def _path_war_by_season(conn, pid):
+    """``{season: WAR}`` from the stored value path (rounded as before), or {} without one."""
+    try:
+        return {y.season: round(y.war, 2) for y in store.get_path(conn, pid)}
+    except Exception:
+        return {}
+
+
 def get_depth_chart(team_id):
     """Build 3-year depth chart for a team.
 
@@ -1533,7 +1541,10 @@ def get_depth_chart(team_id):
         sw = stat_peak_war(pid, bucket, bat_hist, pit_hist, two_way=two_way)
         _ovr = _resolve_depth_score(row, is_pitcher=(role != 0))
         _pot = row["pot"] or _ovr
-        war = project_war(_ovr, _pot, row["age"], bucket, 0, sw)
+        _curve = _path_war_by_season(conn, pid)
+        war = _curve.get(state["year"])
+        if war is None:
+            war = project_war(_ovr, _pot, row["age"], bucket, 0, sw)
 
         if role == 0:
             ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
@@ -1602,23 +1613,12 @@ def get_depth_chart(team_id):
             "control": ctrl,
         })
 
-    # ── Pre-compute WAR curves from surplus model ───────────────────────
-    war_curves = {}  # {player_id: {year: war}}
-    hist = (bat_hist, pit_hist)
+    # ── WAR curves: the stored value path (the WAR the player page shows) ──
+    war_curves = {}  # {player_id: {season: war}}
     for p in all_players:
-        # Get pre-computed WAR projection from player_evaluation breakdown
-        try:
-            _pe_row = store.get_evaluation(conn, p["player_id"])
-        except Exception:
-            _pe_row = None
-        if _pe_row and _pe_row.peak_war:
-            from statsplusplus.evaluation.war import aging_mult as _am_depth
-            _pw = _pe_row.peak_war
-            _yrs = _pe_row.years_control or 3
-            war_curves[p["player_id"]] = {
-                year + i: round(_pw * _am_depth(p["age"] + i, p.get("bucket", "COF")), 2)
-                for i in range(_yrs)
-            }
+        _curve = _path_war_by_season(conn, p["player_id"])
+        if _curve:
+            war_curves[p["player_id"]] = _curve
 
     # ── Query org prospects ─────────────────────────────────────────────
     prospect_rows = conn.execute(f'''
@@ -1659,8 +1659,10 @@ def get_depth_chart(team_id):
         role = 11 if bucket == "SP" else (12 if bucket == "RP" else 0)
         _ovr = _resolve_depth_score(row, is_pitcher=(bucket in ("SP", "RP")))
         _pot = row["pot"] or _ovr
-        war = project_war(_ovr, _pot, row["age"],
-                          bucket if bucket in ("SP", "RP") else "CF", 0)
+        war = _path_war_by_season(conn, row["player_id"]).get(state["year"])
+        if war is None:
+            war = project_war(_ovr, _pot, row["age"],
+                              bucket if bucket in ("SP", "RP") else "CF", 0)
         if role == 0:
             ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
             split_ops, vl, vr = project_ops_plus_splits(dict(row), _ectx.ratings_scale)
@@ -1692,28 +1694,18 @@ def get_depth_chart(team_id):
             "contract": None, "control": None,
         })
 
-    # ── Pre-compute prospect WAR curves ─────────────────────────────────
+    # ── Prospect WAR curves: the stored value path, from the ETA season ──
     for p in all_players:
-        if p.get("fv") and p["level"] != "MLB":
-            try:
-                _pe_p = store.get_evaluation(conn, p["player_id"])
-            except Exception:
-                _pe_p = None
-            if _pe_p and _pe_p.peak_war:
-                from statsplusplus.evaluation.war import aging_mult as _am_depth2
-                from statsplusplus.utils.positions import YEARS_TO_MLB as _ytm
-                _ytm_val = _ytm.get(p["level"].lower(), 2.0) if p["level"] else 2.0
-                eta = _ytm_val
-                _pw_p = _pe_p.peak_war
-                curve = {}
-                for i in range(_pe_p.years_control or 6):
-                    cal_year = year + eta + i
-                    # Map to integer year (round down — partial years count)
-                    war_yr = round(_pw_p * _am_depth2(p["age"] + eta + i, p.get("bucket", "COF")), 2)
-                    curve[int(cal_year)] = war_yr
-                war_curves[p["player_id"]] = curve
+        if p.get("fv") and p["level"] != "MLB" and p["player_id"] not in war_curves:
+            _curve = _path_war_by_season(conn, p["player_id"])
+            if _curve:
+                war_curves[p["player_id"]] = _curve
 
     # ── Roster availability across 3 years ──────────────────────────────
+    for p in all_players:
+        _c = war_curves.get(p["player_id"])
+        if _c:
+            p["war_by_offset"] = {off: _c[state["year"] + off] for off in (0, 1, 2) if state["year"] + off in _c}
     avail = roster_availability(all_players, _ectx, (0, 1, 2))
 
     LEVEL_ORDER = ["Intl", "Rookie", "A", "A-Short", "AA", "AAA", "MLB"]
@@ -1745,7 +1737,7 @@ def get_depth_chart(team_id):
                 proj_r = None
 
             # Use surplus model WAR curve for MLB players, fall back to project_war
-            cv_war = war_curves.get(p["player_id"], {}).get(yr)
+            cv_war = war_curves.get(p["player_id"], {}).get(state["year"] + off)   # path seasons count from the game year
             if cv_war is not None:
                 war = cv_war
             else:

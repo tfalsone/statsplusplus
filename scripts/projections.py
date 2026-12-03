@@ -588,6 +588,7 @@ def roster_availability(players, ctx, year_offsets=(0, 1, 2)):
                    team_option, player_option},
         control: {ctrl_years, pre_arb_left} or None (for FA/unknown),
         war_proj (full-season WAR at current age),
+        war_by_offset (optional {year offset: WAR} from the stored value path; used for option decisions),
         ovr, pot, bucket
 
     Returns dict of {year_offset: [player_dict, ...]} with players available
@@ -634,7 +635,9 @@ def roster_availability(players, ctx, year_offsets=(0, 1, 2)):
                     # Check if this is the option year (last year of contract)
                     if off == last_yr_off and has_to:
                         # Team option — exercise if surplus > 0
-                        future_war = project_war(ovr, pot, age, bucket, off)
+                        future_war = p.get("war_by_offset", {}).get(off)
+                        if future_war is None:
+                            future_war = project_war(ovr, pot, age, bucket, off)
                         opt_idx = cur_yr + off
                         opt_sal = c["salaries"][opt_idx] if opt_idx < 15 else 0
                         if future_war * dpw > (opt_sal or 0):
@@ -658,7 +661,9 @@ def roster_availability(players, ctx, year_offsets=(0, 1, 2)):
                     arb_yr = off - pre_arb + 1  # 1-indexed
                     base_sal = c["salaries"][0] if c["salaries"] else min_sal
                     arb_sal = _arb_salary(ovr, bucket, arb_yr, base_sal, min_sal)
-                    future_war = project_war(ovr, pot, age, bucket, off)
+                    future_war = p.get("war_by_offset", {}).get(off)
+                    if future_war is None:
+                        future_war = project_war(ovr, pot, age, bucket, off)
                     if arb_sal > max(future_war * dpw, min_sal):
                         continue  # non-tendered
                 result[off].append(p)
