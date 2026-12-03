@@ -17,13 +17,13 @@ from typing import Optional
 
 @dataclass(frozen=True)
 class DevObs:
-    """One player over one measurement cycle, changes already relative to the MLB-regular frame."""
+    """One player over one measurement cycle, with engine-switch pairs neutralized."""
 
     pid: int
     age: int            # age at the start of the cycle
     gap: float          # potential - current at the start (> 0)
-    grow: float         # change in current over the cycle, after frame and scouting-noise correction
-    cut: float          # change in potential over the cycle, after frame (negative = cut)
+    grow: float         # change in current over the cycle, after scouting-noise correction
+    cut: float          # change in potential over the cycle (negative = cut)
     years: float        # cycle length in years
     cycle: int          # index of the cycle this observation came from
     released: bool = False   # absent at the end of the cycle; carried as stalled at his last snapshot
@@ -33,8 +33,10 @@ class DevObs:
 class MeasureSpec:
     """Switches of the measurement. The defaults are the D3 method; ``legacy`` is the Session 117 research method."""
 
-    frame: bool = True            # subtract the MLB-regular median change (D3 frame)
-    frame_max_age: Optional[int] = None   # frame regulars aged at most this at cycle start (None = all, as specified)
+    neutralize: bool = True       # engine-switch pairs count as zero development (revised D3)
+    frame: bool = False           # subtract an MLB-regular median change (diagnostic only; off by default)
+    frame_min_age: Optional[int] = None   # frame regulars aged at least / at most this at cycle start
+    frame_max_age: Optional[int] = None
     keep_released: bool = True    # released players stay in as stalled (R-C1)
     noise: bool = True            # scouting-noise mean correction and spread floor (R-I1)
     trim_top: float = 0.01        # top share of gainers per age dropped from means
@@ -46,8 +48,8 @@ class MeasureSpec:
 
     @staticmethod
     def legacy() -> "MeasureSpec":
-        """Session 117 research method: no frame, released dropped, no noise, no trim, ages 17-25."""
-        return MeasureSpec(frame=False, keep_released=False, noise=False, trim_top=0.0,
+        """Session 117 research method: no switch handling, no frame, released dropped, no noise, no trim, ages 17-25."""
+        return MeasureSpec(neutralize=False, frame=False, keep_released=False, noise=False, trim_top=0.0,
                            max_age=25, annualize_quantiles=False, closure_last_age=25)
 
 
@@ -114,15 +116,26 @@ class NoiseModel:
 
 
 @dataclass(frozen=True)
+class SwitchInfo:
+    """A league-wide rescale of the ratings between two snapshots (an OOTP engine switch), not development."""
+
+    start: str
+    end: str
+    shifts: dict[str, float]     # median change per rating group and side ("stuff_current", "hitting_potential", ...)
+    unit_current: float          # median change of the player type's current unit (wOBA or points)
+    unit_potential: float
+
+
+@dataclass(frozen=True)
 class CycleInfo:
     start: str
     end: str
     years: float
-    contains_regrade: bool
-    closure: dict[int, float]   # effective closure by 27 (with cuts) of this cycle alone, start ages 17 / 19 / 21 / 23
-    frame_current: float        # median change of MLB regulars over the cycle (unit of the type)
-    frame_potential: float
-    n_regulars: int
+    contains_switch: bool
+    closure: dict[int, float]   # effective closure by 27 (with cuts) of this cycle alone, every start age with a rate
+    peak_frame_current: float   # diagnostic: median change of peak-age regulars over the cycle (unit of the type)
+    peak_frame_potential: float
+    n_peak_regulars: int
     n_obs: int
     n_released: int
 
@@ -146,7 +159,7 @@ class TypeRates:
     min_gap: float
     years: float                       # union of the cycles' spans, in years
     cycles: tuple[CycleInfo, ...]
-    regrade_pairs: tuple[tuple[str, str], ...]
+    switches: tuple[SwitchInfo, ...]
     noise: NoiseModel
     ages: dict[int, AgeRates]
     closure: tuple[ClosureRange, ...]

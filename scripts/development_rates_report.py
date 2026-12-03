@@ -5,7 +5,7 @@ Runs ``statsplusplus.data.development_rates`` against the frozen league DBs of a
 ``eval_baseline`` snapshot (opened ``mode=ro``) and prints tables:
 
     gate     the Session 117 research method reproduces data/baselines/clean_leagues.json
-    compare  old method vs the D3 method side by side, with frame variants
+    compare  old method vs the revised default vs "exclude switch cycles", per-cycle closure, diagnostics
 
 Usage:
     python3 scripts/development_rates_report.py gate [--baseline baseline-s112]
@@ -85,79 +85,82 @@ def _rng(c: Any, which: str) -> str:
 
 
 def _print_type(lg: str, label: str, old: Optional[TypeRates], new: Optional[TypeRates],
-                variants: dict[str, Optional[TypeRates]]) -> None:
-    if old is None or new is None:
+                excl: Optional[TypeRates], variants: dict[str, Optional[TypeRates]]) -> None:
+    if new is None:
         print(f"\n### {lg} {label}: not available")
         return
     print(f"\n### {lg} {label}")
-    print(f"cycles {len(new.cycles)} (span {new.years:.2f} y), re-grade pairs {list(new.regrade_pairs)}; "
-          f"old method: one span {SPANS[lg][0]} -> {SPANS[lg][1]}")
-    print("\n| Age | n old | n new | released | growth/yr old | growth/yr new [90%] | ceiling Δ/yr old | ceiling Δ/yr new [90%] |")
-    print("|---|---|---|---|---|---|---|---|")
-    for a in sorted(new.ages):
-        n, o = new.ages[a], old.ages.get(a)
-        print(f"| {a} | {o.n_obs if o else '-'} | {n.n_obs} | {n.n_released} ({n.n_released / n.n_obs:.0%}) | "
-              f"{_fmt(o.growth if o else None, 3)} | {n.growth:+.3f} [{_fmt(n.growth_lo, 3)}, {_fmt(n.growth_hi, 3)}] | "
-              f"{_fmt(o.revision if o else None, 3)} | {n.revision:+.3f} [{_fmt(n.revision_lo, 3)}, {_fmt(n.revision_hi, 3)}] |")
-    print("\nEffective closure by 27 (stall included):\n")
-    print("| Start age | old, cuts | old, growth only | new, cuts [90%] | new, growth only [90%] |")
-    print("|---|---|---|---|---|")
-    co, cn = _closure(old), _closure(new)
-    for a in CLOSURE_AGES:
-        if a in cn:
-            print(f"| {a} | {_fmt(co[a].with_cuts if a in co else None)} | {_fmt(co[a].growth_only if a in co else None)} | "
-                  f"{_rng(cn[a], 'with_cuts')} | {_rng(cn[a], 'growth_only')} |")
-    print("\nNew-method effective closure (with cuts) by frame definition and per cycle:\n")
+    print(f"cycles {len(new.cycles)} (span {new.years:.2f} y); old method: one span {SPANS[lg][0]} -> {SPANS[lg][1]}")
+    print("engine switches detected: " + ("none" if not new.switches else "; ".join(
+        f"{s.start} -> {s.end} " + ", ".join(f"{k} {v:+.1f}" for k, v in s.shifts.items() if abs(v) >= 0.5)
+        for s in new.switches)))
+    co, cn, ce = _closure(old), _closure(new), _closure(excl)
+    print("\nEffective closure by 27, share of the gap (90% player-bootstrap range). Old = research span, no switch "
+          "handling; default = switches neutralized; excl = default measured only on cycles with no switch"
+          f" ({len(excl.cycles) if excl else 0} of {len(new.cycles)} cycles):\n")
+    print("| Start age | old cuts | old growth-only | default cuts | default growth-only | excl cuts | excl growth-only |")
+    print("|---|---|---|---|---|---|---|")
+    for a in sorted(cn):
+        print(f"| {a} | {_fmt(co[a].with_cuts if a in co else None)} | {_fmt(co[a].growth_only if a in co else None)} | "
+              f"{_rng(cn[a], 'with_cuts')} | {_rng(cn[a], 'growth_only')} | "
+              f"{_rng(ce[a], 'with_cuts') if a in ce else '-'} | {_rng(ce[a], 'growth_only') if a in ce else '-'} |")
+    print("\nPer-cycle effective closure by 27 with cuts (`*` = cycle contains an engine switch; n = observations, "
+          "released = stalled):\n")
+    print("| Start age | " + " | ".join(f"{c.start[2:]}→{c.end[2:]}{'*' if c.contains_switch else ''}" for c in new.cycles) + " |")
+    print("|---|" + "---|" * len(new.cycles))
+    for a in sorted(cn):
+        print(f"| {a} | " + " | ".join(_fmt(c.closure.get(a)) for c in new.cycles) + " |")
+    print("| n / released | " + " | ".join(f"{c.n_obs} / {c.n_released}" for c in new.cycles) + " |")
+    print("\nDiagnostic variants of the default, closure with cuts:\n")
     ages = [a for a in (17, 19, 21, 23) if a in cn]
     print("| Variant | " + " | ".join(f"age {a}" for a in ages) + " |")
     print("|---|" + "---|" * len(ages))
     for name, t in variants.items():
         c = _closure(t)
         print(f"| {name} | " + " | ".join(_fmt(c[a].with_cuts if a in c else None) for a in ages) + " |")
-    for c in new.cycles:
-        print(f"| cycle {c.start} -> {c.end}{' (re-grade)' if c.contains_regrade else ''} | "
-              + " | ".join(_fmt(c.closure.get(a)) for a in ages) + " |")
-    print("\n| Cycle | frame current | frame potential | regulars | obs | released |")
-    print("|---|---|---|---|---|---|")
-    scale = 1000 if label == "hitters" else 1
-    for c in new.cycles:
-        print(f"| {c.start} -> {c.end} | {c.frame_current * scale:+.1f} | {c.frame_potential * scale:+.1f} | {c.n_regulars} | {c.n_obs} | {c.n_released} |")
+    sc = 1000 if label == "hitters" else 1
+    print("\nPeak-age (27-28) regular frame, diagnostic (median change over each cycle"
+          f"{', wOBA x1000' if sc > 1 else ', points'}): "
+          + "; ".join(f"{c.start[2:]}→{c.end[2:]} {c.peak_frame_current * sc:+.1f}/{c.peak_frame_potential * sc:+.1f} (n {c.n_peak_regulars})"
+                      for c in new.cycles))
+    print("\n| Age | n obs | released | growth/yr old | growth/yr default [90%] | ceiling Δ/yr old | ceiling Δ/yr default [90%] |")
+    print("|---|---|---|---|---|---|---|")
+    for a in sorted(new.ages):
+        n, o = new.ages[a], old.ages.get(a) if old else None
+        print(f"| {a} | {n.n_obs} | {n.n_released} ({n.n_released / n.n_obs:.0%}) | {_fmt(o.growth if o else None, 3)} | "
+              f"{n.growth:+.3f} [{_fmt(n.growth_lo, 3)}, {_fmt(n.growth_hi, 3)}] | {_fmt(o.revision if o else None, 3)} | "
+              f"{n.revision:+.3f} [{_fmt(n.revision_lo, 3)}, {_fmt(n.revision_hi, 3)}] |")
     nz = new.noise
-    print(f"\nScouting noise ({'x1000 ' if label == 'hitters' else ''}share of gap, per observation): "
-          f"{len(nz.pairs)} near-zero pairs; band edges {nz.edges}; growth correction "
-          f"{[round(x, 4) for x in nz.growth_share]}; potential (not applied) {[round(x, 4) for x in nz.revision_share]}; "
-          f"n per band {list(nz.n_per_band)}; spread floor sd growth {nz.growth_sd:.3f}, potential {nz.revision_sd:.3f}"
-          + (f"; NOTE {new.notes[0]}" if new.notes else ""))
-    print("\nYear-to-year reversal (window-2 potential change per year / starting gap; baseline "
-          f"{new.reversal_baseline:+.3f}):\n")
-    print("| Window-1 potential change | n | mean window-1 share | window-2 potential/yr | window-2 growth/yr |")
+    print(f"\nScouting noise: {len(nz.pairs)} near-zero pairs; edges {nz.edges}; growth correction "
+          f"{[round(x, 4) for x in nz.growth_share]} of gap; n per band {list(nz.n_per_band)}; spread floor sd "
+          f"growth {nz.growth_sd:.3f}, potential {nz.revision_sd:.3f}" + (f"; NOTE {new.notes[0]}" if new.notes else ""))
+    print(f"\nReversal (window-2 potential change per year / starting gap; baseline {new.reversal_baseline:+.3f}):\n")
+    print("| Window-1 potential change | n | window-1 share | window-2 potential/yr | window-2 growth/yr |")
     print("|---|---|---|---|---|")
     for r in new.reversal:
         print(f"| {r.band} | {r.n} | {r.window1_revision:+.2f} | {r.window2_revision:+.3f} | {r.window2_growth:+.3f} |")
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
-    out: dict[str, Any] = {}
     for lg in args.leagues:
         conn, scale, fit = _open(args.baseline, lg)
         tag = " (reference only: CCP boosts / re-rates)" if lg == "emlb" else ""
         print(f"\n## {lg}{tag}")
         for kind, label in ((dr.HITTER, "hitters"), (dr.PITCHER, "pitchers")):
             f = fit if kind is dr.HITTER else None
-            old = _legacy(conn, kind, scale, fit, lg)
-            new = dr.measure_type(conn, kind, scale=scale, woba_fit=f, n_boot=args.n_boot)
+
+            def run(spec: Optional[MeasureSpec] = None, boot: int = 0, **kw: Any) -> Optional[TypeRates]:
+                return dr.measure_type(conn, kind, scale=scale, woba_fit=f, spec=spec, n_boot=boot, **kw)
+
+            new = run(boot=args.n_boot)
+            excl = run(boot=args.n_boot, exclude_switch_cycles=True)
             variants: dict[str, Optional[TypeRates]] = {
-                "old method, whole cycles": dr.measure_type(
-                    conn, kind, scale=scale, woba_fit=f, n_boot=0,
-                    spec=replace(MeasureSpec.legacy(), max_age=26, closure_last_age=26, annualize_quantiles=True)),
-                "new, no frame": dr.measure_type(conn, kind, scale=scale, woba_fit=f, n_boot=0,
-                                                 spec=MeasureSpec(frame=False)),
-                "new, frame = all regulars (as specified)": new,
-                "new, frame = regulars aged <= 27": dr.measure_type(
-                    conn, kind, scale=scale, woba_fit=f, n_boot=0, spec=MeasureSpec(frame_max_age=27)),
+                "default (switches neutralized, no frame)": new,
+                "no neutralization (switch pairs counted as development)": run(MeasureSpec(neutralize=False)),
+                "default + peak-age (27-28) frame subtracted": run(MeasureSpec(frame=True, frame_min_age=27, frame_max_age=28)),
+                "default + all-regulars frame subtracted (retired)": run(MeasureSpec(frame=True)),
             }
-            _print_type(lg, label, old, new, variants)
-            out[f"{lg}_{label}"] = {"old": bool(old), "new": bool(new)}
+            _print_type(lg, label, _legacy(conn, kind, scale, fit, lg), new, excl, variants)
     return 0
 
 

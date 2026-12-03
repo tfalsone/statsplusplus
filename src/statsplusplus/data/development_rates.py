@@ -6,12 +6,15 @@ two pair up. Nothing in the evaluation reads the result yet (Phase 1 of
 ``.kiro/specs/evaluation-model-finalization``); ``outcome_validation.run`` writes it to
 ``config/development_rates.json`` each refresh.
 
-Method (design section 4.1):
+Method (design section 4.1, revised D3):
   * Whole annual cycles (R-E4): from a snapshot to the first snapshot on or after the same
-    game date one year later. Re-grades fall inside cycles and are kept.
-  * Every change is relative to the MLB-regular frame: the median change of established
-    regulars over the same pair is subtracted, for current and potential separately, so a
-    league-wide re-scale that moves everyone is not counted as development.
+    game date one year later.
+  * Engine switches are neutralized. A snapshot pair whose league-wide median change in any
+    rating group (hitting tools; pitcher stuff, movement, control; current or potential)
+    reaches ``REGRADE_MEDIAN_SHIFT`` is an OOTP rescale, not development: it counts as zero
+    development for every player, and the cycle is chained through the remaining pairs, each
+    pair measured against its own gap. No MLB-regular frame is applied by default; a
+    peak-age-regular frame is a diagnostic.
   * Released players stay in as stalled at their last snapshot (R-C1).
   * Scouting-noise mean correction by gap band from adjacent pairs with ~zero development (R-I1).
   * Top 1% of gainers per age trimmed from means; by-player bootstrap ranges (R-I5).
@@ -26,41 +29,51 @@ import sqlite3
 import statistics as st
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
-from typing import Any, Optional, Sequence
+from typing import Any, NamedTuple, Optional, Sequence
 
 from statsplusplus.config.ratings import norm_continuous
 from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT
 from statsplusplus.evaluation.development import (
-    bootstrap_ranges, closure_table, effective_closure, estimate_noise, noise_adjusted_growth, rates_by_age,
-    reversal_table, with_ranges,
+    bootstrap_ranges, closure_table, effective_closure, estimate_noise, noise_adjusted_growth,
+    rates_by_age, reversal_table, with_ranges,
 )
 from statsplusplus.models.development import (
-    CycleInfo, DevelopmentRates, DevObs, MeasureSpec, NoiseModel, TypeRates,
+    CycleInfo, DevelopmentRates, DevObs, MeasureSpec, NoiseModel, SwitchInfo, TypeRates,
 )
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 1
+RATES_VERSION = 2
 
 MAX_CYCLE_YEARS = 1.25           # a cycle longer than this is not a whole annual cycle
 NOISE_MIN_DAYS, NOISE_MAX_DAYS = 14, 90
 NEAR_ZERO_RATE = 0.035           # |pooled growth or revision per year| of a near-zero-development pair
 NOISE_MIN_BAND_N = 100
-REGULAR_MIN_COUNT = 40           # a season defines the frame only if this many players qualify
+REGULAR_MIN_COUNT = 40           # a season defines the regulars only if this many players qualify
 HITTER_REGULAR_PA = 400
 PITCHER_REGULAR_IP = 60.0
 HITTER_PA_ESTABLISHED = 250      # hitters with this many MLB PA before the cycle are not prospects
+PEAK_AGES = (27, 28)             # diagnostic frame: regulars at their peak, where aging is ~0
 REVERSAL_MAX_AGE = 23
 REVERSAL_MIN_WINDOW_YEARS = 0.3
 DEFAULT_BOOT = 100
-CYCLE_CLOSURE_AGES = (17, 19, 21, 23)
+CYCLE_CLOSURE_AGES = tuple(range(17, 27))
 
 _PITCHER_ROLES = (11, 12, 13)
 
-# (current, potential, current in 20-80 points, potential in 20-80 points); for hitters the
-# first two are batting-tool wOBA, for pitchers they equal the point values.
-_Rating = tuple[float, float, float, float]
-_Snaps = dict[str, dict[int, _Rating]]
+
+class _R(NamedTuple):
+    """One snapshot of one player. ``c`` / ``p`` are the type's unit (batting-tool wOBA for
+    hitters, mean 20-80 points for pitchers); ``gc`` / ``gp`` are the rating-group means in
+    20-80 points (hitting tools: one group; pitchers: stuff, movement, control)."""
+
+    c: float
+    p: float
+    gc: tuple[float, ...]
+    gp: tuple[float, ...]
+
+
+_Snaps = dict[str, dict[int, _R]]
 
 
 @dataclass(frozen=True)
@@ -69,10 +82,11 @@ class _Kind:
     unit: str
     min_gap: float
     noise_edges: tuple[float, ...]
+    groups: tuple[str, ...]
 
 
-HITTER = _Kind("hitter", "bat_woba", 0.010, (0.025, 0.050))
-PITCHER = _Kind("pitcher", "pitch_points", 3.0, (6.0, 10.0))
+HITTER = _Kind("hitter", "bat_woba", 0.010, (0.025, 0.050), ("hitting",))
+PITCHER = _Kind("pitcher", "pitch_points", 3.0, (6.0, 10.0), ("stuff", "movement", "control"))
 
 
 def _years_between(dob: str, d: str) -> int:
@@ -120,7 +134,9 @@ class _History:
         self.dates = sorted(self.snaps)
         self._regular: dict[int, frozenset[int]] = {}
         self._pa: dict[int, dict[int, float]] = {}
-        self._frame: dict[tuple[str, str, Optional[int]], tuple[float, float, int]] = {}
+        self._frame: dict[tuple[str, str, Optional[int], Optional[int]], tuple[float, float, int]] = {}
+        self.switches: list[SwitchInfo] = self._detect_switches()
+        self.switch_pairs = {(s.start, s.end) for s in self.switches}
 
     def _load(self, scale: str, fit: Optional[Sequence[float]]) -> _Snaps:
         snaps: _Snaps = {}
@@ -142,28 +158,73 @@ class _History:
                 continue
             f = [float(v) for v in vals if v is not None]
             cur, pot = f[:n], f[n:]
+            gc: tuple[float, ...]
+            gp: tuple[float, ...]
             if self.kind is HITTER:
                 if fit is None:
                     continue
                 c = float(fit[0] + sum(a * b for a, b in zip(fit[1:], cur)))
                 p = float(fit[0] + sum(a * b for a, b in zip(fit[1:], pot)))
+                gc, gp = (sum(cur) / n,), (sum(pot) / n,)
             else:
                 c, p = sum(cur) / n, sum(pot) / n
-            snaps.setdefault(str(row[0]), {})[int(row[1])] = (c, p, sum(cur) / n, sum(pot) / n)
+                gc, gp = tuple(cur), tuple(pot)
+            snaps.setdefault(str(row[0]), {})[int(row[1])] = _R(c, p, gc, gp)
         return snaps
 
-    # -- re-grades -------------------------------------------------------
-    def regrade_pairs(self) -> list[tuple[str, str]]:
-        out = []
+    # -- engine switches -------------------------------------------------
+    def _detect_switches(self) -> list[SwitchInfo]:
+        """Adjacent pairs where any rating group's league-wide median change, current or
+        potential, reaches ``REGRADE_MEDIAN_SHIFT`` (a rescale, not development)."""
+        out: list[SwitchInfo] = []
         for d0, d1 in zip(self.dates, self.dates[1:]):
             a, b = self.snaps[d0], self.snaps[d1]
-            dc = [b[p][2] - a[p][2] for p in b if p in a]
-            dp = [b[p][3] - a[p][3] for p in b if p in a]
-            if dc and max(abs(st.median(dc)), abs(st.median(dp))) >= REGRADE_MEDIAN_SHIFT:
-                out.append((d0, d1))
+            both = [p for p in b if p in a]
+            if not both:
+                continue
+            shifts: dict[str, float] = {}
+            for i, g in enumerate(self.kind.groups):
+                shifts[f"{g}_current"] = st.median(b[p].gc[i] - a[p].gc[i] for p in both)
+                shifts[f"{g}_potential"] = st.median(b[p].gp[i] - a[p].gp[i] for p in both)
+            if max(abs(v) for v in shifts.values()) >= REGRADE_MEDIAN_SHIFT:
+                out.append(SwitchInfo(d0, d1, shifts, st.median(b[p].c - a[p].c for p in both),
+                                      st.median(b[p].p - a[p].p for p in both)))
         return out
 
-    # -- frame -----------------------------------------------------------
+    def contains_switch(self, d0: str, d1: str) -> bool:
+        return any(d0 <= s.start and s.end <= d1 for s in self.switches)
+
+    def _walk(self, pid: int, d0: str, d1: str) -> tuple[float, float, float, float, bool]:
+        """Follow a player from ``d0`` to ``d1`` through the snapshots that have him.
+
+        Returns ``(growth_share, revision_share, abs_growth, abs_revision, reached_end)``.
+        Each step's change is measured against the player's own gap at the start of that step,
+        weighted by the share of the original gap still open (so with no switch the shares
+        telescope to the plain change over the starting gap). A step that is exactly a switch
+        pair counts as zero development; a step that bridges one (player missing from a
+        snapshot) has the switch's league median removed.
+        """
+        present = [d for d in self.dates if d0 <= d <= d1 and pid in self.snaps[d]]
+        open_frac = 1.0
+        gs = ps = adc = adp = 0.0
+        for x, y in zip(present, present[1:]):
+            if (x, y) in self.switch_pairs:
+                continue
+            rx, ry = self.snaps[x][pid], self.snaps[y][pid]
+            dc, dp = ry.c - rx.c, ry.p - rx.p
+            for s in self.switches:
+                if x <= s.start and s.end <= y:
+                    dc, dp = dc - s.unit_current, dp - s.unit_potential
+            adc += dc
+            adp += dp
+            gap = rx.p - rx.c
+            if gap > 0:
+                gs += dc * open_frac / gap
+                ps += dp * open_frac / gap
+                open_frac *= max(0.0, (gap + dp - dc) / gap)
+        return gs, ps, adc, adp, bool(present) and present[-1] == d1
+
+    # -- regular frame (diagnostic) -------------------------------------
     def _regulars(self, year: int) -> frozenset[int]:
         """Established regulars of the latest season up to ``year`` with enough qualifiers."""
         if year in self._regular:
@@ -183,22 +244,24 @@ class _History:
         self._regular[year] = frozenset(by_year[max(ok)]) if ok else frozenset()
         return self._regular[year]
 
-    def frame(self, d0: str, dx: str, max_age: Optional[int] = None) -> tuple[float, float, int]:
-        """Median change in current and potential of the regulars between two snapshots
-        (regulars aged at most ``max_age`` at ``d0`` when given)."""
-        key = (d0, dx, max_age)
+    def frame(self, d0: str, dx: str, min_age: Optional[int] = None,
+              max_age: Optional[int] = None) -> tuple[float, float, int]:
+        """Median change in current and potential of the regulars aged ``min_age``-``max_age``
+        at ``d0`` between two snapshots, engine switches neutralized."""
+        key = (d0, dx, min_age, max_age)
         if key not in self._frame:
-            if d0 == dx:
-                self._frame[key] = (0.0, 0.0, 0)
-            else:
-                a, b = self.snaps[d0], self.snaps[dx]
-                regs = [p for p in self._regulars(int(d0[:4])) if p in a and p in b
-                        and (max_age is None or _years_between(self.dob[p], d0) <= max_age)]
-                if regs:
-                    self._frame[key] = (st.median(b[p][0] - a[p][0] for p in regs),
-                                        st.median(b[p][1] - a[p][1] for p in regs), len(regs))
-                else:
-                    self._frame[key] = (0.0, 0.0, 0)
+            changes: list[tuple[float, float]] = []
+            if d0 != dx:
+                for p in self._regulars(int(d0[:4])):
+                    if p not in self.snaps[d0] or p not in self.snaps[dx]:
+                        continue
+                    age = _years_between(self.dob[p], d0)
+                    if (min_age is not None and age < min_age) or (max_age is not None and age > max_age):
+                        continue
+                    _, _, dc, dp, _ = self._walk(p, d0, dx)
+                    changes.append((dc, dp))
+            self._frame[key] = (st.median(c for c, _ in changes), st.median(q for _, q in changes), len(changes)) \
+                if changes else (0.0, 0.0, 0)
         return self._frame[key]
 
     # -- observations ----------------------------------------------------
@@ -212,13 +275,13 @@ class _History:
     def observations(self, d0: str, d1: str, spec: MeasureSpec, noise: NoiseModel, cycle: int) -> list[DevObs]:
         """Players in the start snapshot with a gap, followed to ``d1`` (or stalled at their last snapshot)."""
         s0, s1 = self.snaps[d0], self.snaps[d1]
-        between = [d for d in self.dates if d0 < d < d1]
         pa = self._pa_before(int(d0[:4])) if self.kind is HITTER else {}
         years = _years(d0, d1)
+        chained = spec.neutralize and self.contains_switch(d0, d1)
         out: list[DevObs] = []
-        for pid, (c0, p0, _, _) in s0.items():
+        for pid, r0 in s0.items():
             age = _years_between(self.dob[pid], d0)
-            gap = p0 - c0
+            gap = r0.p - r0.c
             if not spec.min_age <= age <= spec.max_age or gap < self.kind.min_gap:
                 continue
             if pa.get(pid, 0.0) >= HITTER_PA_ESTABLISHED:
@@ -226,32 +289,31 @@ class _History:
             released = pid not in s1
             if released and not spec.keep_released:
                 continue
-            dx: Optional[str] = d1
-            if released:       # last snapshot inside the cycle that still has him
-                dx = next((d for d in reversed(between) if pid in self.snaps[d]), None)
-            if dx is None:
-                dc = dp = 0.0
+            if chained or released:
+                gs, ps, _, _, _ = self._walk(pid, d0, d1)
+                dc, dp = gs * gap, ps * gap
+                dx = d1
             else:
-                c1, p1, _, _ = self.snaps[dx][pid]
-                dc, dp = c1 - c0, p1 - p0
-                if spec.frame:
-                    fc, fp, _ = self.frame(d0, dx, spec.frame_max_age)
-                    dc, dp = dc - fc, dp - fp
+                dx = d1
+                dc, dp = s1[pid].c - r0.c, s1[pid].p - r0.p
+            if spec.frame:
+                fc, fp, _ = self.frame(d0, dx, spec.frame_min_age, spec.frame_max_age)
+                dc, dp = dc - fc, dp - fp
             if spec.noise:
                 dc = noise_adjusted_growth(dc, gap, noise)
             out.append(DevObs(pid, age, gap, dc, dp, years, cycle, released))
         return out
 
     # -- noise -----------------------------------------------------------
-    def noise_model(self, spec: MeasureSpec, regrades: Sequence[tuple[str, str]]) -> NoiseModel:
-        """Scouting noise from adjacent pairs with ~zero development (no re-grade, short, flat rates)."""
-        raw = MeasureSpec(frame=True, keep_released=False, noise=False, trim_top=0.0,
+    def noise_model(self, spec: MeasureSpec) -> NoiseModel:
+        """Scouting noise from adjacent pairs with ~zero development (no switch, short, flat rates)."""
+        raw = MeasureSpec(neutralize=False, keep_released=False, noise=False, trim_top=0.0,
                           min_age=spec.min_age, max_age=spec.max_age, annualize_quantiles=False)
         rows: list[tuple[float, float, float]] = []
         used: list[str] = []
         for d0, d1 in zip(self.dates, self.dates[1:]):
             days = (date.fromisoformat(d1) - date.fromisoformat(d0)).days
-            if (d0, d1) in regrades or not NOISE_MIN_DAYS <= days <= NOISE_MAX_DAYS:
+            if (d0, d1) in self.switch_pairs or not NOISE_MIN_DAYS <= days <= NOISE_MAX_DAYS:
                 continue
             obs = self.observations(d0, d1, raw, NoiseModel.none(), 0)
             gap = sum(x.gap for x in obs)
@@ -276,20 +338,24 @@ class _History:
                 continue
             dm = min(mid, key=lambda d: abs(_years(d0, d) - total / 2))
             s0, sm, s1 = self.snaps[d0], self.snaps[dm], self.snaps[d1]
-            f1, f2 = self.frame(d0, dm, spec.frame_max_age), self.frame(dm, d1, spec.frame_max_age)
             pa = self._pa_before(int(d0[:4])) if self.kind is HITTER else {}
             h2 = _years(dm, d1)
-            for pid, (c0, p0, _, _) in s0.items():
+            for pid, r0 in s0.items():
                 if pid not in sm or pid not in s1:
                     continue
                 age = _years_between(self.dob[pid], d0)
-                gap = p0 - c0
+                gap = r0.p - r0.c
                 if not spec.min_age <= age <= REVERSAL_MAX_AGE or gap < self.kind.min_gap \
                         or pa.get(pid, 0.0) >= HITTER_PA_ESTABLISHED:
                     continue
-                cm, pm = sm[pid][0], sm[pid][1]
-                c1, p1 = s1[pid][0], s1[pid][1]
-                rows.append((gap, (pm - p0) - f1[1], (p1 - pm) - f2[1], (c1 - cm) - f2[0], h2))
+                _, _, c1, p1, _ = self._walk(pid, d0, dm)
+                _, _, c2, p2, _ = self._walk(pid, dm, d1)
+                if spec.neutralize:
+                    w1c, w1p, w2c, w2p = c1, p1, c2, p2
+                else:
+                    w1c, w1p = sm[pid].c - r0.c, sm[pid].p - r0.p
+                    w2c, w2p = s1[pid].c - sm[pid].c, s1[pid].p - sm[pid].p
+                rows.append((gap, w1p, w2p, w2c, h2))
         return rows
 
 
@@ -312,27 +378,30 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
                  woba_fit: Optional[Sequence[float]] = None,
                  spec: Optional[MeasureSpec] = None,
                  cycles: Optional[Sequence[tuple[str, str]]] = None,
+                 exclude_switch_cycles: bool = False,
                  n_boot: int = DEFAULT_BOOT, seed: int = 20260101) -> Optional[TypeRates]:
-    """Development rates of one player type. ``cycles`` defaults to every whole annual cycle."""
+    """Development rates of one player type. ``cycles`` defaults to every whole annual cycle;
+    ``exclude_switch_cycles`` drops the cycles that contain an engine switch (sensitivity)."""
     spec = spec or MeasureSpec()
     hist = _History(conn, kind, scale, woba_fit)
     if len(hist.dates) < 2:
         return None
-    regrades = hist.regrade_pairs()
     cyc = list(cycles) if cycles is not None else annual_cycles(hist.dates)
+    if exclude_switch_cycles:
+        cyc = [c for c in cyc if not hist.contains_switch(*c)]
     if not cyc:
         return None
-    noise = hist.noise_model(spec, regrades) if spec.noise else NoiseModel.none()
+    noise = hist.noise_model(spec) if spec.noise else NoiseModel.none()
     obs: list[DevObs] = []
     infos: list[CycleInfo] = []
     for i, (d0, d1) in enumerate(cyc):
         o = hist.observations(d0, d1, spec, noise, i)
-        fc, fp, nreg = hist.frame(d0, d1, spec.frame_max_age) if spec.frame else (0.0, 0.0, 0)
+        pc, pp, npk = hist.frame(d0, d1, PEAK_AGES[0], PEAK_AGES[1])
         cr = rates_by_age(o, spec, noise)
         gr, rv = {a: r.growth for a, r in cr.items()}, {a: r.revision for a, r in cr.items()}
         per_cycle = {a: effective_closure(gr, rv, a, spec.closure_last_age, True) for a in CYCLE_CLOSURE_AGES if a in cr}
-        infos.append(CycleInfo(d0, d1, _years(d0, d1), any(d0 <= a and b <= d1 for a, b in regrades), per_cycle,
-                               fc, fp, nreg, len(o), sum(x.released for x in o)))
+        infos.append(CycleInfo(d0, d1, _years(d0, d1), hist.contains_switch(d0, d1), per_cycle,
+                               pc, pp, npk, len(o), sum(x.released for x in o)))
         obs.extend(o)
     ages = rates_by_age(obs, spec, noise)
     closure = closure_table(ages, spec.closure_last_age)
@@ -342,7 +411,7 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
     notes: list[str] = []
     if spec.noise and not noise.pairs:
         notes.append("no near-zero-development snapshot pair found; scouting-noise correction not applied")
-    return TypeRates(kind.unit, kind.min_gap, _union_years(cyc), tuple(infos), tuple(regrades), noise,
+    return TypeRates(kind.unit, kind.min_gap, _union_years(cyc), tuple(infos), tuple(hist.switches), noise,
                      ages, tuple(closure), tuple(rev), rev_base, n_boot, tuple(notes))
 
 
