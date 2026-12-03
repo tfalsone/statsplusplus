@@ -12,14 +12,15 @@ Method (design section 4.1, revised D3):
     rating update lands), one season apart, so each cycle holds one spring update and one
     summer. A league with no observed quiet period falls back to "first snapshot on or after
     the same date a year later" and the result says so.
-  * Engine switches are neutralized. A snapshot pair of at most ``SWITCH_MAX_DAYS`` days whose
-    league-wide median change in any rating group (hitting tools; pitcher stuff, movement,
-    control; current or potential) reaches ``SWITCH_MIN_RAW_POINTS`` raw rating points on the
-    league's own scale, for either player type, is an OOTP rescale, not development: it counts
-    as zero development for every player, and the cycle is chained through the remaining pairs,
-    each measured against its own gap. A longer pair with such a shift cannot be told apart
-    from real development, so cycles containing it are excluded. No MLB-regular frame is
-    applied by default; a peak-age-regular frame is a diagnostic.
+  * Cycles that cannot be measured are excluded, not repaired. A cycle that contains an engine
+    switch mixes a rescale (which differs by age and level) with development. A snapshot pair of
+    at most ``SWITCH_MAX_DAYS`` days whose league-wide median change in any rating group (hitting
+    tools; pitcher stuff, movement, control; current or potential) reaches
+    ``SWITCH_MIN_RAW_POINTS`` raw rating points on the league's own scale, in either player type,
+    is a switch (recorded either way). A cycle with a snapshot gap over ``UNOBSERVABLE_GAP_DAYS``
+    could hide a switch, so it is excluded too. A league left with no usable cycle has no learned
+    rates and runs on the common prior (R-E3). No MLB-regular frame is applied by default; the
+    median change of peak-age regulars is a stored diagnostic.
   * Released players stay in as stalled at their last snapshot (R-C1).
   * Scouting-noise mean correction by gap band from adjacent pairs with ~zero development (R-I1).
   * Top 1% of gainers per age trimmed from means; by-player bootstrap ranges (R-I5).
@@ -37,18 +38,20 @@ from datetime import date, timedelta
 from typing import Any, Collection, NamedTuple, Optional, Sequence
 
 from statsplusplus.config.ratings import norm_continuous, raw_point_grade
-from statsplusplus.evaluation.constants import SWITCH_MAX_DAYS, SWITCH_MIN_RAW_POINTS
+from statsplusplus.evaluation.constants import (
+    SWITCH_MAX_DAYS, SWITCH_MIN_RAW_POINTS, UNOBSERVABLE_GAP_DAYS,
+)
 from statsplusplus.evaluation.development import (
     bootstrap_ranges, closure_table, effective_closure, estimate_noise, noise_adjusted_growth,
     rates_by_age, reversal_table, with_ranges,
 )
 from statsplusplus.models.development import (
-    CycleInfo, DevelopmentRates, DevObs, MeasureSpec, NoiseModel, SwitchInfo, TypeRates,
+    CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, MeasureSpec, NoiseModel, SwitchInfo, TypeRates,
 )
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 3
+RATES_VERSION = 4
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start
@@ -181,9 +184,7 @@ class _History:
         self._pa: dict[int, dict[int, float]] = {}
         self._frame: dict[tuple[str, str, Optional[int], Optional[int]], tuple[float, float, int]] = {}
         self.switches: list[SwitchInfo] = self._detect_switches(switch_pairs)
-        self.switch_pairs = {(s.start, s.end) for s in self.switches if s.neutralized}   # zeroed
-        self.long_pairs = {(s.start, s.end) for s in self.switches if not s.neutralized}   # cycles excluded
-        self.shifted_pairs = self.switch_pairs | self.long_pairs
+        self.switch_pairs = {(s.start, s.end) for s in self.switches}
 
     def _load(self, scale: str, fit: Optional[Sequence[float]]) -> _Snaps:
         snaps: _Snaps = {}
@@ -235,52 +236,35 @@ class _History:
             for i, g in enumerate(self.kind.groups):
                 shifts[f"{g}_current"] = st.median(b[p].gc[i] - a[p].gc[i] for p in both)
                 shifts[f"{g}_potential"] = st.median(b[p].gp[i] - a[p].gp[i] for p in both)
+            days = (date.fromisoformat(d1) - date.fromisoformat(d0)).days
             flagged = (d0, d1) in forced if forced is not None \
-                else max(abs(v) for v in shifts.values()) >= threshold - 1e-9
+                else days <= SWITCH_MAX_DAYS and max(abs(v) for v in shifts.values()) >= threshold - 1e-9
             if flagged:
-                days = (date.fromisoformat(d1) - date.fromisoformat(d0)).days
-                out.append(SwitchInfo(d0, d1, days, days <= SWITCH_MAX_DAYS, shifts,
+                out.append(SwitchInfo(d0, d1, days, shifts,
                                       st.median(b[p].c - a[p].c for p in both),
                                       st.median(b[p].p - a[p].p for p in both)))
         return out
 
     def contains_switch(self, d0: str, d1: str) -> bool:
-        """A neutralized switch pair lies inside the cycle."""
+        """An engine-switch pair lies inside the cycle."""
         return any(d0 <= a and b <= d1 for a, b in self.switch_pairs)
 
-    def contains_long_shift(self, d0: str, d1: str) -> bool:
-        """A pair longer than ``SWITCH_MAX_DAYS`` with a rescale-sized shift lies inside the cycle."""
-        return any(d0 <= a and b <= d1 for a, b in self.long_pairs)
+    def max_gap_days(self, d0: str, d1: str) -> tuple[int, str, str]:
+        """Longest gap between adjacent snapshots inside the cycle, with its two dates."""
+        inside = [d for d in self.dates if d0 <= d <= d1]
+        return max(((date.fromisoformat(b) - date.fromisoformat(a)).days, a, b) for a, b in zip(inside, inside[1:]))
 
-    def _walk(self, pid: int, d0: str, d1: str) -> tuple[float, float, float, float, bool]:
-        """Follow a player from ``d0`` to ``d1`` through the snapshots that have him.
-
-        Returns ``(growth_share, revision_share, abs_growth, abs_revision, reached_end)``.
-        Each step's change is measured against the player's own gap at the start of that step,
-        weighted by the share of the original gap still open (so with no switch the shares
-        telescope to the plain change over the starting gap). A step that is exactly a switch
-        pair counts as zero development; a step that bridges one (player missing from a
-        snapshot) has the switch's league median removed.
-        """
-        present = [d for d in self.dates if d0 <= d <= d1 and pid in self.snaps[d]]
-        open_frac = 1.0
-        gs = ps = adc = adp = 0.0
-        for x, y in zip(present, present[1:]):
-            if (x, y) in self.switch_pairs:
-                continue
-            rx, ry = self.snaps[x][pid], self.snaps[y][pid]
-            dc, dp = ry.c - rx.c, ry.p - rx.p
-            for s in self.switches:
-                if s.neutralized and x <= s.start and s.end <= y:
-                    dc, dp = dc - s.unit_current, dp - s.unit_potential
-            adc += dc
-            adp += dp
-            gap = rx.p - rx.c
-            if gap > 0:
-                gs += dc * open_frac / gap
-                ps += dp * open_frac / gap
-                open_frac *= max(0.0, (gap + dp - dc) / gap)
-        return gs, ps, adc, adp, bool(present) and present[-1] == d1
+    def exclusion_reason(self, d0: str, d1: str) -> Optional[str]:
+        """Why the cycle cannot be measured, or None. A cycle that contains an engine switch mixes a
+        rescale (which differs by age and level) with development; a snapshot gap longer than
+        ``UNOBSERVABLE_GAP_DAYS`` could hide a switch we cannot detect."""
+        sw = [(a, b) for a, b in sorted(self.switch_pairs) if d0 <= a and b <= d1]
+        if sw:
+            return "contains engine switch " + ", ".join(f"{a} -> {b}" for a, b in sw)
+        days, a, b = self.max_gap_days(d0, d1)
+        if days > UNOBSERVABLE_GAP_DAYS:
+            return f"snapshot gap of {days} days ({a} -> {b}): a switch cannot be detected inside it"
+        return None
 
     # -- regular frame (diagnostic) -------------------------------------
     def _regulars(self, year: int) -> frozenset[int]:
@@ -305,7 +289,7 @@ class _History:
     def frame(self, d0: str, dx: str, min_age: Optional[int] = None,
               max_age: Optional[int] = None) -> tuple[float, float, int]:
         """Median change in current and potential of the regulars aged ``min_age``-``max_age``
-        at ``d0`` between two snapshots, engine switches neutralized."""
+        at ``d0`` between two snapshots."""
         key = (d0, dx, min_age, max_age)
         if key not in self._frame:
             changes: list[tuple[float, float]] = []
@@ -316,8 +300,8 @@ class _History:
                     age = _years_between(self.dob[p], d0)
                     if (min_age is not None and age < min_age) or (max_age is not None and age > max_age):
                         continue
-                    _, _, dc, dp, _ = self._walk(p, d0, dx)
-                    changes.append((dc, dp))
+                    changes.append((self.snaps[dx][p].c - self.snaps[d0][p].c,
+                                    self.snaps[dx][p].p - self.snaps[d0][p].p))
             self._frame[key] = (st.median(c for c, _ in changes), st.median(q for _, q in changes), len(changes)) \
                 if changes else (0.0, 0.0, 0)
         return self._frame[key]
@@ -335,7 +319,7 @@ class _History:
         s0, s1 = self.snaps[d0], self.snaps[d1]
         pa = self._pa_before(int(d0[:4])) if self.kind is HITTER else {}
         years = _years(d0, d1)
-        chained = spec.neutralize and self.contains_switch(d0, d1)
+        between = [d for d in self.dates if d0 < d < d1]
         out: list[DevObs] = []
         for pid, r0 in s0.items():
             age = _years_between(self.dob[pid], d0)
@@ -347,15 +331,15 @@ class _History:
             released = pid not in s1
             if released and not spec.keep_released:
                 continue
-            if chained or released:
-                gs, ps, _, _, _ = self._walk(pid, d0, d1)
-                dc, dp = gs * gap, ps * gap
-                dx = d1
+            dx: Optional[str] = d1
+            if released:       # last snapshot inside the cycle that still has him
+                dx = next((d for d in reversed(between) if pid in self.snaps[d]), None)
+            if dx is None:
+                dc = dp = 0.0
             else:
-                dx = d1
-                dc, dp = s1[pid].c - r0.c, s1[pid].p - r0.p
+                dc, dp = self.snaps[dx][pid].c - r0.c, self.snaps[dx][pid].p - r0.p
             if spec.frame:
-                fc, fp, _ = self.frame(d0, dx, spec.frame_min_age, spec.frame_max_age)
+                fc, fp, _ = self.frame(d0, dx or d0, spec.frame_min_age, spec.frame_max_age)
                 dc, dp = dc - fc, dp - fp
             if spec.noise:
                 dc = noise_adjusted_growth(dc, gap, noise)
@@ -365,13 +349,13 @@ class _History:
     # -- noise -----------------------------------------------------------
     def noise_model(self, spec: MeasureSpec) -> NoiseModel:
         """Scouting noise from adjacent pairs with ~zero development (no switch, short, flat rates)."""
-        raw = MeasureSpec(neutralize=False, keep_released=False, noise=False, trim_top=0.0,
+        raw = MeasureSpec(keep_released=False, noise=False, trim_top=0.0,
                           min_age=spec.min_age, max_age=spec.max_age, annualize_quantiles=False)
         rows: list[tuple[float, float, float]] = []
         used: list[str] = []
         for d0, d1 in zip(self.dates, self.dates[1:]):
             days = (date.fromisoformat(d1) - date.fromisoformat(d0)).days
-            if (d0, d1) in self.shifted_pairs or not NOISE_MIN_DAYS <= days <= NOISE_MAX_DAYS:
+            if (d0, d1) in self.switch_pairs or not NOISE_MIN_DAYS <= days <= NOISE_MAX_DAYS:
                 continue
             obs = self.observations(d0, d1, raw, NoiseModel.none(), 0)
             gap = sum(x.gap for x in obs)
@@ -406,14 +390,7 @@ class _History:
                 if not spec.min_age <= age <= REVERSAL_MAX_AGE or gap < self.kind.min_gap \
                         or pa.get(pid, 0.0) >= HITTER_PA_ESTABLISHED:
                     continue
-                _, _, c1, p1, _ = self._walk(pid, d0, dm)
-                _, _, c2, p2, _ = self._walk(pid, dm, d1)
-                if spec.neutralize:
-                    w1c, w1p, w2c, w2p = c1, p1, c2, p2
-                else:
-                    w1c, w1p = sm[pid].c - r0.c, sm[pid].p - r0.p
-                    w2c, w2p = s1[pid].c - sm[pid].c, s1[pid].p - sm[pid].p
-                rows.append((gap, w1p, w2p, w2c, h2))
+                rows.append((gap, sm[pid].p - r0.p, s1[pid].p - sm[pid].p, s1[pid].c - sm[pid].c, h2))
         return rows
 
 
@@ -432,25 +409,31 @@ def _union_years(cycles: Sequence[tuple[str, str]]) -> float:
     return total / 365.25
 
 
+def _empty(kind: _Kind, status: str, reason: str, rule: str, excluded: Sequence[ExcludedCycle],
+           switches: Sequence[SwitchInfo], notes: Sequence[str]) -> TypeRates:
+    return TypeRates(kind.unit, kind.min_gap, 0.0, status, reason, rule, (), tuple(excluded), tuple(switches),
+                     NoiseModel.none(), {}, (), (), 0.0, 0, tuple(notes))
+
+
 def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
                  woba_fit: Optional[Sequence[float]] = None,
                  spec: Optional[MeasureSpec] = None,
                  cycles: Optional[Sequence[tuple[str, str]]] = None,
-                 exclude_switch_cycles: bool = False,
                  switch_pairs: Optional[Collection[tuple[str, str]]] = None,
-                 n_boot: int = DEFAULT_BOOT, seed: int = 20260101) -> Optional[TypeRates]:
+                 n_boot: int = DEFAULT_BOOT, seed: int = 20260101) -> TypeRates:
     """Development rates of one player type.
 
     ``cycles`` defaults to the quiet-period cycles (falling back to the anniversary rule when the
-    league has no observed quiet period). ``switch_pairs`` is the league-wide set of shifted
-    pairs (see ``league_switch_pairs``); by default the type detects its own. Cycles containing a
-    shifted pair longer than ``SWITCH_MAX_DAYS`` are excluded. ``exclude_switch_cycles`` also drops
-    the cycles that contain a neutralized switch (sensitivity).
+    league has no observed quiet period). ``switch_pairs`` is the league-wide set of engine-switch
+    pairs (see ``league_switch_pairs``); by default the type detects its own. Cycles that contain a
+    switch, or a snapshot gap longer than ``UNOBSERVABLE_GAP_DAYS``, are excluded and listed with
+    the reason. When no cycle is left the result has ``status = "no_usable_cycle"`` and no rates:
+    the league runs on the common prior (R-E3).
     """
     spec = spec or MeasureSpec()
     hist = _History(conn, kind, scale, woba_fit, switch_pairs)
     if len(hist.dates) < 2:
-        return None
+        return _empty(kind, "no_history", "fewer than two ratings snapshots", "none", (), (), ())
     notes: list[str] = []
     if cycles is not None:
         cyc, rule = list(cycles), "explicit"
@@ -460,12 +443,23 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
             cyc, rule = annual_cycles(hist.dates), "anniversary_fallback"
             notes.append("no observed quiet period (no two consecutive complete seasons with a snapshot "
                          "after the last game): cycles use the anniversary rule and may hold two spring updates")
-    excluded = tuple(c for c in cyc if spec.neutralize and hist.contains_long_shift(*c))
-    cyc = [c for c in cyc if c not in excluded]
-    if exclude_switch_cycles:
-        cyc = [c for c in cyc if not hist.contains_switch(*c)]
-    if not cyc:
-        return None
+    excluded: list[ExcludedCycle] = []
+    if spec.exclude_unobservable:
+        for c in cyc:
+            why = hist.exclusion_reason(*c)
+            if why:
+                excluded.append(ExcludedCycle(c[0], c[1], why))
+        skip = {(e.start, e.end) for e in excluded}
+        kept = [c for c in cyc if c not in skip]
+    else:
+        kept = cyc
+    if not kept:
+        sw = sum(e.reason.startswith("contains engine switch") for e in excluded)
+        reason = (f"all {len(cyc)} cycles are unusable: {sw} contain an engine switch, "
+                  f"{len(excluded) - sw} have a snapshot gap over {UNOBSERVABLE_GAP_DAYS} days" if cyc
+                  else "no whole annual cycle in the ratings history")
+        return _empty(kind, "no_usable_cycle", reason, rule, excluded, hist.switches, notes)
+    cyc = kept
     noise = hist.noise_model(spec) if spec.noise else NoiseModel.none()
     obs: list[DevObs] = []
     infos: list[CycleInfo] = []
@@ -475,8 +469,7 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
         cr = rates_by_age(o, spec, noise)
         gr, rv = {a: r.growth for a, r in cr.items()}, {a: r.revision for a, r in cr.items()}
         per_cycle = {a: effective_closure(gr, rv, a, spec.closure_last_age, True) for a in CYCLE_CLOSURE_AGES if a in cr}
-        infos.append(CycleInfo(d0, d1, _years(d0, d1), hist.contains_switch(d0, d1), per_cycle,
-                               pc, pp, npk, len(o), sum(x.released for x in o)))
+        infos.append(CycleInfo(d0, d1, _years(d0, d1), per_cycle, pc, pp, npk, len(o), sum(x.released for x in o)))
         obs.extend(o)
     ages = rates_by_age(obs, spec, noise)
     closure = closure_table(ages, spec.closure_last_age)
@@ -485,8 +478,8 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
     rev, rev_base = reversal_table(hist.reversal_rows(cyc, spec))
     if spec.noise and not noise.pairs:
         notes.append("no near-zero-development snapshot pair found; scouting-noise correction not applied")
-    return TypeRates(kind.unit, kind.min_gap, _union_years(cyc), rule, tuple(infos), excluded, tuple(hist.switches), noise,
-                     ages, tuple(closure), tuple(rev), rev_base, n_boot, tuple(notes))
+    return TypeRates(kind.unit, kind.min_gap, _union_years(cyc), "learned", "", rule, tuple(infos), tuple(excluded),
+                     tuple(hist.switches), noise, ages, tuple(closure), tuple(rev), rev_base, n_boot, tuple(notes))
 
 
 def league_switch_pairs(conn: sqlite3.Connection, *, scale: str,

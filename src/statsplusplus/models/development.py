@@ -17,7 +17,7 @@ from typing import Optional
 
 @dataclass(frozen=True)
 class DevObs:
-    """One player over one measurement cycle, with engine-switch pairs neutralized."""
+    """One player over one measurement cycle (cycles holding an engine switch are never measured)."""
 
     pid: int
     age: int            # age at the start of the cycle
@@ -33,7 +33,7 @@ class DevObs:
 class MeasureSpec:
     """Switches of the measurement. The defaults are the D3 method; ``legacy`` is the Session 117 research method."""
 
-    neutralize: bool = True       # engine-switch pairs count as zero development (revised D3)
+    exclude_unobservable: bool = True   # drop cycles with an engine switch or a snapshot gap too long to check for one
     frame: bool = False           # subtract an MLB-regular median change (diagnostic only; off by default)
     frame_min_age: Optional[int] = None   # frame regulars aged at least / at most this at cycle start
     frame_max_age: Optional[int] = None
@@ -48,8 +48,8 @@ class MeasureSpec:
 
     @staticmethod
     def legacy() -> "MeasureSpec":
-        """Session 117 research method: no switch handling, no frame, released dropped, no noise, no trim, ages 17-25."""
-        return MeasureSpec(neutralize=False, frame=False, keep_released=False, noise=False, trim_top=0.0,
+        """Session 117 research method: no cycle exclusions, no frame, released dropped, no noise, no trim, ages 17-25."""
+        return MeasureSpec(exclude_unobservable=False, frame=False, keep_released=False, noise=False, trim_top=0.0,
                            max_age=25, annualize_quantiles=False, closure_last_age=25)
 
 
@@ -122,10 +122,16 @@ class SwitchInfo:
     start: str
     end: str
     days: int
-    neutralized: bool            # pair <= SWITCH_MAX_DAYS: counts as zero development; else its cycles are excluded
     shifts: dict[str, float]     # median change per rating group and side ("stuff_current", "hitting_potential", ...)
     unit_current: float          # median change of the player type's current unit (wOBA or points)
     unit_potential: float
+
+
+@dataclass(frozen=True)
+class ExcludedCycle:
+    start: str
+    end: str
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -133,7 +139,6 @@ class CycleInfo:
     start: str
     end: str
     years: float
-    contains_switch: bool
     closure: dict[int, float]   # effective closure by 27 (with cuts) of this cycle alone, every start age with a rate
     peak_frame_current: float   # diagnostic: median change of peak-age regulars over the cycle (unit of the type)
     peak_frame_potential: float
@@ -160,9 +165,11 @@ class TypeRates:
     unit: str                          # "bat_woba" | "pitch_points"
     min_gap: float
     years: float                       # union of the cycles' spans, in years
+    status: str                        # "learned" | "no_usable_cycle" | "no_history"
+    status_reason: str                 # why a league has no learned rates (it then runs on the common prior, R-E3)
     cycle_rule: str                    # "quiet_period" | "anniversary_fallback" | "explicit"
     cycles: tuple[CycleInfo, ...]
-    excluded_cycles: tuple[tuple[str, str], ...]   # cycles dropped because they contain a long shifted pair
+    excluded_cycles: tuple[ExcludedCycle, ...]     # cycles dropped as unmeasurable, with the reason
     switches: tuple[SwitchInfo, ...]
     noise: NoiseModel
     ages: dict[int, AgeRates]

@@ -13,7 +13,7 @@ FIT = [0.2, 0.002, 0.002, 0.002, 0.002]      # wOBA = .2 + .002 * (cntct + gap +
 DATES = ["2030-03-01", "2030-09-01", "2031-03-05", "2031-09-02"]
 CYCLE = ("2030-03-01", "2031-03-05")
 YEARS = (365 + 4) / 365.25
-PLAIN = dict(noise=False, trim_top=0.0, min_n=1)
+PLAIN = dict(noise=False, trim_top=0.0, min_n=1, exclude_unobservable=False)
 
 
 def _league() -> sqlite3.Connection:
@@ -121,41 +121,43 @@ def _switch_league() -> sqlite3.Connection:
     return c
 
 
-def test_engine_switch_pair_is_detected_and_neutralized() -> None:
-    c = _switch_league()
-    h = dr._History(c, dr.HITTER, "20-80", FIT)
-    assert [(s.start, s.end, s.neutralized) for s in h.switches] == [("2030-09-01", "2030-11-15", True)]
-    assert h.switches[0].shifts["hitting_current"] == pytest.approx(-5.0)
-    assert h.switches[0].unit_current == pytest.approx(-4 * 0.002 * 5)
-    cycle = ("2030-03-01", "2031-03-05")
-    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=[cycle], n_boot=0)
-    assert t is not None and t.cycles[0].contains_switch
-    # +4 grades before the switch (gap 30), nothing across it
-    assert t.ages[20].growth == pytest.approx(4 / 30 / _yrs(cycle))
-    assert t.ages[20].revision == pytest.approx(0.0)
-    raw = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(neutralize=False),
-                          cycles=[cycle], n_boot=0)
-    assert raw is not None and raw.ages[20].growth == pytest.approx(-1 / 30 / _yrs(cycle))
-    assert raw.ages[20].revision < 0
-
-
 def _yrs(cycle: tuple[str, str]) -> float:
     return dr._years(*cycle)
 
 
-def test_cycle_chains_through_the_pairs_after_a_switch_against_their_own_gap() -> None:
+def test_engine_switch_pair_is_detected_and_recorded() -> None:
     c = _switch_league()
-    cycle = ("2030-09-01", "2031-09-02")           # starts with the switch pair, then +3 grades
-    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=[cycle], n_boot=0)
-    assert t is not None
-    # after the switch the gap is 65 - 39 = 26 grades; +3 grades is 3/26 of it, relative to that pair's own gap
-    assert t.ages[21].growth == pytest.approx(3 / 26 / _yrs(cycle))   # age 21 on 2030-09-01
+    h = dr._History(c, dr.HITTER, "20-80", FIT)
+    assert [(s.start, s.end, s.days) for s in h.switches] == [("2030-09-01", "2030-11-15", 75)]
+    assert h.switches[0].shifts["hitting_current"] == pytest.approx(-5.0)
+    assert h.switches[0].unit_current == pytest.approx(-4 * 0.002 * 5)
+    assert h.exclusion_reason("2030-03-01", "2031-03-05") == "contains engine switch 2030-09-01 -> 2030-11-15"
 
 
-def test_cycles_with_a_switch_can_be_excluded() -> None:
+def test_cycle_with_a_switch_is_excluded_with_its_reason() -> None:
     c = _switch_league()
-    kw = dict(scale="20-80", woba_fit=FIT, spec=_spec(), cycles=[("2030-03-01", "2031-03-05")], n_boot=0)
-    assert dr.measure_type(c, dr.HITTER, exclude_switch_cycles=True, **kw) is None    # type: ignore[arg-type]
+    both = [("2030-03-01", "2031-03-05"), ("2030-11-15", "2031-03-05")]
+    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(exclude_unobservable=True),
+                        cycles=both, n_boot=0)
+    assert t.status == "learned" and [(x.start, x.end) for x in t.cycles] == [("2030-11-15", "2031-03-05")]
+    assert [(x.start, x.end) for x in t.excluded_cycles] == [("2030-03-01", "2031-03-05")]
+    assert t.excluded_cycles[0].reason.startswith("contains engine switch")
+    assert [(s.start, s.end) for s in t.switches] == [("2030-09-01", "2030-11-15")]       # still recorded
+    # without exclusions the switch pair is just counted as change (the old behaviour of the research method)
+    raw = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=both[:1], n_boot=0)
+    assert raw.ages[20].growth == pytest.approx(-1 / 30 / _yrs(both[0]))
+
+
+def test_league_with_no_usable_cycle_has_no_learned_rates() -> None:
+    c = _league()
+    _pitchers(c, 30, {d: 50 - (5 if d >= "2030-11-15" else 0) for d in SW_DATES}, SW_DATES)
+    r = dr.measure_league(c, scale="20-80", woba_fit=None, n_boot=0)
+    p = r.pitchers
+    assert p is not None and p.status == "no_usable_cycle" and not p.ages and not p.closure
+    assert p.status_reason == "all 2 cycles are unusable: 2 contain an engine switch, 0 have a snapshot gap over 180 days"
+    assert p.cycle_rule == "anniversary_fallback" and len(p.excluded_cycles) == 2 and len(p.switches) == 1
+    data = json.loads(json.dumps(dr.to_json(r)))
+    assert data["pitchers"]["status"] == "no_usable_cycle" and data["pitchers"]["ages"] == {}
 
 
 def test_stuff_only_switch_is_caught_per_rating_group() -> None:
@@ -163,12 +165,12 @@ def test_stuff_only_switch_is_caught_per_rating_group() -> None:
     for i in range(30):
         pid = 500 + i
         c.execute("INSERT INTO players VALUES (?, 11, '2009-06-01')", (pid,))
-        for d in DATES:
-            stuff = 50 - (3 if d >= "2031-03-05" else 0)       # stuff -3 for everyone: mean of 3 moves only 1
+        for d in SW_DATES:
+            stuff = 50 - (3 if d >= "2030-11-15" else 0)       # stuff -3 for everyone: mean of 3 moves only 1
             c.execute("INSERT INTO ratings_history (player_id, snapshot_date, stf, mov, ctrl, pot_stf, pot_mov, pot_ctrl)"
                       " VALUES (?,?,?,?,?,?,?,?)", (pid, d, stuff, 50, 50, stuff, 50, 50))
     h = dr._History(c, dr.PITCHER, "20-80", None)
-    assert [(s.start, s.end) for s in h.switches] == [("2030-09-01", "2031-03-05")]
+    assert [(s.start, s.end) for s in h.switches] == [("2030-09-01", "2030-11-15")]
     assert h.switches[0].shifts["stuff_current"] == -3.0 and h.switches[0].shifts["movement_current"] == 0.0
     assert abs(h.switches[0].unit_current) < 2.0         # the mean alone (2 raw points = 2 grades here) would have missed it
 
@@ -231,23 +233,27 @@ def test_noise_uses_only_short_flat_pairs() -> None:
     assert m.pairs == ("2030-09-01 -> 2030-10-01",)
 
 
+DENSE = ["2030-03-01", "2030-06-01", "2030-09-01", "2030-12-01", "2031-03-05"]
+
+
 def test_measure_league_serializes_and_pitchers_use_stuff_movement_control() -> None:
     c = _league()
     for i in range(30):
         pid = 500 + i
         c.execute("INSERT INTO players VALUES (?, 11, '2009-06-01')", (pid,))
-        for d, v in zip(DATES, (40, 42, 44, 46)):
+        for d, v in zip(DENSE, (40, 41, 42, 43, 44)):
             c.execute("INSERT INTO ratings_history (player_id, snapshot_date, stf, mov, ctrl, pot_stf, pot_mov, pot_ctrl)"
                       " VALUES (?,?,?,?,?,?,?,?)", (pid, d, v, v, v, 60, 60, 60))
     for i in range(70):                      # static pitchers keep the league median still
         pid = 800 + i
         c.execute("INSERT INTO players VALUES (?, 11, '1995-06-01')", (pid,))
-        for d in DATES:
+        for d in DENSE:
             c.execute("INSERT INTO ratings_history (player_id, snapshot_date, stf, mov, ctrl, pot_stf, pot_mov, pot_ctrl)"
                       " VALUES (?,?,?,?,?,?,?,?)", (pid, d, 50, 50, 50, 50, 50, 50))
-    r = dr.measure_league(c, scale="20-80", woba_fit=None, game_date="2031-09-02", n_boot=5)
+    r = dr.measure_league(c, scale="20-80", woba_fit=None, game_date="2031-03-05", n_boot=5)
     assert r.hitters is None and r.pitchers is not None and r.rates_version == dr.RATES_VERSION
-    assert r.pitchers.ages[20].growth == pytest.approx(0.21, abs=0.03)      # 4 grades of a 20-grade gap per cycle
+    assert r.pitchers.status == "learned" and r.pitchers.excluded_cycles == ()
+    assert r.pitchers.ages[20].growth == pytest.approx(0.2, abs=0.03)       # 4 grades of a 20-grade gap per cycle
     data = json.loads(json.dumps(dr.to_json(r)))
     assert data["rates_version"] == dr.RATES_VERSION and "20" in data["pitchers"]["ages"]
     assert data["pitchers"]["closure"] and data["pitchers"]["n_boot"] == 5 and data["pitchers"]["switches"] == []
@@ -265,24 +271,24 @@ def _pitchers(c: sqlite3.Connection, n: int, stuff: dict[str, int], dates: list[
 def test_threshold_is_two_raw_points_on_the_leagues_own_scale() -> None:
     for raw_drop, flagged in ((2, True), (1, False)):
         c = _league()
-        _pitchers(c, 30, {d: 50 - (raw_drop if d >= "2031-03-05" else 0) for d in DATES})
+        _pitchers(c, 30, {d: 50 - (raw_drop if d >= "2030-11-15" else 0) for d in SW_DATES}, SW_DATES)
         h = dr._History(c, dr.PITCHER, "1-100", None)      # one raw point is 0.6 grade points here
         assert bool(h.switches) is flagged
 
 
-def test_long_shifted_pair_excludes_its_cycles_instead_of_zeroing_them() -> None:
-    dates = ["2030-03-01", "2030-04-01", "2030-12-01", "2031-03-05"]       # the 04-01 -> 12-01 pair is 244 days
+def test_snapshot_gap_over_180_days_excludes_the_cycle_and_is_not_a_switch() -> None:
+    dates = ["2030-03-01", "2030-04-01", "2030-12-01", "2031-03-05"]       # the 04-01 -> 12-01 gap is 244 days
     c = _league()
-    _fillers(c, 30, drop_at="2030-12-01", drop=5, dates=dates)
+    _fillers(c, 30, drop_at="2030-12-01", drop=5, dates=dates)           # a rescale-sized shift inside the long gap
     _hitter(c, 1, "2009-06-01", {"2030-03-01": 40, "2030-04-01": 41, "2030-12-01": 40, "2031-03-05": 42},
             {d: 70 for d in dates}, dates=dates)
     h = dr._History(c, dr.HITTER, "20-80", FIT)
-    assert [(s.start, s.end, s.neutralized) for s in h.switches] == [("2030-04-01", "2030-12-01", False)]
-    assert h.contains_long_shift("2030-03-01", "2031-03-05") and not h.contains_switch("2030-03-01", "2031-03-05")
-    assert dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), n_boot=0) is None
-    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=[("2030-03-01", "2030-04-01"),
-                                                                                          ("2030-03-01", "2031-03-05")], n_boot=0)
-    assert t is not None and t.excluded_cycles == (("2030-03-01", "2031-03-05"),) and len(t.cycles) == 1
+    assert h.switches == []                                                # only pairs of <= 90 days can be switches
+    assert h.exclusion_reason("2030-03-01", "2031-03-05") == \
+        "snapshot gap of 244 days (2030-04-01 -> 2030-12-01): a switch cannot be detected inside it"
+    assert h.exclusion_reason("2030-12-01", "2031-03-05") is None
+    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(exclude_unobservable=True), n_boot=0)
+    assert t.status == "no_usable_cycle" and "snapshot gap over 180 days" in t.status_reason
 
 
 def test_a_switch_seen_in_one_type_applies_to_the_whole_league() -> None:
@@ -293,9 +299,9 @@ def test_a_switch_seen_in_one_type_applies_to_the_whole_league() -> None:
     pairs = dr.league_switch_pairs(c, scale="20-80", woba_fit=FIT)
     assert pairs == {("2030-09-01", "2030-11-15")}
     assert dr._History(c, dr.HITTER, "20-80", FIT).switches == []
-    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=[CYCLE], switch_pairs=pairs, n_boot=0)
-    assert t is not None and t.cycles[0].contains_switch
-    assert t.ages[20].growth == pytest.approx(4 / 30 / _yrs(CYCLE))      # his -2 across the pair is not development
+    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(exclude_unobservable=True),
+                        cycles=[CYCLE], switch_pairs=pairs, n_boot=0)
+    assert t.status == "no_usable_cycle" and t.excluded_cycles[0].reason.startswith("contains engine switch")
 
 
 def _games(c: sqlite3.Connection, seasons: dict[int, tuple[str, str, int]]) -> None:
@@ -338,9 +344,9 @@ def test_cycle_rule_is_reported() -> None:
     _fillers(c)
     _hitter(c, 1, "2009-06-01", {"2030-03-01": 40, "2030-09-01": 42, "2031-03-05": 45, "2031-09-02": 47})
     fallback = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), n_boot=0)
-    assert fallback is not None and fallback.cycle_rule == "anniversary_fallback" and fallback.notes
+    assert fallback.cycle_rule == "anniversary_fallback" and fallback.notes
     _games(c, {2030: ("2030-04-01", "2030-08-01", 100), 2031: ("2031-04-02", "2031-06-02", 100),
                2032: ("2032-04-02", "2032-06-02", 100)})
     quiet = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), n_boot=0)
-    assert quiet is not None and quiet.cycle_rule == "quiet_period"
+    assert quiet.cycle_rule == "quiet_period"
     assert [(x.start, x.end) for x in quiet.cycles] == [("2030-09-01", "2031-09-02")]
