@@ -381,6 +381,22 @@ CREATE TABLE IF NOT EXISTS player_evaluation (
     PRIMARY KEY (player_id, eval_date)
 );
 
+-- Per-year value path of every evaluated player (written by fv_calc from the same
+-- evaluate() call as player_evaluation). surplus is each year's share of
+-- player_evaluation.surplus: the years sum to it (all zero when the total is floored at 0).
+CREATE TABLE IF NOT EXISTS player_value_path (
+    player_id   INTEGER,
+    eval_date   TEXT,
+    year_index  INTEGER,
+    season      INTEGER,
+    age         REAL,
+    war         REAL,
+    salary      REAL,
+    value       REAL,
+    surplus     REAL,
+    PRIMARY KEY (player_id, eval_date, year_index)
+);
+
 CREATE TABLE IF NOT EXISTS league_meta (
     id                INTEGER PRIMARY KEY CHECK (id = 1),
     primary_league_id INTEGER

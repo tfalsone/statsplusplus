@@ -357,6 +357,7 @@ def compute_player_value(
 
     # --- Step 5: Project year-by-year WAR and surplus ---
     rows: list[dict[str, Any]] = []
+    exact: list[tuple[float, float, float, float]] = []   # unrounded (war, value, salary, surplus) per year
     total_surplus = 0.0
     use_known_salaries = salaries is not None and len(salaries) >= years_control
 
@@ -474,6 +475,7 @@ def compute_player_value(
             "salary": round(salary),
             "surplus": round(surplus),
         })
+        exact.append((war, mkt_val, salary, surplus))
 
     # --- Step 6: Apply evaluation multipliers ---
     combined_mult = effective_dev_discount * effective_cert_mult * scar_mult * option_mult
@@ -500,6 +502,17 @@ def compute_player_value(
 
     surplus_yr1 = rows[0]["surplus"] if rows else 0
 
+    # Per-year path (unrounded). ``surplus`` is each year's share of the stored total:
+    # the multiplied year surplus, scaled so the years sum to ``final_surplus`` (all zero
+    # when the total is floored at 0). Stored in ``player_value_path``.
+    exact_total = total_surplus * combined_mult
+    floor_scale = (final_surplus / exact_total) if exact_total > 0 else 0.0
+    path = [
+        {"control_year": r["control_year"], "player_age": r["player_age"], "war": w, "market_value": v,
+         "salary": sal, "surplus": sp * combined_mult * floor_scale}
+        for r, (w, v, sal, sp) in zip(rows, exact)
+    ]
+
     return {
         "stat_confidence": round(sc, 3),
         "tool_war": round(tool_war, 2),
@@ -508,6 +521,7 @@ def compute_player_value(
         "surplus": final_surplus,
         "surplus_yr1": surplus_yr1,
         "breakdown": rows,
+        "path": path,
         "dev_discount": round(effective_dev_discount, 3),
         "certainty_mult": round(effective_cert_mult, 3),
         "scarcity_mult": round(scar_mult, 3),
@@ -551,6 +565,7 @@ def compute_prospect_expected_value(
     weights = kwargs.get("weights")
     acc: dict[str, float] = {"surplus": 0.0, "surplus_yr1": 0.0, "tool_war": 0.0, "peak_war": 0.0}
     rows: list[dict[str, Any]] = []
+    path: list[dict[str, Any]] = []
     base: dict[str, Any] = {}
     for wgt, war in dist.points(n_points):
         fv_q = fv_from_peak_war(war - war_shift, bucket, weights, war_floor=war_floor)
@@ -559,6 +574,12 @@ def compute_prospect_expected_value(
             base = r
         for k in acc:
             acc[k] += wgt * r[k]
+        for i, prow in enumerate(r["path"]):
+            if i >= len(path):
+                path.append({k: 0.0 for k in ("war", "market_value", "salary", "surplus")}
+                            | {"control_year": prow["control_year"], "player_age": prow["player_age"]})
+            for k in ("war", "market_value", "salary", "surplus"):
+                path[i][k] += wgt * prow[k]
         for i, row in enumerate(r["breakdown"]):
             if i >= len(rows):
                 rows.append({k: 0.0 for k in ("war", "market_value", "salary", "surplus")}
@@ -573,7 +594,7 @@ def compute_prospect_expected_value(
     out.update(
         surplus=max(0, round(acc["surplus"])), surplus_yr1=round(acc["surplus_yr1"]),
         tool_war=round(acc["tool_war"], 2), peak_war=round(acc["peak_war"], 2),
-        breakdown=rows,
+        breakdown=rows, path=path,
     )
     return out
 

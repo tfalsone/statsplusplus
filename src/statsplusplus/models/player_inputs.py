@@ -12,6 +12,15 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 
+@dataclass(frozen=True)
+class ContractTerms:
+    """A player's contract as stored: years, current year and the salary schedule."""
+
+    years: int
+    current_year: int
+    salaries: tuple[Optional[int], ...]      # salary_0 .. salary_14
+
+
 @dataclass
 class PlayerInputs:
     """Model inputs for one player."""
@@ -31,8 +40,10 @@ class PlayerInputs:
     fv_ceiling: int                 # "Pot" as the FV grade reads it
     row: dict[str, Any]             # the unmodified query row (aliased column names)
     extras: dict[str, Any] = field(default_factory=dict)   # derived keys the FV dict adds
-    career_pa: Optional[int] = None
-    career_ip: Optional[float] = None
+    career_ab: int = 0                  # MLB career, filled when loaded with history
+    career_pa: int = 0
+    career_ip: float = 0.0
+    contract: Optional[ContractTerms] = None
 
     def to_dict(self, level_default: Optional[str] = None) -> dict[str, Any]:
         """The legacy mutable dict ``calc_fv_from_dict`` and its helpers read.

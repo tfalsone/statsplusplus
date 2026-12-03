@@ -13,7 +13,7 @@ import sqlite3
 from typing import Any, Iterable, Literal, Mapping, Optional
 
 from statsplusplus.evaluation.composite import compute_combined_value
-from statsplusplus.models.player_inputs import PlayerInputs
+from statsplusplus.models.player_inputs import ContractTerms, PlayerInputs
 from statsplusplus.utils.positions import LEVEL_NORM_AGE, assign_bucket
 
 # "batch": the FV batch's scores (primary/secondary combined, component extras);
@@ -168,12 +168,14 @@ def load_player_inputs(
     extra_select: str = "",
     where: str = "",
     suffix: str = "",
+    with_history: bool = False,
 ) -> list[PlayerInputs]:
     """Inputs for every rated player (or just ``player_ids``).
 
     ``extra_select`` adds columns after ``LeagueId`` (the draft board adds bats / throws).
     ``where`` is an extra SQL condition (ANDed) and ``suffix`` an ORDER BY / LIMIT tail;
     both are built by the caller from constants, never from user input.
+    ``with_history`` fills the MLB career totals (AB, PA, IP) and the contract.
     """
     sql = PLAYER_INPUTS_SQL
     if extra_select:
@@ -194,4 +196,45 @@ def load_player_inputs(
         pi = build_player_inputs(row, role_map, scores=scores)
         if pi is not None:
             out.append(pi)
+    if with_history:
+        _fill_history(conn, out, None if player_ids is None else [i.player_id for i in out])
     return out
+
+
+def _fill_history(conn: sqlite3.Connection, inputs: list[PlayerInputs], only: Optional[list[int]]) -> None:
+    """Career MLB AB / PA / IP and the contract onto each input (SQL as the batch always ran it)."""
+    def keyed(sql: str, ids_col: str) -> list[Any]:
+        if only is None:
+            return conn.execute(sql.format(where="", group="GROUP BY player_id")).fetchall()
+        rows: list[Any] = []
+        for k in range(0, len(only), 500):
+            chunk = only[k:k + 500]
+            rows += conn.execute(
+                sql.format(where=f"AND player_id IN ({','.join('?' * len(chunk))})", group="GROUP BY player_id"),
+                chunk).fetchall()
+        return rows
+
+    bat = {r[0]: (r[1], r[2]) for r in keyed(
+        "SELECT player_id, SUM(ab), SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)) "
+        "FROM mlb_batting_stats WHERE split_id=1 {where} {group}", "player_id")}
+    pit = {r[0]: r[1] for r in keyed(
+        "SELECT player_id, SUM(ip) FROM mlb_pitching_stats WHERE split_id=1 {where} {group}", "player_id")}
+    contracts: dict[int, ContractTerms] = {}
+    if only is None:
+        crows = conn.execute("SELECT * FROM contracts").fetchall()
+    else:
+        crows = []
+        for k in range(0, len(only), 500):
+            chunk = only[k:k + 500]
+            crows += conn.execute(
+                f"SELECT * FROM contracts WHERE player_id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
+    for c in crows:
+        keys = c.keys()
+        contracts[c["player_id"]] = ContractTerms(
+            years=c["years"] or 0, current_year=c["current_year"] or 0,
+            salaries=tuple(c[f"salary_{i}"] if f"salary_{i}" in keys else None for i in range(15)))
+    for i in inputs:
+        ab, pa = bat.get(i.player_id, (0, 0))
+        i.career_ab, i.career_pa = int(ab or 0), int(pa or 0)
+        i.career_ip = float(pit.get(i.player_id) or 0.0)
+        i.contract = contracts.get(i.player_id)

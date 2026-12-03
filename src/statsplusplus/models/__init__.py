@@ -20,7 +20,8 @@ from statsplusplus.models.evaluation import (
     RecombinationWeights,
     StatSeason,
 )
-from statsplusplus.models.player_inputs import PlayerInputs
+from statsplusplus.models.player_evaluation import Overrides, PlayerEvaluation, YearValue
+from statsplusplus.models.player_inputs import ContractTerms, PlayerInputs
 from statsplusplus.models.prospect import (
     ProspectEvaluation,
     RiskLabel,
@@ -44,6 +45,10 @@ __all__ = [
     # player
     "PlayerInfo",
     "PlayerInputs",
+    "ContractTerms",
+    "PlayerEvaluation",
+    "YearValue",
+    "Overrides",
     "PlayerRatings",
     "PitcherRatings",
     "HitterRatings",
