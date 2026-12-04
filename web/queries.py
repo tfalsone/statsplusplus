@@ -1006,28 +1006,27 @@ def get_prospect_comp_stats(pid):
 
     bucket = row["bucket"]
     is_pitcher = bucket in ("SP", "RP")
+    _scale = get_eval_ctx().ratings_scale   # one frame: target and comps on the league's scale
 
     if is_pitcher:
         tools = {
-            "stuff": _norm(row["pot_stf"]),
-            "movement": _norm(row["pot_mov"]),
-            "control": _norm(row["pot_ctrl"]),
+            "stuff": _norm(row["pot_stf"], _scale),
+            "movement": _norm(row["pot_mov"], _scale),
+            "control": _norm(row["pot_ctrl"], _scale),
         }
     else:
         tools = {
-            "contact": _norm(row["pot_cntct"]),
-            "power": _norm(row["pot_pow"]),
-            "eye": _norm(row["pot_eye"]),
-            "gap": _norm(row["pot_gap"]),
+            "contact": _norm(row["pot_cntct"], _scale),
+            "power": _norm(row["pot_pow"], _scale),
+            "eye": _norm(row["pot_eye"], _scale),
+            "gap": _norm(row["pot_gap"], _scale),
         }
     tools = {k: v for k, v in tools.items() if v is not None}
     if not tools:
         return None
 
     min_pa = 50 if is_pitcher else 200
-    # Both sides on the 1-100 frame, as before the move (comp_validate normalized with the scale of the
-    # league active at import, the target with the default); the league-scale fix is a tracked task.
-    comps = find_comps(conn, tools, bucket, "1-100", tolerance=10, min_pa=min_pa)
+    comps = find_comps(conn, tools, bucket, _scale, tolerance=10, min_pa=min_pa)
     stats = summarize(comps)
     if not stats:
         return None
