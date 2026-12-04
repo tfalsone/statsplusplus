@@ -125,7 +125,8 @@ signal than the composite movement rating (r=0.927 correlation between them).
 innings volume. Per batter faced, the ratings separate cleanly: stuff drives strikeouts (+.3 to +.45 pp of K % per point,
 R-squared .66 to .71), control drives walks (-.23 to -.28 pp, R-squared .48 to .55), movement / HRA drives home runs (-.09 to
 -.115 pp, R-squared .23 to .33), and PBABIP has a small, stable effect on BABIP (R-squared .03 to .04). Arsenal depth, velocity
-and stamina add nothing to the rates. Starters get about +.05 WAR per 9 IP at equal runs from WAR accounting. See
+and stamina add nothing to the rates. Below rating 30 the spine's run values hold within about 0.1 runs per 9 of the realized
+ones in vMLB and eMLB; PPL's lowest band runs about 0.3 runs per 9 worse than the line. Starters get about +.05 WAR per 9 IP at equal runs from WAR accounting. See
 `.kiro/specs/pitcher-evaluation/design.md` section 2 and `scripts/research/pitcher_spine_report.py`.
 
 ### Defense

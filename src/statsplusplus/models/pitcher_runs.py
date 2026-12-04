@@ -81,13 +81,25 @@ class RoleIP:
 
 @dataclass(frozen=True)
 class Saturation:
-    """Anchors of ``facet_runs.saturate_war`` for one role (p02 / median / p98 of full-time WAR)."""
+    """Anchors of ``facet_runs.saturate_war`` for one role (p02 / median / p98 of full-time WAR).
+
+    ``sat_bot`` is the league's own p02; ``sat_bot_shrunk`` is the same shrunk toward the pooled value with weight
+    ``sat_bot_w = n / (n + k)``. Both are kept so step 4 can report FV and surplus with each; ``anchor_of`` picks one.
+    The ranges are bootstrap 5-95 % intervals over the role's full-time pitcher-seasons (None when the role fell back
+    to the pooled prior).
+    """
 
     sat_bot: float
     sat_mid: float
     sat_top: float
     n: int
     source: str                   # "league" | "prior"
+    sat_bot_shrunk: float
+    sat_bot_w: float
+    sat_bot_pooled: float
+    bot_range: Optional[tuple[float, float]] = None
+    mid_range: Optional[tuple[float, float]] = None
+    top_range: Optional[tuple[float, float]] = None
 
 
 @dataclass(frozen=True)

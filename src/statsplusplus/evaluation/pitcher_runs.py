@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 from collections import defaultdict
 from dataclasses import asdict
 from datetime import date
@@ -26,7 +27,8 @@ from typing import Any, Mapping, Optional, Sequence
 from statsplusplus.evaluation.constants import (
     PITCHER_BABIP_WEIGHT, PITCHER_BETA_PRIOR, PITCHER_DELTA_SP_PRIOR, PITCHER_IP_PRIOR, PITCHER_IP_SLOPE_TAU,
     PITCHER_MIN_BF, PITCHER_MIN_SEASON_PITCHERS, PITCHER_RHO_PRIOR, PITCHER_RHO_SE_TARGET, PITCHER_RP_MIN_IP,
-    PITCHER_SAT_MIN_N, PITCHER_SAT_PRIOR, PITCHER_SAT_RP_MIN_IP, PITCHER_SAT_SP_MIN_IP, PITCHER_SNAPSHOT_WINDOW_AFTER,
+    PITCHER_SAT_BOOT_N, PITCHER_SAT_BOOT_RANGE, PITCHER_SAT_BOOT_SEED, PITCHER_SAT_MIN_N, PITCHER_SAT_POOLED,
+    PITCHER_SAT_RP_MIN_IP, PITCHER_SAT_SHRINK_K, PITCHER_SAT_SP_MIN_IP, PITCHER_SNAPSHOT_WINDOW_AFTER,
     PITCHER_SNAPSHOT_WINDOW_BEFORE, PITCHER_SP_MIN_GS, PITCHER_SPINE_VERSION,
 )
 from statsplusplus.evaluation.facet_runs import saturate_war
@@ -288,15 +290,17 @@ def linear_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp:
     return war9(space, tools, sp) * expected_ip(space, sp, stamina) / 9.0
 
 
-def anchor_of(space: PitcherRunSpace, sp: bool) -> dict[str, float]:
-    """``saturate_war`` anchor of a role."""
+def anchor_of(space: PitcherRunSpace, sp: bool, bottom: str = "league") -> dict[str, float]:
+    """``saturate_war`` anchor of a role. ``bottom`` picks the bottom anchor: "league" (the league's own p02) or
+    "shrunk" (shrunk toward the pooled value); step 4 reports both, the gate decides which one is the default."""
     a = space.sat["SP" if sp else "RP"]
-    return {"sat_bot": a.sat_bot, "sat_mid": a.sat_mid, "sat_top": a.sat_top}
+    return {"sat_bot": a.sat_bot_shrunk if bottom == "shrunk" else a.sat_bot, "sat_mid": a.sat_mid, "sat_top": a.sat_top}
 
 
-def peak_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: bool, stamina: Optional[float]) -> float:
+def peak_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: bool, stamina: Optional[float],
+             bottom: str = "league") -> float:
     """Season WAR with both value tails bent by the hitters' ``saturate_war`` (centre and slope preserved)."""
-    return saturate_war(linear_war(space, tools, sp, stamina), anchor_of(space, sp))
+    return saturate_war(linear_war(space, tools, sp, stamina), anchor_of(space, sp, bottom))
 
 
 # ---------------------------------------------------------------------------
@@ -310,20 +314,44 @@ def _quantile_anchor(wars: Sequence[float]) -> tuple[float, float, float]:
     return round(w[int(0.02 * n)], 2), round(mid, 2), round(w[min(n - 1, int(0.98 * n))], 2)
 
 
+Range = tuple[float, float]
+
+
+def _boot_ranges(wars: Sequence[float], role: str) -> tuple[Range, Range, Range]:
+    """Bootstrap 5-95 % ranges of (p02, median, p98); deterministic per role."""
+    rng = random.Random(PITCHER_SAT_BOOT_SEED + (0 if role == "SP" else 1))
+    n = len(wars)
+    draws = [_quantile_anchor([wars[rng.randrange(n)] for _ in range(n)]) for _ in range(PITCHER_SAT_BOOT_N)]
+    lo_f, hi_f = PITCHER_SAT_BOOT_RANGE
+    out: list[Range] = []
+    for k in range(3):
+        v = sorted(d[k] for d in draws)
+        out.append((v[int(lo_f * (len(v) - 1))], v[int(hi_f * (len(v) - 1))]))
+    return out[0], out[1], out[2]
+
+
 def fit_saturation(seasons: Sequence[PitcherSeason]) -> dict[str, Saturation]:
-    """Anchors per role from full-time pitcher-seasons (the hitter anchors' p02 / median / p98), prior below the floor."""
+    """Anchors per role from full-time pitcher-seasons (the hitter anchors' p02 / median / p98).
+
+    Below ``PITCHER_SAT_MIN_N`` pitcher-seasons the pooled values stand in. The bottom anchor is also reported shrunk
+    toward the pooled value (``w = n / (n + k)``); both versions are kept, with bootstrap ranges on each anchor.
+    """
     out: dict[str, Saturation] = {}
     for role in ("SP", "RP"):
         if role == "SP":
             wars = [s.war for s in seasons if s.sp and s.ip >= PITCHER_SAT_SP_MIN_IP]
         else:
             wars = [s.war for s in seasons if not s.sp and s.ip >= PITCHER_SAT_RP_MIN_IP]
+        pooled = PITCHER_SAT_POOLED[role]
         if len(wars) >= PITCHER_SAT_MIN_N:
             bot, mid, top = _quantile_anchor(wars)
-            out[role] = Saturation(bot, mid, top, len(wars), "league")
+            w = len(wars) / (len(wars) + PITCHER_SAT_SHRINK_K)
+            br, mr, tr = _boot_ranges(wars, role)
+            out[role] = Saturation(bot, mid, top, len(wars), "league", round(w * bot + (1 - w) * pooled["sat_bot"], 2),
+                                   round(w, 3), pooled["sat_bot"], br, mr, tr)
         else:
-            p = PITCHER_SAT_PRIOR[role]
-            out[role] = Saturation(p["sat_bot"], p["sat_mid"], p["sat_top"], len(wars), "prior")
+            out[role] = Saturation(pooled["sat_bot"], pooled["sat_mid"], pooled["sat_top"], len(wars), "prior",
+                                   pooled["sat_bot"], 0.0, pooled["sat_bot"])
     return out
 
 
@@ -487,6 +515,10 @@ def space_to_json(space: PitcherRunSpace) -> dict[str, Any]:
     return out
 
 
+def _rng(v: Any) -> Optional[tuple[float, float]]:
+    return None if v is None else (float(v[0]), float(v[1]))
+
+
 def space_from_json(raw: Optional[Mapping[str, Any]]) -> Optional[PitcherRunSpace]:
     """Inverse of :func:`space_to_json`; None for a missing, malformed or other-version entry."""
     if not raw or raw.get("version") != PITCHER_SPINE_VERSION:
@@ -508,7 +540,9 @@ def space_from_json(raw: Optional[Mapping[str, Any]]) -> Optional[PitcherRunSpac
             intercept=float(raw["intercept"]),
             ip={k: RoleIP(float(v["mean_ip"]), float(v["stamina_slope"]), float(v["stamina_slope_se"]),
                           float(v["mean_stamina"]), int(v["n"])) for k, v in raw["ip"].items()},
-            sat={k: Saturation(float(v["sat_bot"]), float(v["sat_mid"]), float(v["sat_top"]), int(v["n"]), str(v["source"]))
+            sat={k: Saturation(float(v["sat_bot"]), float(v["sat_mid"]), float(v["sat_top"]), int(v["n"]), str(v["source"]),
+                               float(v["sat_bot_shrunk"]), float(v["sat_bot_w"]), float(v["sat_bot_pooled"]),
+                               _rng(v.get("bot_range")), _rng(v.get("mid_range")), _rng(v.get("top_range")))
                  for k, v in raw["sat"].items()},
             notes=tuple(str(x) for x in raw.get("notes", ())))
     except (KeyError, TypeError, ValueError, AttributeError):

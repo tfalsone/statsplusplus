@@ -345,7 +345,7 @@ snapshot at the end of the same season (the snapshot nearest the last game, on t
 3. WAR per 9 IP = intercept - beta x `xruns9` + delta_SP for starters; innings = league role mean plus the measured slope on
    current stamina. Role is the usage role (GS at least half of G), never a stamina threshold.
 4. The linear spine is used for ranking and for floor and ceiling WAR. The value tails bend at both ends with the hitters'
-   `saturate_war` and anchors per league and role (p02 / median / p98 of full-time pitcher WAR; pooled values below 40
+   `saturate_war` and anchors per league and role (p02 / median / p98 of full-time pitcher WAR, with bootstrap ranges and a second, shrunk bottom anchor; pooled values below 40
    pitcher-seasons).
 
 The pure code is `evaluation/pitcher_runs.py`; `data/pitcher_spine_data.py` loads the pitcher-seasons;

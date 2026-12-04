@@ -8,7 +8,7 @@ from typing import Optional
 import pytest
 
 from statsplusplus.evaluation import pitcher_runs as pr
-from statsplusplus.evaluation.constants import PITCHER_SAT_PRIOR, PITCHER_SAT_SP_MIN_IP
+from statsplusplus.evaluation.constants import PITCHER_SAT_POOLED, PITCHER_SAT_SHRINK_K, PITCHER_SAT_SP_MIN_IP
 from statsplusplus.models.pitcher_runs import PitcherSeason
 
 K_STUFF, K_CTRL = 0.0045, 0.0009
@@ -138,9 +138,34 @@ def test_ip_volume_follows_the_stamina_slope(space: pr.PitcherRunSpace) -> None:
 def test_saturation_falls_back_to_the_pooled_prior_below_the_floor() -> None:
     rows = _league(n=120, years=(2033,))
     sat = pr.fit_saturation([s for s in rows if not s.sp or s.ip < PITCHER_SAT_SP_MIN_IP][:30])
-    assert sat["SP"].source == "prior" and sat["SP"].sat_bot == PITCHER_SAT_PRIOR["SP"]["sat_bot"]
+    assert sat["SP"].source == "prior" and sat["SP"].sat_bot == PITCHER_SAT_POOLED["SP"]["sat_bot"]
+    assert sat["SP"].sat_bot_shrunk == sat["SP"].sat_bot and sat["SP"].bot_range is None
     full = pr.fit_saturation(_league(n=400, years=(2033,)))
     assert full["RP"].source == "league" and full["RP"].sat_bot < full["RP"].sat_mid < full["RP"].sat_top
+
+
+def test_bottom_anchor_is_shrunk_toward_the_pooled_value_by_sample_size() -> None:
+    full = pr.fit_saturation(_league(n=400, years=(2033,)))
+    for role in ("SP", "RP"):
+        a = full[role]
+        w = a.n / (a.n + PITCHER_SAT_SHRINK_K)
+        pooled = PITCHER_SAT_POOLED[role]["sat_bot"]
+        assert a.sat_bot_w == pytest.approx(w, abs=1e-3) and a.sat_bot_pooled == pooled
+        assert a.sat_bot_shrunk == pytest.approx(w * a.sat_bot + (1 - w) * pooled, abs=0.011)
+        assert a.bot_range is not None and a.bot_range[0] <= a.sat_bot <= a.bot_range[1]
+        assert a.mid_range is not None and a.top_range is not None
+    assert pr.fit_saturation(_league(n=400, years=(2033,)))["SP"] == full["SP"]       # deterministic bootstrap
+
+
+def test_anchor_of_serves_both_bottom_versions(space: pr.PitcherRunSpace) -> None:
+    a = space.sat["SP"]
+    assert pr.anchor_of(space, True)["sat_bot"] == a.sat_bot
+    assert pr.anchor_of(space, True, "shrunk")["sat_bot"] == a.sat_bot_shrunk
+    assert pr.anchor_of(space, True)["sat_top"] == pr.anchor_of(space, True, "shrunk")["sat_top"] == a.sat_top
+    lo = {"stuff": 20.0, "movement": 20.0, "control": 20.0, "pbabip": 20.0}
+    # a higher bottom anchor bends the bust end less far down, a lower one more
+    up = pr.peak_war(space, lo, True, 55.0, "shrunk") >= pr.peak_war(space, lo, True, 55.0)
+    assert up == (a.sat_bot_shrunk >= a.sat_bot)
 
 
 def test_json_round_trip(space: pr.PitcherRunSpace) -> None:

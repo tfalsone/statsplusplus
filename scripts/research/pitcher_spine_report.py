@@ -65,12 +65,19 @@ def table_fit(baseline: str) -> None:
         print(f"\nHBP/BF {sp.hbp_rate:.4f}, x9 (BF/IP) {sp.bf_per_ip:.2f}, q (BIP/IP) {sp.bip_per_ip:.2f}, league BABIP {sp.babip_lg:.3f}, "
               f"rho {sp.rho:.3f} (se {sp.rho_se:.3f}), xruns mean {sp.xruns_mean:.3f}, beta {sp.beta:.4f} (se {sp.beta_se:.4f}), "
               f"delta_SP {sp.delta_sp:.4f} (se {sp.delta_sp_se:.4f}), intercept {sp.intercept:+.4f}")
-        print("\n| role | mean IP | IP per stamina point (se) | mean stamina | n | sat_bot | sat_mid | sat_top | n anchors | source |")
-        print("|---|---|---|---|---|---|---|---|---|---|")
+        print("\n| role | mean IP | IP per stamina point (se) | mean stamina | n |")
+        print("|---|---|---|---|---|")
         for role in ("SP", "RP"):
-            i, a = sp.ip[role], sp.sat[role]
-            print(f"| {role} | {i.mean_ip:.0f} | {i.stamina_slope:+.2f} ({i.stamina_slope_se:.2f}) | {i.mean_stamina:.0f} | {i.n} | "
-                  f"{a.sat_bot:+.2f} | {a.sat_mid:.2f} | {a.sat_top:.2f} | {a.n} | {a.source} |")
+            i = sp.ip[role]
+            print(f"| {role} | {i.mean_ip:.0f} | {i.stamina_slope:+.2f} ({i.stamina_slope_se:.2f}) | {i.mean_stamina:.0f} | {i.n} |")
+        rg = lambda r: "—" if r is None else f"{r[0]:+.2f} .. {r[1]:+.2f}"          # noqa: E731
+        print("\nSaturation anchors (bootstrap 5-95 % in brackets); shrunk bottom = w x league + (1 - w) x pooled, w = n / (n + k):")
+        print("| role | n | source | sat_bot (league) | sat_bot shrunk | w | pooled | sat_mid | sat_top |")
+        print("|---|---|---|---|---|---|---|---|---|")
+        for role in ("SP", "RP"):
+            a = sp.sat[role]
+            print(f"| {role} | {a.n} | {a.source} | {a.sat_bot:+.2f} [{rg(a.bot_range)}] | {a.sat_bot_shrunk:+.2f} | {a.sat_bot_w:.2f} | "
+                  f"{a.sat_bot_pooled:+.2f} | {a.sat_mid:.2f} [{rg(a.mid_range)}] | {a.sat_top:.2f} [{rg(a.top_range)}] |")
         if sp.notes:
             print("\nNotes: " + "; ".join(sp.notes))
 
@@ -237,8 +244,9 @@ def table_tails(baseline: str) -> None:
     print("Floor stands in for the bust end of the distribution until step 3 builds the paths. Hitters: tool-grade score -> runs -> WAR "
           "(unsaturated, the frozen run-space of the same generation) vs their `sat_bot`; pitchers: linear spine WAR vs the role's `sat_bot`. "
           "`bent` = after `saturate_war`.")
-    print("| league | group | n | sat_bot | share below sat_bot | mean linear WAR of that share | same, bent | mean floor WAR, all (linear / bent) |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("Pitcher rows are shown twice: with the league's own bottom anchor and with the shrunk one (hitters have one).")
+    print("| league | group | anchor | n | sat_bot | share below sat_bot | mean linear WAR of that share | same, bent | mean floor WAR, all (linear / bent) |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for lg in pc.LEAGUES:
         d, sp = load(lg, baseline)
         scale = pc.scale_for(lg, baseline)
@@ -248,18 +256,21 @@ def table_tails(baseline: str) -> None:
         groups: list[tuple[str, list[float], float, dict[str, float]]] = []
         if anchor and mapping:
             lin = [runs_to_war(composite_to_runs(float(r["tool"]), dict(mapping), r["bucket"]), dict(anchor)) for r in _hitter_prospects(conn)]
-            groups.append(("hitters", lin, float(anchor["sat_bot"]), dict(anchor)))
+            groups.append(("hitters | one", lin, float(anchor["sat_bot"]), dict(anchor)))
         pit = _pitcher_prospects(conn, scale, d.movement_tool, d.has_pbabip)
         for role in ("SP", "RP"):
             sel = [x for x in pit if x["sp"] == (role == "SP")]
             lin = [pr.linear_war(sp, x["tools"], x["sp"], x["stamina"]) for x in sel]
-            groups.append((f"pitchers {role} (label)", lin, sp.sat[role].sat_bot, pr.anchor_of(sp, role == "SP")))
-        for name, lin, bot, anc in groups:
+            for mode in ("league", "shrunk"):
+                anc = pr.anchor_of(sp, role == "SP", mode)
+                groups.append((f"pitchers {role} (label) | {mode}", lin, anc["sat_bot"], anc))
+        for gname, lin, bot, anc in groups:
+            name, _, mode_ = gname.partition(" | ")
             below = [w for w in lin if w < bot]
             bent_below = [saturate_war(w, anc) for w in below]
             allbent = [saturate_war(w, anc) for w in lin]
             f = lambda xs: f"{sum(xs) / len(xs):+.2f}" if xs else "—"          # noqa: E731
-            print(f"| {lg} | {name} | {len(lin)} | {bot:+.2f} | {len(below) / len(lin):.1%} | {f(below)} | {f(bent_below)} | {f(lin)} / {f(allbent)} |")
+            print(f"| {lg} | {name} | {mode_} | {len(lin)} | {bot:+.2f} | {len(below) / len(lin):.1%} | {f(below)} | {f(bent_below)} | {f(lin)} / {f(allbent)} |")
         conn.close()
 
 

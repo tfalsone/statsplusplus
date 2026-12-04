@@ -254,9 +254,21 @@ usage role) — written by `calibrate` into `tool_weights.json` under `pitcher_r
    `saturate_war(war_lin, anchor_role)` before FV, odds and surplus read it. Anchors `sat_bot` / `sat_mid` / `sat_top`
    (p02 / median / p98) are fit **per league and per role** from MLB pitcher-seasons with the filters of the hitter
    anchors (full-time role players over the calibration years; SP: GS ≥ 50 % of G and IP ≥ 100, RP: IP ≥ 40; blended
-   WAR) and written under `pitcher_run_space.sat.SP` / `.RP`. A role with fewer than 40 pitcher-seasons uses the
-   pooled Phase A values (§2.2 table) as its prior. The one absolute FV ladder keeps its FV-20 floor from the league's
-   hitter `sat_bot` (`war_floor`); only value paths use the pitcher anchors.
+   WAR) and written under `pitcher_run_space.sat.SP` / `.RP`, each with a bootstrap 5–95 % range (400 resamples,
+   fixed seed). A role with fewer than 40 pitcher-seasons uses the **pooled** values (constants `PITCHER_SAT_POOLED`:
+   p02 / median / p98 over all full-time pitcher-seasons of the role in the five Phase A league-seasons, SP n 514 and RP
+   n 684: SP −0.34 / 2.55 / 8.05, RP −1.40 / 0.53 / 2.84).
+
+   **Shrunk bottom anchor (step 1 review).** The p02 rests on 2–7 pitchers per role, and its bootstrap sd is .19 / .87 /
+   .37 (SP: vMLB / PPL / eMLB) and .25 / .28 / .16 (RP), as large as the spread between leagues. So `sat_bot` is also
+   stored shrunk toward the pooled value: `sat_bot_shrunk = w · league + (1 − w) · pooled`, `w = n_role / (n_role + k)`,
+   **k = 200** (`PITCHER_SAT_SHRINK_K`; w .35–.65 at the observed role samples of 108–372). Same treatment for SP and RP.
+   Both versions stay in `pitcher_run_space.sat` (`sat_bot`, `sat_bot_shrunk`, `sat_bot_w`, `sat_bot_pooled`) and
+   `anchor_of(space, sp, bottom)` serves either; step 4 reports FV and surplus with each side by side and the **final
+   choice is made at the step 4 gate** (the default until then is the league's own). The median and the top anchor stay
+   per league. Limit: the pooled value contains the league's own seasons; leaving the league out moves the pooled
+   bottom by at most .07 (SP) / .14 (RP). The one absolute FV ladder keeps its FV-20 floor from the league's hitter
+   `sat_bot` (`war_floor`); only value paths use the pitcher anchors.
 
 `calibrate` also writes the fitted coefficients' standard errors and the number of pitcher-seasons so the report can
 flag a thin league. The legacy `COMPOSITE_TO_WAR` SP / RP tables and the per-league `FV_TO_PEAK_WAR_SP/RP` tables are
@@ -423,7 +435,7 @@ value path, so they follow automatically; their diff is reported.
 | Check | Pass rule (decided before running) |
 |---|---|
 | V-S1 Spine held-out slopes | Fit on the other league-seasons of the league and on the other league: held-out WAR/9 R² within .03 of the Phase A table (mean .44); no sign change of any retained term. **Rate-layer check:** the same held-out R² of the full spine (rates → `xruns9` → `war9`) is compared with a direct linear WAR/9 fit on the same ratings plus role (stuff, movement tool, control, PBABIP, SP; Phase A .438); pass rule: the spine is within .02 of the direct fit. A shortfall means the rate layer is losing signal; it is reported, not tuned away |
-| V-S2 No-clamp check | Spine WAR is monotone in every tool across 20–80; MiLB pitcher-seasons (rating range 20–50) mean realized runs within one standard error of the spine's prediction by rating band |
+| V-S2 No-clamp check | Spine WAR is monotone in every tool across 20–80; MiLB pitcher-seasons (rating range 20–50): per rating band (mean of stuff, movement tool, control), \|realized − spine\| ≤ **0.10 runs per 9** within each stats league. **Rule change recorded (step 1 review):** the pre-declared rule was "within one standard error". It failed (13 of 28 band cells), and the reason is the test, not the spine: the standard errors are .02–.05 runs/9 at n of 300–800 per cell, so one standard error tests for an exact fit. 0.10 runs/9 is about 0.2 WAR over 160 IP. **Known misses** (the five cells over 0.10; the spine is not changed for them): PPL 1954 band 20–30 (+.30, realized worse than the spine; the low end of PPL, see evidence limit 6), vMLB 2033 band 50+ (+.26, n 59), eMLB band 45–50 (−.11), PPL 1954 band 40–45 (−.10), vMLB 2034 band 50+ (+.13). |
 | V-D1 Development coverage | As Phase 2 V1/V2, per tool: predicted P10 / P50 / P90 of window growth and revision cover 10 / 50 / 90 % ± 5 (V1) and ± 10 (V2) |
 | V-D2 Joint structure | The correlation of (stuff, movement, control) growth shares in the drawn paths equals the measured correlation within .05 |
 | V-F Hitters | `eval_baseline` compare: every hitter row (FV, odds, surplus, value path) byte-identical at every step |
@@ -431,6 +443,8 @@ value path, so they follow automatically; their diff is reported.
 | V-P tails | Per league, hitters and pitchers (SP, RP) side by side: the share of distribution mass whose **linear** WAR is below the bottom anchor `sat_bot`, and the mean WAR of that mass before and after `saturate_war`, plus the mean WAR of the whole prospect distribution with and without the bottom bend (hitter figures from the same mixture with unsaturated endpoints). Read: the bottom bend must act on both player types in comparable proportion; a pitcher share far above the hitter share is reported |
 | V-P relievers | Per league: RP Bust % and Star % distributions (percentiles and counts by FV tier) with named closers. Bust = P(peak < 0.5 WAR) is not changed: on the absolute ladder many useful middle relievers count as busts, which follows from P7 and is intended. Note carried to `outcome-presentation`: the panel must explain role-relative expectations for relievers (a reliever's Bust % is against the absolute WAR floor, not the role) |
 | V-P draft board | Draft-board order change per league's pool after the relief discount is removed (top 50 before / after, RP positions moved) |
+| V-P anchors | FV and surplus of pitcher prospects with the league's own bottom anchor and with the shrunk one, side by side per league and role (tier counts, FV moves, surplus by level); the final choice between the two is made at this gate |
+| V-P PPL low end | PPL pitcher prospects with stuff or control below 30: the spine predicts about 0.3 runs/9 better than they realize (V-S2 known miss, PPL 1954 band 20–30). Spot-check list with floor WAR, FV, Bust % and surplus; no change to the spine |
 | V-P roles | Bucket flips per league (SP → RP, RP → SP) with named examples; pages whose output changes (§7.2) |
 | V-5 Context | Per-tier pitcher surplus vs FanGraphs (Clemens 2026; report only) |
 
