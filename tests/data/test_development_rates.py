@@ -480,7 +480,7 @@ def _tool_league(n_dev: int = 60) -> sqlite3.Connection:
 def test_pitcher_tools_are_measured_on_their_own_gap_with_the_unit_cycles() -> None:
     c = _tool_league()
     r = dr.measure_league(c, scale="20-80", woba_fit=None, game_date="2031-03-05", n_boot=0)
-    assert r.rates_version == dr.RATES_VERSION == 7 and r.pitchers is not None and r.pitchers.status == "learned"
+    assert r.rates_version == dr.RATES_VERSION == 8 and r.pitchers is not None and r.pitchers.status == "learned"
     t = r.pitchers.tools
     assert set(t) == {"stuff", "movement", "hra", "control"}
     assert t["hra"].status == "absent" and t["hra"].seasons == ()                  # the league does not rate HRA
@@ -490,10 +490,15 @@ def test_pitcher_tools_are_measured_on_their_own_gap_with_the_unit_cycles() -> N
     assert g["stuff"] > g["movement"] > g["control"] > 0                              # each tool on its own gap
     assert [s.season for s in t["stuff"].seasons] == [s.season for s in r.pitchers.seasons]
     # rates version 7: one empirical marginal per season and band, whose mean is the band's gap-weighted rate
-    m = next(x for x in t["stuff"].marginals if x.band == "20-22")
+    m = next(x for x in t["stuff"].marginals if x.band == "20-22" and x.age is None)
     assert len(m.growth) == len(m.revision) == 128 and m.n_obs == 60
     assert sum(m.growth) / 128 == pytest.approx(t["stuff"].ages[20].growth, abs=0.01)
     assert t["hra"].marginals == ()
+    # rates version 8: an age with at least 40 kept players also gets its own marginal; one with fewer does not
+    ages = {(x.band, x.age): x for x in t["stuff"].marginals if x.age is not None}
+    assert ("20-22", 20) in ages and ages[("20-22", 20)].n_obs >= 40
+    assert all(x.n_obs >= 40 for x in ages.values())
+    assert sum(ages[("20-22", 20)].growth) / 128 == pytest.approx(t["stuff"].ages[20].growth, abs=0.01)
 
 
 def test_joint_samples_keep_whole_player_years_for_the_movement_definitions_the_league_has() -> None:

@@ -55,7 +55,7 @@ from statsplusplus.models.development import (
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 7                # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals
+RATES_VERSION = 8                # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals; 8: per-age marginals
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start
@@ -650,23 +650,33 @@ def measure_pitcher_tools(conn: sqlite3.Connection, *, scale: str, cycles: Seque
 
 
 def season_marginals(obs: Sequence[DevObs], season: int, spec: MeasureSpec) -> list[ToolMarginal]:
-    """Empirical marginals of one season's observations of one tool, per age band (rates version 7).
+    """Empirical marginals of one season's observations of one tool, per age band (rates version 7) and per age (8).
 
     The population is the stored per-tool rates' one: per age, the top ``spec.trim_top`` of growth shares are dropped
     (``rates_by_age``'s trim); the band pools its ages. Values are annual shares, weighted by the observation's gap, so the
-    marginal's mean is the band's gap-weighted rate.
+    marginal's mean is the band's (age's) gap-weighted rate. An age gets its own marginal only with at least
+    ``DEVELOPMENT_MIN_PLAYERS`` kept observations; otherwise the reader uses the band's.
     """
-    out: list[ToolMarginal] = []
-    for lo, hi in PITCHER_JOINT_BANDS:
-        kept: list[DevObs] = []
-        for a in range(lo, hi + 1):
-            sel = sorted((x for x in obs if x.age == a and x.gap > 0), key=lambda x: x.grow / x.gap / x.years)
-            kept += sel[: len(sel) - int(len(sel) * spec.trim_top)]
-        if len(kept) < DEVELOPMENT_MIN_PLAYERS:
-            continue
+    def marginal(kept: Sequence[DevObs], band: str, age: Optional[int]) -> ToolMarginal:
         g = weighted_marginal([(x.grow / x.gap / x.years, x.gap) for x in kept], MARGINAL_N)
         r = weighted_marginal([(x.cut / x.gap / x.years, x.gap) for x in kept], MARGINAL_N)
-        out.append(ToolMarginal(season, band_label(lo, hi), len(kept), g, r))
+        return ToolMarginal(season, band, len(kept), g, r, age)
+
+    out: list[ToolMarginal] = []
+    for lo, hi in PITCHER_JOINT_BANDS:
+        label = band_label(lo, hi)
+        kept: list[DevObs] = []
+        per_age: list[ToolMarginal] = []
+        for a in range(lo, hi + 1):
+            sel = sorted((x for x in obs if x.age == a and x.gap > 0), key=lambda x: x.grow / x.gap / x.years)
+            ka = sel[: len(sel) - int(len(sel) * spec.trim_top)]
+            kept += ka
+            if len(ka) >= DEVELOPMENT_MIN_PLAYERS:
+                per_age.append(marginal(ka, label, a))
+        if len(kept) < DEVELOPMENT_MIN_PLAYERS:
+            continue
+        out.append(marginal(kept, label, None))
+        out += per_age
     return out
 
 

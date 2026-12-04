@@ -26,8 +26,11 @@ TOOLS = ("stuff", "movement", "control")
 
 
 def rows_for_age(rates: PitcherToolRates, age: int) -> Optional[tuple[Row, ...]]:
-    """The joint rows drawn in the year a pitcher is ``age``: the rows of the age's band (each coordinate carries the
-    band's blended empirical marginal, the rows' order the real rows' rank structure). None when the band has no rows."""
+    """The joint rows drawn in the year a pitcher is ``age``: the age band's rows carrying that age's blended empirical
+    marginals (rates version 8; the band's marginals where the age had too few players), in the real rows' rank structure.
+    None when the band has no rows."""
+    if age in rates.joint_age:
+        return rates.joint_age[age]
     band = band_of(age, PITCHER_JOINT_BANDS)
     if band is None or band not in rates.joint:
         return None

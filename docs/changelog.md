@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, per-age marginals (rates version 8; zero evaluation change)
+
+- **Rates version 8.** Measurement also stores each pitcher tool's growth and revision marginal per age wherever the age has
+  at least 40 players, and the prior carries the same; an age with fewer uses its band's. Each age now draws the band's joint
+  rows on its own marginals, so a single age's drawn mean no longer averages over its band (largest gap to the stored rate
+  .079 → .039). Hitter rates and every FV, surplus and page are unchanged.
+- **Spec.** The growth-cap shortfall under rank assignment is recorded as a known miss (design §5.2).
+
 ## Session 121 — Pitcher evaluation, empirical marginals (rates version 7; zero evaluation change)
 
 - **Rates version 7.** Measurement also stores, per season, pitcher tool, coordinate and age band, the empirical marginal of

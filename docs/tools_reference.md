@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, rates version 7)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, rates version 8)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -443,11 +443,13 @@ python3 scripts/research/pitcher_tool_rates_report.py league --baseline <snapsho
 
 **Pitcher outcome distribution (step 3; nothing calls it yet).** Rates version 7 stores, per season, tool, coordinate and age
 band, an empirical marginal under `pitchers.tools.<tool>.marginals` (`data.development_rates.season_marginals`: 128 evenly
-spaced gap-weighted values of the per-tool rates' population; the prior carries the same under `marginals`). The reader mixes
-the league's and the prior's marginals by `w` (`mix_marginals`) and gives each coordinate of the band's joint rows those
-values in the rows' rank order (`assign_by_rank`); values are re-paired (`restore_dependence`) only where a Pearson
-correlation then misses the real rows' by more than `REPAIR_MISS` (.05). `evaluation/pitcher_dist.rows_for_age` returns the
-band's rows. `evaluation/development_paths.py` (generic in the rating vector) builds 512 deterministic paths
+spaced gap-weighted values of the per-tool rates' population; the prior carries the same under `marginals`). Rates version 8
+adds an entry per age (`age` set) where the age has at least 40 kept players; the prior keys those by the age (`"17"` …
+`"26"`). The reader mixes the league's and the prior's marginals by `w` (`mix_marginals`) and gives each coordinate of the
+band's joint rows those values in the rows' rank order (`assign_by_rank`); values are re-paired (`restore_dependence`) only
+where a Pearson correlation then misses the real rows' by more than `REPAIR_MISS` (.05). It does this per band
+(`PitcherToolRates.joint`) and per age on the age's marginals, the band's where an age has none (`joint_age`,
+`age_source`). `evaluation/pitcher_dist.rows_for_age` returns the age's rows. `evaluation/development_paths.py` (generic in the rating vector) builds 512 deterministic paths
 per start age (every row drawn equally often each year, years paired by a seeded shuffle) and folds them into per-path
 progress `F` (bounded to [0, 1]). `pitcher_dist.pitcher_outcome` takes a pitcher's current and potential stuff / movement /
 control and fixed PBABIP through the spine to an `EmpiricalOutcomeDist` (`models/outcome.py`, the `OutcomeDist` members).

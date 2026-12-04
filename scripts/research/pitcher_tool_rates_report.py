@@ -135,7 +135,7 @@ def _marginals_block(m: dict[str, Measured], leagues: tuple[str, ...], indent: s
         out.append(f'{indent}"{t}": {{')
         for lo, hi in K.PITCHER_JOINT_BANDS:
             band = dt.band_label(lo, hi)
-            seas = [mg for lg in leagues for mg in m[lg].tools[t].marginals if mg.band == band]
+            seas = [mg for lg in leagues for mg in m[lg].tools[t].marginals if mg.band == band and mg.age is None]
             if not seas:
                 continue
             g = dt.mix_marginals([(1.0, mg.growth) for mg in seas])
@@ -145,6 +145,29 @@ def _marginals_block(m: dict[str, Measured], leagues: tuple[str, ...], indent: s
             out.append(f"{indent}    ), \"revision\": (")
             out += _vals(r, indent + "        ")
             out.append(f"{indent}    )}},")
+            # Rates version 8: per age, each season's marginal at that age where it had enough players, else its band's;
+            # written only where at least one season had its own (else the reader uses the band's entry above).
+            for a in range(lo, hi + 1):
+                parts, n_obs, n_own = [], 0, 0
+                for lg in leagues:
+                    for season in sorted({mg.season for mg in m[lg].tools[t].marginals if mg.band == band}):
+                        sm = {mg.age: mg for mg in m[lg].tools[t].marginals if mg.band == band and mg.season == season}
+                        pick = sm.get(a) or sm.get(None)
+                        if pick is None:
+                            continue
+                        parts.append(pick)
+                        if pick.age == a:
+                            n_own += 1
+                            n_obs += pick.n_obs
+                if not n_own:
+                    continue
+                g = dt.mix_marginals([(1.0, mg.growth) for mg in parts])
+                r = dt.mix_marginals([(1.0, mg.revision) for mg in parts])
+                out.append(f'{indent}    "{a}": {{"n_obs": {n_obs}, "n_seasons": {len(parts)}, "n_age_seasons": {n_own}, "growth": (')
+                out += _vals(g, indent + "        ")
+                out.append(f"{indent}    ), \"revision\": (")
+                out += _vals(r, indent + "        ")
+                out.append(f"{indent}    )}},")
         out.append(f"{indent}}},")
     return out
 
@@ -162,7 +185,7 @@ def prior_literal(baseline: str, m: dict[str, Measured]) -> str:
            "", "from __future__ import annotations", "", "from typing import Any", "",
            "# fmt: off",
            "PITCHER_TOOL_PRIOR: dict[str, Any] = {",
-           '    "version": 2,   # 2: per-tool empirical marginals (rates version 7)',
+           '    "version": 3,   # 2: per-tool empirical marginals (rates version 7); 3: per-age marginals (rates version 8)',
            '    "method": "Per-season trimmed-mean rates of each pitcher rating on its own gap (top 1% of gainers dropped, scouting-noise '
            'corrected, released players stalled) over the usable cycles of the unit measurement, equal weight per season. Joint samples: '
            'player-years with all three tools (stuff, movement tool, control) having a gap of at least 3 points, evenly spaced by rank of '

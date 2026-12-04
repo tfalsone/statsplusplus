@@ -320,8 +320,22 @@ band's blended joint rows in the rows' rank order within each coordinate (ties b
 the rank correlations are kept by construction and each coordinate's values are the marginal's exactly; growth ≤ 1 + revision.
 No gamma bend and no quantile interpolation. `restore_dependence` (re-pairing within each coordinate) runs only for a band
 where a drawn Pearson correlation then misses the real rows' by more than .05 (`REPAIR_MISS`); on the frozen leagues that is
-11 of 12 band-league cells (largest miss before re-pairing .149). One marginal serves every age in its band, so a single
-age's drawn mean can sit away from that age's stored rate (largest: stuff growth at 19, .08); the band as a whole matches.
+11 of 12 band-league cells (largest miss before re-pairing .149).
+
+**Per-age marginals (rates version 8; step 3 review).** One marginal per band left single ages up to .08 from their own
+stored rate (stuff growth at 19). Measurement now also stores a marginal per season, tool, coordinate and **age**, where the
+age has at least 40 kept players; an age with fewer uses its band's marginal (in each season and in the prior, which carries
+an age entry only where a source season had one). The reader gives each age the band's joint rows on that age's blended
+marginals (same rank assignment, same re-pairing rule), and paths draw the age's rows. On the frozen leagues every age of
+vMLB and PPL has its own marginal (smallest age population 49, vMLB control); the worst single-age gap to the stored blended
+rate drops from .079 to .039.
+
+**Known miss: the growth cap under rank assignment (accepted, step 3 review).** Rank assignment pairs high growth values with
+deep cuts that never occur together in the real rows; the cap `growth ≤ 1 + revision` then trims them, so drawn growth sits
+below its marginal at the oldest ages, where growth is small and cuts are large. Rates version 7: vMLB control growth at
+25–26 drew .015 below the own-rate band rate (gate .012), accepted as known. Rates version 8 (per age): the own-rate gaps are
+within .012 except growth at 24–26 (vMLB movement .032 at 24, stuff .015 at 25, control .017 at 25; PPL stuff .022 at 25,
+control .017 at 26). The marginals themselves are within .011 of the rates; every excess is the cap.
 
 New pure core `evaluation/development_paths.py`, **generic in the rating vector** (a pitcher passes 3 tools, a hitter
 Phase 4 passes one bat unit or four tools; nothing in the core names a tool): for each year from the player's age to the

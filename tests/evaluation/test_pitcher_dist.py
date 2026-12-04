@@ -293,8 +293,11 @@ def test_restore_dependence_keeps_each_coordinate_and_moves_the_correlations_to_
     assert all(r[2 * t] <= 1 + r[2 * t + 1] + 1e-9 for r in fixed for t in range(3))
 
 
-def test_rows_for_age_are_the_band_rows() -> None:
+def test_rows_for_age_prefer_the_age_rows_then_the_band_rows() -> None:
     band = _rows(3, 128, 30)
     rates = PitcherToolRates("hra", "prior_only", {}, {"20-22": band}, {"20-22": "prior"})
     assert pd.rows_for_age(rates, 21) == band and pd.rows_for_age(rates, 20) == band
     assert pd.rows_for_age(rates, 17) is None and pd.rows_for_age(rates, 30) is None
+    age21 = _rows(3, 128, 31)
+    rates = PitcherToolRates("hra", "prior_only", {}, {"20-22": band}, {"20-22": "prior"}, joint_age={21: age21})
+    assert pd.rows_for_age(rates, 21) == age21 and pd.rows_for_age(rates, 20) == band

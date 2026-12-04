@@ -197,16 +197,17 @@ class ToolRates:
     noise: NoiseModel
     ages: dict[int, AgeRates]          # pooled over the league's usable cycles (report)
     seasons: tuple[SeasonRates, ...]   # per season (the unit of evidence for the prior and the blend)
-    marginals: tuple[ToolMarginal, ...] = ()   # per season and age band (rates version 7)
+    marginals: tuple[ToolMarginal, ...] = ()   # per season, age band (7) and age with enough players (8)
 
 
 @dataclass(frozen=True)
 class ToolMarginal:
-    """Empirical marginal of one tool's growth and revision shares in one season and age band (rates version 7).
+    """Empirical marginal of one tool's growth and revision shares in one season and age band (rates version 7), or one
+    age of the band (``age`` set; rates version 8, only where the age has at least the per-age minimum of players).
 
     ``growth`` / ``revision`` are ``n`` evenly spaced values (cumulative weight ``(i + 0.5) / n``) of the annual shares of the
-    full per-tool population of the band (the population of the stored per-tool rates: top 1 % of gainers per age trimmed),
-    weighted by each observation's gap, so their mean is the band's gap-weighted rate.
+    full per-tool population of the band or age (the population of the stored per-tool rates: top 1 % of gainers per age
+    trimmed), weighted by each observation's gap, so their mean is the band's (age's) gap-weighted rate.
     """
 
     season: int
@@ -214,6 +215,7 @@ class ToolMarginal:
     n_obs: int
     growth: tuple[float, ...]
     revision: tuple[float, ...]
+    age: Optional[int] = None          # None: the band's marginal
 
 
 @dataclass(frozen=True)
@@ -350,6 +352,11 @@ class PitcherToolRates:
     mapping_fallbacks: dict[str, int] = field(default_factory=dict)   # band -> coordinates left unmapped (no stored marginal)
     marginals: dict[str, tuple[tuple[float, ...], ...]] = field(default_factory=dict)   # band -> per coordinate, the blended marginal
     repaired: dict[str, bool] = field(default_factory=dict)          # band -> values re-paired (Pearson missed the target by > .05)
+    # Rates version 8: the band's rows given each age's own blended marginal (an age with too few players uses the band's).
+    joint_age: dict[int, tuple[tuple[float, ...], ...]] = field(default_factory=dict)   # age -> mapped rows (what paths draw)
+    marginals_age: dict[int, tuple[tuple[float, ...], ...]] = field(default_factory=dict)
+    repaired_age: dict[int, bool] = field(default_factory=dict)
+    age_source: dict[int, str] = field(default_factory=dict)        # age -> "age" (own marginals at that age) | "band"
 
 
 @dataclass(frozen=True)

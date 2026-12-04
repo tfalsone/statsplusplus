@@ -182,3 +182,52 @@ def test_the_shipped_prior_has_both_movement_definitions_and_every_band() -> Non
         assert set(node["tools"]) == {"stuff", "movement", "hra", "control"} and set(node["joint"]) == {"hra", "movement"}
     # movement and HRA differ (design.md 2.4): the prior must keep them apart
     assert p["tools"]["movement"]["ages"][18]["growth"] != p["tools"]["hra"]["ages"][18]["growth"]
+
+
+# ---------------------------------------------------------------------------
+# rates version 8: per-age marginals
+# ---------------------------------------------------------------------------
+
+def _marg(season: int, band: str, value: float, age: Any = None) -> dict[str, Any]:
+    return {"season": season, "band": band, "n_obs": 60, "growth": [value] * 128, "revision": [-0.05] * 128, "age": age}
+
+
+def _with_marginals(raw: dict[str, Any], margs: list[dict[str, Any]]) -> dict[str, Any]:
+    for t in ("stuff", "movement", "control"):
+        raw["pitchers"]["tools"][t]["marginals"] = margs
+    return raw
+
+
+def test_an_age_with_its_own_marginal_gets_it_and_an_age_without_uses_the_band() -> None:
+    raw = _with_marginals(_raw(("stuff", "movement", "control"), [{"start": "x", "end": "y"}]),
+                          [_marg(2034, "17-19", 0.10), _marg(2034, "17-19", 0.30, 18)])
+    prior = _prior()
+    prior["marginals"] = {t: {"17-19": {"growth": (0.20,) * 128, "revision": (-0.05,) * 128}} for t in ("stuff", "movement", "hra", "control")}
+    r = _read(raw, "movement", prior)
+    w = r.tools["stuff"].w
+    mean = lambda rows: sum(x[0] for x in rows) / len(rows)                      # noqa: E731
+    assert r.age_source[18] == "age" and r.age_source[17] == r.age_source[19] == "band"
+    assert mean(r.joint_age[18]) == pytest.approx(w * 0.30 + (1 - w) * 0.20, abs=1e-3)
+    assert mean(r.joint_age[17]) == pytest.approx(w * 0.10 + (1 - w) * 0.20, abs=1e-3)
+    assert r.joint_age[17] == r.joint["17-19"]                                   # band fallback: the band's rows
+    from statsplusplus.evaluation import pitcher_dist as pd
+    assert pd.rows_for_age(r, 18) == r.joint_age[18] != r.joint["17-19"]
+
+
+def test_the_prior_age_entry_is_used_for_its_age_only() -> None:
+    prior = _prior()
+    band = {"growth": (0.20,) * 128, "revision": (-0.05,) * 128}
+    prior["marginals"] = {t: {"17-19": band, "19": {"growth": (0.40,) * 128, "revision": (-0.05,) * 128}}
+                          for t in ("stuff", "movement", "hra", "control")}
+    r = _read(None, "movement", prior)
+    assert r.age_source[19] == "age" and r.age_source[18] == "band"
+    assert sum(x[0] for x in r.joint_age[19]) / 128 == pytest.approx(0.40, abs=1e-3)
+    assert sum(x[0] for x in r.joint_age[18]) / 128 == pytest.approx(0.20, abs=1e-3)
+
+
+def test_the_shipped_prior_has_per_age_marginals() -> None:
+    m = PITCHER_TOOL_PRIOR["marginals"]["stuff"]
+    for a in range(17, 27):
+        node = m[str(a)]
+        assert len(node["growth"]) == len(node["revision"]) == 128 and node["n_age_seasons"] >= 1
+    assert "17" in PITCHER_TOOL_PRIOR["leave_one_out"]["vMLB"]["marginals"]["stuff"]

@@ -404,7 +404,9 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
     band's 128 marginal values (league seasons and prior mixed by ``w``), assigned in the rows' rank order, so the drawn
     marginals are the stored ones and the rank correlations between the tools are the real rows'. Values are re-paired
     (``restore_dependence``) only where a Pearson correlation then misses the real rows' by more than ``REPAIR_MISS``.
-    ``joint_raw`` keeps the rows before the mapping.
+    ``joint_raw`` keeps the rows before the mapping. Rates version 8: ``joint_age[a]`` is the same band's rows given age
+    ``a``'s own blended marginals (each league season's and the prior's marginal at that age, the band's where the age had
+    too few players); paths draw ``joint_age``.
     """
     node = (raw or {}).get("pitchers") or {}
     learned = node.get("status") == "learned"
@@ -466,15 +468,45 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
             for key in ("growth", "revision"):
                 margs.append(_blended_marginal(node if learned else {}, prior, tool, label, key, src, tools[slot].w, len(joint[label])))
         marginals[label] = tuple(m or () for m in margs)
-        mapped, fallbacks[label] = assign_by_rank(joint_raw[label], margs)
-        tp, _ = correlations(joint_raw[label])
-        mp, _ = correlations(mapped)
-        tr, mr = _rev_corr(joint_raw[label]), _rev_corr(mapped)
-        miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr])
-        repaired[label] = miss > REPAIR_MISS
-        joint[label] = restore_dependence(mapped, joint_raw[label]) if repaired[label] else mapped
+        joint[label], fallbacks[label], repaired[label] = _map_rows(joint_raw[label], margs)
+    joint_age: dict[int, tuple[Row, ...]] = {}
+    marginals_age: dict[int, tuple[tuple[float, ...], ...]] = {}
+    repaired_age: dict[int, bool] = {}
+    age_source: dict[int, str] = {}
+    for lo, hi in bands:
+        label = band_label(lo, hi)
+        if label not in joint_raw:
+            continue
+        for a in range(lo, hi + 1):
+            margs_a: list[Optional[tuple[float, ...]]] = []
+            own_age = False
+            for slot, tool in slots:
+                for key in ("growth", "revision"):
+                    m, used = _blended_marginal_age(node if learned else {}, prior, tool, label, a, key, src, tools[slot].w,
+                                                    len(joint_raw[label]))
+                    margs_a.append(m)
+                    own_age = own_age or used
+            age_source[a] = "age" if own_age else "band"
+            if not own_age:                 # every coordinate fell back to the band: the band's rows serve the age
+                joint_age[a], marginals_age[a], repaired_age[a] = joint[label], marginals[label], repaired[label]
+                continue
+            marginals_age[a] = tuple(m or () for m in margs_a)
+            joint_age[a], _, repaired_age[a] = _map_rows(joint_raw[label], margs_a)
     status = "blended" if any(t.status == "blended" for t in tools.values()) else "prior_only"
-    return PitcherToolRates(movement_tool, status, tools, joint, source, tuple(notes), joint_raw, fallbacks, marginals, repaired)
+    return PitcherToolRates(movement_tool, status, tools, joint, source, tuple(notes), joint_raw, fallbacks, marginals, repaired,
+                            joint_age, marginals_age, repaired_age, age_source)
+
+
+def _map_rows(raw: Sequence[Row], margs: Sequence[Optional[Sequence[float]]]) -> tuple[tuple[Row, ...], int, bool]:
+    """``raw`` given ``margs`` by rank (``assign_by_rank``), re-paired only where a Pearson correlation then misses the real
+    rows' by more than ``REPAIR_MISS``. Returns the rows, the coordinates left unmapped and whether they were re-paired."""
+    mapped, missing = assign_by_rank(raw, margs)
+    tp, _ = correlations(raw)
+    mp, _ = correlations(mapped)
+    tr, mr = _rev_corr(raw), _rev_corr(mapped)
+    miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr])
+    rep = miss > REPAIR_MISS
+    return (restore_dependence(mapped, raw) if rep else mapped), missing, rep
 
 
 def _rev_corr(rows: Sequence[Row]) -> dict[str, float]:
@@ -492,7 +524,7 @@ def _blended_marginal(node: Mapping[str, Any], prior: Mapping[str, Any], tool: s
     (weight ``1 - w``; the leave-one-out prior for a source league). None when neither has values."""
     parts: list[tuple[float, Sequence[float]]] = []
     tnode = (node.get("tools") or {}).get(tool) or {}
-    own = [m[key] for m in (tnode.get("marginals") or []) if m.get("band") == band and m.get(key)]
+    own = [m[key] for m in (tnode.get("marginals") or []) if m.get("band") == band and m.get("age") is None and m.get(key)]
     if own and w > 0:
         parts += [(w / len(own), v) for v in own]
     pnode = prior["leave_one_out"][exclude] if exclude else prior
@@ -500,3 +532,34 @@ def _blended_marginal(node: Mapping[str, Any], prior: Mapping[str, Any], tool: s
     if pv:
         parts.append((1.0 - w if own and w > 0 else 1.0, pv))
     return mix_marginals(parts, n) if parts else None
+
+
+def _blended_marginal_age(node: Mapping[str, Any], prior: Mapping[str, Any], tool: str, band: str, age: int, key: str,
+                          exclude: Optional[str], w: float, n: int) -> tuple[Optional[tuple[float, ...]], bool]:
+    """``_blended_marginal`` for one age (rates version 8): each league season contributes its marginal at ``age`` where it
+    has one (enough players), else its band's; the prior its ``age`` entry, else its band's. Also returns whether any part
+    was age-specific."""
+    parts: list[tuple[float, Sequence[float]]] = []
+    used = False
+    tnode = (node.get("tools") or {}).get(tool) or {}
+    by_season: dict[int, dict[Optional[int], Sequence[float]]] = {}
+    for m in tnode.get("marginals") or []:
+        if m.get("band") == band and m.get(key):
+            by_season.setdefault(int(m.get("season", 0)), {})[m.get("age")] = m[key]
+    own: list[Sequence[float]] = []
+    for s in sorted(by_season):
+        entry = by_season[s]
+        if age in entry:
+            own.append(entry[age])
+            used = True
+        elif None in entry:
+            own.append(entry[None])
+    if own and w > 0:
+        parts += [(w / len(own), v) for v in own]
+    pnode = _marginal_node(prior["leave_one_out"][exclude] if exclude else prior, tool)
+    pa = (pnode.get(str(age)) or {}).get(key)
+    pv = pa or (pnode.get(band) or {}).get(key)
+    if pv:
+        used = used or bool(pa)
+        parts.append((1.0 - w if own and w > 0 else 1.0, pv))
+    return (mix_marginals(parts, n) if parts else None), used

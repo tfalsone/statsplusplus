@@ -118,10 +118,16 @@ def cmd_mapping(args: argparse.Namespace) -> int:
             mp, _ = dt.correlations(mapped)
             tr, mr = dt._rev_corr(r.joint_raw[b]), dt._rev_corr(mapped)
             miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr])
-            repairs.append(f"| {lg} | {b} | {miss:.3f} | {'yes' if r.repaired.get(b) else 'no'} |")
+            lo, hi = next((lo, hi) for lo, hi in BANDS if dt.band_label(lo, hi) == b)
+            ages = range(lo, hi + 1)
+            rep_a = sum(1 for a in ages if r.repaired_age.get(a))
+            own_a = sum(1 for a in ages if r.age_source.get(a) == "age")
+            repairs.append(f"| {lg} | {b} | {miss:.3f} | {'yes' if r.repaired.get(b) else 'no'} | {own_a} of {len(ages)} | {rep_a} of {len(ages)} |")
     out.append(f"\nTotal fallback coordinates: {fb_total}. Largest change of a Spearman (rank) correlation between tools: {max(maxdiff.values()):.3f}")
     out += ["", "Largest Pearson miss of the rank-assigned rows (before any re-pairing) against the real rows; re-paired when > .05:",
-            "| league | band | max Pearson miss | re-paired |", "|---|---|---|---|", *repairs]
+            "Rates version 8: ages on their own marginals (else the band's) and ages whose rows were re-paired.",
+            "| league | band | max Pearson miss (band rows) | band re-paired | ages on own marginals | ages re-paired |",
+            "|---|---|---|---|---|---|", *repairs]
     text = "\n".join(out)
     path = BASE / f"{args.rates}-reports"
     path.mkdir(exist_ok=True)
@@ -363,16 +369,29 @@ def cmd_timing(args: argparse.Namespace) -> int:
     return 0
 
 
+def _own_rate(mm: Measured, tool: str, key: str, ages: Sequence[int], idx: set[int]) -> Optional[float]:
+    """Gap-weighted annual rate of one season's observations at ``ages`` (top gainers per age trimmed as rates_by_age does);
+    None with fewer than the per-age minimum of players."""
+    kept: list[DevObs] = []
+    for a in ages:
+        sel = sorted((x for x in mm.obs[tool] if x.cycle in idx and x.age == a and x.gap > 0), key=lambda x: x.grow / x.gap / x.years)
+        kept += sel[: len(sel) - int(len(sel) * mm.spec.trim_top)]
+    if len(kept) < K.DEVELOPMENT_MIN_PLAYERS:
+        return None
+    return sum((x.grow if key == "growth" else x.cut) / x.years for x in kept) / sum(x.gap for x in kept)
+
+
 def cmd_means(args: argparse.Namespace) -> int:
-    """Drawn means vs the stored rates: per band (against the band's gap-weighted stored rate) and per age (the age's own
-    stored rate, which the band's rows stand for)."""
-    print("Drawn means (the band's 128 rows) against three references, max over the four bands:")
-    print("  (a) the blended marginal the rows were given (only the growth <= 1 + revision cap separates them);")
-    print("  (b) own-rates case (w = 1, the league's own seasons only): the band's stored rate computed from the same observations")
-    print("      (gap-weighted, top gainers per age trimmed as rates_by_age does, per season, seasons weighted equally);")
-    print("  (c) the largest gap to one age's own stored (blended) rate: the cost of one marginal per band.\n")
-    print("| league | tool | coordinate | (a) drawn - marginal (band) | (b) own: drawn - stored band rate (band) | own marginal mean - stored band rate | (c) worst age (age) |")
-    print("|---|---|---|---|---|---|---|")
+    """Drawn means vs the stored rates, per age (rates version 8: each age draws the band's rows on its own marginals)."""
+    print("Drawn means of the rows each age draws (128 rows), max over ages 17-26:")
+    print("  (a) drawn - the blended marginal the rows were given (only the growth <= 1 + revision cap separates them);")
+    print("  (b) own-rates case (w ~ 1, the league's own seasons only): drawn - the age's stored rate from the same observations")
+    print("      (gap-weighted, top gainers trimmed, per season, seasons weighted equally; the band's rate in a season where the")
+    print("      age has fewer than 40 players), with the own marginal's mean - that rate beside it (resolution of 128 values);")
+    print("  (c) drawn - the age's stored blended per-age rate (what the league's per-age rates say), and the same for the band's")
+    print("      rows (rates version 7, one marginal per band) for comparison. Gate: (b) within .012.\n")
+    print("| league | tool | coordinate | (a) drawn - marginal (age) | (b) own: drawn - stored age rate (age) | own marginal - stored | (c) per-age rows (age) | (c) band rows, v7 (age) |")
+    print("|---|---|---|---|---|---|---|---|")
     from statsplusplus.evaluation.development_tools import pitcher_tool_rates as reader
     for lg in LEAGUES:
         ctx, _ = with_spine(ctx_for(args.baseline, args.rates, lg), args.baseline, lg)
@@ -380,47 +399,47 @@ def cmd_means(args: argparse.Namespace) -> int:
         own = reader(ctx.development_rates, PITCHER_TOOL_PRIOR, r.movement_tool, bands=BANDS, s0=1e-9, min_players=K.DEVELOPMENT_MIN_PLAYERS,
                      break_sds=K.DEVELOPMENT_BREAK_SDS, joint_n=K.PITCHER_JOINT_N, joint_min_obs=K.PITCHER_JOINT_MIN_OBS)
         mm = Measured(args.baseline, lg) if lg in PRIMARY else None
+        mean = lambda rows, c: sum(x[c] for x in rows) / len(rows)            # noqa: E731
         for ci, slot in enumerate(pdist.TOOLS):
             tool = r.movement_tool if slot == "movement" else slot
             for key, off in (("growth", 0), ("revision", 1)):
-                wa = wb = wc = 0.0
-                ba_, bb_ = "", ""
-                wq = 0.0
-                at = 0
+                c = 2 * ci + off
+                worst: dict[str, tuple[float, int]] = {k: (0.0, 0) for k in ("a", "b", "q", "c8", "c7")}
+
+                def upd(k: str, v: float, a: int) -> None:
+                    if abs(v) > worst[k][0]:
+                        worst[k] = (abs(v), a)
                 for lo, hi in BANDS:
                     b = dt.band_label(lo, hi)
-                    rows = r.joint.get(b)
-                    if not rows:
-                        continue
-                    dm = sum(x[2 * ci + off] for x in rows) / len(rows)
-                    marg = r.marginals[b][2 * ci + off]
-                    if marg:
-                        if abs(dm - sum(marg) / len(marg)) > wa:
-                            wa, ba_ = abs(dm - sum(marg) / len(marg)), b
-                    if mm is not None and own.joint.get(b):
-                        rates_s: list[float] = []
-                        for season in sorted(set(mm.seasons_of)):
-                            idx = {i for i, s in enumerate(mm.seasons_of) if s == season}
-                            kept: list[DevObs] = []
-                            for a in range(lo, hi + 1):
-                                sel = sorted((x for x in mm.obs[tool] if x.cycle in idx and x.age == a and x.gap > 0),
-                                             key=lambda x: x.grow / x.gap / x.years)
-                                kept += sel[: len(sel) - int(len(sel) * mm.spec.trim_top)]
-                            if len(kept) >= K.DEVELOPMENT_MIN_PLAYERS:
-                                rates_s.append(sum((x.grow if key == "growth" else x.cut) / x.years for x in kept) / sum(x.gap for x in kept))
-                        if rates_s:
-                            rate = sum(rates_s) / len(rates_s)          # seasons weighted equally, as the reader mixes them
-                            om = sum(x[2 * ci + off] for x in own.joint[b]) / len(own.joint[b])
-                            omg = own.marginals[b][2 * ci + off]
-                            if omg:
-                                wq = max(wq, abs(sum(omg) / len(omg) - rate))
-                            if abs(om - rate) > wb:
-                                wb, bb_ = abs(om - rate), b
                     for a in range(lo, hi + 1):
+                        rows = r.joint_age.get(a)
+                        if not rows:
+                            continue
+                        dm = mean(rows, c)
+                        marg = r.marginals_age[a][c]
+                        if marg:
+                            upd("a", dm - sum(marg) / len(marg), a)
                         ba = r.tools[slot].ages.get(a)
-                        if ba is not None and abs(dm - getattr(ba, key)) > wc:
-                            wc, at = abs(dm - getattr(ba, key)), a
-                print(f"| {lg} | {slot} | {key} | {wa:.3f} ({ba_}) | {('%.3f (%s) | %.3f' % (wb, bb_, wq)) if mm is not None else 'no own data | -'} | {wc:.3f} ({at}) |")
+                        if ba is not None:
+                            upd("c8", dm - getattr(ba, key), a)
+                            upd("c7", mean(r.joint[b], c) - getattr(ba, key), a)
+                        if mm is not None and own.joint_age.get(a):
+                            rates_s = []
+                            for season in sorted(set(mm.seasons_of)):
+                                idx = {i for i, s in enumerate(mm.seasons_of) if s == season}
+                                v = _own_rate(mm, tool, key, [a], idx)
+                                v = v if v is not None else _own_rate(mm, tool, key, range(lo, hi + 1), idx)
+                                if v is not None:
+                                    rates_s.append(v)
+                            if rates_s:
+                                rate = sum(rates_s) / len(rates_s)
+                                upd("b", mean(own.joint_age[a], c) - rate, a)
+                                om = own.marginals_age[a][c]
+                                if om:
+                                    upd("q", sum(om) / len(om) - rate, a)
+                f = lambda k: f"{worst[k][0]:.3f} ({worst[k][1]})"                  # noqa: E731
+                ownc = f"{f('b')} | {worst['q'][0]:.3f}" if mm is not None else "no own data | -"
+                print(f"| {lg} | {slot} | {key} | {f('a')} | {ownc} | {f('c8')} | {f('c7')} |")
     return 0
 
 
