@@ -22,6 +22,7 @@ class YearValue:
     salary: float          # undiscounted salary
     value: float           # market value of the WAR, time-discounted
     surplus: float         # this year's share of ``PlayerEvaluation.surplus`` (sums to it, floored at 0)
+    war_rate: float = 0.0  # full-season talent WAR (development + aging, no playing-time ramp)
 
 
 @dataclass
@@ -68,7 +69,8 @@ class PlayerEvaluation:
 
     def path_rows(self) -> list[tuple[Any, ...]]:
         """``player_value_path`` insert tuples."""
-        return [(self.player_id, self.eval_date, y.year_index, y.season, y.age, y.war, y.salary, y.value, y.surplus)
+        return [(self.player_id, self.eval_date, y.year_index, y.season, y.age, y.war, y.salary, y.value, y.surplus,
+                 y.war_rate)
                 for y in self.path]
 
 

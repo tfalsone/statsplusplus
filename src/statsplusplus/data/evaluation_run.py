@@ -496,7 +496,8 @@ def _value_pass(
             years_control=years_ctrl, ctrl_type=ctrl_type,
             **_dist_cols(dist, bucket, war_floor, fv_from_peak_war),
             path=[YearValue(year_index=i, season=first_season + i, age=row["player_age"], war=row["war"],
-                            salary=row["salary"], value=row["market_value"], surplus=row["surplus"])
+                            salary=row["salary"], value=row["market_value"], surplus=row["surplus"],
+                            war_rate=row["war_rate"])
                   for i, row in enumerate(result.get("path", []))],
         )
 

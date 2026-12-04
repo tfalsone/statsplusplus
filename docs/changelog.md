@@ -88,7 +88,20 @@ Output-changing step (decision A1: store every displayed player). Diffs, measure
   `prospect_fv` or outside the organizations).
 - **`data.player_inputs`** keeps one scores mode; `use_custom_scores` is the league setting. Allow-list 162 -> 155.
 
-## Session 119 (cont.) — Phase R step R6: what-ifs through `evaluate(..., overrides)`
+## Session 119 (cont.) — Phase R step R6 follow-up: talent WAR without the playing-time ramp
+
+- **`player_value_path.war_rate`** (new column, added by migration): the full-season talent WAR for each season (development +
+  aging, no playing-time ramp), stored beside `war` (expected realized WAR, with the ramp) from the same `evaluate` call. The
+  debut ramp (0.60 / 0.80 / 0.90) is a playing-time term and now applies to `war` only. Surplus and the player-page value table
+  keep `war`. A DB evaluated before this change reads `war_rate` as `war` until the next evaluation run.
+- **Depth chart and spring read `war_rate`** (output change, intended). R6 applied the ramp and then allocated playing time
+  again, so players with little MLB history counted the ramp twice (vMLB Joe Read: peak 3.47, year-1 path WAR 2.04 = ×0.60).
+  Against R4, on the frozen leagues, own team only: depth-chart full-season WAR changes for 53 / 41 / 62 player slots
+  (eMLB / vMLB / PPL), median −0.1, range −0.3 to +0.1 except two development cases (eMLB RP Josh Schwarzenberg 1.0 → 1.8 / 2.2
+  in years 2–3); year-1 team WAR 40.0 → 39.5, 37.5 → 36.9, 45.4 → 44.7 (R6 had 38.1, 32.0, 41.9). Spring: MLB pool WAR changes
+  for 12 of 45, 15 of 44 and 24 of 60 players (median −0.1, range −0.31 to +0.29); projected wins 90.7 → 90.7, 78.5 → 78.7,
+  94.1 → 93.9 (R6 had 90.7, 80.2, 93.7).
+
 
 - **`Overrides`** gained `salary_retention`, `fv_continuous` (price one FV, no distribution), `stat_war`, `career_pa`, `career_ip`
   and the `established` scenario (FV 0, level MLB, whole-player aging, no development pace, single point). An age / level / bucket

@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 6)
+> **Writing standard:** prose · **Last verified against code:** Session 119 (R6 follow-up)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -173,7 +173,9 @@ get called up to MLB.
 **Step 3 — Year-by-year projection.** For each of the six control years:
 
 - WAR is adjusted for aging (peaks at 27-28, declines ~5-10%/yr from 29+, steeper for pitchers)
-- Early years are ramped (60% of peak in year 1, 80% in year 2, 100% after)
+- Early years are ramped (60% of peak in year 1, 80% in year 2, 100% after). The ramp is a playing-time
+  assumption: the stored value path keeps the ramped WAR (`war`, used for surplus) and the full-season
+  talent WAR without it (`war_rate`, used by the depth chart and spring, which allocate playing time)
 - Market value = WAR × $/WAR, time-discounted at 5% per year
 - Salary = league minimum for pre-arb years, then arb percentages (21%/18%/34% of market value)
 - Surplus = market value minus salary

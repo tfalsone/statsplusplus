@@ -91,7 +91,8 @@ def get_path(conn: Any, player_id: int, eval_date: Optional[str] = None) -> list
     """The stored per-year value path of one player (empty when none)."""
     ed = eval_date if eval_date is not None else latest_evaluation_date(conn)
     rows = conn.execute(
-        "SELECT year_index, season, age, war, salary, value, surplus FROM player_value_path "
+        "SELECT year_index, season, age, war, salary, value, surplus, COALESCE(war_rate, war) "
+        "FROM player_value_path "
         "WHERE player_id=? AND eval_date=? ORDER BY year_index", (player_id, ed)).fetchall()
     return [YearValue(*tuple(r)) for r in rows]
 

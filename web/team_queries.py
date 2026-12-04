@@ -1455,9 +1455,13 @@ def get_draft_org_depth(team_id):
 
 
 def _path_war_by_season(conn, pid):
-    """``{season: WAR}`` from the stored value path (rounded as before), or {} without one."""
+    """``{season: full-season talent WAR}`` from the stored value path, or {} without one.
+
+    ``war_rate`` (development + aging, no playing-time ramp): the depth chart allocates
+    playing time itself, so the ramp in the realized ``war`` would count it twice.
+    """
     try:
-        return {y.season: round(y.war, 2) for y in store.get_path(conn, pid)}
+        return {y.season: round(y.war_rate, 2) for y in store.get_path(conn, pid)}
     except Exception:
         return {}
 

@@ -389,6 +389,8 @@ CREATE TABLE IF NOT EXISTS player_evaluation (
 -- Per-year value path of every evaluated player (written by fv_calc from the same
 -- evaluate() call as player_evaluation). surplus is each year's share of
 -- player_evaluation.surplus: the years sum to it (all zero when the total is floored at 0).
+-- war is the expected realized WAR (with the playing-time ramp); war_rate is the
+-- full-season talent WAR for that season (development + aging, no ramp).
 CREATE TABLE IF NOT EXISTS player_value_path (
     player_id   INTEGER,
     eval_date   TEXT,
@@ -399,6 +401,7 @@ CREATE TABLE IF NOT EXISTS player_value_path (
     salary      REAL,
     value       REAL,
     surplus     REAL,
+    war_rate    REAL,
     PRIMARY KEY (player_id, eval_date, year_index)
 );
 
@@ -591,6 +594,11 @@ def _migrate_misc(conn: sqlite3.Connection) -> None:
     for col in ("fv_if_works", "bust_pct", "star_pct"):
         if pe_cols and col not in pe_cols:
             conn.execute(f"ALTER TABLE player_evaluation ADD COLUMN {col} REAL")
+
+    # player_value_path.war_rate (full-season talent WAR, no playing-time ramp)
+    vp_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_value_path)").fetchall()}
+    if vp_cols and "war_rate" not in vp_cols:
+        conn.execute("ALTER TABLE player_value_path ADD COLUMN war_rate REAL")
 
     # player_surplus.surplus_yr1 (skip if it's now a view)
     ps_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_surplus)").fetchall()}

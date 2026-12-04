@@ -357,7 +357,7 @@ def compute_player_value(
 
     # --- Step 5: Project year-by-year WAR and surplus ---
     rows: list[dict[str, Any]] = []
-    exact: list[tuple[float, float, float, float]] = []   # unrounded (war, value, salary, surplus) per year
+    exact: list[tuple[float, float, float, float, float]] = []   # unrounded (war, value, salary, surplus, war_rate) per year
     total_surplus = 0.0
     use_known_salaries = salaries is not None and len(salaries) >= years_control
 
@@ -436,6 +436,9 @@ def compute_player_value(
         else:
             _age_mult = aging_mult(player_age, bucket, weights)
 
+        # war_rate: full-season talent WAR this year (development + aging, no ramp).
+        # The ramp is a playing-time term and applies to the realized ``war`` only.
+        war_rate = max(0.0, year_war * _age_mult)
         war = year_war * effective_ramp * _age_mult
         war = max(0.0, war)
 
@@ -475,7 +478,7 @@ def compute_player_value(
             "salary": round(salary),
             "surplus": round(surplus),
         })
-        exact.append((war, mkt_val, salary, surplus))
+        exact.append((war, mkt_val, salary, surplus, war_rate))
 
     # --- Step 6: Apply evaluation multipliers ---
     combined_mult = effective_dev_discount * effective_cert_mult * scar_mult * option_mult
@@ -510,8 +513,8 @@ def compute_player_value(
     path = [
         {"control_year": r["control_year"], "player_age": r["player_age"], "war": w, "market_value": v,
          "salary": sal, "surplus": sp * combined_mult * floor_scale,
-         "surplus_unfloored": sp * combined_mult}
-        for r, (w, v, sal, sp) in zip(rows, exact)
+         "surplus_unfloored": sp * combined_mult, "war_rate": wr}
+        for r, (w, v, sal, sp, wr) in zip(rows, exact)
     ]
 
     return {
@@ -577,9 +580,9 @@ def compute_prospect_expected_value(
             acc[k] += wgt * r[k]
         for i, prow in enumerate(r["path"]):
             if i >= len(path):
-                path.append({k: 0.0 for k in ("war", "market_value", "salary", "surplus")}
+                path.append({k: 0.0 for k in ("war", "war_rate", "market_value", "salary", "surplus")}
                             | {"control_year": prow["control_year"], "player_age": prow["player_age"]})
-            for k in ("war", "market_value", "salary"):
+            for k in ("war", "war_rate", "market_value", "salary"):
                 path[i][k] += wgt * prow[k]
             # A year's surplus counts only for points whose total survives the release floor (> 0),
             # so the years sum to the stored total.

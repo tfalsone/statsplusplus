@@ -41,7 +41,7 @@ def test_player_page_shows_the_stored_value_path_for_a_minor_league_veteran(db_c
             PRIMARY KEY (player_id, eval_date));
         CREATE TABLE IF NOT EXISTS player_value_path (
             player_id INTEGER, eval_date TEXT, year_index INTEGER, season INTEGER, age REAL, war REAL, salary REAL,
-            value REAL, surplus REAL, PRIMARY KEY (player_id, eval_date, year_index));
+            value REAL, surplus REAL, war_rate REAL, PRIMARY KEY (player_id, eval_date, year_index));
     """)
     _r(db_conn, "players", player_id=pid, name="Minor Vet", age=31, team_id=1, parent_team_id=1, level="3", pos=6, role=0)
     r = _ratings(pid)

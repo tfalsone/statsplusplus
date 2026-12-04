@@ -200,7 +200,7 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `standings` | refresh | Real W-L-GB from StatsPlus API |
 | `trade_block` | refresh | Players confirmed available |
 | `player_evaluation` | fv_calc | Unified player value (surplus, WAR projection, FV) |
-| `player_value_path` | fv_calc | Per-year value path of every evaluated player (WAR, salary, value, surplus); years sum to `player_evaluation.surplus` |
+| `player_value_path` | fv_calc | Per-year value path of every evaluated player (WAR, talent WAR without the playing-time ramp, salary, value, surplus); years sum to `player_evaluation.surplus` |
 | `prospect_fv` | fv_calc | View on player_evaluation (prospects only) |
 | `player_surplus` | fv_calc | View on player_evaluation (MLB only) |
 | `dev_speed` | fv_calc | Development-speed metric per player (separate axis; not blended into FV/surplus) |

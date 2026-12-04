@@ -42,6 +42,8 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [x] R6 The trade calculator slow path moves onto `evaluate(..., overrides)` and keeps main's fixed behavior: an override without a bucket works (bucket from the stored evaluation or the inputs loader), and no `sqlite3.Row.get` / lowercase `pot_*` keys (regression intent: `tests/test_cli_smoke.py` override case on main).
 - [x] R6 (done, Session 119) trade calculator, offseason, FA contract what-if through `evaluate(..., Overrides)` (zero diff); depth chart and spring read the stored value path (diff reported in the changelog). `projections.project_war` / `project_ovr` remain only as fallbacks for players without a stored path and inside `project_era` / `project_fip` (R8 deletes the dead parts).
 - [x] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).
+- [x] R6 follow-up (Session 119): `player_value_path.war_rate` (full-season talent WAR, no playing-time ramp) beside `war`; depth chart and spring read `war_rate`, surplus and the player-page value table keep `war` (diff vs R4 reported).
+- [ ] R7 / R8 `scripts/projections` `project_war` / `project_ovr`: route `project_era` / `project_fip` through the path WAR or delete the fallbacks, so no fifth WAR model survives.
 - [ ] R7 Move `projections`, `draft_settings`, `draft_board` core into the package; one presentation adapter; `draft_value` stops re-applying risk (reported).
 - [ ] R8 Allow-list empty (exit condition) + cross-path consistency test; delete dead duplicates.
 

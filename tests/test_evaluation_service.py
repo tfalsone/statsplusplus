@@ -34,7 +34,7 @@ def league():
 
 def _stored_path(conn, pid):
     return conn.execute(
-        "SELECT year_index, season, age, war, salary, value, surplus FROM player_value_path "
+        "SELECT year_index, season, age, war, salary, value, surplus, war_rate FROM player_value_path "
         "WHERE player_id=? ORDER BY year_index", (pid,)).fetchall()
 
 
@@ -57,8 +57,22 @@ def test_evaluate_without_overrides_reproduces_stored_rows_and_path(league):
     assert set(evals) == set(stored)
     for pid, e in evals.items():
         assert e.to_row() == stored[pid]
-        got = [(y.year_index, y.season, y.age, y.war, y.salary, y.value, y.surplus) for y in e.path]
+        got = [(y.year_index, y.season, y.age, y.war, y.salary, y.value, y.surplus, y.war_rate) for y in e.path]
         assert got == [tuple(r) for r in _stored_path(conn, pid)]
+
+
+def test_war_rate_is_war_without_the_playing_time_ramp(league):
+    """war_rate (talent) >= war (realized); they agree for established players (no ramp)."""
+    _, conn, ctx = league
+    evals = evaluate(conn, None, ctx)
+    ramped = 0
+    for e in evals.values():
+        for y in e.path:
+            assert y.war_rate >= y.war - 1e-9
+            if e.stat_confidence >= 1.0:
+                assert abs(y.war_rate - y.war) < 1e-9
+            ramped += y.war_rate > y.war + 1e-6
+    assert ramped
 
 
 def test_evaluate_a_subset_matches_the_batch(league):

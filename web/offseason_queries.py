@@ -1923,12 +1923,12 @@ def _spring_pool(conn, team_id, ed):
         age = r["age"] or 27
         bucket = r["bucket"] or "COF"
         lvl = _SPRING_LEVEL_NAME.get(r["level"], r["level"])
-        # MLB players: this season's WAR from the stored value path (what the player page
-        # shows). Minor leaguers have no MLB season on their path yet (it starts at the ETA),
+        # MLB players: this season's full-season talent WAR from the stored value path
+        # (war_rate: no playing-time ramp; the spring board allocates playing time). Minor leaguers have no MLB season on their path yet (it starts at the ETA),
         # so they keep the peak rate aged to now, discounted by readiness.
         _season_war = None
         if lvl == "MLB":
-            _season_war = next((y.war for y in store.get_path(conn, r["player_id"], ed)
+            _season_war = next((y.war_rate for y in store.get_path(conn, r["player_id"], ed)
                                 if y.season == _spring_year), None)
         if _season_war is not None:
             cur_war = _season_war

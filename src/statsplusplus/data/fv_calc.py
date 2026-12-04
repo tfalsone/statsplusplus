@@ -73,7 +73,7 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
             [e.to_row() for e in evaluations.values()],
         )
         conn.executemany(
-            "INSERT OR REPLACE INTO player_value_path VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO player_value_path VALUES (?,?,?,?,?,?,?,?,?,?)",
             [row for e in evaluations.values() for row in e.path_rows()],
         )
 

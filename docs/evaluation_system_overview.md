@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 118 (rev. 8)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 119 (R6 follow-up)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -522,6 +522,8 @@ because later stages read the output of earlier stages.
        Compute FV, risk, and surplus for every player, through evaluation.service.evaluate
        (implementation: data/evaluation_run.py).
        Write player_evaluation and player_value_path (and the prospect_fv / player_surplus views).
+       The path has two WAR figures per year: war (with the playing-time ramp; surplus uses it)
+       and war_rate (full-season talent WAR, no ramp; the depth chart and spring use it).
        Compute the dev_speed metric.
        │
        ▼

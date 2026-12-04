@@ -425,7 +425,7 @@ The evaluation facade (Phase R, step R3). One call runs the model for any set of
 - `build_env(conn, ctx)`: the league-wide inputs (stat history, MiLB averages, dev-speed pace map, game date). Pass it back as
   `env=` when calling `evaluate` in a loop.
 - `PlayerEvaluation` (`statsplusplus.models.player_evaluation`): one `player_evaluation` row (`to_row()`) plus `path: list[YearValue]`
-  (`year_index, season, age, war, salary, value, surplus`; `path_rows()` gives the `player_value_path` tuples).
+  (`year_index, season, age, war, salary, value, surplus, war_rate`; `war` with the playing-time ramp, `war_rate` without; `path_rows()` gives the `player_value_path` tuples).
 - `Overrides(composite, ceiling, age, level, bucket, years_control, salaries, salary_retention, fv_continuous, stat_war, career_pa,
   career_ip, established)`: what-ifs applied to the value pass only (an age / level / bucket override re-prices a hitter prospect's
   outcome distribution; `fv_continuous` prices one FV; `salaries=()` means no known schedule; `established` prices an established MLB
