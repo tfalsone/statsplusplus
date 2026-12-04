@@ -18,7 +18,6 @@ from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
-from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -88,7 +87,7 @@ def upcoming_fas(year, years_out=1, bucket=None, min_war=None, my_team_only=Fals
         # left → arb-eligible, not a true walk-year free agent.
         is_arb = False
         if yrs_left <= 1 and cur_sal > _cfg.minimum_salary:
-            from statsplusplus.evaluation.arb import service_time as _svc
+            from statsplusplus.evaluation.service import service_time as _svc
             conn2 = _get_conn()
             svc = _svc(conn2, r["player_id"])
             conn2.close()

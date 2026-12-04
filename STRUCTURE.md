@@ -33,6 +33,7 @@ statsplusplus/
 │   │   ├── arb.py                      # Arb salary, service time, team control
 │   │   ├── carrying_tools.py           # Carrying tool bonus
 │   │   ├── team_projection.py          # Spring Opening Day team projection (WAR→record→run-diff→facets)
+│   │   ├── slot_facets.py              # Per-slot facet runs for roster what-ifs (spring); reached through service
 │   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation
 │   │   └── constants.py                # All model constants, ModelWeights container
 │   ├── config/                     # League resolution, ratings normalization

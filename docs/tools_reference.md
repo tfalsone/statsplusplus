@@ -439,6 +439,17 @@ The evaluation facade (Phase R, step R3). One call runs the model for any set of
 - `fv_calc.run` calls `evaluate(conn, None, ctx)` and stores the result in `player_evaluation` and `player_value_path`, then runs the
   dev-speed pass and rebuilds the legacy views. `evaluate` with no overrides reproduces the stored rows and path (tested).
 
+Since R8 the service is also the only way `web/` and production `scripts/` reach the rest of the model (architecture rule 1);
+each function below delegates to the module named, so a model change swaps in one place:
+
+| Group | Functions |
+|---|---|
+| Batch | `run_batch(league_dir)` (`fv_calc.run`; the settings page's re-evaluation after a ratings-scale change) |
+| Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `arb_salary(ctx, composite, bucket, arb_year, prior_salary)`, `arb_salary_perpetual(ctx, age, war, career_war, model)`, `payroll_adjusted_performance(ctx, war, salary, team_games)` |
+| Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (stored hitter distribution, else the legacy career-outcome engine for pitchers; the one place that swap happens), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `war_from_score(score, bucket)` |
+| Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
+| Ratings analysis | `player_inputs(conn, role_map, ids, **kw)`, `carrying_tool_bonus(ctx, tools, bucket)`, `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, ...)` |
+
 ### `scripts/research/page_golden.py`
 
 Before / after proof that a refactor changed no page. Hashes every response of the Flask app (about 1,000 GET and POST requests per

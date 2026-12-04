@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
 from statsplusplus.utils.formatting import height_str as _height_str
 from statsplusplus.utils.positions import display_pos as _display_pos
-from statsplusplus.evaluation.surplus import calc_pap
+from statsplusplus.evaluation import service as _svc
 from statsplusplus.utils.positions import ROLE_MAP
 from statsplusplus.utils.sabermetrics import siera as _siera
 from percentiles import get_hitter_percentiles, get_pitcher_percentiles, get_fielding_percentiles, available_pctile_years, available_pctile_levels, get_percentile_history, get_percentile_history_all_levels, get_fielding_percentile_history
@@ -297,20 +297,15 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
     # Carrying tool bonus: compute on-the-fly for hitters with offensive grade
     if not is_pitcher and position_bucket and result["offensive_grade"] is not None:
         try:
-            from pathlib import Path as _Path
-            from statsplusplus.data.evaluation_engine import compute_carrying_tool_bonus, load_carrying_tool_config
             # Map display position back to internal bucket for config lookup
             _internal_bucket = "COF" if position_bucket == "OF" else position_bucket
-            _ct_config = load_carrying_tool_config(_Path(league_dir)) if league_dir else load_carrying_tool_config(_Path("."))
             _hitter_tools = {
                 "contact": norm_fn(rd.get("cntct")),
                 "gap": norm_fn(rd.get("gap")),
                 "power": norm_fn(rd.get("pow")),
                 "eye": norm_fn(rd.get("eye")),
             }
-            _ct_bonus, _ct_breakdown = compute_carrying_tool_bonus(
-                _hitter_tools, _internal_bucket, _ct_config
-            )
+            _ct_bonus, _ct_breakdown = _svc.carrying_tool_bonus(get_eval_ctx(), _hitter_tools, _internal_bucket)
             result["carrying_tool_bonus"] = _ct_bonus
             result["carrying_tool_breakdown"] = _ct_breakdown
         except Exception:
@@ -318,7 +313,6 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
 
     # Divergence detection (tool_only vs OVR, ceiling vs POT)
     try:
-        from statsplusplus.data.evaluation_engine import detect_divergence
         _ovr = rd.get("ovr")
         _pot = rd.get("pot")
         if tool_only_score is not None and _ovr is not None:
@@ -327,16 +321,15 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
                 "baserunning_value": result["baserunning_value"],
                 "defensive_value": result["defensive_value"],
             }
-            result["divergence"] = detect_divergence(tool_only_score, _ovr, components=components)
+            result["divergence"] = _svc.divergence(tool_only_score, _ovr, components=components)
         if ceiling_score is not None and _pot is not None:
-            result["ceiling_divergence"] = detect_divergence(ceiling_score, _pot)
+            result["ceiling_divergence"] = _svc.divergence(ceiling_score, _pot)
     except Exception:
         pass
 
     # Tool profile analysis: archetype, carrying tools, red-flag tools
     if composite_score is not None:
         try:
-            from statsplusplus.data.evaluation_engine import classify_archetype, identify_carrying_tools, identify_red_flag_tools
             if is_pitcher:
                 _tools = {
                     "stuff": norm_fn(rd.get("stf")),
@@ -354,9 +347,8 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
                     v = norm_fn(rd.get(col))
                     if v and v >= 20:
                         _arsenal[label] = v
-                result["archetype"] = classify_archetype(_tools, composite_score, is_pitcher=True, arsenal=_arsenal)
-                result["carrying_tools"] = identify_carrying_tools(_tools, composite_score)
-                result["red_flag_tools"] = identify_red_flag_tools(_tools, composite_score)
+                (result["archetype"], result["carrying_tools"],
+                 result["red_flag_tools"]) = _svc.tool_profile(_tools, composite_score, True, arsenal=_arsenal)
             else:
                 _tools = {
                     "contact": norm_fn(rd.get("cntct")),
@@ -366,17 +358,15 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
                     "avoid_k": norm_fn(rd.get("ks")),
                     "speed": norm_fn(rd.get("speed")),
                 }
-                result["archetype"] = classify_archetype(_tools, composite_score, is_pitcher=False)
-                result["carrying_tools"] = identify_carrying_tools(_tools, composite_score)
-                result["red_flag_tools"] = identify_red_flag_tools(_tools, composite_score)
+                (result["archetype"], result["carrying_tools"],
+                 result["red_flag_tools"]) = _svc.tool_profile(_tools, composite_score, False)
         except Exception:
             pass
 
     # Two-way player: include both role scores and combined value
     if secondary_composite is not None and composite_score is not None:
         try:
-            from statsplusplus.data.evaluation_engine import compute_combined_value
-            combined = compute_combined_value(composite_score, secondary_composite)
+            combined = _svc.combined_value(composite_score, secondary_composite)
             if is_pitcher:
                 result["two_way_scores"] = {
                     "pitcher_composite": composite_score,
@@ -1181,8 +1171,7 @@ def get_player(pid):
             if len(_hist_rows) == 2:
                 _cur_snap = dict(zip(_hist_col_names, _hist_rows[0]))
                 _prev_snap = dict(zip(_hist_col_names, _hist_rows[1]))
-                from statsplusplus.data.evaluation_engine import compute_snapshot_deltas
-                snapshot_deltas = compute_snapshot_deltas(_cur_snap, _prev_snap)
+                snapshot_deltas = _svc.snapshot_deltas(_cur_snap, _prev_snap)
                 # Pre-compute display-ready tool breakdown for the template
                 # Tool deltas are on raw (1-100) scale; normalize to 20-80 for display
                 from statsplusplus.config.ratings import norm as _norm_r
@@ -1510,7 +1499,6 @@ def get_player(pid):
             _ectx = get_eval_ctx()
 
             # Career outcome probabilities
-            from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_oc
             _dr = valuation.get("def_rating")
             _comp_kw = dict(offensive_grade=eval_data.get("offensive_grade"),
                             offensive_ceiling=eval_data.get("offensive_ceiling"),
@@ -1518,15 +1506,13 @@ def get_player(pid):
                             durability_score=eval_data.get("durability_score"))
             # Hitters read the shared distribution (FV ladder thresholds); pitchers keep
             # the legacy engine until they move onto the distribution.
-            from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
-            outcome_probs = _sod(conn, _ectx, pid) or _career_oc(
-                fv, age, level_val, bucket_val,
+            outcome_probs = _svc.outcome_display(
+                conn, _ectx, pid, fv=fv, age=age, level=level_val, bucket=bucket_val,
                 ovr=valuation.get("ovr") or eval_data.get("composite_score"),
                 pot=valuation.get("pot") or eval_data.get("ceiling_score"),
                 def_rating=_dr, **_comp_kw)
         # MLB player who is also rookie-eligible (in prospect_fv)
         if valuation.get("type") == "MLB" and prospect_row and outcome_probs is None:
-            from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg
             _fv = prospect_row.fv
             _bucket = _display_pos(prospect_row.bucket)
             _level = prospect_row.level
@@ -1534,9 +1520,8 @@ def get_player(pid):
                             offensive_ceiling=eval_data.get("offensive_ceiling"),
                             defensive_value=eval_data.get("defensive_value"),
                             durability_score=eval_data.get("durability_score"))
-            from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
-            outcome_probs = _sod(conn, get_eval_ctx(), pid) or _career_outcome_probs_pkg(
-                _fv, age, _level, _bucket,
+            outcome_probs = _svc.outcome_display(
+                conn, get_eval_ctx(), pid, fv=_fv, age=age, level=_level, bucket=_bucket,
                 ovr=ratings["ovr"] if ratings else None,
                 pot=ratings["pot"] if ratings else None,
                 def_rating=valuation.get("def_rating"),
@@ -1678,8 +1663,7 @@ def get_player(pid):
             _war += bat_stats[-1]["war"]
         if pit_stats and pit_stats[-1]["year"] == _pap_year:
             _war += pit_stats[-1]["war"]
-        _dpw = _dollars_per_war()
-        pap = calc_pap(_war, _pap_sal, _pap_tg, _dpw)
+        pap = _svc.payroll_adjusted_performance(get_eval_ctx(), _war, _pap_sal, _pap_tg)
 
     # MLB context: percentile + tier for composite/ceiling vs MLB at position
     mlb_ctx = None
@@ -1817,72 +1801,10 @@ def get_player(pid):
     milb_perf = None
     try:
         if level != 1 or (age and age <= 25):
-            import sys as _sys
-            _sys.path.insert(0, "scripts") if "scripts" not in _sys.path else None
-            from statsplusplus.data.evaluation_engine import _load_milb_stat_seasons, _load_milb_averages
-            from statsplusplus.evaluation.fv import compute_performance_adjusted_ceiling, compute_stat_risk_modifier
-            _league_dir = get_cfg().league_dir
-            _ma = _load_milb_averages(_league_dir)
-            if _ma:
-                _mp_conn = get_db()
-                _milb_s = _load_milb_stat_seasons(_mp_conn, pid, is_pitcher, _ma)
-                if _milb_s:
-                    _mw = get_eval_ctx().weights
-                    _disc_map = _mw.get("MILB_LEVEL_DISCOUNTS", {})
-                    _norm_ages = _mw.get("MILB_NORM_AGES", {})
-                    _disc_key = "pitcher" if is_pitcher else "hitter"
-                    _ws = 0.0
-                    _tw = 0.0
-                    _best_level = None
-                    _best_ops = None
-                    for _ms in _milb_s[:3]:
-                        _lv = str(_ms.get("level", 0))
-                        _d = float(_disc_map.get(_disc_key, {}).get(_lv, 0.0))
-                        if _d <= 0:
-                            continue
-                        _pa = _ms.get("pa", 0) if not is_pitcher else _ms.get("ip", 0) * 4.3
-                        _w = _pa * _d
-                        _ws += _ms["stat_2080"] * _w
-                        _tw += _w
-                        if _best_level is None:
-                            _best_level = int(_lv)
-                            _best_ops = _ms.get("ops_plus", _ms.get("era_minus_inv"))
-                    if _tw > 0:
-                        _stat_2080 = _ws / _tw
-                        _eff_pa = _tw
-                        _p_age = age or 22
-                        _norm_age = int(_norm_ages.get(str(_best_level), 23))
-                        _tonly = tool_only_score or composite_score or 0
-                        _raw_ceil = eval_data.get("true_ceiling") or ceiling_score or 0
-                        _pac = compute_performance_adjusted_ceiling(
-                            _raw_ceil, _stat_2080, _p_age, _norm_age, _eff_pa, _tonly
-                        )
-                        _risk_mod = compute_stat_risk_modifier(
-                            _stat_2080, _p_age, _norm_age, _eff_pa, _tonly
-                        )
-                        # Promotion readiness
-                        _promo_ready = (
-                            _p_age <= _norm_age
-                            and _stat_2080 >= 55  # above-average production at level
-                            and _eff_pa >= 50
-                            and (_tonly or 0) >= 45  # tools support next level
-                        )
-                        _level_names = {2: "AAA", 3: "AA", 4: "A", 6: "Rookie"}
-                        milb_perf = {
-                            "stat_2080": round(_stat_2080, 1),
-                            "tool_only": _tonly,
-                            "delta": round(_stat_2080 - _tonly, 1),
-                            "pac": _pac,
-                            "raw_ceiling": _raw_ceil,
-                            "pac_delta": _pac - _raw_ceil,
-                            "risk_modifier": round(_risk_mod, 3),
-                            "effective_pa": round(_eff_pa),
-                            "level": _best_level,
-                            "level_name": _level_names.get(_best_level, f"Lv{_best_level}"),
-                            "age_vs_level": _norm_age - _p_age,  # positive = young for level
-                            "promo_ready": _promo_ready,
-                            "ops_plus": round(_best_ops) if _best_ops else None,
-                        }
+            milb_perf = _svc.milb_performance(
+                get_db(), get_eval_ctx(), pid, is_pitcher=is_pitcher, age=age,
+                tool_only=tool_only_score or composite_score or 0,
+                raw_ceiling=eval_data.get("true_ceiling") or ceiling_score or 0)
     except Exception as _mp_err:
         import logging as _mp_log
         _mp_log.getLogger("statspp").warning("milb_perf computation failed for pid=%s: %s", pid, _mp_err)
@@ -2197,9 +2119,8 @@ def get_player_popup(pid):
         _tg = conn.execute(
             "SELECT COUNT(*) FROM games WHERE (home_team=? OR away_team=?) AND date>=? AND played=1",
             (org_id, org_id, f"{year}-01-01")).fetchone()[0]
-        _dpw = _dollars_per_war()
         _sal = conn.execute("SELECT salary_0 FROM contracts WHERE player_id=?", (pid,)).fetchone()
-        _pap = calc_pap(_war, _sal[0] if _sal else 0, _tg, _dpw)
+        _pap = _svc.payroll_adjusted_performance(get_eval_ctx(), _war, _sal[0] if _sal else 0, _tg)
 
 
     pos_str = ROLE_MAP.get(p["role"], pos_map().get(p["pos"], "?")) if is_pitcher else pos_map().get(p["pos"], "?")

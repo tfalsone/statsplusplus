@@ -558,6 +558,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Batch composite/ceiling | `data/evaluation_engine.py` |
 | Typed readers of the stored evaluation tables | `data/evaluation_store.py` |
 | Evaluate players (FV pass, value pass, per-year value path); the single entry point | `evaluation/service.py` (`evaluate`), `data/evaluation_run.py` |
+| Facade for everything else web / CLI use (contract projection, outcome odds with the pitcher legacy engine, point prices, roster what-ifs, ratings analysis, batch trigger) | `evaluation/service.py`; spring slot facets in `evaluation/slot_facets.py` |
 | Batch run and storage of the evaluations | `data/fv_calc.py` |
 
 All files in `evaluation/` are pure. They have no database access and no global

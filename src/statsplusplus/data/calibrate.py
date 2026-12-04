@@ -2273,7 +2273,7 @@ def calibrate(dry_run=False):
 # See .kiro/specs/spring-training-page/design.md §2.3.
 # ---------------------------------------------------------------------------
 
-def derive_projection_calibration(conn, pyth_exp=1.83):
+def derive_projection_calibration(conn: Any, pyth_exp: float = 1.83) -> Any:
     """Compute per-league team-projection constants from team-season history.
 
     Returns a ``ProjectionCalibration``. Uses every season that has team

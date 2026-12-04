@@ -567,9 +567,7 @@ def get_arbitration(team_id):
     min_sal = ectx.league_minimum
     perp = ectx.perpetual_arb
 
-    from statsplusplus.evaluation.arb import (
-        service_time, arb_salary, arb_salary_perpetual,
-    )
+    from statsplusplus.evaluation import service as _svc
     dpw = ectx.dollars_per_war
     perp_model = _load_perp_model(ectx) if perp else None
 
@@ -597,7 +595,7 @@ def get_arbitration(team_id):
     for r in rows:
         pid, name, age, sal = r[0], r[1], r[2], r[3] or 0
         bucket = r[9] or "?"
-        st = service_time(conn, pid)
+        st = _svc.service_time(conn, pid)
 
         # Eligibility is a SERVICE-TIME property, not a salary one — a player
         # can be arb-eligible while still paid the league minimum (e.g. svc
@@ -619,8 +617,8 @@ def get_arbitration(team_id):
         try:
             if perp:
                 war = r[11] if r[11] is not None else (r[10] or 0)
-                proj_sal = arb_salary_perpetual(
-                    age, war or 0, dpw, min_sal,
+                proj_sal = _svc.arb_salary_perpetual(
+                    ectx, age, war or 0,
                     career_war=_career_war(conn, pid), model=perp_model)
             else:
                 # Derive the arb year from service (first arb at 3 completed
@@ -628,7 +626,7 @@ def get_arbitration(team_id):
                 # the raise path, not the first-arb curve. (Super Two, which can
                 # grant an early 4th arb year, is not yet modeled — see below.)
                 arb_year = max(1, st.completed_years - 2)
-                proj_sal = arb_salary(r[7] or 50, bucket, arb_year, sal, min_sal)
+                proj_sal = _svc.arb_salary(ectx, r[7] or 50, bucket, arb_year, sal)
         except Exception:
             proj_sal = sal
 
@@ -1663,8 +1661,8 @@ _SPRING_CALIB_CACHE: dict = {}
 def _spring_calibration(conn, pyth_exp):
     key = id(conn)
     if key not in _SPRING_CALIB_CACHE:
-        from statsplusplus.data.calibrate import derive_projection_calibration
-        _SPRING_CALIB_CACHE[key] = derive_projection_calibration(conn, pyth_exp)
+        from statsplusplus.evaluation.service import projection_calibration
+        _SPRING_CALIB_CACHE[key] = projection_calibration(conn, pyth_exp)
     return _SPRING_CALIB_CACHE[key]
 
 
@@ -1745,111 +1743,6 @@ _SPRING_SLOT_DEF_BUCKET = {
 _SPRING_FACET_PA = 600.0
 
 
-def _spring_run_space(ctx):
-    """The per-league run-space facet calibration (``tool_weights.json`` run_space).
-
-    Returns the `run_space` dict ({woba_scale, lg_woba, br_curve, def_curve,
-    anchor, ...}) or None when the league hasn't been re-run on the run-space
-    model (older calibration) — callers then fall back to the scalar war_proj.
-    """
-    rs = ctx.run_space or {}
-    # Require the pieces the facet math needs; else treat as unavailable.
-    return dict(rs) if rs.get("woba_scale") and rs.get("anchor") else None
-
-
-def _spring_bat_runs_for(_raw, hand, rs, lg_woba, weights):
-    """Projected bat runs (wRAA) at 600 PA for a hitter facing ``hand`` ('R',
-    'L', or None=overall), from the run-space tool->wOBA fit on that hand's
-    split tools. Falls back to the overall proj_woba (then an OPS+-derived
-    estimate is handled upstream) when a split is missing."""
-    from statsplusplus.evaluation.composite import project_woba_hitter
-    from statsplusplus.evaluation.facet_runs import bat_runs
-    scale = rs.get("woba_scale")
-    lgw = rs.get("lg_woba", lg_woba)
-    if hand in ("R", "L"):
-        sfx = "_" + hand.lower()
-        tools = {
-            "contact": _raw.get("cntct" + sfx), "gap": _raw.get("gap" + sfx),
-            "power": _raw.get("pow" + sfx), "eye": _raw.get("eye" + sfx),
-        }
-    else:
-        tools = {"contact": _raw.get("cntct"), "gap": _raw.get("gap"),
-                 "power": _raw.get("pow"), "eye": _raw.get("eye")}
-    woba = project_woba_hitter(tools, rs)
-    if woba is None:
-        # Overall path can still use the stored proj_woba if present.
-        woba = _raw.get("proj_woba") if hand not in ("R", "L") else None
-    if woba is None:
-        return None
-    return bat_runs(woba, lgw, scale, _SPRING_FACET_PA)
-
-
-def _spring_facets(player, rs, lg_woba, weights):
-    """Current-age per-facet RUNS at a full 600-PA season for a hitter.
-
-    Returns a dict::
-
-        {"bat": <overall wRAA>, "bat_R": <vs-RHP wRAA>, "bat_L": <vs-LHP wRAA>,
-         "br": <baserunning runs>,
-         "fld": {slot: <fielding runs AT slot>, ...},
-         "pos": {slot: <positional-adj runs AT slot>, ...},
-         "age_mult": <current-age aging multiplier applied to bat/br>}
-
-    All runs are CURRENT-AGE (peak runs × the facet aging multiplier) and
-    readiness-discounted to match war_proj's playing-level scaling, so facet WAR
-    and the legacy scalar war_proj land on the same scale. Returns None when the
-    run-space calibration is unavailable (caller falls back to the scalar path).
-    """
-    if not rs:
-        return None
-    from statsplusplus.evaluation.facet_runs import (
-        baserunning_runs, fielding_runs, positional_adj_runs, facet_aging_mult,
-    )
-    _raw = player.get("_raw") or {}
-    anchor = rs.get("anchor") or {}
-    rpw = anchor.get("runs_per_win", 9.5)
-    br_curve = rs.get("br_curve")
-    def_curve = rs.get("def_curve")
-    pos_models = weights.get("POSITIONAL_MODELS") if isinstance(weights, dict) else None
-
-    # Peak (full-talent) facet runs.
-    bat = _spring_bat_runs_for(_raw, None, rs, lg_woba, weights)
-    if bat is None:
-        # No usable wOBA projection — bat facet can't be built; bail to scalar.
-        return None
-    bat_r = _spring_bat_runs_for(_raw, "R", rs, lg_woba, weights)
-    bat_l = _spring_bat_runs_for(_raw, "L", rs, lg_woba, weights)
-    if bat_r is None:
-        bat_r = bat
-    if bat_l is None:
-        bat_l = bat
-    br = baserunning_runs({"speed": _raw.get("speed"), "steal": _raw.get("steal")}, br_curve)
-
-    # Fielding runs AT each eligible slot (positional difficulty already encoded
-    # in the per-position def_curve), plus the positional adjustment per slot.
-    fld, pos = {}, {}
-    for slot in player.get("eligible", []):
-        dbucket = _SPRING_SLOT_DEF_BUCKET.get(slot, slot)
-        fld[slot] = fielding_runs(_raw, dbucket, def_curve, pos_models)
-        pos[slot] = positional_adj_runs(dbucket, rpw)
-
-    # Current-age aging: age each facet by its own curve, run-weighted (same as
-    # the evaluation engine's facet_aging_mult). Fielding is aged WITH defense;
-    # use the player's best fielding slot as its weight proxy.
-    best_fld = max(fld.values()) if fld else 0.0
-    age = player.get("age") or 27
-    age_mult = facet_aging_mult(age, bat, br, best_fld)
-    readiness = _SPRING_READINESS.get(player.get("level"), 0.5)
-    scale = age_mult * readiness
-    return {
-        "bat": bat * scale, "bat_R": bat_r * scale, "bat_L": bat_l * scale,
-        "br": br * scale,
-        "fld": {s: v * scale for s, v in fld.items()},
-        "pos": pos,   # positional adj is age-invariant (not aged/readiness-scaled)
-        "rpw": rpw, "anchor": anchor,
-    }
-
-
 _SPRING_LEVEL_NAME = {"1": "MLB", "2": "AAA", "3": "AA"}
 # Readiness discount on a non-MLB player's current-season contribution (not yet
 # MLB-proven). Distinct from projections.LEVEL_DISCOUNT (which discounts
@@ -1865,7 +1758,7 @@ def _spring_pool(conn, team_id, ed):
     current-age WAR (`war_proj`), level discount, split OPS+, positional ratings.
     Org membership via ORG_ID_SQL (contract_team_id is stale after trades).
     """
-    from statsplusplus.evaluation.war import aging_mult
+    from statsplusplus.evaluation import service as _svc
     import sys as _sys
     league_dir = get_cfg().league_dir
     _sys.path.insert(0, str(league_dir.parent.parent / "scripts"))
@@ -1876,12 +1769,9 @@ def _spring_pool(conn, team_id, ed):
 
     _ectx = get_eval_ctx()
     weights = _ectx.weights
-    # Run-space facet calibration (woba_scale, lg_woba, br/def curves, WAR
-    # anchor) — the SAME per-league calibration the evaluation engine uses. The
-    # spring roster is valued facet-by-facet in RUNS from this, not off the
-    # pre-bundled scalar war_proj. Missing (league not re-run on this model
-    # version) → _spring_facets falls back to the scalar path gracefully.
-    _rs = _spring_run_space(_ectx)
+    # The spring roster is valued facet-by-facet in RUNS (service.slot_facet_runs, the
+    # league's run-space calibration), not off the scalar war_proj; a league without
+    # run-space calibration gets facets=None and falls back to the scalar path.
     # Per-league full-season SP/RP total IP — used for role-based pitcher WAR on
     # the pool rows (sp_war / rp_war): value an arm at the workload of the role
     # he'd fill, so the swap menu ranks relievers by relief value.
@@ -1933,7 +1823,7 @@ def _spring_pool(conn, team_id, ed):
         if _season_war is not None:
             cur_war = _season_war
         else:
-            cur_war = (r["peak_war"] or 0) * aging_mult(age, bucket, weights)
+            cur_war = (r["peak_war"] or 0) * _svc.aging_multiplier(_ectx, age, bucket)
             cur_war *= _SPRING_READINESS.get(lvl, 0.5)
         is_pitcher = bucket in ("SP", "RP")
         d = {
@@ -2003,7 +1893,10 @@ def _spring_pool(conn, team_id, ed):
                 "c_frm": r["c_frm"], "c_blk": r["c_blk"], "c_arm": r["c_arm"],
                 "proj_woba": r["proj_woba"],
             }
-            d["facets"] = _spring_facets(d, _rs, _lg_woba, weights)
+            d["facets"] = _svc.slot_facet_runs(
+                _ectx, d.get("_raw") or {}, d.get("eligible", []), _SPRING_SLOT_DEF_BUCKET,
+                age=d.get("age"), readiness=_SPRING_READINESS.get(d.get("level"), 0.5),
+                pa=_SPRING_FACET_PA, lg_woba=_lg_woba)
             # Slot-adjusted RATE WAR at each eligible slot — now facet-based
             # (falls back to the scalar swap when facets are unavailable) so the
             # candidate board, swap preview, and recommender all rank by the
@@ -2561,7 +2454,7 @@ def _spring_contributions(pool, config, staff_ip=None):
     import sys as _sys
     _sys.path.insert(0, str(get_cfg().league_dir.parent.parent / "scripts"))
     from statsplusplus.projections import allocate_playing_time, allocate_pitcher_time
-    from statsplusplus.evaluation.team_projection import PlayerContribution
+    from statsplusplus.evaluation.service import player_contribution as PlayerContribution
 
     by_id = {p["player_id"]: p for p in pool}
     platoon = config.get("platoon") or {}        # {pos: {"vsR": pid, "vsL": pid}}
@@ -3335,7 +3228,7 @@ def get_spring_projection(team_id, config=None, out_of_options=None):
         config: the config used (so the UI can seed its editable state),
         pool: the candidate pool (for contested-spot / swap menus).
     """
-    from statsplusplus.evaluation.team_projection import project_team
+    from statsplusplus.evaluation.service import project_team
     import dataclasses
 
     conn = get_db()
@@ -3795,7 +3688,7 @@ def spring_change_breakdown(team_id, config, baseline=None, out_of_options=None,
 
     `baseline=None` → the saved plan's config if one exists, else the auto 26.
     """
-    from statsplusplus.evaluation.team_projection import project_team
+    from statsplusplus.evaluation.service import project_team
     import copy, dataclasses
 
     conn = get_db()

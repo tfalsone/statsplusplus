@@ -6,9 +6,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
-from statsplusplus.evaluation.outcomes import career_outcome_probs
-from statsplusplus.data.prospect_valuation import stored_outcome_display
-from statsplusplus.evaluation.player_value import compute_player_value
+from statsplusplus.evaluation.service import outcome_display
 from statsplusplus.data.db import ORG_ID_SQL
 from web_league_context import get_db, get_cfg, team_abbr_map, level_map, year, get_eval_ctx
 
@@ -143,8 +141,8 @@ def get_trade_value(player_id, retention_pct=0.0):
         surplus = {s: max(0, round(base_surplus * m)) for s, m in SENSITIVITY.items()}
 
         # Hitters read the shared distribution; pitchers / unrefreshed leagues the legacy engine.
-        outcome = stored_outcome_display(conn, get_eval_ctx(), player_id) or career_outcome_probs(
-            fv, age, level, bucket, ovr=ovr, pot=pot, def_rating=def_rating)
+        outcome = outcome_display(conn, get_eval_ctx(), player_id, fv=fv, age=age, level=level, bucket=bucket,
+                                  ovr=ovr, pot=pot, def_rating=def_rating)
         level_display = _lm.get(str(level), level) if level else "?"
         team = _tam.get(ptid or tid, "?")
 

@@ -303,7 +303,7 @@ def find_targets(bucket, min_ovr=50, sellers_only=False, include_controlled=Fals
         # Detect arb-eligible: salary above minimum but service time < 6 years
         # These are NOT true rentals — acquiring team doesn't control them post-season
         if status == "RENTAL" and sal > (_cfg.minimum_salary / 1e6):
-            from statsplusplus.evaluation.arb import service_time as _svc
+            from statsplusplus.evaluation.service import service_time as _svc
             conn2 = _get_conn()
             if not _svc(conn2, pid).is_free_agent_eligible:
                 status = "ARB"

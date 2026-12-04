@@ -11,9 +11,9 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
-from statsplusplus.evaluation.surplus import calc_pap
+from statsplusplus.evaluation import service as _svc
 from statsplusplus.utils.positions import ROLE_MAP
-from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
+from statsplusplus.config.league_config import DEFAULT_MINIMUM_SALARY
 from statsplusplus.data.db import ORG_ID_SQL
 from web_league_context import (get_db, get_cfg, team_abbr_map, team_names_map,
                                  level_map, pos_map, pos_order, pyth_exp, my_team_id,
@@ -533,7 +533,7 @@ def get_roster_hitters(team_id=None):
             "ovr": _display_ovr, "pos": pos,
             "pos_order": pos_order().get(pos, 99),
             "surplus": round(p["surplus_yr1"] / 1e6, 1) if p["surplus_yr1"] else 0,
-            "pap": calc_pap(war, salaries.get(pid, 0), team_g, dpw),
+            "pap": _svc.payroll_adjusted_performance(get_eval_ctx(), war, salaries.get(pid, 0), team_g),
             "is_two_way": pid in twp_pids,
             "status": "DL" if (p["is_on_dl"] or p["is_on_dl60"]) else
                       ("INJ" if p["injury_is_injured"] else
@@ -626,7 +626,7 @@ def get_roster_pitchers(team_id=None):
             "ovr": _display_ovr, "role": role_str,
             "role_order": pos_order().get(role_str, 99),
             "surplus": round(p["surplus_yr1"] / 1e6, 1) if p["surplus_yr1"] else 0,
-            "pap": calc_pap(war, salaries.get(pid, 0), team_g, dpw),
+            "pap": _svc.payroll_adjusted_performance(get_eval_ctx(), war, salaries.get(pid, 0), team_g),
             "is_two_way": pid in twp_pids,
             "status": "DL" if (p["is_on_dl"] or p["is_on_dl60"]) else
                       ("INJ" if p["injury_is_injured"] else
@@ -788,12 +788,9 @@ def get_payroll_summary(team_id):
     """.format(_CONTRACT_ORG_SQL=_CONTRACT_ORG_SQL), (team_id, *_contract_org_params(team_id))).fetchall()
 
     # Project salaries for 1yr contract players using arb model (no non-tender gate)
-    from statsplusplus.evaluation.arb import estimate_control as _estimate_control_raw
-    from statsplusplus.evaluation.war import aging_mult
-    _lmin = league_minimum()
-    _perp = get_eval_ctx().perpetual_arb
+    _ectx_pay = get_eval_ctx()
     def _estimate_control(conn, pid, age, sal, bucket=None):
-        return _estimate_control_raw(conn, pid, age, sal, min_sal=_lmin, perpetual_arb=_perp, bucket=bucket)
+        return _svc.team_control(conn, _ectx_pay, pid, age, sal, bucket=bucket)
     from statsplusplus.data import db as _scripts_db
     import math
     cv_conn = _scripts_db.get_connection(get_cfg().league_dir)
@@ -812,7 +809,6 @@ def get_payroll_summary(team_id):
             ctrl, _, pre_arb = est
             if not ctrl or ctrl <= 1:
                 continue
-            from statsplusplus.evaluation.arb import arb_salary as _arb_salary
             proj = []
             prev_sal = sal
             for i in range(1, ctrl):
@@ -820,7 +816,7 @@ def get_payroll_summary(team_id):
                     s = lmin
                 else:
                     arb_yr = i - pre_arb + 1  # 1-indexed
-                    s = _arb_salary(ovr, bucket, arb_yr, prev_sal, lmin)
+                    s = _svc.arb_salary(_ectx_pay, ovr, bucket, arb_yr, prev_sal)
                 proj.append((i, s))
                 prev_sal = s
             projections[pid] = proj
@@ -1483,13 +1479,9 @@ def get_depth_chart(team_id):
         roster_availability, LEVEL_DISCOUNT, DEFAULT_TEAM_PA, DEFAULT_TEAM_IP,
     )
     from statsplusplus.evaluation.war import stat_peak_war, load_stat_history
-    from statsplusplus.evaluation.player_value import compute_player_value as _cpv_depth
-    from statsplusplus.evaluation.arb import estimate_control as _ec_raw
-    _lmin2 = league_minimum()
     _ectx = get_eval_ctx()
-    _perp2 = _ectx.perpetual_arb
     def _estimate_control(conn, pid, age, sal, bucket=None):
-        return _ec_raw(conn, pid, age, sal, min_sal=_lmin2, perpetual_arb=_perp2, bucket=bucket)
+        return _svc.team_control(conn, _ectx, pid, age, sal, bucket=bucket)
 
     state = _get_state()
     year = state.get("stats_year", state["year"])
@@ -2070,11 +2062,9 @@ def get_org_overview(team_id):
         payroll_shape.append({"year": yr, "total": payroll_data["totals"][i]})
 
     # ── Retention priorities: positive surplus, ≤2 years estimated control ──
-    from statsplusplus.evaluation.arb import estimate_control as _ec_raw3
-    _lmin3 = league_minimum()
-    _perp3 = get_eval_ctx().perpetual_arb
+    _ectx3 = get_eval_ctx()
     def _estimate_control(conn, pid, age, sal, bucket=None):
-        return _ec_raw3(conn, pid, age, sal, min_sal=_lmin3, perpetual_arb=_perp3, bucket=bucket)
+        return _svc.team_control(conn, _ectx3, pid, age, sal, bucket=bucket)
     retention = []
     ctrl_rows = conn.execute("""
         SELECT c.player_id, p.name, p.age, c.years, c.current_year,

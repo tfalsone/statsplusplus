@@ -721,7 +721,7 @@ def get_player_card(pid):
         bucket = {11: "SP", 12: "RP", 13: "RP"}.get(role, "SP")
     else:
         # Derive bucket from ratings for amateur/untracked players
-        from statsplusplus.data.player_inputs import load_player_inputs
+        from statsplusplus.evaluation.service import player_inputs as load_player_inputs
         _rm = {str(k): v for k, v in get_cfg().role_map.items()}
         _inp = load_player_inputs(conn, _rm, [pid])
         bucket = _inp[0].bucket if _inp else "?"
@@ -751,8 +751,8 @@ def get_player_card(pid):
     # Divergence detection
     if _tool_only is not None and rd.get("ovr") is not None:
         try:
-            from statsplusplus.data.evaluation_engine import detect_divergence
-            out["divergence"] = detect_divergence(_tool_only, rd.get("ovr"))
+            from statsplusplus.evaluation.service import divergence
+            out["divergence"] = divergence(_tool_only, rd.get("ovr"))
         except Exception:
             pass
     _build_tools(rd, is_pitcher, out)
@@ -800,7 +800,7 @@ def get_prospect_comps(pid):
     Returns list of {tier, pct, comp_pid, comp_name, comp_team, comp_ovr, comp_war, comp_age}.
     """
     from math import sqrt
-    from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr
+    from statsplusplus.evaluation.service import war_from_score as peak_war_from_ovr
 
     conn = get_db()
     _abbr = team_abbr_map()
@@ -847,10 +847,9 @@ def get_prospect_comps(pid):
         tiers.append((label, target))
 
     # Get outcome probabilities for the tier WAR targets
-    from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg
-    from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
-    outcome = _sod(conn, get_eval_ctx(), pid) or _career_outcome_probs_pkg(
-        fv, age, level, bucket, ovr=pf[21], pot=pf[22])
+    from statsplusplus.evaluation.service import outcome_display
+    outcome = outcome_display(conn, get_eval_ctx(), pid, fv=fv, age=age, level=level, bucket=bucket,
+                              ovr=pf[21], pot=pf[22])
     # Extract p75/p50/p25 WAR from the tier distribution
     total_area = sum(t["prob"] for t in outcome["tiers"])
     cum = 0
@@ -1182,7 +1181,7 @@ def get_draft_pool():
     except Exception:
         draft_year = None
 
-    from statsplusplus.data.player_inputs import load_player_inputs
+    from statsplusplus.evaluation.service import player_inputs as load_player_inputs
     from statsplusplus.config.ratings import norm
 
     n = _norm
@@ -1284,8 +1283,7 @@ def get_draft_pool():
 
         # Career outcome summary for range indicator
         try:
-            from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg
-            from statsplusplus.data.prospect_valuation import stored_outcome_display as _sod
+            from statsplusplus.evaluation import service as _svc
             # Use composite_score as fallback when OVR is unavailable
             _ovr = n(p["Ovr"]) or p.get("composite_score") or 0
             _pot = n(p["Pot"]) or p.get("true_ceiling") or p.get("ceiling_score") or 0
@@ -1296,9 +1294,8 @@ def get_draft_pool():
             else: _oc_level = 'a-short'
             # Hitters read the shared distribution (FV-ladder thresholds); pitchers and
             # leagues not yet refreshed keep the legacy engine.
-            oc = _sod(conn, get_cfg().league_dir, p["ID"]) or _career_outcome_probs_pkg(
-                fv_base, p["Age"], _oc_level, bucket,
-                ovr=_ovr, pot=_pot)
+            oc = _svc.outcome_display(conn, get_eval_ctx(), p["ID"], fv=fv_base, age=p["Age"],
+                                      level=_oc_level, bucket=bucket, ovr=_ovr, pot=_pot)
             if oc:
                 entry["outcome"] = {
                     "thresholds": oc.get("thresholds", {}),
@@ -1314,13 +1311,9 @@ def get_draft_pool():
             # "If it works" value: the point price of the non-bust median outcome, with the
             # prospect development/certainty/option multipliers off. Hitters only.
             if pf_iiw is not None:
-                from statsplusplus.evaluation.player_value import compute_player_value as _cpv_raw
-                _ectx_raw = get_eval_ctx()
-                _raw_result = _cpv_raw(
-                    fv_continuous=float(pf_iiw), bucket=bucket, age=p["Age"],
-                    level=_oc_level, composite=_ovr, ceiling=_pot or _ovr,
-                    dpw=_ectx_raw.dollars_per_war, min_sal=_ectx_raw.league_minimum,
-                    weights=_ectx_raw.weights, neutralize_prospect_risk=True)
+                _raw_result = _svc.price_fv_point(
+                    get_eval_ctx(), float(pf_iiw), bucket=bucket, age=p["Age"],
+                    level=_oc_level, composite=_ovr, ceiling=_pot or _ovr)
                 if _raw_result and _raw_result.get("breakdown"):
                     raw_total = sum(b["market_value"] - b["salary"] for b in _raw_result["breakdown"])
                     entry["raw_surplus"] = max(entry["surplus"], round(max(0, raw_total) / 1e6, 3))
@@ -1716,8 +1709,8 @@ def get_waiver_wire():
         """, (pid,)).fetchone() if role in (11, 12, 13) else None
 
         # Service time and control
-        from statsplusplus.evaluation.arb import service_time as _svc
-        _st = _svc(conn, pid)
+        from statsplusplus.evaluation.service import service_time as _svc_time
+        _st = _svc_time(conn, pid)
         contract_years = row[26]
         contract_cur = row[27]
         salary = row[28] or 0

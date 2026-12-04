@@ -12,7 +12,8 @@ a database connection and delegates to ``data.evaluation_run``.
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Optional
+from pathlib import Path
+from typing import Any, Iterable, Optional, cast
 
 from statsplusplus.models.evaluation import EvaluationContext
 from statsplusplus.models.player_evaluation import Overrides, PlayerEvaluation, YearValue
@@ -48,3 +49,243 @@ def evaluate(
     """
     from statsplusplus.data.evaluation_run import evaluate_players
     return evaluate_players(conn, ctx, player_ids, overrides, env)
+
+
+# ---------------------------------------------------------------------------
+# Batch (the only writer of the stored evaluation)
+# ---------------------------------------------------------------------------
+
+def run_batch(league_dir: Path) -> None:
+    """Re-evaluate every player of a league and store the result (``fv_calc.run``)."""
+    from statsplusplus.data.fv_calc import run
+    run(league_dir)
+
+
+# ---------------------------------------------------------------------------
+# Contract projection: service time, team control, arbitration salaries
+# ---------------------------------------------------------------------------
+
+def service_time(conn: Any, player_id: int) -> Any:
+    """The player's MLB service time (``arb.ServiceTime``)."""
+    from statsplusplus.evaluation.arb import service_time as _st
+    return _st(conn, player_id)
+
+
+def team_control(conn: Any, ctx: EvaluationContext, player_id: int, age: int, salary: int,
+                 bucket: Optional[str] = None) -> tuple[Optional[int], Optional[list[None]], int]:
+    """(remaining control years, salary schedule, pre-arb years left) for a one-year contract."""
+    from statsplusplus.evaluation.arb import estimate_control
+    return estimate_control(conn, player_id, age, salary, min_sal=ctx.league_minimum,
+                            perpetual_arb=ctx.perpetual_arb, bucket=bucket)
+
+
+def arb_salary(ctx: EvaluationContext, composite: Any, bucket: str, arb_year: int, prior_salary: int) -> int:
+    """Projected arbitration salary (standard arbitration)."""
+    from statsplusplus.evaluation.arb import arb_salary as _arb
+    return _arb(composite, bucket, arb_year, prior_salary, ctx.league_minimum)
+
+
+def arb_salary_perpetual(ctx: EvaluationContext, age: int, war: float, career_war: float = 0.0,
+                         model: Optional[dict[str, Any]] = None) -> int:
+    """Projected salary under perpetual arbitration."""
+    from statsplusplus.evaluation.arb import arb_salary_perpetual as _perp
+    return _perp(age, war, ctx.dollars_per_war, ctx.league_minimum, career_war=career_war, model=model)
+
+
+def payroll_adjusted_performance(ctx: EvaluationContext, war: Optional[float], salary: float,
+                                 team_games: Optional[int]) -> Optional[float]:
+    """Payroll-adjusted performance score (1-10, 5 = break-even) at the league's $/WAR."""
+    from statsplusplus.evaluation.surplus import calc_pap
+    return calc_pap(war, salary, team_games, ctx.dollars_per_war)
+
+
+# ---------------------------------------------------------------------------
+# Outcome odds and point prices (display)
+# ---------------------------------------------------------------------------
+
+def outcome_display(conn: Any, ctx: EvaluationContext, player_id: int, *, fv: Any, age: Any, level: Any,
+                    bucket: Any, ovr: Any = None, pot: Any = None, def_rating: Any = None,
+                    offensive_grade: Any = None, offensive_ceiling: Any = None, defensive_value: Any = None,
+                    durability_score: Any = None) -> Optional[dict[str, Any]]:
+    """Outcome odds for display: the stored hitter distribution, else the legacy career-outcome engine.
+
+    Pitchers (and leagues not yet evaluated on the distribution) use the legacy engine until the pitcher
+    distribution exists; this is the one place that swap happens.
+    """
+    from statsplusplus.data.prospect_valuation import stored_outcome_display
+    from statsplusplus.evaluation.outcomes import career_outcome_probs
+    return stored_outcome_display(conn, ctx, player_id) or career_outcome_probs(
+        fv, age, level, bucket, ovr=ovr, pot=pot, def_rating=def_rating, offensive_grade=offensive_grade,
+        offensive_ceiling=offensive_ceiling, defensive_value=defensive_value, durability_score=durability_score)
+
+
+def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, level: str, composite: Any,
+                   ceiling: Any) -> dict[str, Any]:
+    """Value of one outcome point (an FV), prospect development / certainty / option multipliers off.
+
+    The "If it works" value of the draft board; the same engine as the batch (``compute_player_value``).
+    """
+    from statsplusplus.evaluation.player_value import compute_player_value
+    return compute_player_value(
+        fv_continuous=float(fv), bucket=bucket, age=age, level=level, composite=composite, ceiling=ceiling,
+        dpw=ctx.dollars_per_war, min_sal=ctx.league_minimum, weights=ctx.weights, neutralize_prospect_risk=True)
+
+
+def aging_multiplier(ctx: EvaluationContext, age: float, bucket: str) -> float:
+    """Whole-player aging multiplier on peak WAR at ``age``."""
+    from statsplusplus.evaluation.war import aging_mult
+    return aging_mult(age, bucket, ctx.weights)
+
+
+# ---------------------------------------------------------------------------
+# Roster what-ifs (spring): slot facet runs and team projection
+# ---------------------------------------------------------------------------
+
+def slot_facet_runs(ctx: EvaluationContext, raw: Any, eligible: list[str], slot_def_bucket: Any, *,
+                    age: Optional[float], readiness: float, pa: float, lg_woba: Any = None) -> Optional[dict[str, Any]]:
+    """Current-age facet runs per eligible slot (``evaluation.slot_facets``); None without run-space calibration."""
+    from statsplusplus.evaluation.slot_facets import slot_facet_runs as _sfr
+    rs = ctx.run_space or {}
+    rs = dict(rs) if rs.get("woba_scale") and rs.get("anchor") else {}
+    return _sfr(raw, eligible, slot_def_bucket, rs or None, lg_woba, ctx.weights, age, readiness, pa)
+
+
+def projection_calibration(conn: Any, pyth_exp: float = 1.83) -> Any:
+    """Per-league team-projection constants from team-season history (``ProjectionCalibration``)."""
+    from statsplusplus.data.calibrate import derive_projection_calibration
+    return derive_projection_calibration(conn, pyth_exp)
+
+
+def project_team(contribs: Any, calib: Any) -> Any:
+    """Team record / run differential from player contributions (``team_projection.project_team``)."""
+    from statsplusplus.evaluation.team_projection import project_team as _pt
+    return _pt(contribs, calib)
+
+
+def player_contribution(*args: Any, **kwargs: Any) -> Any:
+    """A ``team_projection.PlayerContribution`` (the input row of ``project_team``)."""
+    from statsplusplus.evaluation.team_projection import PlayerContribution
+    return PlayerContribution(*args, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Ratings analysis (player page panels)
+# ---------------------------------------------------------------------------
+
+def player_inputs(conn: Any, role_map: Any, player_ids: Any = None, **kwargs: Any) -> Any:
+    """Typed evaluation inputs (``data.player_inputs.load_player_inputs``): bucket, level key, scores."""
+    from statsplusplus.data.player_inputs import load_player_inputs
+    return load_player_inputs(conn, role_map, player_ids, **kwargs)
+
+
+def carrying_tool_bonus(ctx: EvaluationContext, tools: dict[str, Any], bucket: str) -> tuple[float, list[dict[str, Any]]]:
+    """Carrying-tool bonus and breakdown for a hitter's tools at ``bucket`` (league config)."""
+    from statsplusplus.data.evaluation_engine import compute_carrying_tool_bonus, load_carrying_tool_config
+    bonus, breakdown = compute_carrying_tool_bonus(tools, bucket, load_carrying_tool_config(Path(ctx.league_dir)))
+    return bonus, breakdown
+
+
+def divergence(score: int, reference: Optional[int], components: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
+    """Divergence between the model's score and the game's rating (``detect_divergence``)."""
+    from statsplusplus.data.evaluation_engine import detect_divergence
+    out: Optional[dict[str, Any]] = detect_divergence(score, reference, components=components)
+    return out
+
+
+def tool_profile(tools: dict[str, Any], composite: int, is_pitcher: bool,
+                 arsenal: Optional[dict[str, Any]] = None) -> tuple[str, list[str], list[str]]:
+    """(archetype, carrying tools, red-flag tools) of a tool profile."""
+    from statsplusplus.data.evaluation_engine import (
+        classify_archetype, identify_carrying_tools, identify_red_flag_tools,
+    )
+    if is_pitcher:
+        archetype = classify_archetype(tools, composite, is_pitcher=True, arsenal=arsenal)
+    else:
+        archetype = classify_archetype(tools, composite, is_pitcher=False)
+    return archetype, identify_carrying_tools(tools, composite), identify_red_flag_tools(tools, composite)
+
+
+def combined_value(primary: int, secondary: int) -> int:
+    """Two-way player combined value."""
+    from statsplusplus.evaluation.composite import compute_combined_value
+    return compute_combined_value(primary, secondary)
+
+
+def snapshot_deltas(current: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]:
+    """Tool-level deltas and flags between two rating snapshots."""
+    from statsplusplus.data.evaluation_engine import compute_snapshot_deltas
+    out: dict[str, Any] = compute_snapshot_deltas(current, previous)
+    return out
+
+
+def milb_performance(conn: Any, ctx: EvaluationContext, player_id: int, *, is_pitcher: bool, age: Optional[int],
+                     tool_only: float, raw_ceiling: float) -> Optional[dict[str, Any]]:
+    """Scout-vs-performance context from the player's MiLB seasons (player page panel), or None.
+
+    Level-discounted MiLB production on the 20-80 scale against the tool grade, the
+    performance-adjusted ceiling and stat risk modifier it implies, and promotion readiness.
+    """
+    from statsplusplus.data.evaluation_engine import _load_milb_averages, _load_milb_stat_seasons
+    from statsplusplus.evaluation.fv import compute_performance_adjusted_ceiling, compute_stat_risk_modifier
+    ma = _load_milb_averages(Path(ctx.league_dir))
+    if not ma:
+        return None
+    seasons = _load_milb_stat_seasons(conn, player_id, is_pitcher, ma)
+    if not seasons:
+        return None
+    w = ctx.weights
+    disc_map = cast(dict[str, Any], w.get("MILB_LEVEL_DISCOUNTS", {}))
+    norm_ages = cast(dict[str, Any], w.get("MILB_NORM_AGES", {}))
+    disc_key = "pitcher" if is_pitcher else "hitter"
+    ws = 0.0
+    tw = 0.0
+    best_level: Optional[int] = None
+    best_ops = None
+    for ms in seasons[:3]:
+        lv = str(ms.get("level", 0))
+        d = float(disc_map.get(disc_key, {}).get(lv, 0.0))
+        if d <= 0:
+            continue
+        pa = ms.get("pa", 0) if not is_pitcher else ms.get("ip", 0) * 4.3
+        wt = pa * d
+        ws += ms["stat_2080"] * wt
+        tw += wt
+        if best_level is None:
+            best_level = int(lv)
+            best_ops = ms.get("ops_plus", ms.get("era_minus_inv"))
+    if tw <= 0:
+        return None
+    stat_2080 = ws / tw
+    eff_pa = tw
+    p_age = age or 22
+    norm_age = int(norm_ages.get(str(best_level), 23))
+    pac = compute_performance_adjusted_ceiling(raw_ceiling, stat_2080, p_age, norm_age, eff_pa, tool_only)
+    risk_mod = compute_stat_risk_modifier(stat_2080, p_age, norm_age, eff_pa, tool_only)
+    promo_ready = (
+        p_age <= norm_age
+        and stat_2080 >= 55     # above-average production at level
+        and eff_pa >= 50
+        and (tool_only or 0) >= 45  # tools support next level
+    )
+    level_names = {2: "AAA", 3: "AA", 4: "A", 6: "Rookie"}
+    return {
+        "stat_2080": round(stat_2080, 1),
+        "tool_only": tool_only,
+        "delta": round(stat_2080 - tool_only, 1),
+        "pac": pac,
+        "raw_ceiling": raw_ceiling,
+        "pac_delta": pac - raw_ceiling,
+        "risk_modifier": round(risk_mod, 3),
+        "effective_pa": round(eff_pa),
+        "level": best_level,
+        "level_name": level_names.get(best_level, f"Lv{best_level}") if best_level is not None else f"Lv{best_level}",
+        "age_vs_level": norm_age - p_age,  # positive = young for level
+        "promo_ready": promo_ready,
+        "ops_plus": round(best_ops) if best_ops else None,
+    }
+
+
+def war_from_score(score: Any, bucket: str, weights: Any = None) -> float:
+    """Ratings-implied peak WAR for a 20-80 score (``war.peak_war_from_score``)."""
+    from statsplusplus.evaluation.war import peak_war_from_score
+    return peak_war_from_score(score, bucket, weights)

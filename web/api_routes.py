@@ -500,7 +500,7 @@ def api_draft_detail(pid):
         1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF'
     }.get(p["pos"], "?")
 
-    from statsplusplus.data.player_inputs import load_player_inputs
+    from statsplusplus.evaluation.service import player_inputs as load_player_inputs
     _cfg = _get_cfg()  # session/request league — not a fresh global LeagueConfig
     # Same inputs loader as the batch, so the bucket matches the stored evaluation
     # (the raw latest_ratings columns are lowercase and assign_bucket ignores them).
