@@ -7,7 +7,8 @@ import sqlite3
 import pytest
 
 from statsplusplus.data import development_rates as dr
-from statsplusplus.models.development import MeasureSpec
+from statsplusplus.evaluation.constants import DEVELOPMENT_PRIOR
+from statsplusplus.models.development import MeasureSpec, Regime
 
 FIT = [0.2, 0.002, 0.002, 0.002, 0.002]      # wOBA = .2 + .002 * (cntct + gap + pow + eye), 20-80 grades
 DATES = ["2030-03-01", "2030-09-01", "2031-03-05", "2031-09-02"]
@@ -350,3 +351,106 @@ def test_cycle_rule_is_reported() -> None:
     quiet = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), n_boot=0)
     assert quiet.cycle_rule == "quiet_period"
     assert [(x.start, x.end) for x in quiet.cycles] == [("2030-09-01", "2031-09-02")]
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: seasons, restart date, once-per-season update
+# ---------------------------------------------------------------------------
+
+SEASON_DATES = ["2030-08-01", "2030-10-05", "2030-12-01", "2031-03-20", "2031-07-01", "2031-10-06", "2031-11-20",
+                "2032-03-25", "2032-07-01", "2032-10-10"]
+THREE_SEASONS = {y: v for y, v in QUIET_SEASONS.items() if y <= 2032}
+
+
+def _season_league() -> sqlite3.Connection:
+    c = _league()
+    _games(c, THREE_SEASONS)
+    _fillers(c, 30, dates=SEASON_DATES)
+    # a 20-year-old prospect (at the 2030-10-05 start) who grows 2 grades per snapshot, potential fixed at 70
+    _hitter(c, 1, "2010-06-01", {d: 40 + 2 * i for i, d in enumerate(SEASON_DATES)}, dates=SEASON_DATES)
+    return c
+
+
+def test_cycle_season_is_the_year_with_most_games_inside_the_cycle() -> None:
+    c = _league()
+    assert dr.cycle_season(c, "2030-10-05", "2031-10-06") == 2031            # no games table: midpoint year
+    _games(c, THREE_SEASONS)
+    assert dr.cycle_season(c, "2030-10-05", "2031-10-06") == 2031
+    assert dr.cycle_season(c, "2030-12-01", "2031-11-20") == 2031            # overlapping cycle, same season
+    assert dr.cycle_season(c, "2031-10-06", "2032-10-10") == 2032
+
+
+def test_overlapping_cycles_of_one_season_count_once() -> None:
+    c = _season_league()
+    cycles = [("2030-10-05", "2031-10-06"), ("2030-12-01", "2031-11-20"), ("2031-10-06", "2032-10-10")]
+    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=cycles, n_boot=0)
+    assert [s.season for s in t.seasons] == [2031, 2032]
+    assert [len(s.cycles) for s in t.seasons] == [2, 1]
+    assert all(20 in s.ages or 21 in s.ages for s in t.seasons)
+    s2031 = t.seasons[0]
+    age = min(s2031.ages)
+    assert s2031.ages[age].n_players == 1              # one player observed in two cycles: one distinct player
+    assert s2031.ages[age].n_obs == 2
+    assert s2031.ages[age].growth_q.keys() == {"p05", "p10", "p25", "p50", "p75", "p90", "p95"}
+    assert sum(s.n_obs for s in t.seasons) == sum(x.n_obs for x in t.cycles)
+
+
+def test_a_league_with_no_usable_cycle_has_no_seasons() -> None:
+    c = _switch_league()
+    t = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(exclude_unobservable=True),
+                        cycles=[("2030-03-01", "2031-03-05")], n_boot=0)
+    assert t.status == "no_usable_cycle" and t.seasons == ()
+
+
+def test_restart_date_excludes_earlier_cycles_with_the_reason() -> None:
+    c = _season_league()
+    cycles = [("2030-10-05", "2031-10-06"), ("2031-10-06", "2032-10-10")]
+    c_all = dr.collect(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=cycles)
+    assert c_all.cycles == cycles and c_all.seasons == [2031, 2032]
+    late = dr.collect(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=cycles, min_start="2031-01-01")
+    assert late.cycles == [("2031-10-06", "2032-10-10")] and late.seasons == [2032]
+    assert [(e.start, e.reason) for e in late.excluded] == [("2030-10-05", "starts before the settings change on 2031-01-01")]
+    none = dr.measure_type(c, dr.HITTER, scale="20-80", woba_fit=FIT, spec=_spec(), cycles=cycles, min_start="2033-01-01", n_boot=0)
+    assert none.status == "no_usable_cycle" and "settings change" in none.status_reason
+
+
+def _stored(c: sqlite3.Connection, regime: Regime | None = None) -> dict:
+    r = dr.measure_league(c, scale="20-80", woba_fit=FIT, game_date="2032-10-10", n_boot=0, regime=regime)
+    return json.loads(json.dumps(dr.to_json(r)))
+
+
+def test_stored_rates_are_current_until_a_new_whole_cycle_exists() -> None:
+    c = _season_league()
+    stored = _stored(c)
+    assert stored["rates_version"] == dr.RATES_VERSION and stored["hitters"]["status"] == "learned"
+    assert dr.recorded_cycles(stored) and set(dr.candidate_cycles(c)) <= dr.recorded_cycles(stored)
+    assert dr.is_current(c, stored, Regime({}))
+    # a completed 2033 season with a snapshot in its quiet period adds a whole cycle
+    for i in range(100):
+        c.execute("INSERT INTO games VALUES (?, ?, 0, 1)", (9000 + i, "2033-04-01" if i < 99 else "2033-10-01"))
+    c.execute("INSERT INTO ratings_history (player_id, snapshot_date) VALUES (7000, '2033-10-12')")
+    assert ("2032-10-10", "2033-10-12") in dr.candidate_cycles(c)
+    assert not dr.is_current(c, stored, Regime({}))
+
+
+def test_stored_rates_are_not_current_after_a_version_prior_or_regime_change() -> None:
+    c = _season_league()
+    stored = _stored(c)
+    assert dr.is_current(c, stored, Regime({}))
+    assert not dr.is_current(c, None, Regime({}))
+    assert not dr.is_current(c, {**stored, "rates_version": dr.RATES_VERSION - 1}, Regime({}))
+    assert not dr.is_current(c, stored, Regime({"aging_speed": "Fast"}))
+    assert not dr.is_current(c, stored, Regime({}, "2031-01-01"))
+    bad_prior = {**stored, "blend": {k: {**v, "prior_version": -1} for k, v in stored["blend"].items()}}
+    assert not dr.is_current(c, bad_prior, Regime({}))
+
+
+def test_measure_league_stores_the_blend_and_the_settings_warning() -> None:
+    c = _season_league()
+    regime = Regime({"aging_speed": "Fast"}, None)
+    stored = _stored(c, regime)
+    assert stored["regime"] == {"settings": {"aging_speed": "Fast"}, "since": None}
+    assert any("regime markers" in w for w in stored["warnings"])
+    h = stored["blend"]["hitter"]
+    assert h["status"] == "blended" and h["seasons"] == 2 and h["w"] == pytest.approx(0.5)
+    assert h["prior_version"] == DEVELOPMENT_PRIOR["version"]

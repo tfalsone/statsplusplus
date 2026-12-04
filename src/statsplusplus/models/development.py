@@ -1,8 +1,10 @@
 """Typed results of the development-rate measurement (ratings_history, per league).
 
 Built by ``statsplusplus.data.development_rates`` from the pure pieces in
-``statsplusplus.evaluation.development``; serialized to ``config/development_rates.json``.
-Report-only in Phase 1: nothing in the evaluation reads these yet.
+``statsplusplus.evaluation.development``; serialized to ``config/development_rates.json`` and
+loaded through ``EvaluationContext.development_rates``. Nothing in the FV / surplus path reads
+the rates yet (Phase 3 swaps them in); Phase 2 adds the per-season rates, the common prior and
+the per-league blend.
 
 Units: a *share* is a rating change divided by the player's gap at the start of the
 cycle (potential minus current, in the player type's unit: batting-tool wOBA for
@@ -12,7 +14,7 @@ hitters, 20-80 points for pitchers). Rates are per year.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,29 @@ class ReversalRow:
 
 
 @dataclass(frozen=True)
+class SeasonAgeRates:
+    """One age's rates in one season (the observations of every usable cycle that holds that season)."""
+
+    age: int
+    n_obs: int
+    n_players: int
+    growth: float               # trimmed mean per year, share of gap
+    revision: float
+    growth_q: dict[str, float]  # quantiles (P05 ... P95) of the per-observation annual share
+    revision_q: dict[str, float]
+
+
+@dataclass(frozen=True)
+class SeasonRates:
+    """Rates of one season. Overlapping cycles that hold the same season (vMLB: two) count once."""
+
+    season: int                 # the season whose games fall inside the cycles
+    cycles: tuple[tuple[str, str], ...]
+    n_obs: int
+    ages: dict[int, SeasonAgeRates]
+
+
+@dataclass(frozen=True)
 class TypeRates:
     """Development rates of one player type (hitter or pitcher) in one league."""
 
@@ -178,6 +203,20 @@ class TypeRates:
     reversal_baseline: float           # all-player window-2 potential change per year, share of gap
     n_boot: int
     notes: tuple[str, ...] = field(default_factory=tuple)
+    seasons: tuple[SeasonRates, ...] = field(default_factory=tuple)   # Phase 2: per-season rates (S = len)
+
+
+@dataclass(frozen=True)
+class Regime:
+    """The league's development regime: the experimental OOTP development settings as entered.
+
+    Settings are markers, never multipliers (D2). A change from one filled-in set to a different one
+    restarts the learned history at ``since`` (the game date of the change); first entry or clearing
+    is an annotation only.
+    """
+
+    settings: dict[str, Any]         # non-empty experimental values keyed by setting name
+    since: Optional[str] = None      # cycles that start before this date are not used; None = from the start
 
 
 @dataclass(frozen=True)
@@ -186,3 +225,61 @@ class DevelopmentRates:
     game_date: Optional[str]
     hitters: Optional[TypeRates]
     pitchers: Optional[TypeRates]
+    regime: Regime = field(default_factory=lambda: Regime({}))
+    blend: dict[str, "LeagueRates"] = field(default_factory=dict)   # kind -> the league's blended rates, as of this update
+    warnings: tuple[str, ...] = field(default_factory=tuple)
+
+
+# ---------------------------------------------------------------------------
+# Common prior and per-league blend (Phase 2)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class PooledAge:
+    """One age's rates pooled over seasons, every season weighted equally."""
+
+    age: int
+    growth: float
+    revision: float
+    growth_q: dict[str, float]      # weighted mean of the seasons' quantile values (an approximation)
+    revision_q: dict[str, float]
+    n_seasons: int
+    n_obs: int
+    n_players: int
+
+
+@dataclass(frozen=True)
+class AgeSpread:
+    """Between-season standard deviation of the yearly mean rates in an age band (pooled over ages and leagues)."""
+
+    band: str                       # "17-19"
+    growth_sd: float
+    revision_sd: float
+    dof: int                        # sum over leagues and ages of (seasons - 1); 0 means no estimate
+
+
+@dataclass(frozen=True)
+class BlendedAge:
+    age: int
+    growth: float
+    revision: float
+    growth_q: dict[str, float]
+    revision_q: dict[str, float]
+    source: str                     # "prior" (no or too little own evidence at this age) | "blend"
+    w: float                        # weight on the league's own observed rates at this age
+    n_players: int                  # distinct-player observations of the league's own evidence
+
+
+@dataclass(frozen=True)
+class LeagueRates:
+    """The rates a league runs on: the common prior blended with its own observed seasons (``w = S / (S + S0)``)."""
+
+    kind: str                       # "hitter" | "pitcher"
+    status: str                     # "blended" | "prior_only"
+    seasons: int                    # S: distinct seasons of usable cycles
+    w: float
+    prior_version: int
+    ages: dict[int, BlendedAge]
+    spread: tuple[AgeSpread, ...]   # from the prior, never from the player bootstrap
+    flags: tuple[str, ...] = field(default_factory=tuple)    # season breaks and similar (flag only, no automatic action)
+    notes: tuple[str, ...] = field(default_factory=tuple)

@@ -35,23 +35,25 @@ import sqlite3
 import statistics as st
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
-from typing import Any, Collection, NamedTuple, Optional, Sequence
+from typing import Any, Collection, Mapping, NamedTuple, Optional, Sequence
 
 from statsplusplus.config.ratings import norm_continuous, raw_point_grade
 from statsplusplus.evaluation.constants import (
+    DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, DEVELOPMENT_PRIOR,
     SWITCH_MAX_DAYS, SWITCH_MIN_RAW_POINTS, UNOBSERVABLE_GAP_DAYS,
 )
 from statsplusplus.evaluation.development import (
     bootstrap_ranges, closure_table, effective_closure, estimate_noise, noise_adjusted_growth,
-    rates_by_age, reversal_table, with_ranges,
+    league_rates, rates_by_age, reversal_table, season_age_rates, settings_warnings, with_ranges,
 )
 from statsplusplus.models.development import (
-    CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, MeasureSpec, NoiseModel, SwitchInfo, TypeRates,
+    CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, MeasureSpec, NoiseModel, Regime, SeasonRates, SwitchInfo,
+    TypeRates,
 )
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 4
+RATES_VERSION = 5
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start
@@ -415,25 +417,59 @@ def _empty(kind: _Kind, status: str, reason: str, rule: str, excluded: Sequence[
                      NoiseModel.none(), {}, (), (), 0.0, 0, tuple(notes))
 
 
-def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
-                 woba_fit: Optional[Sequence[float]] = None,
-                 spec: Optional[MeasureSpec] = None,
-                 cycles: Optional[Sequence[tuple[str, str]]] = None,
-                 switch_pairs: Optional[Collection[tuple[str, str]]] = None,
-                 n_boot: int = DEFAULT_BOOT, seed: int = 20260101) -> TypeRates:
-    """Development rates of one player type.
+def cycle_season(conn: sqlite3.Connection, d0: str, d1: str) -> int:
+    """The season a cycle holds: the year with the most regular-season games played inside it.
 
-    ``cycles`` defaults to the quiet-period cycles (falling back to the anniversary rule when the
-    league has no observed quiet period). ``switch_pairs`` is the league-wide set of engine-switch
-    pairs (see ``league_switch_pairs``); by default the type detects its own. Cycles that contain a
-    switch, or a snapshot gap longer than ``UNOBSERVABLE_GAP_DAYS``, are excluded and listed with
-    the reason. When no cycle is left the result has ``status = "no_usable_cycle"`` and no rates:
-    the league runs on the common prior (R-E3).
+    Overlapping cycles of the same season (vMLB has two) get the same label, so they count once as
+    evidence (Phase 2). Without a ``games`` table the cycle's midpoint year is used.
+    """
+    try:
+        row = conn.execute(
+            """SELECT CAST(substr(date, 1, 4) AS INTEGER) y, COUNT(*) FROM games
+               WHERE game_type = 0 AND played = 1 AND date > ? AND date <= ? GROUP BY y ORDER BY 2 DESC, 1 DESC""",
+            (d0, d1)).fetchone()
+    except sqlite3.Error:
+        row = None
+    if row and row[0]:
+        return int(row[0])
+    return (date.fromisoformat(d0) + (date.fromisoformat(d1) - date.fromisoformat(d0)) / 2).year
+
+
+@dataclass
+class Collected:
+    """The measured cycles of one player type: observations before they become rates."""
+
+    hist: Optional[_History]
+    rule: str
+    cycles: list[tuple[str, str]]          # usable cycles; DevObs.cycle indexes this list
+    seasons: list[int]                     # season label of each usable cycle
+    excluded: list[ExcludedCycle]
+    noise: NoiseModel
+    obs: list[DevObs]
+    infos: list[CycleInfo]
+    notes: list[str]
+    empty: Optional[TypeRates] = None      # set when nothing is measurable (the league runs on the prior)
+
+
+def collect(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
+            woba_fit: Optional[Sequence[float]] = None,
+            spec: Optional[MeasureSpec] = None,
+            cycles: Optional[Sequence[tuple[str, str]]] = None,
+            switch_pairs: Optional[Collection[tuple[str, str]]] = None,
+            min_start: Optional[str] = None) -> Collected:
+    """Usable cycles and their observations (no rates yet).
+
+    ``cycles`` defaults to the quiet-period cycles (anniversary rule when the league has no observed
+    quiet period). Cycles that contain an engine switch, or a snapshot gap longer than
+    ``UNOBSERVABLE_GAP_DAYS``, are excluded with the reason; so are cycles that start before
+    ``min_start`` (the learned history restarts at an experimental-settings change). When nothing is
+    left, ``empty`` holds the ``no_usable_cycle`` result.
     """
     spec = spec or MeasureSpec()
     hist = _History(conn, kind, scale, woba_fit, switch_pairs)
     if len(hist.dates) < 2:
-        return _empty(kind, "no_history", "fewer than two ratings snapshots", "none", (), (), ())
+        empty = _empty(kind, "no_history", "fewer than two ratings snapshots", "none", (), (), ())
+        return Collected(None, "none", [], [], [], NoiseModel.none(), [], [], [], empty)
     notes: list[str] = []
     if cycles is not None:
         cyc, rule = list(cycles), "explicit"
@@ -449,21 +485,26 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
             why = hist.exclusion_reason(*c)
             if why:
                 excluded.append(ExcludedCycle(c[0], c[1], why))
-        skip = {(e.start, e.end) for e in excluded}
-        kept = [c for c in cyc if c not in skip]
-    else:
-        kept = cyc
+    if min_start is not None:
+        done = {(e.start, e.end) for e in excluded}
+        excluded += [ExcludedCycle(c[0], c[1], f"starts before the settings change on {min_start}")
+                     for c in cyc if c[0] < min_start and c not in done]
+    skip = {(e.start, e.end) for e in excluded}
+    kept = [c for c in cyc if c not in skip]
     if not kept:
         sw = sum(e.reason.startswith("contains engine switch") for e in excluded)
+        gap = sum(e.reason.startswith("snapshot gap") for e in excluded)
+        late = len(excluded) - sw - gap
         reason = (f"all {len(cyc)} cycles are unusable: {sw} contain an engine switch, "
-                  f"{len(excluded) - sw} have a snapshot gap over {UNOBSERVABLE_GAP_DAYS} days" if cyc
-                  else "no whole annual cycle in the ratings history")
-        return _empty(kind, "no_usable_cycle", reason, rule, excluded, hist.switches, notes)
-    cyc = kept
+                  f"{gap} have a snapshot gap over {UNOBSERVABLE_GAP_DAYS} days"
+                  + (f", {late} start before the settings change on {min_start}" if late else "")
+                  if cyc else "no whole annual cycle in the ratings history")
+        empty = _empty(kind, "no_usable_cycle", reason, rule, excluded, hist.switches, notes)
+        return Collected(hist, rule, [], [], excluded, NoiseModel.none(), [], [], notes, empty)
     noise = hist.noise_model(spec) if spec.noise else NoiseModel.none()
     obs: list[DevObs] = []
     infos: list[CycleInfo] = []
-    for i, (d0, d1) in enumerate(cyc):
+    for i, (d0, d1) in enumerate(kept):
         o = hist.observations(d0, d1, spec, noise, i)
         pc, pp, npk = hist.frame(d0, d1, PEAK_AGES[0], PEAK_AGES[1])
         cr = rates_by_age(o, spec, noise)
@@ -471,15 +512,45 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
         per_cycle = {a: effective_closure(gr, rv, a, spec.closure_last_age, True) for a in CYCLE_CLOSURE_AGES if a in cr}
         infos.append(CycleInfo(d0, d1, _years(d0, d1), per_cycle, pc, pp, npk, len(o), sum(x.released for x in o)))
         obs.extend(o)
-    ages = rates_by_age(obs, spec, noise)
+    return Collected(hist, rule, kept, [cycle_season(conn, *c) for c in kept], excluded, noise, obs, infos, notes)
+
+
+def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
+                 woba_fit: Optional[Sequence[float]] = None,
+                 spec: Optional[MeasureSpec] = None,
+                 cycles: Optional[Sequence[tuple[str, str]]] = None,
+                 switch_pairs: Optional[Collection[tuple[str, str]]] = None,
+                 min_start: Optional[str] = None,
+                 n_boot: int = DEFAULT_BOOT, seed: int = 20260101) -> TypeRates:
+    """Development rates of one player type (see ``collect`` for the cycle rules).
+
+    When no cycle is left the result has ``status = "no_usable_cycle"`` and no rates: the league runs
+    on the common prior (R-E3). ``seasons`` holds the rates of each distinct season of the usable
+    cycles (overlapping cycles of one season pooled), the unit of evidence for the prior and the blend.
+    """
+    spec = spec or MeasureSpec()
+    c = collect(conn, kind, scale=scale, woba_fit=woba_fit, spec=spec, cycles=cycles,
+                switch_pairs=switch_pairs, min_start=min_start)
+    if c.empty is not None or c.hist is None:
+        assert c.empty is not None
+        return c.empty
+    notes = list(c.notes)
+    ages = rates_by_age(c.obs, spec, c.noise)
     closure = closure_table(ages, spec.closure_last_age)
     if n_boot > 0 and ages:
-        ages, closure = with_ranges(ages, closure, bootstrap_ranges(obs, spec, n_boot, seed))
-    rev, rev_base = reversal_table(hist.reversal_rows(cyc, spec))
-    if spec.noise and not noise.pairs:
+        ages, closure = with_ranges(ages, closure, bootstrap_ranges(c.obs, spec, n_boot, seed))
+    rev, rev_base = reversal_table(c.hist.reversal_rows(c.cycles, spec))
+    if spec.noise and not c.noise.pairs:
         notes.append("no near-zero-development snapshot pair found; scouting-noise correction not applied")
-    return TypeRates(kind.unit, kind.min_gap, _union_years(cyc), "learned", "", rule, tuple(infos), tuple(excluded),
-                     tuple(hist.switches), noise, ages, tuple(closure), tuple(rev), rev_base, n_boot, tuple(notes))
+    seasons = []
+    for season in sorted(set(c.seasons)):
+        idx = {i for i, s in enumerate(c.seasons) if s == season}
+        so = [x for x in c.obs if x.cycle in idx]
+        seasons.append(SeasonRates(season, tuple(c.cycles[i] for i in sorted(idx)), len(so),
+                                   season_age_rates(so, spec, c.noise)))
+    return TypeRates(kind.unit, kind.min_gap, _union_years(c.cycles), "learned", "", c.rule, tuple(c.infos),
+                     tuple(c.excluded), tuple(c.hist.switches), c.noise, ages, tuple(closure), tuple(rev),
+                     rev_base, n_boot, tuple(notes), tuple(seasons))
 
 
 def league_switch_pairs(conn: sqlite3.Connection, *, scale: str,
@@ -494,12 +565,56 @@ def league_switch_pairs(conn: sqlite3.Connection, *, scale: str,
 
 
 def measure_league(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[Sequence[float]],
-                   game_date: Optional[str] = None, n_boot: int = DEFAULT_BOOT) -> DevelopmentRates:
-    """Hitter and pitcher development rates of one league (hitters need the run-space tool-wOBA fit)."""
+                   game_date: Optional[str] = None, n_boot: int = DEFAULT_BOOT,
+                   regime: Optional[Regime] = None) -> DevelopmentRates:
+    """Hitter and pitcher development rates of one league (hitters need the run-space tool-wOBA fit).
+
+    ``regime`` carries the experimental settings and the date the learned history restarts at. The
+    result also holds the league's blended rates (common prior + own seasons) as of this measurement.
+    """
+    regime = regime or Regime({})
     pairs = league_switch_pairs(conn, scale=scale, woba_fit=woba_fit)
-    hit = measure_type(conn, HITTER, scale=scale, woba_fit=woba_fit, switch_pairs=pairs, n_boot=n_boot) if woba_fit else None
-    pit = measure_type(conn, PITCHER, scale=scale, switch_pairs=pairs, n_boot=n_boot)
-    return DevelopmentRates(RATES_VERSION, game_date, hit, pit)
+    hit = measure_type(conn, HITTER, scale=scale, woba_fit=woba_fit, switch_pairs=pairs, n_boot=n_boot,
+                       min_start=regime.since) if woba_fit else None
+    pit = measure_type(conn, PITCHER, scale=scale, switch_pairs=pairs, n_boot=n_boot, min_start=regime.since)
+    raw = {"hitters": asdict(hit) if hit else None, "pitchers": asdict(pit)}
+    blend = {kind: league_rates(raw, kind, DEVELOPMENT_PRIOR, s0=DEVELOPMENT_BLEND_S0,
+                                min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS)
+             for kind in ("hitter", "pitcher") if raw["hitters" if kind == "hitter" else "pitchers"]}
+    return DevelopmentRates(RATES_VERSION, game_date, hit, pit, regime, blend,
+                            settings_warnings(regime.settings, DEVELOPMENT_PRIOR.get("source_settings")))
+
+
+def candidate_cycles(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Whole cycles the ratings history currently holds (before any exclusion), by the same rule as ``collect``."""
+    dates = [str(r[0]) for r in conn.execute("SELECT DISTINCT snapshot_date FROM ratings_history ORDER BY 1")]
+    return quiet_cycles(conn, dates) or annual_cycles(dates)
+
+
+def recorded_cycles(raw: Mapping[str, Any]) -> set[tuple[str, str]]:
+    """Cycles a stored ``development_rates.json`` already accounts for (usable or excluded), either player type."""
+    out: set[tuple[str, str]] = set()
+    for key in ("hitters", "pitchers"):
+        node = raw.get(key) or {}
+        out |= {(c["start"], c["end"]) for c in node.get("cycles") or []}
+        out |= {(c["start"], c["end"]) for c in node.get("excluded_cycles") or []}
+    return out
+
+
+def is_current(conn: sqlite3.Connection, stored: Optional[Mapping[str, Any]], regime: Regime) -> bool:
+    """True when the stored rates need no update: once per completed season, not per refresh.
+
+    The file is current when it is the same rates version and prior version, was measured under the
+    same regime, and accounts for every whole cycle the history holds (a completed season adds one).
+    """
+    if not stored or stored.get("rates_version") != RATES_VERSION:
+        return False
+    if (stored.get("regime") or {}) != asdict(regime):
+        return False
+    blend = stored.get("blend") or {}
+    if any(b.get("prior_version") != DEVELOPMENT_PRIOR["version"] for b in blend.values()):
+        return False
+    return set(candidate_cycles(conn)) <= recorded_cycles(stored)
 
 
 def to_json(rates: DevelopmentRates) -> dict[str, Any]:

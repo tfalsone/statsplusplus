@@ -9,6 +9,9 @@ into rates lives here so it can be tested on synthetic data:
 * ``estimate_noise``      scouting-noise mean correction by gap band and the spread floor (R-I1)
 * ``bootstrap_ranges``    by-player bootstrap confidence ranges on every rate (R-I5)
 * ``reversal_table``      year-to-year behaviour of potential changes (design section 2.7, D4)
+* ``pool_seasons`` / ``between_season_spread`` / ``blend_league`` / ``league_rates``
+                          the common prior, its between-season spread and the per-league blend (Phase 2)
+* ``quantile_coverage``   V1 / V2 checks: do predicted quantiles cover realized changes
 
 Design: ``.kiro/specs/evaluation-model-finalization/design.md`` section 4.1.
 """
@@ -20,10 +23,11 @@ import random
 import statistics as st
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from typing import Mapping, Sequence
+from typing import Any, Mapping, Optional, Protocol, Sequence
 
 from statsplusplus.models.development import (
-    AgeRates, ClosureRange, DevObs, JointBin, MeasureSpec, NoiseModel, ReversalRow,
+    AgeRates, AgeSpread, BlendedAge, ClosureRange, DevObs, JointBin, LeagueRates, MeasureSpec, NoiseModel,
+    PooledAge, Regime, ReversalRow, SeasonAgeRates,
 )
 
 QUANTILES: tuple[tuple[str, float], ...] = (
@@ -326,3 +330,258 @@ def reversal_table(rows: Sequence[tuple[float, float, float, float, float]]) -> 
                                ratio(sel, 2), ratio(sel, 3)))
     base = [r for r in rows if r[0] > 0]
     return out, ratio(base, 2) if base else 0.0
+
+
+# ---------------------------------------------------------------------------
+# Common prior and per-league blend (Phase 2, design section 4.2)
+# ---------------------------------------------------------------------------
+
+def season_age_rates(obs: Sequence[DevObs], spec: MeasureSpec, noise: NoiseModel | None = None) -> dict[int, SeasonAgeRates]:
+    """Per-age rates of one season's observations (the cycles that hold the season, pooled)."""
+    return {a: SeasonAgeRates(a, r.n_obs, r.n_players, r.growth, r.revision, r.growth_q, r.revision_q)
+            for a, r in rates_by_age(obs, spec, noise).items()}
+
+
+def _mean(v: Sequence[float]) -> float:
+    return sum(v) / len(v)
+
+
+def pool_seasons(seasons: Sequence[Mapping[int, SeasonAgeRates]]) -> dict[int, PooledAge]:
+    """Pool seasons into one set of per-age rates, every season weighted equally.
+
+    A season is the unit of evidence (a league's seasons differ more than its players do), so a season
+    with 5,000 observations counts the same as one with 500. An age missing from a season is skipped for
+    that season. Quantiles are the equal-weight mean of the seasons' quantile values, which approximates
+    the quantiles of the mixture.
+    """
+    out: dict[int, PooledAge] = {}
+    for a in sorted({a for s in seasons for a in s}):
+        rows = [s[a] for s in seasons if a in s]
+        out[a] = PooledAge(
+            a, _mean([r.growth for r in rows]), _mean([r.revision for r in rows]),
+            {k: _mean([r.growth_q[k] for r in rows]) for k in rows[0].growth_q},
+            {k: _mean([r.revision_q[k] for r in rows]) for k in rows[0].revision_q},
+            len(rows), sum(r.n_obs for r in rows), sum(r.n_players for r in rows))
+    return out
+
+
+def between_season_spread(leagues: Sequence[Sequence[Mapping[int, SeasonAgeRates]]],
+                          bands: Sequence[tuple[int, int]]) -> tuple[AgeSpread, ...]:
+    """Between-season sd of the yearly mean rates, pooled over the ages of each band and over leagues.
+
+    Each league with ``k`` seasons contributes ``k - 1`` degrees of freedom per age (sum of squared
+    deviations from the league's own mean at that age). A league with one season contributes nothing,
+    and a band with no degrees of freedom reports sd 0 with ``dof = 0`` (no estimate).
+    """
+    out = []
+    for lo, hi in bands:
+        ssg = ssr = 0.0
+        dof = 0
+        for league in leagues:
+            for a in range(lo, hi + 1):
+                rows = [s[a] for s in league if a in s]
+                if len(rows) < 2:
+                    continue
+                mg, mr = _mean([r.growth for r in rows]), _mean([r.revision for r in rows])
+                ssg += sum((r.growth - mg) ** 2 for r in rows)
+                ssr += sum((r.revision - mr) ** 2 for r in rows)
+                dof += len(rows) - 1
+        out.append(AgeSpread(f"{lo}-{hi}", math.sqrt(ssg / dof) if dof else 0.0,
+                             math.sqrt(ssr / dof) if dof else 0.0, dof))
+    return tuple(out)
+
+
+def blend_league(prior: Mapping[int, PooledAge], league: Sequence[Mapping[int, SeasonAgeRates]],
+                 s0: float, min_players: int) -> tuple[dict[int, BlendedAge], float]:
+    """Blend the prior with a league's own seasons: ``w = S / (S + s0)``, ``S = len(league)``.
+
+    An age where the league's own evidence is below ``min_players`` distinct players uses the prior.
+    Returns the per-age rates and ``w`` (0 when the league has no usable season).
+    """
+    s = len(league)
+    w = s / (s + s0) if s > 0 else 0.0
+    own = pool_seasons(league)
+    out: dict[int, BlendedAge] = {}
+    for a in sorted(set(prior) | set(own)):
+        p, o = prior.get(a), own.get(a)
+        if o is not None and o.n_players >= min_players and w > 0:
+            if p is None:
+                out[a] = BlendedAge(a, o.growth, o.revision, dict(o.growth_q), dict(o.revision_q), "blend", 1.0, o.n_players)
+                continue
+            out[a] = BlendedAge(
+                a, w * o.growth + (1 - w) * p.growth, w * o.revision + (1 - w) * p.revision,
+                {k: w * o.growth_q[k] + (1 - w) * p.growth_q[k] for k in p.growth_q},
+                {k: w * o.revision_q[k] + (1 - w) * p.revision_q[k] for k in p.revision_q},
+                "blend", w, o.n_players)
+        elif p is not None:
+            out[a] = BlendedAge(a, p.growth, p.revision, dict(p.growth_q), dict(p.revision_q), "prior", 0.0,
+                                o.n_players if o is not None else 0)
+    return out, w
+
+
+def season_break_flags(league: Sequence[tuple[int, Mapping[int, SeasonAgeRates]]], prior: Mapping[int, PooledAge],
+                       spread: Sequence[AgeSpread], sds: float) -> tuple[str, ...]:
+    """Flag (report only) a newest season whose band-mean growth differs from its reference by more
+    than ``sds`` between-season sds: a season break (the commissioner changed a setting, or the engine
+    did). The reference is the league's earlier seasons, or the prior when the league has one season.
+    Only the newest season is judged, so one outlier does not flag the seasons it is compared with. A
+    band with no spread estimate (``dof = 0``) is not judged."""
+    if not league:
+        return ()
+    ordered = sorted(league, key=lambda t: t[0])
+    label, rates = ordered[-1]
+    earlier = [r for _, r in ordered[:-1]]
+    ref = pool_seasons(earlier) if earlier else prior
+    ref_name = "the league's earlier seasons" if earlier else "the prior"
+    flags: list[str] = []
+    for sp in spread:
+        lo, hi = (int(x) for x in sp.band.split("-"))
+        diffs = [rates[a].growth - ref[a].growth for a in range(lo, hi + 1) if a in rates and a in ref]
+        if not diffs or sp.dof == 0 or sp.growth_sd <= 0:
+            continue
+        d = _mean(diffs)
+        if abs(d) > sds * sp.growth_sd:
+            flags.append(f"season {label}: ages {sp.band} growth {d:+.3f} per year vs {ref_name} "
+                         f"(more than {sds:g} between-season sds of {sp.growth_sd:.3f})")
+    return tuple(flags)
+
+
+def season_rates_from_json(raw: Mapping[str, Any]) -> list[tuple[int, dict[int, SeasonAgeRates]]]:
+    """``(season, ages)`` for each stored season of one player type's JSON (``TypeRates`` as a dict)."""
+    out = []
+    for srow in raw.get("seasons") or []:
+        ages = {int(a): SeasonAgeRates(**d) for a, d in (srow.get("ages") or {}).items()}
+        out.append((int(srow["season"]), ages))
+    return out
+
+
+def prior_from_constant(prior: Mapping[str, Any], kind: str) -> tuple[dict[int, PooledAge], tuple[AgeSpread, ...]]:
+    """Typed per-age rates and spread of ``DEVELOPMENT_PRIOR[kind]`` (kind ``hitters`` or ``pitchers``)."""
+    node = prior[kind]
+    ages = {int(a): PooledAge(int(a), **d) for a, d in node["ages"].items()}
+    spread = tuple(AgeSpread(band, d["growth_sd"], d["revision_sd"], d["dof"]) for band, d in node["spread"].items())
+    return ages, spread
+
+
+def league_rates(raw: Optional[Mapping[str, Any]], kind: str, prior: Mapping[str, Any], *,
+                 s0: float, min_players: int, break_sds: float) -> LeagueRates:
+    """The rates a league runs on, from its stored ``development_rates.json`` (or None) and the prior.
+
+    ``kind`` is ``hitter`` or ``pitcher``. A league with no stored file, no learned rates (R-E3) or no
+    seasons runs on the prior alone, with a note saying why.
+    """
+    key = "hitters" if kind == "hitter" else "pitchers"
+    pages, spread = prior_from_constant(prior, key)
+    tr = (raw or {}).get(key) or {}
+    seasons = season_rates_from_json(tr) if tr.get("status") == "learned" else []
+    ver = int(prior["version"])
+    if not seasons:
+        why = tr.get("status_reason") or ("no development_rates.json" if raw is None else f"status {tr.get('status', 'missing')}")
+        ages, w = blend_league(pages, [], s0, min_players)
+        return LeagueRates(kind, "prior_only", 0, w, ver, ages, spread, (), (f"no learned seasons ({why}); runs on the prior",))
+    ages, w = blend_league(pages, [r for _, r in seasons], s0, min_players)
+    flags = season_break_flags(seasons, pages, spread, break_sds)
+    return LeagueRates(kind, "blended", len(seasons), w, ver, ages, spread, flags)
+
+
+# ---------------------------------------------------------------------------
+# Coverage of predicted quantiles (V1 / V2, design section 4.5)
+# ---------------------------------------------------------------------------
+
+class RateLike(Protocol):
+    """The fields a per-age rate set exposes (``PooledAge`` and ``BlendedAge`` both do)."""
+
+    growth: float
+    revision: float
+    growth_q: dict[str, float]
+    revision_q: dict[str, float]
+
+
+COVERAGE_LEVELS: tuple[tuple[str, float], ...] = (("p10", 0.10), ("p50", 0.50), ("p90", 0.90))
+COVERAGE_TIE = 0.005   # shares within this of the predicted quantile tie (the "no change" mass sits at about -0.002)
+
+
+def interval_miss(lo: float, hi: float, nominal: float) -> float:
+    """Distance of the nominal level from the realized coverage interval ``[lo, hi]`` (0 inside it)."""
+    return max(0.0, lo - nominal, nominal - hi)
+
+
+def quantile_coverage(obs: Sequence[DevObs], rates: Mapping[int, RateLike], bands: Sequence[tuple[int, int]],
+                      spec: MeasureSpec) -> dict[str, dict[str, Any]]:
+    """Do the predicted quantiles cover the realized per-observation shares?
+
+    For each age band (and ``all``): the realized coverage of the predicted P10 / P50 / P90 of each
+    observation's age, as an interval ``[lo, hi]``: ``lo`` is the share of observations strictly below
+    the predicted quantile and ``hi`` the share at or below it, with shares within ``COVERAGE_TIE`` of the
+    quantile counted only in ``hi``. A large share of young players sit exactly at "no change" (and older
+    players at "no cut"), so a quantile that falls inside that mass has a coverage range, not a point:
+    the nominal level is met when it lies inside ``[lo, hi]`` (see ``interval_miss``). Also the number of
+    observations and the gap-weighted difference between the predicted and realized trimmed mean
+    rate (mean over the band's ages weighted by observations). Ages with no prediction are skipped.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    realized = rates_by_age(obs, spec)
+    for label, lo, hi in [(f"{lo}-{hi}", lo, hi) for lo, hi in bands] + [("all", min(r.age for r in obs) if obs else 0, max(r.age for r in obs) if obs else 0)]:
+        sel = [x for x in obs if lo <= x.age <= hi and x.age in rates and x.gap > 0]
+        if not sel:
+            continue
+        row: dict[str, Any] = {"n": len(sel)}
+        for metric in ("growth", "revision"):
+            def share(x: DevObs) -> float:
+                v = x.grow if metric == "growth" else x.cut
+                return v / x.gap / x.years
+            for name, _ in COVERAGE_LEVELS:
+                below = at_or_below = 0
+                for x in sel:
+                    q = (rates[x.age].growth_q if metric == "growth" else rates[x.age].revision_q)[name]
+                    d = share(x) - q
+                    below += d < -COVERAGE_TIE
+                    at_or_below += d <= COVERAGE_TIE
+                row[f"{metric}_{name}"] = (below / len(sel), at_or_below / len(sel))
+            ages = [a for a in realized if lo <= a <= hi and a in rates]
+            tot = sum(realized[a].n_obs for a in ages)
+            row[f"{metric}_mean_diff"] = (
+                sum(realized[a].n_obs * ((rates[a].growth - realized[a].growth) if metric == "growth"
+                                         else (rates[a].revision - realized[a].revision)) for a in ages) / tot
+                if tot else None)
+        out[label] = row
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Regime (experimental development settings, D1 safeguard / D2)
+# ---------------------------------------------------------------------------
+
+def resolve_regime(prev: Optional[Mapping[str, Any]], settings: Mapping[str, Any], game_date: Optional[str]) -> Regime:
+    """The regime after reading the league's current experimental settings.
+
+    ``prev`` is the stored ``regime`` (or None). Only a change from one filled-in set to a different
+    one restarts the learned history (``since = game_date``). First entry, clearing, or an unchanged
+    set keeps the stored ``since``: without a recorded earlier value there is nothing to say changed.
+    """
+    cur = {k: v for k, v in settings.items() if v not in (None, "")}
+    old = dict((prev or {}).get("settings") or {})
+    since = (prev or {}).get("since")
+    if old and cur and old != cur:
+        since = game_date
+    return Regime(cur, since)
+
+
+def settings_warnings(settings: Mapping[str, Any], source_settings: Optional[Mapping[str, Any]]) -> tuple[str, ...]:
+    """Divergence warning for entered settings against the prior's source leagues (flag only).
+
+    The source leagues' settings are unknown unless the prior records them; then nothing can be compared,
+    and the warning says so instead of staying silent.
+    """
+    if not settings:
+        return ()
+    if not source_settings:
+        return ("experimental development settings are entered, but the common prior's source leagues' "
+                "settings are unknown: no divergence can be checked, and the settings are used only "
+                "as regime markers",)
+    diff = {k: (v, source_settings.get(k)) for k, v in settings.items() if source_settings.get(k) not in (None, v)}
+    if diff:
+        return ("league development settings differ from the prior's source leagues "
+                + ", ".join(f"{k} {a!r} vs {b!r}" for k, (a, b) in sorted(diff.items()))
+                + ": the prior may fit this league less well (not adjusted)",)
+    return ()
