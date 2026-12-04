@@ -61,6 +61,7 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [ ] Hitter distribution reads its closure mean from the league rates; retire `closure_cap_by_age` and the cross-sectional `gap_closure_*` tables in `calibrate.py` (keep their report output for one release for comparison).
 - [ ] Pitcher legacy `calc_fv` reads the same rates (table swap only).
 - [ ] One development source (R-C2): replace the `player_value.py` growth projection (`DEV_BAT`, growth to full ceiling by 28 / 27) with the league rates; retire `calibrate` `age_runway` / `expected_gap`; measure or document `_UNIFIED_WAR_RAMP` as a playing-time assumption.
+- [ ] `projections.project_ratings` (depth-chart future-year OPS+) reads the single development model (the league rates through `evaluation.service.project_development`), not its own linear ramp to potential.
 - [ ] One documented end of development from the measured rates; aging curves start there (R-I4).
 - [ ] Development swap happens only inside `evaluation.service.project_development` (Phase R done first); D-a … D-g collapse into it.
 - [ ] Review `stash@{0}` (D7) for reusable pieces (e.g. the youngest-key `closure_cap_for_age` behaviour, test cases), then drop it once Phase 3 lands.
