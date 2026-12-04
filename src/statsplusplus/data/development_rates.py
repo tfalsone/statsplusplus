@@ -33,27 +33,29 @@ from __future__ import annotations
 import logging
 import sqlite3
 import statistics as st
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Collection, Mapping, NamedTuple, Optional, Sequence
 
 from statsplusplus.config.ratings import norm_continuous, raw_point_grade
 from statsplusplus.evaluation.constants import (
-    DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, DEVELOPMENT_PRIOR,
-    SWITCH_MAX_DAYS, SWITCH_MIN_RAW_POINTS, UNOBSERVABLE_GAP_DAYS,
+    DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, DEVELOPMENT_PRIOR, PITCHER_JOINT_BANDS,
+    PITCHER_JOINT_N, PITCHER_MOVEMENT_TOOLS, PITCHER_TOOLS, SWITCH_MAX_DAYS, SWITCH_MIN_RAW_POINTS,
+    UNOBSERVABLE_GAP_DAYS,
 )
+from statsplusplus.evaluation.development_tools import band_label, correlations, joint_sample
 from statsplusplus.evaluation.development import (
     bootstrap_ranges, closure_table, effective_closure, estimate_noise, noise_adjusted_growth,
     league_rates, rates_by_age, reversal_table, season_age_rates, settings_warnings, with_ranges,
 )
 from statsplusplus.models.development import (
-    CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, MeasureSpec, NoiseModel, Regime, SeasonRates, SwitchInfo,
-    TypeRates,
+    CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, JointBand, JointSeason, MeasureSpec, NoiseModel, Regime,
+    SeasonRates, SwitchInfo, ToolRates, TypeRates,
 )
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 5
+RATES_VERSION = 6                # 6: pitcher rates by tool (stuff / movement / HRA / control) and joint player-year samples
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start
@@ -553,6 +555,128 @@ def measure_type(conn: sqlite3.Connection, kind: _Kind, *, scale: str,
                      rev_base, n_boot, tuple(notes), tuple(seasons))
 
 
+# ---------------------------------------------------------------------------
+# Pitcher rates by tool (step 2 of the pitcher-evaluation spec)
+# ---------------------------------------------------------------------------
+
+TOOL_COLUMNS = {"stuff": "stf", "movement": "mov", "hra": "hra", "control": "ctrl"}
+TOOL = _Kind("tool", "rating_points", 3.0, (5.0, 10.0), ("rating",))
+
+
+class _ToolHistory(_History):
+    """Snapshots of ONE pitcher rating (current and potential) with the lookups the measurement needs.
+
+    The snapshot, cycle, switch and observation rules are ``_History``'s: only the loader differs. A tool the league
+    does not rate (HRA in eMLB) has no snapshots and no dates.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, tool: str, scale: str,
+                 switch_pairs: Optional[Collection[tuple[str, str]]] = None) -> None:
+        self.conn, self.kind, self.scale = conn, TOOL, scale
+        roles = ",".join(str(r) for r in _PITCHER_ROLES)
+        self.dob = {int(r[0]): str(r[1]) for r in conn.execute(
+            f"SELECT player_id, date_of_birth FROM players WHERE role IN ({roles}) AND date_of_birth IS NOT NULL")}
+        col = TOOL_COLUMNS[tool]
+        self.snaps: _Snaps = {}
+        try:
+            rows = conn.execute(
+                f"""SELECT h.snapshot_date, h.player_id, h.{col}, h.pot_{col} FROM ratings_history h
+                    JOIN players p USING(player_id) WHERE p.role IN ({roles}) AND p.date_of_birth IS NOT NULL""").fetchall()
+        except sqlite3.OperationalError:       # a history table without this rating's columns: the league does not rate it
+            rows = []
+        for d, pid, cur, pot in rows:
+            c, p = norm_continuous(cur, scale), norm_continuous(pot, scale)
+            if c is not None and p is not None:
+                self.snaps.setdefault(str(d), {})[int(pid)] = _R(c, p, (c,), (p,))
+        self.dates = sorted(self.snaps)
+        self._regular, self._pa, self._frame = {}, {}, {}
+        self.switches = self._detect_switches(switch_pairs) if len(self.dates) >= 2 else []
+        self.switch_pairs = {(s.start, s.end) for s in self.switches}
+
+
+def collect_tool(conn: sqlite3.Connection, tool: str, *, scale: str, cycles: Sequence[tuple[str, str]],
+                 switch_pairs: Optional[Collection[tuple[str, str]]], spec: Optional[MeasureSpec] = None
+                 ) -> tuple[list[DevObs], NoiseModel]:
+    """One tool's observations over the given (usable) cycles, and its scouting-noise model. Empty when the league does
+    not rate the tool."""
+    spec = spec or MeasureSpec()
+    hist = _ToolHistory(conn, tool, scale, switch_pairs)
+    if len(hist.dates) < 2:
+        return [], NoiseModel.none()
+    noise = hist.noise_model(spec) if spec.noise else NoiseModel.none()
+    obs: list[DevObs] = []
+    for i, (d0, d1) in enumerate(cycles):
+        if d0 in hist.snaps and d1 in hist.snaps:
+            obs += hist.observations(d0, d1, spec, noise, i)
+    return obs, noise
+
+
+def joint_rows(stuff: Sequence[DevObs], movement: Sequence[DevObs], control: Sequence[DevObs]
+               ) -> list[tuple[int, int, int, tuple[float, ...]]]:
+    """Player-years present in all three tools: ``(pid, cycle, age, (g_S, r_S, g_M, r_M, g_C, r_C))``.
+
+    Shares are annual shares of each tool's own gap. A player-year enters only when every tool had a gap of at least the
+    minimum (a tool with no gap has no share), so the sample describes players still developing in all three tools.
+    """
+    idx = [{(x.pid, x.cycle): x for x in obs} for obs in (stuff, movement, control)]
+    out: list[tuple[int, int, int, tuple[float, ...]]] = []
+    for key, s in idx[0].items():
+        m, c = idx[1].get(key), idx[2].get(key)
+        if m is None or c is None:
+            continue
+        row: list[float] = []
+        for x in (s, m, c):
+            row += [x.grow / x.gap / x.years, x.cut / x.gap / x.years]
+        out.append((s.pid, s.cycle, s.age, tuple(row)))
+    return out
+
+
+def measure_pitcher_tools(conn: sqlite3.Connection, *, scale: str, cycles: Sequence[tuple[str, str]],
+                          switch_pairs: Optional[Collection[tuple[str, str]]],
+                          spec: Optional[MeasureSpec] = None) -> tuple[dict[str, ToolRates], tuple[JointBand, ...]]:
+    """Per-tool rates and joint samples of the pitchers over the usable cycles of the unit measurement.
+
+    ``cycles`` are the cycles the unit measurement kept (quiet-period, no engine switch, no long gap), so every tool uses
+    the same cycles and seasons. Returns the four tools' ``ToolRates`` (``status = "absent"`` for a rating the league does
+    not carry) and the joint samples of every age band for each movement definition that has data for all three tools.
+    """
+    spec = spec or MeasureSpec()
+    seasons_of = [cycle_season(conn, *c) for c in cycles]
+    obs: dict[str, list[DevObs]] = {}
+    tools: dict[str, ToolRates] = {}
+    for tool in PITCHER_TOOLS:
+        o, noise = collect_tool(conn, tool, scale=scale, cycles=cycles, switch_pairs=switch_pairs, spec=spec)
+        obs[tool] = o
+        if not o:
+            tools[tool] = ToolRates(tool, "absent", 0, NoiseModel.none(), {}, ())
+            continue
+        by_season = []
+        for season in sorted(set(seasons_of)):
+            idx = {i for i, s in enumerate(seasons_of) if s == season}
+            so = [x for x in o if x.cycle in idx]
+            by_season.append(SeasonRates(season, tuple(cycles[i] for i in sorted(idx)), len(so),
+                                         season_age_rates(so, spec, noise)))
+        tools[tool] = ToolRates(tool, "learned", len(o), noise, rates_by_age(o, spec, noise), tuple(by_season))
+    joint: list[JointBand] = []
+    for mt in PITCHER_MOVEMENT_TOOLS:
+        if not (obs["stuff"] and obs[mt] and obs["control"]):
+            continue
+        rows = joint_rows(obs["stuff"], obs[mt], obs["control"])
+        for lo, hi in PITCHER_JOINT_BANDS:
+            sel = [r for r in rows if lo <= r[2] <= hi]
+            if len(sel) < DEVELOPMENT_MIN_PLAYERS:
+                continue
+            cg, cr = correlations([r[3] for r in sel])
+            per_season = []
+            for season in sorted(set(seasons_of)):
+                idx = {i for i, s in enumerate(seasons_of) if s == season}
+                pts = [r[3] for r in sel if r[1] in idx]
+                if pts:
+                    per_season.append(JointSeason(season, len(pts), joint_sample(pts, PITCHER_JOINT_N)))
+            joint.append(JointBand(band_label(lo, hi), mt, len(sel), len({r[0] for r in sel}), cg, cr, tuple(per_season)))
+    return tools, tuple(joint)
+
+
 def league_switch_pairs(conn: sqlite3.Connection, *, scale: str,
                         woba_fit: Optional[Sequence[float]]) -> frozenset[tuple[str, str]]:
     """Pairs that are a rescale for either player type: the engine switches the whole league shares."""
@@ -577,6 +701,10 @@ def measure_league(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[S
     hit = measure_type(conn, HITTER, scale=scale, woba_fit=woba_fit, switch_pairs=pairs, n_boot=n_boot,
                        min_start=regime.since) if woba_fit else None
     pit = measure_type(conn, PITCHER, scale=scale, switch_pairs=pairs, n_boot=n_boot, min_start=regime.since)
+    if pit.status == "learned":
+        tools, joint = measure_pitcher_tools(conn, scale=scale, cycles=[(c.start, c.end) for c in pit.cycles],
+                                             switch_pairs=pairs)
+        pit = replace(pit, tools=tools, joint=joint)
     raw = {"hitters": asdict(hit) if hit else None, "pitchers": asdict(pit)}
     blend = {kind: league_rates(raw, kind, DEVELOPMENT_PRIOR, s0=DEVELOPMENT_BLEND_S0,
                                 min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS)

@@ -184,6 +184,48 @@ class SeasonRates:
 
 
 @dataclass(frozen=True)
+class ToolRates:
+    """Rates of one pitcher rating (stuff, movement, HRA or control) measured on its own gap (rates version 6).
+
+    Same cycles, exclusions, released-as-stalled rule, noise correction and trim as the unit rates; a share is a
+    change divided by the rating's own gap (potential minus current of that rating).
+    """
+
+    tool: str                          # "stuff" | "movement" | "hra" | "control"
+    status: str                        # "learned" | "absent" (the league has no such rating)
+    n_obs: int
+    noise: NoiseModel
+    ages: dict[int, AgeRates]          # pooled over the league's usable cycles (report)
+    seasons: tuple[SeasonRates, ...]   # per season (the unit of evidence for the prior and the blend)
+
+
+@dataclass(frozen=True)
+class JointSeason:
+    """Joint (stuff, movement, control) player-year sample of one season and age band."""
+
+    season: int
+    n_obs: int                         # player-years with all three tools' gaps at least the minimum
+    points: tuple[tuple[float, ...], ...]   # (g_S, r_S, g_M, r_M, g_C, r_C): annual shares of each tool's own gap
+
+
+@dataclass(frozen=True)
+class JointBand:
+    """The joint sample of one age band for one definition of the movement tool.
+
+    Drawing a whole row keeps the correlation between the tools' growth and revision (decision P3). ``corr_*`` is
+    the correlation over every player-year of the band (the target the drawn paths must reproduce, V-D2).
+    """
+
+    band: str                          # "17-19"
+    movement_tool: str                 # "hra" | "movement"
+    n_obs: int
+    n_players: int
+    corr_growth: dict[str, float]      # "stuff-movement", "stuff-control", "movement-control"
+    corr_revision: dict[str, float]
+    seasons: tuple[JointSeason, ...]
+
+
+@dataclass(frozen=True)
 class TypeRates:
     """Development rates of one player type (hitter or pitcher) in one league."""
 
@@ -204,6 +246,8 @@ class TypeRates:
     n_boot: int
     notes: tuple[str, ...] = field(default_factory=tuple)
     seasons: tuple[SeasonRates, ...] = field(default_factory=tuple)   # Phase 2: per-season rates (S = len)
+    tools: dict[str, ToolRates] = field(default_factory=dict)         # pitchers only: per-tool rates (rates version 6)
+    joint: tuple[JointBand, ...] = field(default_factory=tuple)       # pitchers only: joint player-year samples
 
 
 @dataclass(frozen=True)
@@ -268,6 +312,23 @@ class BlendedAge:
     source: str                     # "prior" (no or too little own evidence at this age) | "blend"
     w: float                        # weight on the league's own observed rates at this age
     n_players: int                  # distinct-player observations of the league's own evidence
+
+
+@dataclass(frozen=True)
+class PitcherToolRates:
+    """The pitcher rates a league runs on, by tool, with the blended joint samples of each age band (step 2).
+
+    ``tools`` has the keys ``stuff``, ``movement`` (the league's own movement tool: ``movement_tool`` names which rating
+    it is) and ``control``. ``joint[band]`` holds equal-weight rows ``(g_S, r_S, g_M, r_M, g_C, r_C)``; ``joint_source``
+    says whether a band's rows come from the blend, the prior alone or the league alone.
+    """
+
+    movement_tool: str                  # "hra" | "movement"
+    status: str                         # "blended" | "prior_only"
+    tools: dict[str, "LeagueRates"]
+    joint: dict[str, tuple[tuple[float, ...], ...]]
+    joint_source: dict[str, str]
+    notes: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)

@@ -193,6 +193,30 @@ def development_rates(ctx: EvaluationContext, kind: str) -> Any:
                         min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS)
 
 
+def pitcher_tool_rates(ctx: EvaluationContext) -> Any:
+    """The pitcher rates a league runs on by tool (stuff, movement, control) plus the blended joint samples
+    (``PitcherToolRates``): the common prior by tool blended with the league's own seasons, as ``development_rates``.
+
+    The movement tool is the league's ``pitcher_run_space.movement_tool`` (``hra`` where the league has the HRA rating,
+    else the movement rating); without a calibrated spine it is ``hra`` when the stored rates carry learned HRA seasons,
+    else ``movement``. The prior supplies the matching definition, so a league without HRA never runs on HRA rates.
+    """
+    from statsplusplus.evaluation.constants import (
+        DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, PITCHER_JOINT_BANDS, PITCHER_JOINT_MIN_OBS,
+        PITCHER_JOINT_N,
+    )
+    from statsplusplus.evaluation.development_prior_tools import PITCHER_TOOL_PRIOR
+    from statsplusplus.evaluation.development_tools import pitcher_tool_rates as _rates
+    space = (ctx.tool_weights or {}).get("pitcher_run_space") or {}
+    tool = space.get("movement_tool")
+    if tool not in ("hra", "movement"):
+        hra = (((ctx.development_rates or {}).get("pitchers") or {}).get("tools") or {}).get("hra") or {}
+        tool = "hra" if hra.get("status") == "learned" else "movement"
+    return _rates(ctx.development_rates, PITCHER_TOOL_PRIOR, str(tool), bands=PITCHER_JOINT_BANDS, s0=DEVELOPMENT_BLEND_S0,
+                  min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS, joint_n=PITCHER_JOINT_N,
+                  joint_min_obs=PITCHER_JOINT_MIN_OBS)
+
+
 def development_ages(ctx: EvaluationContext, kind: str) -> Any:
     """The league's blended per-age growth / revision (``{age: BlendedAge}``) for ``hitter`` / ``pitcher``:
     the one development source for FV, player projection and the depth chart."""

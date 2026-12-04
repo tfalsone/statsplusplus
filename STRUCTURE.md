@@ -52,7 +52,8 @@ statsplusplus/
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
-│   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior)
+│   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior); pitchers also per tool with joint player-year samples
+│   │   ├── pitcher_spine_data.py       # MLB pitcher-seasons joined to the end-of-season ratings snapshot (input of the pitcher run spine)
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
 │   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
@@ -93,6 +94,9 @@ statsplusplus/
 │       ├── analyze_grade_divergence.py # Composite/ceiling vs WAR-anchored value grade (read-only)
 │       ├── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
 │       ├── development_rates_report.py # Development-rate measurement, prior generation and V1/V2 validation on frozen data (read-only)
+│       ├── pitcher_tool_rates_report.py # Pitcher development by tool: prior generation (development_prior_tools.py), V-D1 coverage per tool, V-D2 correlations
+│       ├── pitcher_spine_report.py     # Pitcher run spine: calibrated terms, V-S1 held-out check, V-S2 no-clamp bands, tails (read-only)
+│       ├── pitcher_{common,spine,development,performance}.py # Pitcher evaluation research (spine, development by tool and pitch, performance modifier)
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
 │       └── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
 │

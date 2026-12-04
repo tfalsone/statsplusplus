@@ -175,6 +175,14 @@ UNOBSERVABLE_GAP_DAYS: int = 180
 DEVELOPMENT_BLEND_S0: float = 2.0
 DEVELOPMENT_MIN_PLAYERS: int = 40
 DEVELOPMENT_AGE_BANDS: tuple[tuple[int, int], ...] = ((17, 19), (20, 22), (23, 26))
+# Pitcher per-tool development (pitcher-evaluation step 2). Bands of the joint (stuff, movement, control) player-year
+# samples: finer than the rate bands because the tools' growth differs most between 17-19, 20-22 and 23-24, and age 25-26
+# is the potential-convergence step (design.md section 2.4).
+PITCHER_JOINT_BANDS: tuple[tuple[int, int], ...] = ((17, 19), (20, 22), (23, 24), (25, 26))
+PITCHER_JOINT_N: int = 128             # rows kept per season and band (evenly spaced by rank of summed growth); design says at most 256
+PITCHER_JOINT_MIN_OBS: int = 40        # a band needs this many player-years of the league to use its own sample
+PITCHER_TOOLS: tuple[str, ...] = ("stuff", "movement", "hra", "control")
+PITCHER_MOVEMENT_TOOLS: tuple[str, ...] = ("hra", "movement")
 # Experimental, hidden league settings (D2): the OOTP development settings a commissioner may know.
 # Regime markers only (a change restarts the learned history) and a divergence warning; never
 # applied as rate multipliers.

@@ -4,6 +4,19 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 2 (development by tool; zero evaluation change)
+
+- **Rates version 6.** Pitchers are also measured per tool (stuff, movement, HRA, control) on each rating's own gap, with the
+  unit measurement's cycles and rules, and as whole joint player-years `(g_S, r_S, g_M, r_M, g_C, r_C)` per age band and movement
+  definition. The kept 128 rows per season and band are chosen so the sample keeps the full set's means, spreads and
+  correlations (plain rank sampling shifted the correlations by up to .2). Hitter and unit pitcher rates are unchanged.
+- **Prior by tool** (`PITCHER_TOOL_PRIOR`, generated): both movement definitions, leave-one-out for the source leagues;
+  `evaluation.service.pitcher_tool_rates` blends it with a league's own seasons (`w = S / (S + 2)`) for the league's own movement
+  tool. Nothing reads it yet, so FV, surplus and pages are unchanged.
+- **Spine anchors (review of step 1).** The bottom saturation anchor is also stored shrunk toward the pooled value
+  (`w = n / (n + 200)`) with bootstrap ranges on every anchor; both versions are kept until the step 4 gate. V-S2 tolerance is
+  0.10 runs per 9 (the one-standard-error rule tested for an exact fit).
+
 ## Session 121 — Pitcher evaluation, step 1 (the pitcher run spine; zero output change)
 
 - **Spec and research.** `.kiro/specs/pitcher-evaluation/` (design and tasks; supersedes `pitcher-outcome-distribution`) and the

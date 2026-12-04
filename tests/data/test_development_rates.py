@@ -454,3 +454,73 @@ def test_measure_league_stores_the_blend_and_the_settings_warning() -> None:
     h = stored["blend"]["hitter"]
     assert h["status"] == "blended" and h["seasons"] == 2 and h["w"] == pytest.approx(0.5)
     assert h["prior_version"] == DEVELOPMENT_PRIOR["version"]
+
+
+def _tool_league(n_dev: int = 60) -> sqlite3.Connection:
+    """Age-20 pitchers whose stuff, movement and control grow by different amounts (current 40 -> potential 60), plus static
+    veterans that keep the league median still. The history has no HRA columns, like a league without the rating."""
+    c = _league()
+    for i in range(n_dev):
+        pid = 500 + i
+        c.execute("INSERT INTO players VALUES (?, 11, '2009-06-01')", (pid,))
+        end = {"stf": 48 + (i % 3), "mov": 44 + (i % 2), "ctrl": 42}
+        for d, f in zip(DENSE, (0.0, 0.25, 0.5, 0.75, 1.0)):
+            v = {k: round(40 + f * (e - 40)) for k, e in end.items()}
+            c.execute("INSERT INTO ratings_history (player_id, snapshot_date, stf, mov, ctrl, pot_stf, pot_mov, pot_ctrl)"
+                      " VALUES (?,?,?,?,?,?,?,?)", (pid, d, v["stf"], v["mov"], v["ctrl"], 60, 60, 60))
+    for i in range(80):
+        pid = 800 + i
+        c.execute("INSERT INTO players VALUES (?, 11, '1995-06-01')", (pid,))
+        for d in DENSE:
+            c.execute("INSERT INTO ratings_history (player_id, snapshot_date, stf, mov, ctrl, pot_stf, pot_mov, pot_ctrl)"
+                      " VALUES (?,?,?,?,?,?,?,?)", (pid, d, 50, 50, 50, 50, 50, 50))
+    return c
+
+
+def test_pitcher_tools_are_measured_on_their_own_gap_with_the_unit_cycles() -> None:
+    c = _tool_league()
+    r = dr.measure_league(c, scale="20-80", woba_fit=None, game_date="2031-03-05", n_boot=0)
+    assert r.rates_version == dr.RATES_VERSION == 6 and r.pitchers is not None and r.pitchers.status == "learned"
+    t = r.pitchers.tools
+    assert set(t) == {"stuff", "movement", "hra", "control"}
+    assert t["hra"].status == "absent" and t["hra"].seasons == ()                  # the league does not rate HRA
+    assert all(t[k].status == "learned" for k in ("stuff", "movement", "control"))
+    g = {k: t[k].ages[20].growth for k in ("stuff", "movement", "control")}
+    assert g["stuff"] == pytest.approx(9 / 20 / ((365 + 4) / 365.25), abs=0.06)      # 8-10 of a 20-point gap
+    assert g["stuff"] > g["movement"] > g["control"] > 0                              # each tool on its own gap
+    assert [s.season for s in t["stuff"].seasons] == [s.season for s in r.pitchers.seasons]
+
+
+def test_joint_samples_keep_whole_player_years_for_the_movement_definitions_the_league_has() -> None:
+    c = _tool_league()
+    r = dr.measure_league(c, scale="20-80", woba_fit=None, game_date="2031-03-05", n_boot=0)
+    assert r.pitchers is not None
+    assert {j.movement_tool for j in r.pitchers.joint} == {"movement"}               # no HRA, so no HRA definition
+    band = next(j for j in r.pitchers.joint if j.band == "20-22")
+    assert band.n_obs == 60 and band.n_players == 60 and len(band.seasons) == 1
+    pts = band.seasons[0].points
+    assert len(pts) == 60 and all(len(p) == 6 for p in pts)
+    assert {round(p[0], 2) for p in pts} == {round(p[0], 2) for p in pts if p[0] > 0}      # every stuff share is positive
+    assert set(band.corr_growth) == {"stuff-movement", "stuff-control", "movement-control"}
+
+
+def test_pitcher_tools_survive_the_json_round_trip_and_feed_the_reader() -> None:
+    from statsplusplus.evaluation.constants import (
+        DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, PITCHER_JOINT_BANDS, PITCHER_JOINT_MIN_OBS,
+        PITCHER_JOINT_N,
+    )
+    from statsplusplus.evaluation.development_prior_tools import PITCHER_TOOL_PRIOR
+    from statsplusplus.evaluation.development_tools import pitcher_tool_rates
+    r = dr.measure_league(_tool_league(), scale="20-80", woba_fit=None, game_date="2031-03-05", n_boot=0)
+    raw = json.loads(json.dumps(dr.to_json(r)))
+    assert raw["pitchers"]["tools"]["hra"]["status"] == "absent" and raw["pitchers"]["joint"]
+    out = pitcher_tool_rates(raw, PITCHER_TOOL_PRIOR, "movement", bands=PITCHER_JOINT_BANDS, s0=DEVELOPMENT_BLEND_S0,
+                             min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS, joint_n=PITCHER_JOINT_N,
+                             joint_min_obs=PITCHER_JOINT_MIN_OBS)
+    assert out.status == "blended" and out.joint_source["20-22"] == "blend"
+    assert out.tools["stuff"].seasons == 1 and out.tools["stuff"].w == pytest.approx(1 / 3)
+
+
+def test_a_league_with_no_usable_cycle_has_no_tool_rates() -> None:
+    r = dr.measure_league(_league(), scale="20-80", woba_fit=None, game_date="2031-03-05", n_boot=0)
+    assert r.pitchers is not None and r.pitchers.status != "learned" and r.pitchers.tools == {} and r.pitchers.joint == ()
