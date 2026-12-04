@@ -53,6 +53,7 @@ statsplusplus/
 │   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
 │   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
 │   │   ├── evaluation_store.py         # Typed readers of player_evaluation / prospect_fv / player_surplus / player_value_path
+│   │   ├── comps.py                    # Tool-profile comps (find_comps, summarize; explicit ratings scale)
 │   │   └── milb.py                     # MiLB stat loading
 │   ├── web/                        # Flask app factory, blueprints, context
 │   │   ├── app.py                      # App creation + middleware
@@ -80,7 +81,7 @@ statsplusplus/
 │   ├── roster_analysis.py          # Roster scaffold generator
 │   ├── projections.py              # OPS+/ERA/WAR projection models
 │   ├── benchmark.py                # Evaluation accuracy benchmark
-│   ├── comp_validate.py            # Comp-based FV validation
+│   ├── comp_validate.py            # Comp-based FV validation CLI (comps from statsplusplus.data.comps)
 │   ├── model_regression.py         # Model accuracy testing + parameter calibration
 │   ├── check_docs.py               # Documentation staleness checker (ownership map in docs/README.md)
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed

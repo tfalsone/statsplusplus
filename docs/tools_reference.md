@@ -465,6 +465,13 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 - `tests/test_architecture.py` rule 6 counts the string constants in `web/` and `scripts/` that still name those tables (a ratchet that only
   goes down; today's counts are in `tests/architecture_allowlist.py`).
 
+### `statsplusplus.data.comps`
+
+`find_comps(conn, target_tools, bucket, scale, tolerance=10, min_pa=200, min_year=None, max_year=None)`: MLB
+player-seasons whose current ratings (normalized to 20-80 with the league `scale`) lie within `tolerance` of a
+20-80 target profile; WAR per 600 PA / 180 IP. `summarize(comps)` gives n, mean, median, p25, p75, min, max.
+Used by `web/queries.get_prospect_comp_stats` and the `scripts/comp_validate.py` CLI.
+
 ### `statsplusplus.data.player_inputs`
 
 The one loader of per-player model inputs (Phase R, step R2). `fv_calc`, the player page fallback, the draft board and

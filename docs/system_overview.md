@@ -290,7 +290,8 @@ All other analysis scripts are read-only against the DB.
 | `roster_analysis.py` | 515 | Angels MLB roster scaffold — player cards, stat lines, contract info, surplus. |
 | `prospect_query.py` | 220 | League-wide prospect rankings and farm system comparisons. |
 | `draft_board.py` | ~500 | Draft board analysis — board display, best-available, two-list-merge pick list, auto-draft upload, comparison, simulation. Configurable via `statsplusplus.config.draft_settings` parameters. |
-| `draft_settings.py` | ~180 | Draft board settings persistence and validation. Manages 11 slider parameters (ceiling weight, risk tolerance, needs, surplus, balance, arsenal, personality, RP discount, control/contact penalties, survival threshold) per round group. Stored at `config/draft_settings.json`. |
+| `config/draft_settings.py` (package) | ~180 | Draft board settings persistence and validation. Manages 11 slider parameters (ceiling weight, risk tolerance, needs, surplus, balance, arsenal, personality, RP discount, control/contact penalties, survival threshold) per round group. Stored at `config/draft_settings.json`. |
+| `data/comps.py` (package) | ~130 | Tool-profile comps: MLB player-seasons matching a ratings profile (`find_comps`, `summarize`; explicit ratings scale). Used by the player page (prospect comp stats) and `scripts/comp_validate.py`. |
 | `contract_value.py` | 344 | MLB contract surplus/deficit with year-by-year projection. CLI + library. |
 | `prospect_value.py` | 290 | Prospect trade surplus with option value model + career outcome probabilities. CLI + library. |
 | `trade_calculator.py` | 200 | Trade package evaluation — surplus balance with sensitivity ranges. Accepts player names or IDs via `--offer`/`--receive`. Team-agnostic. |

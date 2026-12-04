@@ -988,7 +988,7 @@ def get_prospect_comp_stats(pid):
 
     Returns dict with {n, mean, median, p25, p75, min, max, implied_fv} or None.
     """
-    from comp_validate import find_comps, summarize
+    from statsplusplus.data.comps import find_comps, summarize
     from statsplusplus.config.ratings import norm_continuous as _norm
 
     conn = get_db()
@@ -1026,7 +1026,9 @@ def get_prospect_comp_stats(pid):
         return None
 
     min_pa = 50 if is_pitcher else 200
-    comps = find_comps(conn, tools, bucket, tolerance=10, min_pa=min_pa)
+    # Both sides on the 1-100 frame, as before the move (comp_validate normalized with the scale of the
+    # league active at import, the target with the default); the league-scale fix is a tracked task.
+    comps = find_comps(conn, tools, bucket, "1-100", tolerance=10, min_pa=min_pa)
     stats = summarize(comps)
     if not stats:
         return None
