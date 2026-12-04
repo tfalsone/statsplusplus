@@ -201,7 +201,7 @@ Arbitration years (years 4–6): Ovr-based raise model calibrated to OOTP arb ou
 
 OOTP arb pays ~20-33% of FA market rate — much lower than real-world MLB (~45-80%). The model was calibrated against 7 Angels players with known game arb estimates (MAE $0.53M/yr).
 
-For MLB players on 1yr contracts, `contract_value.py` estimates remaining team control via `_estimate_control()`:
+For MLB players on 1yr contracts, the evaluation estimates remaining team control via `arb.estimate_control()` (shown by `contract_value.py`):
 - Salary = $825K → pre-arb. Remaining = 6 - qualifying seasons (AB≥300 or IP≥100).
 - Salary > $825K, age < 30 → arb. Service floor = 3 (or 4 if salary > $5.5M).
 - Age ≥ 30, salary > $825K → 1yr FA deal (no control extension).
@@ -345,9 +345,8 @@ Run in this order for any trade analysis:
 1. Read `config/state.json` — confirm game date
 2. Confirm data is current (ratings, contracts, prospect history)
 3. Run `python3 scripts/trade_calculator.py --trade "[JSON trade definition]"` — produces output per Step 4c
-4. For extension analysis: `python3 scripts/contract_value.py --player [ID] --extension "[JSON offer]"`
-5. For payroll projection: `python3 scripts/contract_value.py --payroll --years 4`
-6. Interpret output in context — the scripts quantify value; the agent applies judgment on non-financial factors (positional need, timeline fit, win-now context)
+4. For a contract breakdown: `python3 scripts/contract_value.py [ID or name] [--retention 0.25]`
+5. Interpret output in context — the scripts quantify value; the agent applies judgment on non-financial factors (positional need, timeline fit, win-now context)
 
 ---
 

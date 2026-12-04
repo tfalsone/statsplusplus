@@ -2,38 +2,12 @@
 from __future__ import annotations
 
 ALLOWLIST: set[tuple[str, str, str]] = {
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.arb'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.arb.arb_salary'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.arb.arb_salary_perpetual'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.arb.estimate_control'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.constants'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.constants.MLB_SCARCITY'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.constants.NO_TRACK_RECORD_DISCOUNT'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.constants.PEAK_AGE_HITTER'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.constants.PEAK_AGE_PITCHER'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.war'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.war.aging_mult'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.war.load_stat_history'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.war.peak_war_from_score'),
-    ('eval-import', 'scripts/contract_value.py', 'statsplusplus.evaluation.war.stat_peak_war'),
     ('eval-import', 'scripts/farm_analysis.py', 'statsplusplus.evaluation.fv'),
     ('eval-import', 'scripts/farm_analysis.py', 'statsplusplus.evaluation.fv.dev_weight'),
     ('eval-import', 'scripts/free_agents.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'scripts/free_agents.py', 'statsplusplus.evaluation.arb.service_time'),
     ('eval-import', 'scripts/free_agents.py', 'statsplusplus.evaluation.constants'),
     ('eval-import', 'scripts/free_agents.py', 'statsplusplus.evaluation.constants.DEFAULT_MINIMUM_SALARY'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.arb'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.arb.arb_salary'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.arb.arb_salary_perpetual'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.constants'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.constants.NO_TRACK_RECORD_DISCOUNT'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.constants.PROSPECT_DISCOUNT_RATE'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.outcomes'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.outcomes.career_outcome_probs'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.outcomes.ceiling_fv'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.war'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.war.aging_mult'),
-    ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.war.peak_war_from_score'),
     ('eval-import', 'scripts/trade_targets.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'scripts/trade_targets.py', 'statsplusplus.evaluation.arb.service_time'),
     ('eval-import', 'web/api_routes.py', 'statsplusplus.data.player_inputs'),
@@ -99,5 +73,5 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('src-imports-flask', 'src/statsplusplus/config/league_context.py', 'flask'),
 }
 
-ALLOWLIST_PIN = 95
+ALLOWLIST_PIN = 69
 TABLE_READS_PIN = 0

@@ -70,8 +70,8 @@ statsplusplus/
 │       └── logging.py                  # Centralized log config
 │
 ├── scripts/                    # CLI tools (import from package)
-│   ├── contract_value.py           # MLB player surplus calculation
-│   ├── prospect_value.py           # Prospect surplus calculation
+│   ├── contract_value.py           # Contract surplus breakdown (stored evaluation; --retention via evaluate)
+│   ├── prospect_value.py           # Prospect value (stored evaluation; what-ifs via evaluate)
 │   ├── draft_board.py              # Draft board CLI (core in statsplusplus.draft.board)
 │   ├── trade_calculator.py         # Trade surplus balance calculator
 │   ├── trade_targets.py            # Trade target finder by position

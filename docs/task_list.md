@@ -178,6 +178,8 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 
 ## Bugs — CLI Scripts
 
+- [ ] **Pending contract extensions are not in the evaluation** — Found Phase R step R8. Only the old `scripts/contract_value.py` engine read `contract_extensions` (appending extension years and salaries after the current deal); the unified evaluation (`player_evaluation`, player page, trade calculator) never did, and R8 removed that engine. Feed pending extensions into the batch's contract inputs (`data.player_inputs` contract terms) so the stored path includes them. Output change for players with a pending extension. **LOE: Low-Medium.**
+
 - [ ] **Prospect comp stats ignore the league ratings scale** — Found Phase R step R7. `web/queries.get_prospect_comp_stats` normalizes the target profile with the default `1-100` scale, and before R7 `comp_validate` normalized the comps with the scale of whichever league was active when it was first imported (process-global). On 20-80 leagues (vMLB, PPL) the distances are computed in a wrong frame. R7 moved the comps into `statsplusplus.data.comps` with an explicit `scale` and kept the old frame (`"1-100"` on both sides) so the page stays unchanged; the fix is to pass `get_eval_ctx().ratings_scale` for both. Output change on 20-80 leagues (prospect comp stats on the player page). **LOE: Low.**
 
 Discovered during full script verification pass.

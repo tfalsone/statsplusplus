@@ -58,28 +58,27 @@ shows aggregate farm value with tier breakdowns.
 
 ### `scripts/contract_value.py`
 
-Contract surplus/deficit breakdown for any MLB player.
+Contract surplus breakdown for any evaluated player: a thin CLI over the stored evaluation (R8; it had its own surplus
+engine before).
 
 ```bash
-python3 scripts/contract_value.py <player_id or "player name">
+python3 scripts/contract_value.py <player_id or "player name"> [--retention 0.25]
 ```
 
-Output: Year-by-year projection — salary, projected WAR, dollar value, surplus/deficit.
-Shows contract flags (NTC, options), total surplus, peak WAR estimate.
+Output: peak WAR (tools / stats), control type and years, contract flags (NTC, options), the stored per-year value path
+(season, age, WAR, salary, value, surplus) and the stored total. `--retention` re-prices through
+`evaluate(..., Overrides(salary_retention=...))`, the trade calculator's what-if path.
 
 ### `scripts/prospect_value.py`
 
-Prospect trade surplus calculator.
+Prospect value: a thin CLI over the stored evaluation (R8; it had its own surplus and option-value engine before).
 
 ```bash
-# By player ID (looks up FV/level from DB)
-python3 scripts/prospect_value.py --player <id>
-
-# Manual parameters
-python3 scripts/prospect_value.py --fv 50 --age 21 --level AA --bucket SP
+python3 scripts/prospect_value.py --player <id>                          # stored FV, If it works, Bust %, Star %, surplus, path
+python3 scripts/prospect_value.py --player <id> --fv 55 --level AA       # what-if through evaluate(..., Overrides)
 ```
 
-Output: Surplus value in dollars with option value model breakdown.
+The old manual mode without a player (`--fv --age --level --bucket` only) is gone; a what-if always starts from a player.
 
 ### `scripts/trade_calculator.py`
 
@@ -737,34 +736,9 @@ svc = estimate_service_time(conn, player_id)                            # → fl
 ctrl, sals, pre_arb = estimate_control(conn, player_id, age, salary)   # → (int, list, int) or (None,None,None)
 ```
 
-### `contract_value`
+### Outcome odds display
 
-MLB contract surplus/deficit breakdown.
-
-```python
-from contract_value import contract_value
-result = contract_value(player_id)
-# Returns dict: player_id, name, bucket, age, ovr, years_left, flags,
-#               breakdown (list of year dicts), total_surplus {pessimistic, base, optimistic}
-```
-
-### `prospect_value`
-
-Prospect trade surplus calculator with component-aware outcome model.
-
-```python
-from prospect_value import prospect_surplus, prospect_surplus_with_option, career_outcome_probs
-result = prospect_surplus(fv=55, age=21, level='AA', bucket='SP', ovr=50, pot=70)
-# Returns dict: total_surplus, dev_discount, certainty_mult, scarcity_mult, breakdown
-opt = prospect_surplus_with_option(fv=55, age=21, level='AA', bucket='SP', ovr=50, pot=70,
-    offensive_grade=50, offensive_ceiling=60, defensive_value=None, durability_score=65)
-# Returns int: surplus including option value, adjusted for profile shape
-probs = career_outcome_probs(fv=55, age=21, level='AA', bucket='SP', ovr=50, pot=70,
-    offensive_grade=50, durability_score=65)
-# Returns dict: tiers (WAR probability curve), thresholds, confidence
-```
-
-Hitter prospects no longer use that engine for display. `statsplusplus.evaluation.outcomes.hitter_outcome_probs(dist, bucket)`
+Pitcher odds come from the legacy career-outcome engine (`statsplusplus.evaluation.outcomes.career_outcome_probs`); hitter prospects do not use it. `statsplusplus.evaluation.outcomes.hitter_outcome_probs(dist, bucket)`
 adapts the shared `OutcomeDist` to the same return shape (thresholds `Contributor` / `Regular` / `Star` on the FV ladder, plus
 `bust`); `statsplusplus.data.prospect_valuation.stored_outcome_display(conn, eval_ctx, pid)` builds it from the stored
 evaluation (None for pitchers or unrefreshed leagues, so callers fall back to `career_outcome_probs`).

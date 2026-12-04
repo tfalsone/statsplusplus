@@ -53,9 +53,9 @@ fv_calc.py ───────────────────────
      ├──► farm_analysis.py         (prospect_fv → tmp/farm_scaffold)            │
      ├──► roster_analysis.py       (ratings, stats, contracts → tmp/roster_scaffold)
      ├──► prospect_query.py        (prospect_fv, players, teams — read-only)    │
-     ├──► contract_value.py        (players, ratings, contracts — read-only)    │
-     ├──► prospect_value.py        (prospect_fv, players — read-only)           │
-     ├──► trade_calculator.py      (contract_value + prospect_value)            │
+     ├──► contract_value.py        (stored evaluation + value path — read-only) │
+     ├──► prospect_value.py        (stored evaluation + value path — read-only) │
+     ├──► trade_calculator.py      (stored evaluation; what-ifs via evaluate)   │
      ├──► trade_targets.py         (players, contracts, contract_extensions, player_surplus) │
      ├──► trade_assets.py          (player_surplus, prospect_fv, contracts)     │
      ├──► team_needs.py            (players, ratings, batting_stats, pitching_stats) │
@@ -295,8 +295,8 @@ All other analysis scripts are read-only against the DB.
 | `presentation.py` (package) | ~60 | Presentation adapter: bust flag, Bust % / risk colours, draft-board profile-pill cut-offs. Jinja global `pres` (registered in `web/app.py`) and CLI (`draft_board` flags). |
 | `projections.py` (package) | ~680 | Depth chart and spring helpers: position assignment, playing-time allocation (`allocate_playing_time`, `allocate_pitcher_time`), roster availability (option / non-tender decisions), OPS+ / ERA / FIP display projections. `project_war` / `project_ovr` remain only as fallbacks for players without a stored path (R8 removes them). |
 | `data/comps.py` (package) | ~130 | Tool-profile comps: MLB player-seasons matching a ratings profile (`find_comps`, `summarize`; explicit ratings scale). Used by the player page (prospect comp stats) and `scripts/comp_validate.py`. |
-| `contract_value.py` | 344 | MLB contract surplus/deficit with year-by-year projection. CLI + library. |
-| `prospect_value.py` | 290 | Prospect trade surplus with option value model + career outcome probabilities. CLI + library. |
+| `contract_value.py` | ~100 | Contract surplus breakdown from the stored evaluation and value path; `--retention` via `evaluate(..., Overrides)`. CLI only. |
+| `prospect_value.py` | ~75 | Prospect FV, If it works, Bust %, surplus and value path from the stored evaluation; what-ifs via `evaluate(..., Overrides)`. CLI only. |
 | `trade_calculator.py` | 200 | Trade package evaluation — surplus balance with sensitivity ranges. Accepts player names or IDs via `--offer`/`--receive`. Team-agnostic. |
 | `trade_targets.py` | 350 | Trade target finder — MLB players by position with contract status (RENTAL/ARB/RENTAL+EXT/OPTION/CONTROLLED), seller classification, split ratings, pro-rated salary. |
 | `trade_assets.py` | 150 | Tradeable assets for any team — MLB surplus players + farm prospects ranked by value. |
@@ -438,38 +438,13 @@ Risk labels (Low/Medium/High/Extreme) from development confidence (pitchers; hit
 - `SCARCITY_MULT` from mid-season FA availability by Pot (sigmoid mapping, monotonic)
 - Stored in `config/model_weights.json`. `constants.py` loads calibrated values when present, falls back to hardcoded defaults. Runs automatically during refresh (before fv_calc).
 
-**Contract surplus model** — `contract_value()` in `contract_value.py`:
-- Pending contract extensions: checks `contract_extensions` table. If a pending extension exists, appends extension years and salary schedule after current contract ends instead of estimating arb control.
-- MLB scarcity premium: positional multiplier on market value (`MLB_SCARCITY` in `constants.py`). SS +10%, CF/SP +6%, C/2B/3B +3%, COF/RP −6%, 1B −9%. Makes contract model consistent with prospect scarcity.
-- `stat_peak_war` minimum: 1 qualifying season (was 2). Players with 1 season get stat-based projections instead of pure ratings fallback. Uses 4-year weighted average `[3, 3, 2, 1]` with the most recent year scaled by season completion fraction (season_pct). Current-year stats always included (no mid-season exclusion) — partial seasons get proportionally reduced weight.
-- Pitcher role-change blending: when current role (SP/RP) has < 2 full seasons but the opposite role has history, blends new-role data with discounted prior-role stats (SP→RP × 0.46, RP→SP × 2.15). Blend weight increases as new-role data accumulates; at 2+ full seasons, prior role is fully phased out. Prevents single-year role converts from losing all track record.
-- Unproven player discount: when `stat_peak_war` is None (0 qualifying seasons), ratings-based WAR is discounted by 0.5×. Data showed low-Ovr players with no track record produce far below ratings projections.
-- Team-control estimation from exact MLB service time. All service-time interpretation lives in one helper, `arb.service_time(conn, pid)` → `ServiceTime` (fractional years, completed years, `years.days` display). The API's `mlb_service_days` is the *cumulative total* (full year = 172 days), so `completed_years = days // 172`. Only **completed** years reduce control (a player at 4 years 70 days has 2 control years left, not 1). Falls back to a games-based heuristic (hitters g/162, SP gs/32, RP g/65, summed) when no MLB service data exists. Age gates: age ≥30 on min salary → veteran minor league deal. **Super Two is not modeled** — flat 3-year arb threshold (see task_list).
-- Arb salary projection: Ovr-based exponential model (MAE $0.53M/yr); RP-specific model calibrated from 35 arb contracts (566K × e^(0.0294 × Ovr), 25% annual raises)
-- RP arb salary discount (0.80x)
-- Non-tender gate: control truncated when projected arb salary exceeds 2× scarcity-adjusted market value
-- Young player ratings blend: when ratings WAR > stat WAR and age < peak, blends the two (50% ratings at 21, fading to 0% at peak age). Upside-only — prevents undervaluing young players with limited track records.
-- Development ramp: for young players with Pot > Ovr, projects Ovr growth toward Pot. Blends stat history (positive or negative) with ratings projection using 0.5^year decay. When no stat history, applies 0.5× discount to ratings projection.
-- Veteran decline ratings blend: when stat WAR > ratings WAR and age > 31 (30 for pitchers), blends toward ratings. Weight = `age_w × gap_ratio` (capped 0.75). Prevents stale stat history from inflating projections for declining veterans.
-- WAR floor at 0 (teams can release/DFA)
-- Pre-arb age gate: age ≥28 on league minimum treated as 1yr FA deal
+**Surplus model** — one engine: `compute_player_value` (W-a), run by the batch through `evaluation.service.evaluate` for every
+evaluated player and stored in `player_evaluation` / `player_value_path` (see `evaluation_system_overview.md` and
+`valuation_model.md`). The CLIs `contract_value.py` and `prospect_value.py` are thin readers of the stored evaluation, with
+what-ifs through `evaluate(..., Overrides)` (Phase R step R8 removed their own contract and prospect surplus engines, including
+the CLI-only handling of pending `contract_extensions`; see task list).
 
-**Prospect surplus model** — `prospect_surplus_with_option()` in `prospect_value.py`:
-- Probability-weighted surplus across base/mid/ceiling FV scenarios. Upside probabilities scale with youth (+5%/yr under 20) and Pot-FV gap (wider gap = more development runway, `gap_factor = min(1.0, (pot - fv) / 25)`).
-- Hitter FV→WAR: the documented ladder (`FV_TO_PEAK_WAR_DEFAULT`) via the package `peak_war_from_fv`; `scripts/prospect_value.py` still carries its own copy of this legacy path (cleanup planned).
-- Age-adjusted development discount (bust probability only, not time value). Flattened curve: AAA 0.88, AA 0.78, A 0.68, Rookie 0.45, Intl 0.35. Age adjustment at 4%/yr vs level norm.
-- Certainty multiplier from Ovr/Pot realization ratio, capped at 1.0 (no bonus for maxed prospects — proximity already rewarded by dev discount and time value).
-- Realization blend: when Ovr/Pot > 0.7, blends FV-based peak WAR with Ovr-based current WAR (squared weight curve). Maxed players use OVR→WAR; developing players use FV→WAR. Downward-only.
-- Scarcity multiplier by Pot (ceiling) — sigmoid-based mapping from FA availability rate. Calibrated from mid-season data: Pot 40 = 0.0 (12%+ FA rate), Pot 44 = 0.44 (3%), Pot 46 = 0.97 (<1%), Pot 50+ = 1.0 (0%). Monotonic, no single-point cliffs. Stored in `SCARCITY_MULT` (calibrated or default).
-- SP-specific `FV_TO_PEAK_WAR_SP` table (1.5–4.9 WAR) — pitchers produce less WAR per FV grade than hitters
-- RP-specific `FV_TO_PEAK_WAR_RP` table (0.7–1.9 WAR)
-- Time-value discounting at 5%/yr
-- Smooth market value ramp (linear from league min at 0 WAR to full $/WAR at 1.0 WAR)
-- Prospect age cutoff: ≤24 (25yo minor leaguers excluded — MLB-bubble, not prospects)
-- Zero surplus floor
-- Component-aware scenario adjustments: `_adjust_scenario_probs()` shifts base/mid/ceiling probabilities based on offensive grade, offensive ceiling, defensive value, and durability score. Premium defense at SS/C/CF boosts development probability; low-durability SP increases bust risk; balanced profiles tighten distributions.
-
-**Career outcome probabilities** — hitters read the shared outcome distribution through `hitter_outcome_probs()` (`evaluation/outcomes.py`; FV-ladder thresholds, `prospect_valuation.stored_outcome_display`); every rated player in the league's organizations has a stored evaluation, so no display computes odds on the fly for hitters; Star % shows `--` when the ceiling WAR is below the FV-60 WAR). The text below describes the legacy engine, still used for pitchers and leagues not yet refreshed: `career_outcome_probs()` in `prospect_value.py`. Three-scenario model (base/mid/ceiling) with logistic CDF for WAR variance within each scenario. Component scores adjust both scenario weights and development probability. Displayed as cumulative P(WAR ≥ threshold) bars on the player page.
+**Career outcome probabilities** — hitters read the shared outcome distribution through `hitter_outcome_probs()` (`evaluation/outcomes.py`; FV-ladder thresholds, `prospect_valuation.stored_outcome_display`); every rated player in the league's organizations has a stored evaluation, so no display computes odds on the fly for hitters; Star % shows `--` when the ceiling WAR is below the FV-60 WAR). The text below describes the legacy engine, still used for pitchers and leagues not yet refreshed: `career_outcome_probs()` in `evaluation/outcomes.py`. Three-scenario model (base/mid/ceiling) with logistic CDF for WAR variance within each scenario. Component scores adjust both scenario weights and development probability. Displayed as cumulative P(WAR ≥ threshold) bars on the player page.
 
 **$/WAR** — FA market rate. Calibrated from multi-year contracts to players aged 28+ (past arbitration, salary ≥$5M). Represents the true open-market price for WAR. Falls back to all contracts if <30 FA deals available. Stored in `config/league_averages.json`, recalculated each league refresh.
 
