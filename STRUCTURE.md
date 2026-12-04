@@ -16,6 +16,7 @@ statsplusplus/
 │   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections
 │   ├── updates.py                  # GitHub update check (cached) + "What's New" highlights gating
 │   ├── models/                     # Typed dataclasses (contracts between layers)
+│   ├── draft/board.py              # Draft board core: pool loading, draft_value, ADP, org needs, pick lists, simulation
 │   ├── evaluation/                 # Pure computation (no I/O, no global state)
 │   │   ├── composite.py               # Composite scores, tool transforms, defensive scoring (run-space + grade-space fallback)
 │   │   ├── facet_runs.py               # Run-space facet spine (bat wRAA + br + fielding + pos → WAR → 20-80)
@@ -70,7 +71,7 @@ statsplusplus/
 ├── scripts/                    # CLI tools (import from package)
 │   ├── contract_value.py           # MLB player surplus calculation
 │   ├── prospect_value.py           # Prospect surplus calculation
-│   ├── draft_board.py              # Draft board, simulation, auto-draft
+│   ├── draft_board.py              # Draft board CLI (core in statsplusplus.draft.board)
 │   ├── trade_calculator.py         # Trade surplus balance calculator
 │   ├── trade_targets.py            # Trade target finder by position
 │   ├── trade_assets.py             # Tradeable assets for any team

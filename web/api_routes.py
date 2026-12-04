@@ -713,7 +713,7 @@ def api_draft_sim():
     """Run a draft simulation."""
     data = request.get_json(silent=True) or {}
     try:
-        from draft_board import load_board, simulate_draft, StalePoolError
+        from statsplusplus.draft.board import load_board, simulate_draft, StalePoolError
         from statsplusplus.config.draft_settings import load_settings
 
         # Session-aware league (see api_draft_upload_list note).
@@ -757,7 +757,7 @@ def api_draft_upload_list():
     exclude_pids = set(data.get("exclude", []))
 
     try:
-        from draft_board import load_board, build_pick_list, StalePoolError
+        from statsplusplus.draft.board import load_board, build_pick_list, StalePoolError
         from statsplusplus.config.draft_settings import load_settings
 
         # Use the REQUEST's league (session-aware), not the process-global active

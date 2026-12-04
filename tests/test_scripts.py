@@ -869,7 +869,7 @@ class TestComputeOrgNeeds:
             self._add_mlb_player(conn, 100 + i, 10 + i, 6, 0, 55)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         # SS should be a need (gap = 55 - 45 = 10 ≥ 5, no farm)
@@ -891,7 +891,7 @@ class TestComputeOrgNeeds:
         self._add_prospect(conn, 500, 1, "SS", 50)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         # With farm help and gap=10, should still get +1 (gap >= 8 rule)
@@ -909,7 +909,7 @@ class TestComputeOrgNeeds:
             self._add_mlb_player(conn, 100 + i, 10 + i, 6, 0, 55)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         assert "SS" not in needs
@@ -929,7 +929,7 @@ class TestComputeOrgNeeds:
                 self._add_mlb_player(conn, 100 + i*10 + j, 10 + i, 0, 11, 55)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         # 3rd SP gap = 55 - 40 = 15 ≥ 5, no farm → need
@@ -947,7 +947,7 @@ class TestComputeOrgNeeds:
         conn.execute("INSERT INTO contracts VALUES (?,?,?,?)", (1, 1, 2, 2))
 
         conn.commit()
-        from draft_board import _compute_org_needs_departures
+        from statsplusplus.draft.board import _compute_org_needs_departures
         needs = _compute_org_needs_departures(conn, my_team=1)
 
         # SS leaving with 0 farm FV 45+ → need
@@ -969,7 +969,7 @@ class TestComputeOrgNeeds:
             self._add_prospect(conn, 500 + i, 1, "SS", 45)
 
         conn.commit()
-        from draft_board import _compute_org_needs_departures
+        from statsplusplus.draft.board import _compute_org_needs_departures
         needs = _compute_org_needs_departures(conn, my_team=1)
 
         # 4 farm prospects → no need

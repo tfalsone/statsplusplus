@@ -210,7 +210,9 @@ contract info, surplus, and summary rewrite flags.
 ### `scripts/draft_board.py`
 
 Draft board analysis, simulation, and auto-draft list generation. CLI commands
-auto-load per-round-group settings from `config/draft_settings.json` (see `draft_settings.py`).
+auto-load per-round-group settings from `config/draft_settings.json` (see `statsplusplus.config.draft_settings`).
+The core (pool loading, `draft_value`, ADP, org needs, pick lists, simulation) lives in `statsplusplus.draft.board`
+(Phase R step R7); the script keeps argument parsing, printing and the live-API taken-picks fetch.
 
 ```bash
 python3 scripts/draft_board.py board [--top 30]           # Full ranked board (FV sort)
@@ -229,10 +231,11 @@ Value gap override: if the best available player's draft_value exceeds the best 
 Balance adjustment (default on): tracks running pitcher/hitter ratio and applies a small bonus to the underrepresented type (target 45%, bonus 2.0). Disable with `--no-balance`.
 Sim uses randomized other-team picks (window `8+pick×0.15`, exponent `max(1.0, 2.8 - pick×0.018)`).
 
-Importable: `load_board()`, `draft_value()`, `compute_adp()`, `compute_org_needs()`,
+Importable from `statsplusplus.draft.board` (every entry point takes the league directory; no active-league
+fallback): `load_board(league_dir)`, `draft_value()`, `compute_adp(rows, num_teams)`, `compute_org_needs(conn, league_dir)`,
 `build_pick_list()`, `build_urgency_list()`, `simulate_draft()`.
 
-`compute_org_needs(conn)` auto-detects league type: FA leagues use departure-based needs
+`compute_org_needs(conn, league_dir)` auto-detects league type: FA leagues use departure-based needs
 (players leaving with thin farm depth); perpetual arb leagues use weakness-based needs
 (starter composite below league median with no FV 50+ farm replacement).
 

@@ -132,8 +132,7 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value'),
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value.compute_player_value'),
     ('src-imports-flask', 'src/statsplusplus/config/league_context.py', 'flask'),
-    ('web-imports-scripts', 'web/api_routes.py', 'draft_board'),
 }
 
-ALLOWLIST_PIN = 131
+ALLOWLIST_PIN = 130
 TABLE_READS_PIN = 0
