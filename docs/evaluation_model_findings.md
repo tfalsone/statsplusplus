@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (Phase 3; accuracy tables unchanged, still a baseline)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher spine step 1; accuracy tables unchanged, still a baseline)
 > **Scope note:** The empirical WAR-driver findings, defense/aging insights, and
 > calibration architecture below are durable and current. The **Model Accuracy**
 > R² tables are a Session 79 baseline (pre-run-space / pre-ceiling-anchored FV) —
@@ -120,6 +120,13 @@ is already an optimal blend — decomposing it produces noisier individual predi
 pitcher tool. It prevents home runs, which are the largest single-event run
 producers. When HRA is available as a separate rating, it's a marginally cleaner
 signal than the composite movement rating (r=0.927 correlation between them).
+
+**Rate-level view (pitcher run spine, Session 121).** The correlations above are against season WAR, which mixes rates with
+innings volume. Per batter faced, the ratings separate cleanly: stuff drives strikeouts (+.3 to +.45 pp of K % per point,
+R-squared .66 to .71), control drives walks (-.23 to -.28 pp, R-squared .48 to .55), movement / HRA drives home runs (-.09 to
+-.115 pp, R-squared .23 to .33), and PBABIP has a small, stable effect on BABIP (R-squared .03 to .04). Arsenal depth, velocity
+and stamina add nothing to the rates. Starters get about +.05 WAR per 9 IP at equal runs from WAR accounting. See
+`.kiro/specs/pitcher-evaluation/design.md` section 2 and `scripts/research/pitcher_spine_report.py`.
 
 ### Defense
 
