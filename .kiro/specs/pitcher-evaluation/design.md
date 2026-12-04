@@ -83,6 +83,26 @@ Legacy tool-only composite → linear: .32–.41 (same as plain tools). The lega
 missing role/PBABIP terms, not MLB-range accuracy. Slopes transfer across leagues almost unchanged (bracketed numbers).
 R² ceilings near .45 are single-season noise.
 
+**Two numbers for the BABIP term and HBP** (same pitcher-seasons): regressing RA9 on FIP (per 9) and hits on balls in
+play per 9 gives the FIP coefficient .81–.99 and **ρ = .48–.57 runs per hit on a ball in play** (se .02–.04; vMLB .51 /
+.49, PPL .56 / .57, eMLB .48). HBP is .5–1.1 % of BF and unrelated to control (slope −.008 to +.004 pp per point, none
+significant), so it is a league constant, not a rating-driven rate. League means: BF/IP 4.28–4.38, BIP/IP 2.75–3.32,
+BABIP .271–.299.
+
+**Tails of the WAR range (for §4.5).** Blended season WAR of full-time pitchers (SP: GS ≥ 50 % of G and IP ≥ 100; RP:
+IP ≥ 40) and what the linear spine says for the bottom of the ratings:
+
+| League-season | SP n | SP p02 / p50 / p98 | RP n | RP p02 / p50 / p98 | Linear spine, all tools 30: SP at 160 IP / RP at 60 IP | All tools 40 |
+|---|---|---|---|---|---|---|
+| vMLB 2033 | 115 | −0.41 / 2.64 / 5.36 | 175 | −1.58 / 0.55 / 2.89 | −3.99 / −1.86 | −0.88 / −0.69 |
+| vMLB 2034 | 128 | −0.33 / 2.11 / 6.02 | 197 | −1.12 / 0.63 / 3.14 | −2.88 / −1.42 | −0.41 / −0.49 |
+| PPL 1954 | 60 | −0.40 / 3.08 / 9.10 | 50 | −1.21 / 0.41 / 3.37 | −2.57 / −1.43 | −0.13 / −0.51 |
+| PPL 1955 | 65 | −1.38 / 3.12 / 10.84 | 58 | −1.78 / 0.44 / 2.37 | −3.18 / −1.66 | −0.41 / −0.62 |
+| eMLB 2033 | 146 | −0.27 / 2.44 / 7.49 | 204 | −1.22 / 0.36 / 2.72 | −2.57 / −1.42 | −0.36 / −0.59 |
+
+A stuff-30 starter at full innings is −2.6 to −4.0 WAR on the linear spine against a full-time p02 of −0.3 to −1.4
+(survivors only, but no team gives that pitcher 160 innings). The bottom must bend as it does for hitters.
+
 ### 2.3 Role
 
 Residual K %, BB %, HR %, RA9 by usage role and number of pitches ≥ 45 (after the pooled rating fit): K % within ±0.5 pp
@@ -165,7 +185,9 @@ Same conclusion as hitters (D8): real, small, linear, symmetric.
 
 1. About three league-seasons of ratings: spine slopes rest on four primary league-seasons, development on vMLB (one
    season) and PPL (two). Rates are priors, shrunk by the Phase 2 blend.
-2. eMLB: no usable development cycle (it runs on the prior) and no HRA / PBABIP ratings (its spine drops those terms).
+2. eMLB: no usable development cycle (it runs on the prior) and no HRA / PBABIP ratings (its spine drops those terms,
+   and its movement tool is the movement rating). Its movement development therefore comes from the movement-rating
+   rates measured in vMLB and PPL, not the HRA rates (§5.1).
 3. Velocity, platoon splits and hold exist only in the latest snapshot (`ratings`), so they were tested only where the
    three core tools had not changed since the season snapshot (vMLB 2034: 72 pitchers, PPL 1955: 161). No effect found;
    not in the model.
@@ -198,21 +220,43 @@ unchanged, draft-pool role fallback, established-pitcher stat-WAR weight.
 Pure module `evaluation/pitcher_runs.py` (no I/O). Per league, from MLB pitcher-seasons (BF ≥ 100, season-end snapshot,
 usage role) — written by `calibrate` into `tool_weights.json` under `pitcher_run_space`:
 
+0. **Movement tool.** `movement_tool` ∈ {`hra`, `movement`}, recorded in `pitcher_run_space`: `hra` when the league
+   carries the HRA rating (vMLB, PPL), else `movement` (eMLB). M below is that tool, in the spine, the development rates
+   (§5.1) and the inputs loader.
 1. **Rate fits** (WLS, weights = BF, on 20–80 ratings, linear, no interactions):
-   `K% = a + b_S·S + b_C·C`, `BB% = a + b_C·C`, `HR% = a + b_M·M`, `BABIP = a + b_P·P` (S stuff, M movement tool = HRA
-   if present else movement, C control, P PBABIP). A term enters only if its sign is the same in every fitting
-   league-season and its pooled |t| > 2; the K~control and HR~control terms are tested by that rule, nothing else is
-   added (arsenal, velocity, stamina and the quadratic BB term failed or were not evidenced, §2.1). Leagues without P or HRA fit without them.
-2. **Runs per 9:** `xruns9 = ((13·HR% + 3·BB% − 2·K%) · BF/IP) + w_B·BABIP-term`, FIP weights, scaled so league
-   `xruns9` averages the league's FIP run environment, with BABIP counted at weight ½ (the blend's `ra9war` half).
-   `BF/IP` is the league's.
-3. **WAR per 9 IP:** `war9 = −β·(xruns9 − league_mean) + δ_role`, β and δ_SP fit per league on the same pitcher-seasons
-   (β = .11–.127 in Phase A, δ_SP = +.046 to +.057 blended; shrunk toward those pooled values when a league has < 2
-   seasons). δ_RP = 0 by definition: the starter offset is the difference.
+   `K% = a + b_S·S + b_C·C`, `BB% = a + b_C·C`, `HR% = a + b_M·M`, `BABIP = a + b_P·P` (S stuff, M movement tool, C
+   control, P PBABIP). A term enters only if its sign is the same in every fitting league-season and its pooled |t| > 2;
+   the K~control and HR~control terms are tested by that rule, nothing else is added (arsenal, velocity, stamina and
+   the quadratic BB term failed or were not evidenced, §2.1). Leagues without P fit without it. HBP is not a fitted
+   rate: `h = HBP/BF` is the league's mean over the fitted pitcher-seasons.
+2. **Runs per 9 (`xruns9`).** With `x9 = BF/IP` the league's batters faced per inning over the fitted pitcher-seasons
+   (4.28–4.38 in Phase A), `q = BIP/IP` its balls in play per inning (2.75–3.32), `BIP = AB − K − HR + SF` as in
+   BABIP, and the predicted rates `K̂, B̂B, ĤR, BABIP^` from step 1:
+
+   ```
+   fip9   = (13·ĤR + 3·(B̂B + h) − 2·K̂) · x9              # FIP weights; HBP counts as a walk, at the league constant h
+   babip9 = ρ · 9 · q · (BABIP^ − BABIP_lg)               # extra hits on balls in play, per 9 IP, times runs per such hit
+   xruns9 = fip9 + ½ · babip9 − league_mean(fip9 + ½ · babip9)
+   ```
+   `ρ` (runs per hit on a ball in play, .48–.57 in Phase A) is fit per league by the RA9 regression of §2.2 and shrunk
+   toward .52 when its standard error exceeds .05. The ½ is the blend: the app's pitcher WAR is the mean of `war`
+   (FIP-based, ignores BABIP) and `ra9war` (RA9-based, counts it), so BABIP talent enters at half weight. A league
+   without a PBABIP rating has `babip9 = 0`. The constant h and the league means are recorded in `pitcher_run_space`.
+3. **WAR per 9 IP:** `war9 = −β·xruns9 + δ_role + c`, β, δ_SP and the intercept c fit per league on the same
+   pitcher-seasons (β = .11–.127 in Phase A, δ_SP = +.046 to +.057 blended; shrunk toward those pooled values when a
+   league has < 2 seasons). δ_RP = 0 by definition: the starter offset is the difference.
 4. **IP volume:** `IP = IP_role(league) + s_role · (stamina − mean stamina of the role's MLB pitchers)`, `s_role`
    the measured slope (SP about +.9, RP about +.7 IP per point, shrunk toward the pooled value). No quality term (P5).
-5. **Peak WAR** = `war9 · IP / 9`. No clamp: the map is linear down to the lowest MiLB ratings (§2.1). Saturation at the
-   top follows the hitter `saturate_war` convention (one shared function).
+5. **Linear WAR and its tails.** `war_lin = war9 · IP / 9` is linear in the ratings all the way down (§2.1) and is used
+   for ranking and for the floor and ceiling WAR (tool grade of current and potential ratings). The value tails bend at
+   both ends with the **same** `saturate_war` function the hitters use (`evaluation/facet_runs.py`: tanh toward `sat_top`
+   above `sat_mid`, toward `sat_bot` below it, centre and slope preserved): every distribution path's peak WAR is
+   `saturate_war(war_lin, anchor_role)` before FV, odds and surplus read it. Anchors `sat_bot` / `sat_mid` / `sat_top`
+   (p02 / median / p98) are fit **per league and per role** from MLB pitcher-seasons with the filters of the hitter
+   anchors (full-time role players over the calibration years; SP: GS ≥ 50 % of G and IP ≥ 100, RP: IP ≥ 40; blended
+   WAR) and written under `pitcher_run_space.sat.SP` / `.RP`. A role with fewer than 40 pitcher-seasons uses the
+   pooled Phase A values (§2.2 table) as its prior. The one absolute FV ladder keeps its FV-20 floor from the league's
+   hitter `sat_bot` (`war_floor`); only value paths use the pitcher anchors.
 
 `calibrate` also writes the fitted coefficients' standard errors and the number of pitcher-seasons so the report can
 flag a thin league. The legacy `COMPOSITE_TO_WAR` SP / RP tables and the per-league `FV_TO_PEAK_WAR_SP/RP` tables are
@@ -231,21 +275,47 @@ to the weights: league and leave-one-out-prior triples are pooled with weights `
 (`w = S / (S + 2)`), the same once-per-season update and per-age minimum of 40 players. PBABIP has no rates (P1).
 The pooled unit rate stays in the file for the report and the V1 comparison.
 
+**Two movement definitions in the prior.** `DEVELOPMENT_PRIOR` stores the pitcher rates and joint triples for **both**
+movement tools, each measured in vMLB and PPL (both leagues carry both columns): `hra` and `movement`. They differ
+(growth at 17–19 / 20–22: movement +.036 / +.096, HRA +.023 / +.091; §2.4), so a league uses the definition of its own
+`pitcher_run_space.movement_tool`: vMLB and PPL use `hra` (leave-one-out: each from the other's), eMLB uses `movement`
+(it has no HRA rating and runs entirely on the pooled vMLB + PPL movement-rating rates until it completes a clean
+season, when its own movement-rating rates are blended in as usual). A league's own measured rates are always for the
+tool it uses. Stuff and control have one definition.
+
 ### 5.2 The distribution (shared machinery)
 
-New pure core `evaluation/development_paths.py`, generic in the rating vector: for each year from the player's age to the
-end of development (`development_end_age`), draw a joint triple from the age's sample, update each tool's remaining gap
-(`cur += growth · gap`, `pot += revision · gap`, current capped by potential), carry the tools to the peak, and return
-weighted paths. Draws are deterministic (a fixed low-discrepancy index over the weighted triples, N = 512 paths), so
-results are reproducible. Years are independent by default (D4: add measured reversal only if V1 shows independent years
-mispredict). Phase 4 reuses this core for hitters.
+New pure core `evaluation/development_paths.py`, **generic in the rating vector** (a pitcher passes 3 tools, a hitter
+Phase 4 passes one bat unit or four tools; nothing in the core names a tool): for each year from the player's age to the
+end of development (`development_end_age`), draw a joint tuple of (growth, revision) shares from the age's sample and
+update each rating's remaining gap. With shares of the gap at the start of the year, the gap multiplies by
+`1 + r − g` each year and the current rating gains `g · gap`, so after the last year
+
+```
+peak_cur_t  =  cur0_t + gap0_t · F_t,path        F_t,path = Σ_y g_y · Π_{j<y}(1 + r_j − g_j)     (per year, g clamped to 1 + r)
+peak_pot_t  =  pot0_t − gap0_t · (1 − M_t,path)  M_t,path = Π_y (1 + r_y − g_y)
+```
+
+`F` and `M` depend only on the age, the league's rates and the path, not on the player's ratings or gaps. They are
+computed once per league and start age (N paths, deterministic: a fixed low-discrepancy index over the weighted
+tuples, N = 512 to start), so a player costs N multiply-adds per tool plus the spine, and results are reproducible.
+Ratings are bounded to 20–80 after the update. Years are independent by default (D4: add measured reversal only if V1
+shows independent years mispredict). **Phase 4 moves hitters onto this core (release-blocking, §10): the core must
+need no change for it.**
 
 `evaluation/pitcher_dist.py` maps each path's (stuff, movement, control) with the player's fixed PBABIP through the
-spine (§4) to peak WAR and returns the existing `OutcomeDist` interface (`mean_war`, `p_at_least`, `quantile`,
-`points`), so surplus pricing and every consumer are unchanged in shape. The floor / ceiling are the tool-grade pitcher
-spine WAR of current and potential ratings (never stat-affected, Session 102). Prospect-only: established players with
-MLB stat confidence use the player-value path (§7.3). Level / age context fades only what remains to be developed, as
-for hitters.
+spine (§4) to `war_lin`, applies `saturate_war(war_lin, anchor_role)` (both ends bend, §4.5) to get the path's peak WAR,
+and returns the existing `OutcomeDist` interface (`mean_war`, `p_at_least`, `quantile`, `points`), so surplus pricing
+and every consumer are unchanged in shape. The floor / ceiling are the linear tool-grade pitcher spine WAR of current
+and potential ratings (never stat-affected, Session 102; ranking and display use them unsaturated). Prospect-only:
+established players with MLB stat confidence use the player-value path (§7.3). Level / age context fades only what
+remains to be developed, as for hitters.
+
+**Runtime.** The factorization makes the per-player cost N × (3 multiply-adds + one spine + one `tanh`). Measured in
+pure Python on this machine: 3,000 prospects × 512 paths = 0.29 s (256 paths 0.14 s), against `fv_calc`'s ~8 s on
+eMLB. The project's runtime dependency is Flask only (`requirements.txt`, the launcher install), so the core is pure
+Python; numpy is not added to the install. The gate (§10 step 3) still reports wall time per league and fails if the
+whole `fv_calc` more than doubles on any league; the fallback is a smaller N (accuracy cost reported against N = 512).
 
 ### 5.3 Performance modifier (P4)
 
@@ -284,10 +354,31 @@ absolute ladder.
 ### 7.2 Role assignment
 
 `bucket` = SP / RP from the game role label (11 = starter, 12 / 13 = reliever / closer) for prospects and, for pitchers
-with MLB IP in the current or prior season (≥ 20), from usage (GS ≥ 50 % of G). `assign_bucket`'s stamina and viable-pitch
-rules (`stm < 30`, fewer than three pitches ≥ 45) are removed for pitchers. A pitcher without a label or usage (draft
-pool, free agents) is SP iff he has at least three pitches with potential ≥ 45 (arsenal, not stamina); the build step
-checks that fallback against the labelled population (Phase A: SP n45 mean 3.0–3.8, RP 2.3–2.8) and reports agreement.
+with MLB IP in the current or prior season (≥ 20), from usage (GS ≥ 50 % of G). The stamina and viable-pitch rules
+(`stm < 30`, fewer than three pitches ≥ 45) are not used. A pitcher without a label or usage (draft pool, free agents)
+is SP iff he has at least three pitches with potential ≥ 45 (arsenal, not stamina); the build step checks that fallback
+against the labelled population (Phase A: SP n45 mean 3.0–3.8, RP 2.3–2.8) and reports agreement.
+
+**Scope: option (a) for this phase.** A new pure function `pitcher_role(label, usage, arsenal)` (in `evaluation/`,
+typed, no I/O) replaces the evaluation bucket for pitchers only. It is called by the batch that produces the stored
+evaluation: `data/player_inputs.py` (the one inputs loader), `data/evaluation_engine.py` (composite / ceiling role
+weights), `data/fv_calc.py` and the pitcher branch of `data/calibrate.py` (`_bucket_player`, which only feeds the legacy
+tables that step 8 retires). The shared `utils/positions.assign_bucket` is **unchanged**. Effects, stated up front:
+
+- **Changes at step 4 automatically** (they read the stored bucket or the stored FV / surplus): the `prospect_fv` and
+  `player_surplus` views and everything built on them (farm and prospect pages, Top 100, draft board and its web
+  settings, trade targets and assets, depth chart and spring roster builders reading the stored evaluation, Rule 5 and
+  arbitration pages).
+- **Keeps the legacy bucket until finalization Phase 5 (consumer audit)**, which switches them to the new role:
+  `web/player_queries.py` (player-page header and pitcher panels), `web/api_routes.py` (draft-pool detail, line ~506),
+  `web/offseason_queries.py` (Rule 5 / spring readiness; its comment on `assign_bucket` rerouting low-stamina SPs to RP),
+  `scripts/farm_analysis.py`, `scripts/comp_validate.py`; research tools are exempt. Until then a pitcher's page header
+  can show a bucket that differs from the stored evaluation; the cross-path consistency test names that exclusion.
+- Step 4 reports, per league: bucket flips SP → RP and RP → SP with named examples, the count of pitchers whose label
+  disagrees with the old rule (stamina / viable pitches), and the pages whose output changes.
+
+(b), changing the shared `assign_bucket`, was rejected for this phase: it moves every consumer in one commit, which the
+step gates cannot separate.
 
 ### 7.3 Established pitchers (`compute_player_value`)
 
@@ -307,6 +398,13 @@ value path, so they follow automatically; their diff is reported.
   path for pitchers go. Stored columns (`bust_pct`, `star_pct`, `fv_if_works`), `player_value_path`, `prospect_fv` /
   `player_surplus` views and every reader keep their shape.
 - `draft_value` stops re-applying risk and Acc=L to pitchers (already true for hitters after R7).
+- **Draft-board relief discount.** `draft/board.py` `draft_value` subtracts a fixed role discount from every RP (−5, or
+  −2 for a "tweener" with stamina ≥ 35 and three pitches ≥ 45), scaled by `rp_discount_scale` from the draft settings.
+  On the absolute ladder a reliever's FV already carries the role, so the discount counts it twice (and the tweener
+  test is a stamina threshold, against P2). Step 4 removes the whole block, the `rp_discount` slider and its scale
+  (`config/draft_settings.py`, the web modal); a stored `draft_settings.json` that still contains the key loads and the
+  key is ignored. Step 4 reports the draft-board order change per league's pool: the top 50 before / after and the RP
+  positions that moved.
 - Player inputs (`data.player_inputs`) gain PBABIP, HRA, current stamina and the usage role; the cross-path consistency
   test covers a pitcher sample per league (prospect SP, prospect RP, a young established SP, an established RP, a
   draft-pool arm).
@@ -315,12 +413,16 @@ value path, so they follow automatically; their diff is reported.
 
 | Check | Pass rule (decided before running) |
 |---|---|
-| V-S1 Spine held-out slopes | Fit on the other league-seasons of the league and on the other league: held-out WAR/9 R² within .03 of the Phase A table (mean .44); no sign change of any retained term |
+| V-S1 Spine held-out slopes | Fit on the other league-seasons of the league and on the other league: held-out WAR/9 R² within .03 of the Phase A table (mean .44); no sign change of any retained term. **Rate-layer check:** the same held-out R² of the full spine (rates → `xruns9` → `war9`) is compared with a direct linear WAR/9 fit on the same ratings plus role (stuff, movement tool, control, PBABIP, SP; Phase A .438); pass rule: the spine is within .02 of the direct fit. A shortfall means the rate layer is losing signal; it is reported, not tuned away |
 | V-S2 No-clamp check | Spine WAR is monotone in every tool across 20–80; MiLB pitcher-seasons (rating range 20–50) mean realized runs within one standard error of the spine's prediction by rating band |
 | V-D1 Development coverage | As Phase 2 V1/V2, per tool: predicted P10 / P50 / P90 of window growth and revision cover 10 / 50 / 90 % ± 5 (V1) and ± 10 (V2) |
 | V-D2 Joint structure | The correlation of (stuff, movement, control) growth shares in the drawn paths equals the measured correlation within .05 |
 | V-F Hitters | `eval_baseline` compare: every hitter row (FV, odds, surplus, value path) byte-identical at every step |
 | V-P Pitcher report | Tier counts per league before / after, FV moves (largest 10 per league), hitter : pitcher prospect surplus ratio at equal FV, TB (vMLB), CHC (PPL), ANA (eMLB) pitcher spot checks incl. relievers, named closers, RP FV distribution, FV non-decreasing in each tool and in ceiling (R-E5), no FV above the ceiling grade |
+| V-P tails | Per league, hitters and pitchers (SP, RP) side by side: the share of distribution mass whose **linear** WAR is below the bottom anchor `sat_bot`, and the mean WAR of that mass before and after `saturate_war`, plus the mean WAR of the whole prospect distribution with and without the bottom bend (hitter figures from the same mixture with unsaturated endpoints). Read: the bottom bend must act on both player types in comparable proportion; a pitcher share far above the hitter share is reported |
+| V-P relievers | Per league: RP Bust % and Star % distributions (percentiles and counts by FV tier) with named closers. Bust = P(peak < 0.5 WAR) is not changed: on the absolute ladder many useful middle relievers count as busts, which follows from P7 and is intended. Note carried to `outcome-presentation`: the panel must explain role-relative expectations for relievers (a reliever's Bust % is against the absolute WAR floor, not the role) |
+| V-P draft board | Draft-board order change per league's pool after the relief discount is removed (top 50 before / after, RP positions moved) |
+| V-P roles | Bucket flips per league (SP → RP, RP → SP) with named examples; pages whose output changes (§7.2) |
 | V-5 Context | Per-tier pitcher surplus vs FanGraphs (Clemens 2026; report only) |
 
 The backtest remains a guardrail only (floor-only row beside it); no parameter is tuned toward it, tier counts or
@@ -334,17 +436,20 @@ byte-identical; report allow-list size (architecture rules), changed rows, then 
 
 | Step | Change | Output change |
 |---|---|---|
-| 1 | `pitcher_runs.py` + `calibrate` writes `pitcher_run_space` (rates, β, δ_SP, IP volume, standard errors); report script; unit tests | none (nothing reads it) |
-| 2 | Per-tool joint development measurement and prior (`development_rates.py`, `models/development.py`, `DEVELOPMENT_PRIOR` pitcher extension, rates version +1, service reader) | none |
-| 3 | `development_paths.py` + `pitcher_dist.py`; invariants; prototype report on frozen data (no consumer) | none |
-| 4 | Pitcher prospect FV and odds from the distribution on the absolute ladder; role bucket (§7.2); penalties as WAR shifts; `player_inputs` fields; legacy pitcher `calc_fv` branch, RP cap and `RP_POT_DISCOUNT` removed | pitcher FV, odds (reported) |
+| 1 | `pitcher_runs.py` + `calibrate` writes `pitcher_run_space` (movement tool, rate fits, h, x9, q, ρ, β, δ_SP, c, IP volume, `sat` anchors per role, standard errors); report script; unit tests; V-S1 incl. the direct-fit comparison | none (nothing reads it) |
+| 2 | Per-tool joint development measurement and prior (`development_rates.py`, `models/development.py`, `DEVELOPMENT_PRIOR` pitcher extension with both movement definitions, rates version +1, service reader selecting by `movement_tool`) | none |
+| 3 | `development_paths.py` (generic, `F` / `M` tables per age) + `pitcher_dist.py` (saturated path WAR); invariants incl. a 1-rating (hitter-shaped) vector test; prototype report on frozen data (no consumer); wall time per league for the distribution step; gate fails if the full `fv_calc` more than doubles on any league (then reduce N or reuse paths per (age, gap) bin and report the accuracy cost) | none |
+| 4 | Pitcher prospect FV and odds from the distribution on the absolute ladder; `pitcher_role` for the evaluation bucket (§7.2, option a); penalties as WAR shifts; `player_inputs` fields; legacy pitcher `calc_fv` branch, RP cap and `RP_POT_DISCOUNT` removed; draft-board relief discount removed (§8); reports: bucket flips, draft-board order, RP Bust % / Star % with named closers, V-P tails | pitcher FV, odds, draft order (reported) |
 | 5 | Prospect surplus = expectation; legacy multiplier stack removed for pitchers | pitcher surplus (reported with the hitter : pitcher ratio) |
 | 6 | Performance modifier (P4): V1 coverage with and without; PAC / stat risk removed for pitchers | pitcher prospects with MiLB stats (reported) |
 | 7 | Established pitchers: spine `tool_war`, per-league stat-weight hold-out, per-tool young development; depth chart / spring diff | established pitcher WAR, surplus, depth chart (reported) |
 | 8 | Retire `career_outcome_probs`, pitcher outcome panel / comps / trade-card consumers, `prospect_value.py` pitcher path, per-league `FV_TO_PEAK_WAR_SP/RP` and clamp tables; migrations degrade gracefully | display only |
 | 9 | Docs (`evaluation_system_overview.md`, `valuation_model.md`, `tools_reference.md`, `system_overview.md`, changelog, task list), architecture and cross-path consistency tests for pitchers, final report | none |
 
-Phase 4 of the finalization plan (shape fix for hitters) then reuses `development_paths.py`.
+**Release-blocking requirement.** Phase 4 of the finalization plan (shape fix for hitters) moves hitters off the
+stall-mass + Beta model onto `development_paths.py`; the release does not ship two distribution engines. The core stays
+generic in the rating vector from step 3 on, and step 3's tests include a 1-rating (hitter-shaped) vector, so Phase 4
+changes the hitter adapter and the rates it reads, not the core.
 
 ## 11. Recommended details for review
 
@@ -356,6 +461,7 @@ Phase 4 of the finalization plan (shape fix for hitters) then reuses `developmen
 | R4 | Draft-pool role | label if present, else arsenal rule (§7.2) |
 | R5 | Stat-WAR weight for established pitchers | decided by the per-league hold-out at step 7 |
 | R6 | League-season term | not in this spec; Phase 4 adds it to the shared core for both player types |
+| R7 | Vectorized (numpy) draws | not adopted (not a project dependency); the path tables `F` / `M` per age make the per-player cost 0.29 s per 3,000 prospects at N = 512 in pure Python (§5.2); the 2x `fv_calc` gate stays |
 
 ## 12. Out of scope
 
