@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 2)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 3)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -439,6 +439,19 @@ python3 scripts/research/pitcher_tool_rates_report.py prior [--write]   # the po
 python3 scripts/research/pitcher_tool_rates_report.py validate   # V-D1: coverage of the predicted per-age quantiles, per tool (V1 time, V2 league holdout)
 python3 scripts/research/pitcher_tool_rates_report.py corr       # V-D2: measured correlation of stuff / movement / control growth per league and band, and the kept sample's match
 python3 scripts/research/pitcher_tool_rates_report.py league --baseline <snapshot>   # the rates each league runs on through the service reader
+```
+
+**Pitcher outcome distribution (step 3; nothing calls it yet).** The reader maps each band's joint rows onto the blended
+per-tool quantiles at each row's rank (`map_rows`) and re-pairs values so the Pearson and rank correlations of the real rows
+survive (`restore_dependence`). `evaluation/pitcher_dist.rows_for_age` re-reads the band's rows at each age's own quantiles,
+with the stretch between two quantiles bent by one `gamma` per coordinate so the rows average the stored mean (seven
+quantiles do not fix a mean). `evaluation/development_paths.py` (generic in the rating vector) builds 512 deterministic paths
+per start age (every row drawn equally often each year, years paired by a seeded shuffle) and folds them into per-path
+progress `F` (bounded to [0, 1]). `pitcher_dist.pitcher_outcome` takes a pitcher's current and potential stuff / movement /
+control and fixed PBABIP through the spine to an `EmpiricalOutcomeDist` (`models/outcome.py`, the `OutcomeDist` members).
+Service: `pitcher_run_space`, `pitcher_path_tables`, `pitcher_outcome` (shrunk bottom anchor by default, `bottom="league"`).
+```bash
+python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing   # step 3 gate tables on frozen data (report only)
 ```
 
 ```bash

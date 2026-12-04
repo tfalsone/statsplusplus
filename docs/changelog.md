@@ -4,6 +4,18 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 3 (development paths and the pitcher distribution; zero evaluation change)
+
+- **One distribution engine.** `evaluation/development_paths.py` is generic in the rating vector (a pitcher passes three
+  ratings, a hitter one; tested with both). 512 deterministic paths per start age: each year every joint row is drawn equally
+  often and the years are paired by a seeded shuffle, so a year's draws keep the rows' means and correlations exactly.
+- **Joint rows on the stored marginals.** Each band's rows are mapped onto the blended per-tool quantiles at their rank, and
+  values are re-paired so the tools' correlations stay at the real rows'. Per age, the stretch between two stored quantiles is
+  bent so the drawn rows average the stored mean (linear interpolation of seven quantiles overstated stuff growth at 21 by .08).
+- **Pitcher distribution** (`evaluation/pitcher_dist.py`): current and potential ratings carried along the paths, priced
+  through the spine with both tails bent (shrunk bottom anchor by default), returned as an `EmpiricalOutcomeDist` with the
+  `OutcomeDist` members. Nothing calls it yet; FV, surplus and pages are unchanged.
+
 ## Session 121 — Pitcher evaluation, step 2 (development by tool; zero evaluation change)
 
 - **Rates version 6.** Pitchers are also measured per tool (stuff, movement, HRA, control) on each rating's own gap, with the

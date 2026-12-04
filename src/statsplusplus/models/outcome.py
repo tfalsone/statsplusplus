@@ -128,3 +128,80 @@ class OutcomeContext:
     run_anchor: dict[str, float]  # tool_weights.json run_space.anchor
     closure: Optional[dict[int, float]]   # league effective closure by 27 per age (development rates); None = prior
     war_floor: Optional[float]    # run_anchor["sat_bot"]: WAR at FV 20
+
+
+@dataclass(frozen=True)
+class EmpiricalOutcomeDist:
+    """Peak-WAR distribution of a pitcher prospect: weighted points from the development paths.
+
+    The same members as ``OutcomeDist`` that consumers read (``mean_war``, ``p_at_least``, ``quantile``, ``points``, the
+    FV-ladder thresholds and the probabilities built on them), so surplus pricing and the odds adapters take either.
+    ``values`` are the paths' season WAR after both tails are bent, ascending; ``weights`` sum to 1. There is no stall
+    mass: a bust is a path that ends near the floor. ``floor_war`` / ``ceiling_war`` are the WAR of the current and the
+    potential ratings (never stat-affected).
+    """
+
+    floor_war: float
+    ceiling_war: float
+    values: tuple[float, ...]
+    weights: tuple[float, ...]
+    war_contributor: float    # FV-40 WAR
+    war_regular: float        # FV-50 WAR
+    war_star: float           # FV-60 WAR
+
+    @property
+    def is_point_mass(self) -> bool:
+        return not self.values or self.values[0] == self.values[-1]
+
+    @property
+    def mean_war(self) -> float:
+        return sum(w * v for w, v in zip(self.weights, self.values))
+
+    def p_at_least(self, war: float) -> float:
+        """P(peak WAR >= ``war``). Monotone non-increasing in ``war``."""
+        return sum(w for w, v in zip(self.weights, self.values) if v >= war)
+
+    def quantile(self, q: float) -> float:
+        """Peak WAR at cumulative probability ``q`` (clamped to [0, 1])."""
+        q = min(1.0, max(0.0, q))
+        acc = 0.0
+        for w, v in zip(self.weights, self.values):
+            acc += w
+            if acc >= q - 1e-12:
+                return v
+        return self.values[-1]
+
+    @property
+    def nonbust_median_war(self) -> float:
+        """Median of the outcomes at or above the FV-40 WAR ("if it works", design.md R1); the floor if none reach it."""
+        sel = [(w, v) for w, v in zip(self.weights, self.values) if v >= self.war_contributor]
+        if not sel:
+            return self.floor_war
+        half, acc = sum(w for w, _ in sel) / 2.0, 0.0
+        for w, v in sel:
+            acc += w
+            if acc >= half - 1e-12:
+                return v
+        return sel[-1][1]
+
+    @property
+    def contributor_prob(self) -> float:
+        return self.p_at_least(self.war_contributor)
+
+    @property
+    def bust_prob(self) -> float:
+        return 1.0 - self.contributor_prob
+
+    @property
+    def regular_prob(self) -> float:
+        return self.p_at_least(self.war_regular)
+
+    @property
+    def star_prob(self) -> float:
+        return self.p_at_least(self.war_star)
+
+    def points(self, n: int) -> list[tuple[float, float]]:
+        """``n`` equal-weight mid-quantile points ``(weight, war)``; weights sum to 1 (a point mass is one point)."""
+        if self.is_point_mass:
+            return [(1.0, self.values[0] if self.values else self.floor_war)]
+        return [(1.0 / n, self.quantile((k + 0.5) / n)) for k in range(n)]

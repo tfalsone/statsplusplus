@@ -17,6 +17,7 @@ row, not three independent numbers (decision P3).
 from __future__ import annotations
 
 import math
+import random
 from typing import Any, Mapping, Optional, Sequence
 
 from statsplusplus.evaluation.development import blend_league, season_break_flags, season_rates_from_json, source_league
@@ -198,6 +199,241 @@ def correlations(rows: Sequence[Row]) -> tuple[dict[str, float], dict[str, float
 
 
 # ---------------------------------------------------------------------------
+# Mapping the joint rows onto the blended per-tool marginals
+# ---------------------------------------------------------------------------
+
+KNOT_LEVELS = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
+KNOT_NAMES = ("p05", "p10", "p25", "p50", "p75", "p90", "p95")
+SHIFT_CLAMP = 1.5               # a mean-shifted coordinate stays within +-this share of the gap
+
+
+def quantile_at(knots: Sequence[float], u: float) -> float:
+    """The value at cumulative probability ``u`` of a distribution known at ``KNOT_LEVELS``.
+
+    Linear between knots; outside the first and last knot the adjacent segment's slope is extended to ``u = 0`` and
+    ``u = 1`` (one more segment width at most), so the tails beyond P05 / P95 are not cut off.
+    """
+    lv = KNOT_LEVELS
+    if u <= lv[0]:
+        slope = (knots[1] - knots[0]) / (lv[1] - lv[0])
+        return knots[0] - slope * (lv[0] - max(0.0, u))
+    if u >= lv[-1]:
+        slope = (knots[-1] - knots[-2]) / (lv[-1] - lv[-2])
+        return knots[-1] + slope * (min(1.0, u) - lv[-1])
+    for i in range(len(lv) - 1):
+        if u <= lv[i + 1]:
+            return knots[i] + (knots[i + 1] - knots[i]) * (u - lv[i]) / (lv[i + 1] - lv[i])
+    return knots[-1]
+
+
+GAMMA_LO, GAMMA_HI = 0.05, 20.0
+
+
+def quantile_at_shaped(knots: Sequence[float], u: float, gamma: float) -> float:
+    """``quantile_at`` with the stretch between two knots bent by ``t ** gamma`` (``t`` the position in the stretch).
+
+    Every knot value is kept, so the stored quantiles are matched exactly; ``gamma > 1`` keeps a stretch near its lower
+    knot for longer (lowers the mean), ``gamma < 1`` near its upper knot (raises it). ``gamma = 1`` is ``quantile_at``.
+    """
+    lv = KNOT_LEVELS
+    if u <= lv[0] or u >= lv[-1]:
+        return quantile_at(knots, u)
+    for i in range(len(lv) - 1):
+        if u <= lv[i + 1]:
+            t = (u - lv[i]) / (lv[i + 1] - lv[i])
+            bend: float = t ** gamma
+            return knots[i] + (knots[i + 1] - knots[i]) * bend
+    return knots[-1]
+
+
+def mean_matching_gamma(knots: Sequence[float], us: Sequence[float], target: float) -> tuple[float, float]:
+    """The ``gamma`` whose shaped quantiles at ``us`` average ``target`` (bisection on log gamma, bounded), and the
+    remaining difference (0 when the target is reachable; else the best bound's miss)."""
+    def mean(g: float) -> float:
+        return sum(quantile_at_shaped(knots, u, g) for u in us) / len(us)
+    lo, hi = math.log(GAMMA_LO), math.log(GAMMA_HI)
+    m_lo, m_hi = mean(GAMMA_LO), mean(GAMMA_HI)          # mean is non-increasing in gamma
+    if target >= m_lo:
+        return GAMMA_LO, m_lo - target
+    if target <= m_hi:
+        return GAMMA_HI, m_hi - target
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if mean(math.exp(mid)) > target:
+            lo = mid
+        else:
+            hi = mid
+    g = math.exp((lo + hi) / 2)
+    return g, mean(g) - target
+
+
+def band_knots(rates: LeagueRates, lo: int, hi: int, key: str) -> Optional[tuple[float, ...]]:
+    """Quantiles of ``growth`` / ``revision`` over the ages of a band: the equal-weight mean of the ages' quantile values."""
+    attr = "growth_q" if key == "growth" else "revision_q"
+    qs = [getattr(rates.ages[a], attr) for a in range(lo, hi + 1) if a in rates.ages]
+    qs = [q for q in qs if all(n in q for n in KNOT_NAMES)]
+    if not qs:
+        return None
+    return tuple(sum(q[n] for q in qs) / len(qs) for n in KNOT_NAMES)
+
+
+def band_mean(rates: LeagueRates, lo: int, hi: int, key: str) -> Optional[float]:
+    vals: list[float] = [float(getattr(rates.ages[a], key)) for a in range(lo, hi + 1) if a in rates.ages]
+    return sum(vals) / len(vals) if vals else None
+
+
+def rank_u(values: Sequence[float]) -> list[float]:
+    """Cumulative probability of each value's rank within the sample (ties share the average rank)."""
+    n = len(values)
+    order = sorted(range(n), key=lambda i: values[i])
+    u = [0.0] * n
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        p = ((i + j) / 2.0 + 0.5) / n
+        for t in range(i, j + 1):
+            u[order[t]] = p
+        i = j + 1
+    return u
+
+
+def rank_u_strict(values: Sequence[float], seed: int = 0) -> list[float]:
+    """Rank positions ``(rank + 0.5) / n`` with ties broken in a fixed pseudo-random order, so the positions are uniform.
+
+    Used to re-read a band's rows at an age's own quantiles: average ranks would give a tie block (the large "no change"
+    mass of young players) one shared position and shift the age's quantiles; strict ranks spread the block over its
+    whole span, and a flat stretch of the age's quantiles (several knots at "no change") maps it back to a tie. The tie
+    order differs by ``seed`` (one per coordinate), so breaking ties adds no correlation between coordinates.
+    """
+    rng = random.Random(9_973 + seed)
+    jitter = [rng.random() for _ in values]
+    order = sorted(range(len(values)), key=lambda i: (values[i], jitter[i]))
+    u = [0.0] * len(values)
+    for pos, i in enumerate(order):
+        u[i] = (pos + 0.5) / len(values)
+    return u
+
+
+def map_rows(rows: Sequence[Row], marginals: Sequence[tuple[Optional[Sequence[float]], Optional[Sequence[float]]]],
+             means: Sequence[tuple[Optional[float], Optional[float]]]) -> tuple[tuple[Row, ...], int]:
+    """Replace each coordinate with the blended per-tool quantile at its rank within ``rows``.
+
+    ``marginals[t]`` is the (growth, revision) quantile knots of tool ``t`` (None when the tool has none stored). The
+    rank within the sample is kept (so the rank correlations between tools survive), the marginal becomes the blended one
+    exactly. A coordinate without knots is shifted by the difference between its blended mean and the sample mean and
+    clamped to +-``SHIFT_CLAMP`` (the number of such coordinates is returned). Finally growth is limited to ``1 + revision``,
+    so the current rating can never pass the potential after the year's revision.
+    """
+    if not rows:
+        return (), 0
+    n = len(rows)
+    cols: list[list[float]] = []
+    fallbacks = 0
+    for c in range(len(rows[0])):
+        t, is_rev = divmod(c, 2)
+        vals = [r[c] for r in rows]
+        knots = marginals[t][1 if is_rev else 0]
+        if knots is not None:
+            cols.append([quantile_at(knots, u) for u in rank_u(vals)])
+            continue
+        fallbacks += 1
+        target = means[t][1 if is_rev else 0]
+        shift = 0.0 if target is None else target - sum(vals) / n
+        cols.append([max(-SHIFT_CLAMP, min(SHIFT_CLAMP, v + shift)) for v in vals])
+    out: list[Row] = []
+    for i in range(n):
+        row = [cols[c][i] for c in range(len(cols))]
+        for t in range(len(row) // 2):
+            row[2 * t] = min(row[2 * t], 1.0 + row[2 * t + 1])
+        out.append(tuple(round(v, ROUND) for v in row))
+    return tuple(out), fallbacks
+
+
+REPAIR_PASSES = 6
+REPAIR_TRIES = 16               # partner rows tried per row, column and pass
+_OFFSETS = (1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127)
+
+
+def _corr_matrix(cols: Sequence[Sequence[float]]) -> dict[tuple[int, int], float]:
+    k = len(cols)
+    return {(i, j): _pearson(cols[i], cols[j]) for i in range(k) for j in range(i + 1, k)}
+
+
+def restore_dependence(rows: Sequence[Row], target: Sequence[Row], passes: int = REPAIR_PASSES) -> tuple[Row, ...]:
+    """Re-pair the values of ``rows`` so their Pearson and rank correlations match those of ``target`` (deterministic).
+
+    Mapping the coordinates onto new marginals keeps each coordinate's ranks, but the Pearson correlation between two
+    coordinates moves with the marginals' shape (by up to +.17 in a band). Each coordinate's set of values is kept (the
+    marginals stay exactly as mapped); values are swapped between rows, a few passes, whenever a swap brings the 15 Pearson
+    and the 15 rank correlations of the six coordinates closer to the target's. Growth is finally limited to ``1 + revision``.
+    """
+    n = len(rows)
+    if n < 3 or not target:
+        return tuple(rows)
+    k = len(rows[0])
+    x = [[r[c] for r in rows] for c in range(k)]
+    u = [rank_u(col) for col in x]
+    tp = _corr_matrix([[r[c] for r in target] for c in range(k)])
+    ts = _corr_matrix([rank_u([r[c] for r in target]) for c in range(k)])
+    keys = list(tp)
+
+    def stats(cols: Sequence[Sequence[float]]) -> tuple[list[float], list[float]]:
+        mu = [sum(c) / n for c in cols]
+        sd = [math.sqrt(max(1e-18, sum(v * v for v in c) / n - m * m)) for c, m in zip(cols, mu)]
+        return mu, sd
+
+    mx, sx = stats(x)
+    mu_, su = stats(u)
+    cross_x = {key: sum(x[key[0]][i] * x[key[1]][i] for i in range(n)) for key in keys}
+    cross_u = {key: sum(u[key[0]][i] * u[key[1]][i] for i in range(n)) for key in keys}
+
+    def pair_loss(key: tuple[int, int], cx: float, cu: float) -> float:
+        i, j = key
+        px = (cx / n - mx[i] * mx[j]) / (sx[i] * sx[j])
+        pu = (cu / n - mu_[i] * mu_[j]) / (su[i] * su[j])
+        return (px - tp[key]) ** 2 + (pu - ts[key]) ** 2
+
+    by_col: dict[int, list[tuple[int, int]]] = {c: [key for key in keys if c in key] for c in range(k)}
+    for _ in range(passes):
+        moved = False
+        for c in range(k):
+            for i in range(n):
+                best_j, best_gain = -1, 1e-6
+                for off in _OFFSETS[:REPAIR_TRIES]:
+                    j = (i + off) % n
+                    if j == i:
+                        continue
+                    gain = 0.0
+                    for key in by_col[c]:
+                        d = key[1] if key[0] == c else key[0]
+                        dx = (x[c][j] - x[c][i]) * (x[d][i] - x[d][j])
+                        du = (u[c][j] - u[c][i]) * (u[d][i] - u[d][j])
+                        gain += pair_loss(key, cross_x[key], cross_u[key]) - pair_loss(key, cross_x[key] + dx, cross_u[key] + du)
+                    if gain > best_gain:
+                        best_j, best_gain = j, gain
+                if best_j >= 0:
+                    j = best_j
+                    for key in by_col[c]:
+                        d = key[1] if key[0] == c else key[0]
+                        cross_x[key] += (x[c][j] - x[c][i]) * (x[d][i] - x[d][j])
+                        cross_u[key] += (u[c][j] - u[c][i]) * (u[d][i] - u[d][j])
+                    x[c][i], x[c][j] = x[c][j], x[c][i]
+                    u[c][i], u[c][j] = u[c][j], u[c][i]
+                    moved = True
+        if not moved:
+            break
+    out: list[Row] = []
+    for i in range(n):
+        row = [x[c][i] for c in range(k)]
+        for t in range(k // 2):
+            row[2 * t] = min(row[2 * t], 1.0 + row[2 * t + 1])
+        out.append(tuple(round(v, ROUND) for v in row))
+    return tuple(out)
+
+
+# ---------------------------------------------------------------------------
 # The rates a league runs on
 # ---------------------------------------------------------------------------
 
@@ -216,16 +452,21 @@ def _prior_joint(prior: Mapping[str, Any], movement_tool: str, band: str, exclud
 
 def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any], movement_tool: str, *,
                        bands: Sequence[tuple[int, int]], s0: float, min_players: int, break_sds: float,
-                       joint_n: int, joint_min_obs: int) -> PitcherToolRates:
+                       joint_n: int, joint_min_obs: int, leave_out: Optional[str] = None) -> PitcherToolRates:
     """The league's pitcher rates by tool and its joint samples, from the stored ``development_rates.json`` and the prior.
 
     ``movement_tool`` is ``hra`` or ``movement`` (the league's ``pitcher_run_space`` choice); the prior supplies the
     matching definition. A league without learned pitcher seasons, or without the chosen rating's own seasons, runs on the
-    prior for that part, with a note. A source league of the prior blends against the prior built without its own seasons.
+    prior for that part, with a note. A source league of the prior blends against the prior built without its own seasons
+    (``leave_out`` names it explicitly, for the validation).
+
+    The blended joint rows are then mapped onto the blended per-tool marginals (``map_rows``): each coordinate takes the
+    blended quantile at its rank within the band, so the rows' marginals equal the stored rates and the rank structure
+    between the tools is the measured one. ``joint_raw`` keeps the rows before the mapping.
     """
     node = (raw or {}).get("pitchers") or {}
     learned = node.get("status") == "learned"
-    src = source_league(node, prior) if learned else None
+    src = leave_out if leave_out is not None else (source_league(node, prior) if learned else None)
     notes: list[str] = []
     if src:
         notes.append(f"source league of the prior: blended against the prior built without its own seasons ({src})")
@@ -245,6 +486,9 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
         tools[slot] = LeagueRates("pitcher", "blended", len(seasons), w, ver, ages, spread, flags, ())
 
     joint: dict[str, tuple[Row, ...]] = {}
+    joint_raw: dict[str, tuple[Row, ...]] = {}
+    joint_u: dict[str, tuple[Row, ...]] = {}
+    fallbacks: dict[str, int] = {}
     source: dict[str, str] = {}
     own = {j["band"]: j for j in (node.get("joint") or []) if j.get("movement_tool") == movement_tool} if learned else {}
     for lo, hi in bands:
@@ -268,5 +512,17 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
             source[label] = "prior"
         else:
             notes.append(f"no joint sample for ages {label}")
+    slots = ("stuff", "movement", "control")
+    for lo, hi in bands:
+        label = band_label(lo, hi)
+        if label not in joint:
+            continue
+        joint_raw[label] = joint[label]
+        marg = [(band_knots(tools[t], lo, hi, "growth"), band_knots(tools[t], lo, hi, "revision")) for t in slots]
+        mus = [(band_mean(tools[t], lo, hi, "growth"), band_mean(tools[t], lo, hi, "revision")) for t in slots]
+        mapped, fallbacks[label] = map_rows(joint_raw[label], marg, mus)
+        joint[label] = restore_dependence(mapped, joint_raw[label])
+        cols_u = [rank_u_strict([r[c] for r in joint[label]], seed=c) for c in range(len(joint[label][0]))]
+        joint_u[label] = tuple(tuple(col[i] for col in cols_u) for i in range(len(joint[label])))
     status = "blended" if any(t.status == "blended" for t in tools.values()) else "prior_only"
-    return PitcherToolRates(movement_tool, status, tools, joint, source, tuple(notes))
+    return PitcherToolRates(movement_tool, status, tools, joint, source, tuple(notes), joint_raw, fallbacks, joint_u)

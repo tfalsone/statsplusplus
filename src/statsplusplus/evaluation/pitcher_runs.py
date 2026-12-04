@@ -290,6 +290,23 @@ def linear_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp:
     return war9(space, tools, sp) * expected_ip(space, sp, stamina) / 9.0
 
 
+LINEAR_TOOLS = ("stuff", "movement", "control")
+
+
+def linear_form(space: PitcherRunSpace, sp: bool, stamina: Optional[float],
+                pbabip: Optional[float] = None) -> tuple[float, dict[str, float]]:
+    """``linear_war`` as ``const + sum(coef[tool] * rating[tool])`` for a role, stamina and (fixed) PBABIP.
+
+    The spine is exactly linear in every rating, so the form is read off by finite differences. It lets a distribution of
+    many paths price each path with three multiply-adds instead of a full spine evaluation.
+    """
+    base = {"stuff": 50.0, "movement": 50.0, "control": 50.0, "pbabip": pbabip}
+    const = linear_war(space, base, sp, stamina)
+    coef = {t: linear_war(space, {**base, t: 51.0}, sp, stamina) - const for t in LINEAR_TOOLS}
+    const -= sum(c * 50.0 for c in coef.values())
+    return const, coef
+
+
 def anchor_of(space: PitcherRunSpace, sp: bool, bottom: str = "league") -> dict[str, float]:
     """``saturate_war`` anchor of a role. ``bottom`` picks the bottom anchor: "league" (the league's own p02) or
     "shrunk" (shrunk toward the pooled value); step 4 reports both, the gate decides which one is the default."""

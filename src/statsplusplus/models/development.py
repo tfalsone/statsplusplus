@@ -326,9 +326,12 @@ class PitcherToolRates:
     movement_tool: str                  # "hra" | "movement"
     status: str                         # "blended" | "prior_only"
     tools: dict[str, "LeagueRates"]
-    joint: dict[str, tuple[tuple[float, ...], ...]]
+    joint: dict[str, tuple[tuple[float, ...], ...]]       # rows mapped onto the blended per-tool marginals (what paths draw)
     joint_source: dict[str, str]
     notes: tuple[str, ...] = field(default_factory=tuple)
+    joint_raw: dict[str, tuple[tuple[float, ...], ...]] = field(default_factory=dict)   # the blended rows before the mapping
+    mapping_fallbacks: dict[str, int] = field(default_factory=dict)   # band -> coordinates mapped by a mean shift (no stored quantiles)
+    joint_u: dict[str, tuple[tuple[float, ...], ...]] = field(default_factory=dict)   # each row's rank position (0-1) per coordinate
 
 
 @dataclass(frozen=True)

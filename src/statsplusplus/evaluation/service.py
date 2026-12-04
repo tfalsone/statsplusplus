@@ -217,6 +217,31 @@ def pitcher_tool_rates(ctx: EvaluationContext) -> Any:
                   joint_min_obs=PITCHER_JOINT_MIN_OBS)
 
 
+def pitcher_run_space(ctx: EvaluationContext) -> Any:
+    """The league's calibrated pitcher run spine (``PitcherRunSpace``), or None before its first calibration."""
+    from statsplusplus.evaluation.pitcher_runs import space_from_json
+    return space_from_json((ctx.tool_weights or {}).get("pitcher_run_space"))
+
+
+def pitcher_path_tables(ctx: EvaluationContext) -> Any:
+    """The development path table of every start age (``{age: PathTable}``) for the league's pitchers (build once per league)."""
+    from statsplusplus.evaluation.pitcher_dist import path_tables
+    return path_tables(pitcher_tool_rates(ctx))
+
+
+def pitcher_outcome(ctx: EvaluationContext, tables: Any, *, age: int, sp: bool, stamina: Optional[float], cur: Any, pot: Any,
+                    pbabip: Optional[float], bottom: str = "shrunk") -> Any:
+    """Peak-WAR distribution of a pitcher prospect (``EmpiricalOutcomeDist``) on the league's spine and path tables.
+
+    ``bottom`` picks the bottom saturation anchor: the shrunk one (default) or the league's own (``"league"``).
+    """
+    from statsplusplus.evaluation.pitcher_dist import pitcher_outcome as _outcome, table_for
+    space = pitcher_run_space(ctx)
+    if space is None:
+        raise ValueError("the league has no calibrated pitcher_run_space")
+    return _outcome(space, table_for(tables, age), sp=sp, stamina=stamina, cur=cur, pot=pot, pbabip=pbabip, bottom=bottom)
+
+
 def development_ages(ctx: EvaluationContext, kind: str) -> Any:
     """The league's blended per-age growth / revision (``{age: BlendedAge}``) for ``hitter`` / ``pitcher``:
     the one development source for FV, player projection and the depth chart."""

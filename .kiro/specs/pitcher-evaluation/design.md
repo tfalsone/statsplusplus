@@ -297,6 +297,17 @@ tool it uses. Stuff and control have one definition.
 
 ### 5.2 The distribution (shared machinery)
 
+**Joint rows on the stored marginals (step 2 review, as built in step 3).** Within each age band, each coordinate of the
+blended joint rows is replaced by the blended per-tool quantile (interpolated between the stored P05 … P95, extended one
+segment beyond them) at that row's rank in the band; a coordinate without stored quantiles is shifted by the mean
+difference and clamped to ±1.5 instead (none needed on the frozen leagues); growth ≤ 1 + revision. Two corrections found
+while building: (1) a rank-preserving map keeps rank correlations but moves the Pearson correlations (by up to .17), so values
+are re-paired within each coordinate (`restore_dependence`) until both correlation sets match the real rows'; (2) seven
+quantiles do not fix a mean (linear interpolation between P75 = .39 and P90 = .81 averaged .25 for vMLB stuff growth at 21
+against the stored mean of .17), so per age each stretch between knots is bent by one `gamma` per coordinate so the drawn rows
+average the stored mean, with the knot values kept. The 128 rows then hit the stored quantiles only to the resolution of 128
+points (see the step 3 report).
+
 New pure core `evaluation/development_paths.py`, **generic in the rating vector** (a pitcher passes 3 tools, a hitter
 Phase 4 passes one bat unit or four tools; nothing in the core names a tool): for each year from the player's age to the
 end of development (`development_end_age`), draw a joint tuple of (growth, revision) shares from the age's sample and
@@ -436,8 +447,8 @@ value path, so they follow automatically; their diff is reported.
 |---|---|
 | V-S1 Spine held-out slopes | Fit on the other league-seasons of the league and on the other league: held-out WAR/9 R² within .03 of the Phase A table (mean .44); no sign change of any retained term. **Rate-layer check:** the same held-out R² of the full spine (rates → `xruns9` → `war9`) is compared with a direct linear WAR/9 fit on the same ratings plus role (stuff, movement tool, control, PBABIP, SP; Phase A .438); pass rule: the spine is within .02 of the direct fit. A shortfall means the rate layer is losing signal; it is reported, not tuned away |
 | V-S2 No-clamp check | Spine WAR is monotone in every tool across 20–80; MiLB pitcher-seasons (rating range 20–50): per rating band (mean of stuff, movement tool, control), \|realized − spine\| ≤ **0.10 runs per 9** within each stats league. **Rule change recorded (step 1 review):** the pre-declared rule was "within one standard error". It failed (13 of 28 band cells), and the reason is the test, not the spine: the standard errors are .02–.05 runs/9 at n of 300–800 per cell, so one standard error tests for an exact fit. 0.10 runs/9 is about 0.2 WAR over 160 IP. **Known misses** (the five cells over 0.10; the spine is not changed for them): PPL 1954 band 20–30 (+.30, realized worse than the spine; the low end of PPL, see evidence limit 6), vMLB 2033 band 50+ (+.26, n 59), eMLB band 45–50 (−.11), PPL 1954 band 40–45 (−.10), vMLB 2034 band 50+ (+.13). |
-| V-D1 Development coverage | As Phase 2 V1/V2, per tool: predicted P10 / P50 / P90 of window growth and revision cover 10 / 50 / 90 % ± 5 (V1) and ± 10 (V2) |
-| V-D2 Joint structure | The correlation of (stuff, movement, control) growth shares in the drawn paths equals the measured correlation within .05 |
+| V-D1 Development coverage | As Phase 2 V1/V2, per tool: predicted P10 / P50 / P90 of window growth and revision cover 10 / 50 / 90 % ± 5 (V1) and ± 10 (V2). **Known misses (step 2 review, accepted):** control's blend covers worse than its own season (V1 63/72 vs 69/72; V2 51/54) because vMLB has one season (w = .33) and its leave-one-out prior is PPL alone, whose control grows more slowly at 23–26 (.07 vs .13–.21; Phase A already found PPL slower at 20–24). This is a league-season difference for Phase 4's league-season term; no investigation now. From step 3 on, V-D1 is also run on the drawn rows (what a path draws each year) |
+| V-D2 Joint structure | The correlation of (stuff, movement, control) growth shares in the drawn paths equals the target within .05. Target (step 3): the correlation of the blended real rows the league runs on (own seasons with weight w, the leave-one-out prior with 1 − w); the league's own step 2 table is reported beside it |
 | V-F Hitters | `eval_baseline` compare: every hitter row (FV, odds, surplus, value path) byte-identical at every step |
 | V-P Pitcher report | Tier counts per league before / after, FV moves (largest 10 per league), hitter : pitcher prospect surplus ratio at equal FV, TB (vMLB), CHC (PPL), ANA (eMLB) pitcher spot checks incl. relievers, named closers, RP FV distribution, FV non-decreasing in each tool and in ceiling (R-E5), no FV above the ceiling grade |
 | V-P tails | Per league, hitters and pitchers (SP, RP) side by side: the share of distribution mass whose **linear** WAR is below the bottom anchor `sat_bot`, and the mean WAR of that mass before and after `saturate_war`, plus the mean WAR of the whole prospect distribution with and without the bottom bend (hitter figures from the same mixture with unsaturated endpoints). Read: the bottom bend must act on both player types in comparable proportion; a pitcher share far above the hitter share is reported |

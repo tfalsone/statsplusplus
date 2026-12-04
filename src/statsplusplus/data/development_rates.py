@@ -643,10 +643,23 @@ def measure_pitcher_tools(conn: sqlite3.Connection, *, scale: str, cycles: Seque
     spec = spec or MeasureSpec()
     seasons_of = [cycle_season(conn, *c) for c in cycles]
     obs: dict[str, list[DevObs]] = {}
+    noises: dict[str, NoiseModel] = {}
+    for tool in PITCHER_TOOLS:
+        obs[tool], noises[tool] = collect_tool(conn, tool, scale=scale, cycles=cycles, switch_pairs=switch_pairs, spec=spec)
+    return tool_rates_from_obs(obs, noises, cycles, seasons_of, spec)
+
+
+def tool_rates_from_obs(obs: Mapping[str, Sequence[DevObs]], noises: Mapping[str, NoiseModel],
+                        cycles: Sequence[tuple[str, str]], seasons_of: Sequence[int],
+                        spec: MeasureSpec) -> tuple[dict[str, ToolRates], tuple[JointBand, ...]]:
+    """Per-tool rates and joint samples from observations already collected (``DevObs.cycle`` indexes ``cycles``).
+
+    Split out of ``measure_pitcher_tools`` so the validation can rebuild the stored shape from a subset of the
+    observations (one season, one half of the players) without a database.
+    """
     tools: dict[str, ToolRates] = {}
     for tool in PITCHER_TOOLS:
-        o, noise = collect_tool(conn, tool, scale=scale, cycles=cycles, switch_pairs=switch_pairs, spec=spec)
-        obs[tool] = o
+        o, noise = list(obs.get(tool, ())), noises.get(tool, NoiseModel.none())
         if not o:
             tools[tool] = ToolRates(tool, "absent", 0, NoiseModel.none(), {}, ())
             continue
@@ -654,8 +667,9 @@ def measure_pitcher_tools(conn: sqlite3.Connection, *, scale: str, cycles: Seque
         for season in sorted(set(seasons_of)):
             idx = {i for i, s in enumerate(seasons_of) if s == season}
             so = [x for x in o if x.cycle in idx]
-            by_season.append(SeasonRates(season, tuple(cycles[i] for i in sorted(idx)), len(so),
-                                         season_age_rates(so, spec, noise)))
+            if so:
+                by_season.append(SeasonRates(season, tuple(cycles[i] for i in sorted(idx)), len(so),
+                                             season_age_rates(so, spec, noise)))
         tools[tool] = ToolRates(tool, "learned", len(o), noise, rates_by_age(o, spec, noise), tuple(by_season))
     joint: list[JointBand] = []
     for mt in PITCHER_MOVEMENT_TOOLS:
