@@ -75,6 +75,7 @@ stop, then Phase C step 1.
 | Comps panel lost on 3 vMLB / 12 PPL pages after the scale fix | docs/task_list.md | Express the match tolerance in grade points |
 | Pending contract extensions not valued | docs/task_list.md | Fold into the contract projection |
 | Changeup slow-development display | outcome-presentation tasks | From pitcher Phase A |
+| Sub-40 ladder non-monotone below the league floor (FV 20 at `sat_bot`, FV 25 at −1.2 WAR) | tasks.md Phase 4 | Fix `fv_from_peak_war` / `peak_war_from_fv` for both player types; remove the pitcher FV-20 clamp (pitcher-evaluation step 4) |
 
 ## 6. `main` state (released code)
 

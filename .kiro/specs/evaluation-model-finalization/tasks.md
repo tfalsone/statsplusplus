@@ -88,6 +88,7 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 - [ ] Performance within budget (R-E2); invariant tests (R-E5).
 - [ ] Spot checks reconfirm FV = mean with the wider distribution (R-I6).
 - [ ] Storage for `outcome-presentation` (its Step 1): `player_outcome_points`, likely-low / likely-high bands on `player_value_path`, `player_outcome_drivers`, outcome-summary history; typed store readers.
+- [ ] Sub-40 ladder below the league floor: FV 20 sits at the league's hitter `sat_bot` (vMLB −1.00, PPL −1.06) and FV 25 at −1.2 WAR, so `fv_from_peak_war` / `peak_war_from_fv` run backwards between FV 20 and 25 below the floor. Fix both functions for both player types (monotone at any floor), report the hitter diff (penalized hitters' surplus points pass through the kink), and remove the pitcher FV-20 clamp in `evaluation/fv.py` (a workaround from pitcher-evaluation step 4, design §5.2).
 - [ ] Gate: V1 coverage of predicted vs realized window outcomes; spot checks; display check on snapshot copies.
 
 ## Phase 5 — Surplus, displays, docs, release
