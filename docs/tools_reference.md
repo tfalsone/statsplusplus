@@ -452,6 +452,7 @@ control and fixed PBABIP through the spine to an `EmpiricalOutcomeDist` (`models
 Service: `pitcher_run_space`, `pitcher_path_tables`, `pitcher_outcome` (shrunk bottom anchor by default, `bottom="league"`).
 ```bash
 python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing   # step 3 gate tables on frozen data (report only)
+python3 scripts/research/pitch_mix_test.py   # does the pitch mix change stuff development beyond the stuff rate (held out by league; sub-groups by pitch type)
 ```
 
 ```bash

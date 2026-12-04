@@ -161,6 +161,16 @@ ranges on every rate in the script output. Rates are shares of the rating's own 
   RMSE differs by ≤ 3 % between the two (stuff 2.884 vs 2.980 vMLB, 3.000 vs 2.964 PPL; no-development baseline 3.366 / 3.291).
   The unit rate under-predicts stuff growth by half its mean and over-predicts control and HRA in PPL: the tools differ
   in how fast they close and feed different run components (K, HR, BB), so FV and surplus need the per-tool rates.
+- **Pitch mix does not change stuff development beyond the stuff rate (research check after step 3,
+  `scripts/research/pitch_mix_test.py`).** Feature: the stuff-gap-weighted mix of the pitchers' top-three pitch rates minus the
+  stuff rate (weights .47 / .39 / .04 on each pitch's potential gap), age-band controls, weights = stuff gap; pass rule decided
+  before running (same sign in both leagues, pooled |t| > 2, held-out error reduced both ways). Growth: vMLB +.25 (t 1.6), PPL
+  −.04 (t −0.5), pooled +.23 (t 3.4); held-out error removed −0.01 % / +0.00 %: **fails** (sign differs). Revision: +.80 (t
+  2.9), +1.96 (t 7.8), pooled +1.41 (t 5.9), the same sign, but held-out error removed +0.03 % / −0.15 %: **fails** (no
+  out-of-league gain). Sub-group of pitchers whose top-two-pitch potential gap is ≥ 50 % changeup (n 4311 / 2063 / 653 / 288
+  by band): stuff growth .070 vs .081 at 17–19 and .161 vs .180 at 20–22, big potential cuts .21 vs .16 at 20–22, the same or
+  better at 23–26; medians and stall shares match the rest. No model change; the changeup finding stays an
+  `outcome-presentation` display item.
 - **Per-pitch rates add nothing beyond per-tool rates.** Predicting the stuff change from per-pitch rates (each pitch
   moves by its own rate, stuff re-derived from the top 3 pitches) gives RMSE 3.163 (vMLB) / 3.062 (PPL) against 2.885 /
   3.029 for the stuff rate and 2.985 / 2.999 for the average of the two. Pitches stay display and arsenal inputs; the

@@ -99,6 +99,7 @@ statsplusplus/
 │       ├── pitcher_tool_rates_report.py # Pitcher development by tool: prior generation (development_prior_tools.py), V-D1 coverage per tool, V-D2 correlations
 │       ├── pitcher_spine_report.py     # Pitcher run spine: calibrated terms, V-S1 held-out check, V-S2 no-clamp bands, tails (read-only)
 │       ├── pitcher_dist_report.py      # Pitcher distribution (step 3 gate): row mapping, V-D1 / V-D2 on the drawn rows, prototype FV, timing
+│       ├── pitch_mix_test.py           # Does the pitch mix change stuff development beyond the stuff rate (research check)
 │       ├── pitcher_{common,spine,development,performance}.py # Pitcher evaluation research (spine, development by tool and pitch, performance modifier)
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
 │       └── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
