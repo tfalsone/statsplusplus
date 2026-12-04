@@ -61,6 +61,11 @@ def leagues():
         dst = ROOT / "data" / f"_xp_{lg}"
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(GOLDEN / lg, dst)
+        # Migrate the copy here. The app's import-time scan of data/ would do it, but only when this module is the
+        # first to import the app; after another test imported it (tests/test_web_smoke.py), an older frozen copy kept
+        # its old schema (no player_value_path.war_rate) and the player page fell back to the free-agent projection.
+        from statsplusplus.data.db import init_schema
+        init_schema(dst)
         dirs[lg] = dst
     prev = os.environ.get("STATSPP_LEAGUE")
     os.environ["STATSPP_LEAGUE"] = "_xp_emlb"
