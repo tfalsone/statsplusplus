@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (Phase 3)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher spine, step 1)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -287,6 +287,8 @@ loaded from `config/model_weights.json` when present:
 
 - `FV_TO_PEAK_WAR_DEFAULT` — the documented FV→peak WAR ladder, used for every hitter
   position (no longer calibrated per league; `FV_TO_PEAK_WAR_BY_POS` retired for hitters)
+- `PITCHER_*` — the pitcher run spine's shrinkage targets and filters (beta, starter offset, runs per hit on a ball in play,
+  innings volume priors, saturation anchors by role); the spine is calibrated per league and nothing reads it yet
 - `OUTCOME_PRIOR` — provisional outcome-distribution prior (bust base by level, kappa)
 - `FV_TO_PEAK_WAR_SP` — same for starting pitchers
 - `FV_TO_PEAK_WAR_RP` — same for relief pitchers

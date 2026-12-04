@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 1 (the pitcher run spine; zero output change)
+
+- **Spec and research.** `.kiro/specs/pitcher-evaluation/` (design and tasks; supersedes `pitcher-outcome-distribution`) and the
+  research scripts `scripts/research/pitcher_{common,spine,development,performance}.py`.
+- **Pitcher run spine.** `evaluation/pitcher_runs.py` (pure), `data/pitcher_spine_data.py` (loader), `models/pitcher_runs.py`,
+  `PITCHER_*` constants. `calibrate` writes `pitcher_run_space` into `tool_weights.json`: rate fits under the sign / |t| rule,
+  runs per 9 (`xruns9`), WAR per 9 IP with the starter offset, innings volume per role, saturation anchors per role. Nothing
+  reads it yet, so evaluation output is unchanged. `scripts/research/pitcher_spine_report.py` prints the fit and the held-out
+  checks.
+
 ## Session 121 — Evaluation model finalization, Phase 2 review decisions and Phase 3 (closure tables replaced by the league rates)
 
 Output changes are expected here (hitters most).

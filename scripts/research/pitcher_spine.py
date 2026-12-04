@@ -161,10 +161,10 @@ def _center(rows: Sequence[dict[str, Any]], cols: Sequence[str]) -> list[dict[st
 
 
 def legacy_weights(league: str) -> dict[str, Any]:
-    import json
+    from statsplusplus.config.evaluation_context import load_evaluation_context
     from statsplusplus.data.evaluation_engine import resolve_tool_weights
-    raw = json.loads((pc.ROOT / "data" / "baselines" / pc.BASELINE / "frozen" / league / "config" / "tool_weights.json").read_text())
-    return resolve_tool_weights(raw)
+    ctx = load_evaluation_context(pc.ROOT / "data" / "baselines" / pc.BASELINE / "frozen" / league)
+    return resolve_tool_weights(ctx.tool_weights)
 
 
 def legacy_composite(r: dict[str, Any], weights: dict[str, Any]) -> float:

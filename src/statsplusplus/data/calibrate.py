@@ -958,6 +958,20 @@ def _calibrate_tool_transforms(conn, game_year, role_map):
     return result or None
 
 
+def _calibrate_pitcher_run_space(conn):
+    """Pitcher run spine (design: pitcher-evaluation section 4): rate fits, runs per 9, WAR map, IP volume, saturation
+    anchors per role, from MLB pitcher-seasons matched to their end-of-season ratings snapshot. Returns the
+    ``pitcher_run_space`` dict for ``tool_weights.json``, or None when the league has no usable season / snapshot pair.
+    Nothing reads it yet (step 1); the legacy composite -> WAR path is unchanged."""
+    from statsplusplus.data.pitcher_spine_data import load_pitcher_seasons
+    from statsplusplus.evaluation.pitcher_runs import fit_pitcher_run_space, space_to_json
+    data = load_pitcher_seasons(conn, _ratings_scale())
+    if data is None:
+        return None
+    space = fit_pitcher_run_space(data.seasons, movement_tool=data.movement_tool, has_pbabip=data.has_pbabip)
+    return space_to_json(space) if space is not None else None
+
+
 # Step 1: OVR_TO_WAR regression
 # ---------------------------------------------------------------------------
 
@@ -2029,6 +2043,24 @@ def calibrate(dry_run=False):
             print(f"  Merged tool_transforms into {tw_path}")
     else:
         print("  Insufficient data — composite uses the global tool transform")
+    print()
+
+    # Step 0c: Pitcher run spine (report only; nothing reads it yet)
+    print("=== Pitcher Run Spine (Step 0c) ===")
+    pitcher_run_space = _calibrate_pitcher_run_space(conn)
+    if pitcher_run_space:
+        rr = pitcher_run_space["rates"]
+        print(f"  {pitcher_run_space['n_seasons_pitchers']} pitcher-seasons in {len(pitcher_run_space['seasons'])} season(s), "
+              f"movement tool {pitcher_run_space['movement_tool']}; beta={pitcher_run_space['beta']:.3f} "
+              f"delta_SP={pitcher_run_space['delta_sp']:.3f} rho={pitcher_run_space['rho']:.2f}; "
+              + ", ".join(f"{k} R2={v['r2']:.2f}" for k, v in rr.items()))
+        if not dry_run and tool_weights:
+            tool_weights["pitcher_run_space"] = pitcher_run_space
+            from statsplusplus.config.evaluation_context import save_tool_weights
+            tw_path = save_tool_weights(league_dir, tool_weights)
+            print(f"  Merged pitcher_run_space into {tw_path}")
+    else:
+        print("  No complete season with a matching ratings snapshot — pitcher spine not calibrated")
     print()
 
     # Development curves (gap closure, age runway, expected gaps)

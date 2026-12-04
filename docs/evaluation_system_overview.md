@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (Phase 3)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher spine, step 1)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -331,6 +331,26 @@ composite from the gap between the composite and the ceiling, discounts it, and
 blends in some ceiling credit. This method is also the fallback for any league
 without run-space calibration.
 
+Calibration also writes the **pitcher run spine** (`pitcher_run_space` in `tool_weights.json`), the pitcher
+counterpart of the hitter run-space. Nothing reads it yet (step 1 of `.kiro/specs/pitcher-evaluation/`); it is the map the
+pitcher FV, surplus and odds will use once the build steps switch them. It rests on MLB pitcher-seasons joined to the ratings
+snapshot at the end of the same season (the snapshot nearest the last game, on the pre-switch side of any engine switch):
+
+1. Rate fits per league of K %, BB %, HR % and BABIP on stuff, the movement tool (HRA when the league has the rating, else
+   movement), control and PBABIP, weights = batters faced, a fixed effect per season. A term stays only if its slope has
+   the same sign in every season and its pooled |t| is above 2.
+2. Runs per 9 (`xruns9`): FIP weights on the predicted rates (HBP a league constant counted as a walk) plus the BABIP term at
+   half weight, because the app's pitcher WAR is the mean of `war` (FIP-based) and `ra9war` (RA9-based). Runs per hit on a
+   ball in play is measured per league.
+3. WAR per 9 IP = intercept - beta x `xruns9` + delta_SP for starters; innings = league role mean plus the measured slope on
+   current stamina. Role is the usage role (GS at least half of G), never a stamina threshold.
+4. The linear spine is used for ranking and for floor and ceiling WAR. The value tails bend at both ends with the hitters'
+   `saturate_war` and anchors per league and role (p02 / median / p98 of full-time pitcher WAR; pooled values below 40
+   pitcher-seasons).
+
+The pure code is `evaluation/pitcher_runs.py`; `data/pitcher_spine_data.py` loads the pitcher-seasons;
+`scripts/research/pitcher_spine_report.py` prints the fit, the held-out check and the tails.
+
 ### 5.3 The Risk Label (pitchers)
 
 Hitter prospects use Bust % and *If it works* (section 5.4). Pitchers, and hitters in a league that has not refreshed on the distribution model, keep the risk label. It is separate from the grade, but it uses the same inputs. The system
@@ -553,6 +573,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Per-player model inputs (ratings row, role class, bucket, level key, norm age, floor / ceiling scores) | `data/player_inputs.py`, `models/player_inputs.py` (`PlayerInputs`) |
 | League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates and the hidden development settings), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
+| Pitcher run spine (calibrated, not yet read by FV / surplus): rate fits, runs per 9, WAR per 9 IP, innings, saturation anchors | `evaluation/pitcher_runs.py`, `data/pitcher_spine_data.py`, `models/pitcher_runs.py`, `PITCHER_*` in `evaluation/constants.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |
 | Typed readers of the stored evaluation tables | `data/evaluation_store.py` |
 | Evaluate players (FV pass, value pass, per-year value path); the single entry point | `evaluation/service.py` (`evaluate`), `data/evaluation_run.py` |

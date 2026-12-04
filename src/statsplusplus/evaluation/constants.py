@@ -804,3 +804,35 @@ DEFENSIVE_WEIGHTS: dict[str, dict[str, float]] = {
     "COF_LF": {"OFR": 0.50, "OFE": 0.30, "OFA": 0.20},
     "COF_RF": {"OFR": 0.40, "OFA": 0.35, "OFE": 0.25},
 }
+
+# ---------------------------------------------------------------------------
+# Pitcher run spine (design: .kiro/specs/pitcher-evaluation/design.md section 4)
+# Pooled Phase A values (vMLB 2033-34, PPL 1954-55, eMLB 2033; scripts/research/pitcher_spine.py).
+# Used as shrinkage targets and as the fallback when a league cannot fit a role.
+# ---------------------------------------------------------------------------
+
+PITCHER_SPINE_VERSION: int = 1
+PITCHER_BETA_PRIOR: float = 0.115            # WAR per 9 IP per run per 9 (Phase A .109-.127)
+PITCHER_DELTA_SP_PRIOR: float = 0.053        # starter WAR/9 offset at equal runs (Phase A .046-.057)
+PITCHER_RHO_PRIOR: float = 0.52              # runs per hit on a ball in play (Phase A .48-.57)
+PITCHER_RHO_SE_TARGET: float = 0.05          # rho is shrunk toward the prior when its standard error exceeds this
+PITCHER_BABIP_WEIGHT: float = 0.5            # the app's WAR is the mean of war (FIP-based) and ra9war (RA9-based)
+PITCHER_MIN_BF: int = 100                    # a pitcher-season enters the fit with at least this many batters faced
+PITCHER_MIN_SEASON_PITCHERS: int = 60        # a league-season needs this many fitted pitchers to count
+PITCHER_SP_MIN_GS: int = 10                  # IP-volume sample: starters with at least this many starts
+PITCHER_RP_MIN_IP: float = 20.0              # IP-volume sample: relievers with at least this many innings
+PITCHER_IP_PRIOR: dict[str, dict[str, float]] = {
+    "SP": {"mean_ip": 165.0, "slope": 0.9},  # IP per stamina point (Phase A SP +.57 to +1.85)
+    "RP": {"mean_ip": 62.0, "slope": 0.7},   # (Phase A RP +.54 to +.87)
+}
+PITCHER_IP_SLOPE_TAU: float = 0.5            # slope shrinkage: weight on the fit = 1 / (1 + (se / tau)^2)
+PITCHER_SAT_MIN_N: int = 40                  # a role needs this many full-time pitcher-seasons for its own anchors
+PITCHER_SAT_SP_MIN_IP: float = 100.0         # full-time starter: usage SP with at least this many innings
+PITCHER_SAT_RP_MIN_IP: float = 40.0          # full-time reliever
+PITCHER_SAT_PRIOR: dict[str, dict[str, float]] = {   # median of the five Phase A league-seasons (p02 / median / p98)
+    "SP": {"sat_bot": -0.40, "sat_mid": 2.64, "sat_top": 7.49},
+    "RP": {"sat_bot": -1.22, "sat_mid": 0.44, "sat_top": 2.89},
+}
+PITCHER_SNAPSHOT_WINDOW_BEFORE: int = 35     # season-end snapshot: this many days before the last game ...
+PITCHER_SNAPSHOT_WINDOW_AFTER: int = 75      # ... to this many days after it
+PITCHER_SEASON_MIN_SHARE: float = 0.9        # a season is complete with this share of the median season's games

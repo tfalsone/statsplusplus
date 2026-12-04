@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (Phase 3)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher spine, step 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -431,6 +431,7 @@ python3 scripts/research/development_rates_report.py league --baseline p2-after 
 python3 scripts/research/carrying_tool_test.py   # does a carrying tool predict development beyond the ratings (held out across league-seasons)
 python3 scripts/research/pitcher_spine.py [coef|ext|heldout|arsenal|war|variants|milb]   # pitcher ratings -> K / BB / HR / BABIP / WAR per 9 IP, held out across league-seasons (frozen data, read-only)
 python3 scripts/research/pitcher_development.py [bands|perleague|closure|age|predict|pitchcomp]   # pitcher development per tool and per pitch in the Phase 1-2 framework
+python3 scripts/research/pitcher_spine_report.py [fit|vs1|vs2|tails|all]   # the production pitcher run spine on the frozen leagues: calibrated terms, V-S1 held-out R2 vs a direct fit, V-S2 no-clamp bands, tails vs the bottom anchor
 python3 scripts/research/pitcher_performance.py   # MiLB FIP above the ratings vs next-cycle growth and potential change (D8 for pitchers)
 python3 scripts/research/phase_compare.py p2-after p3-after   # phase gate tables: tiers, FV moves by age / level, surplus by level, hitter / pitcher ratio, farm, biggest movers
 ```
