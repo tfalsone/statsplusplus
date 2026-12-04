@@ -71,6 +71,7 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 - [x] Gate: frozen-data compare vs `p2-after` (`phase_compare.py p2-after p3-after`), page harness summary, full suite, mypy, check_docs.
 
 ## Pitcher evaluation (own session, before Phase 4; release blocker, G7)
+- [x] Research (Phase A, reviewed) and spec (Phase B) done: `.kiro/specs/pitcher-evaluation/` (design.md, tasks.md; supersedes `pitcher-outcome-distribution`). Build steps 1-9 are in its tasks.md.
 - [ ] Research -> spec (`.kiro/specs/pitcher-evaluation/`, supersedes `pitcher-outcome-distribution`) -> build: pitcher run spine, development by component and pitch, distribution, FV per D9, surplus as an expectation, consumers via `evaluation.service`. Hitters byte-identical throughout.
 
 ## Phase 4 — Shape fix: outcome distribution from the rates

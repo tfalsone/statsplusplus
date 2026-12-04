@@ -1,5 +1,9 @@
 # Pitcher Outcome Distribution — Design
 
+> **SUPERSEDED (Session 121)** by `.kiro/specs/pitcher-evaluation/` (design.md, tasks.md). Kept for history. Its blocker
+> (the composite → WAR clamp below 40) is resolved by the pitcher run spine; its D1–D7 are replaced by decisions P1–P7
+> there (one absolute FV ladder, per-tool joint development, spine-based WAR, surplus as an expectation).
+
 Status: PLANNED (Session 116), not started. Core-model change: own sessions, clean
 tree, before/after against frozen snapshots. Extends `outcome-distribution` (hitters,
 committed through `4022176`) to SP and RP prospects. The hitter release is held until
