@@ -96,12 +96,12 @@ def test_neutralize_flag_only_removes_the_prospect_multipliers():
 # --- 4b: penalties reach surplus; 23+ closure cap ------------------------------------
 
 from statsplusplus.data.prospect_valuation import expected_prospect_value, penalty_war  # noqa: E402
-from statsplusplus.evaluation.outcome_dist import closure_cap_for_age, outcome_distribution  # noqa: E402
-from statsplusplus.evaluation.fv import GAP_CLOSURE_HITTER_DEFAULT, _interp_table  # noqa: E402
+from statsplusplus.evaluation.development import closure_at, development_closure  # noqa: E402
+from statsplusplus.evaluation.outcome_dist import bust_probability, outcome_distribution  # noqa: E402
 from statsplusplus.models.outcome import OutcomeContext  # noqa: E402
 
 _CTX = OutcomeContext(prior=OUTCOME_PRIOR, comp_mapping=MAPPING, run_anchor=ANCHOR,
-                      gap_closure=None, war_floor=ANCHOR["sat_bot"])
+                      closure=None, war_floor=ANCHOR["sat_bot"])
 
 
 def test_zero_penalty_surplus_identical_to_unpenalized():
@@ -131,17 +131,24 @@ def test_fv_invariant_holds_with_penalties():
     assert fv_l == pytest.approx(fv0 - 5)
 
 
-def test_closure_cap_only_lowers_ages_23_plus_and_is_monotone():
-    caps = OUTCOME_PRIOR["closure_cap_by_age"]
-    for age in range(15, 23):
-        assert closure_cap_for_age(age, caps) == 1.0
-        d_cap = outcome_distribution(30, 60, age, "a", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR)
-        no_cap = outcome_distribution(30, 60, age, "a", "SS", 0.0,
-                                      {**OUTCOME_PRIOR, "closure_cap_by_age": None}, MAPPING, ANCHOR)
-        assert d_cap == no_cap
+def test_expected_share_of_the_gap_equals_the_measured_closure():
+    """The Beta carries closure / (1 - p_bust), so E[F] = (1 - p_bust) x mean = the league's measured closure."""
+    table = development_closure(None, "hitter")
+    for age in range(17, 25):                       # ages whose closure is above the 0.02 floor
+        d = outcome_distribution(30, 60, age, "a", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR)
+        expected_share = (1.0 - d.bust_mass) * d.closure_mean
+        assert expected_share == pytest.approx(closure_at(table, age), abs=1e-9)
+
+
+def test_closure_falls_with_age_and_is_zero_after_development():
     means = [outcome_distribution(30, 60, a, "aa", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR).closure_mean
-             for a in range(17, 30)]
+             for a in range(21, 30)]
     assert all(m2 <= m1 + 1e-12 for m1, m2 in zip(means, means[1:]))
-    for age in (23, 24, 25, 26, 28):
-        d = outcome_distribution(30, 60, age, "aa", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR)
-        assert d.closure_mean <= _interp_table(GAP_CLOSURE_HITTER_DEFAULT, age) + 1e-12
+    late = outcome_distribution(30, 60, 28, "aa", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR)
+    assert late.closure_mean == OUTCOME_PRIOR["closure_floor"]
+
+
+def test_a_league_table_replaces_the_prior():
+    flat = {a: 0.30 for a in range(17, 27)}
+    d = outcome_distribution(30, 60, 20, "a", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR, flat)
+    assert (1.0 - d.bust_mass) * d.closure_mean == pytest.approx(0.30)

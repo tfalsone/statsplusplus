@@ -16,6 +16,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Optional
 
+from statsplusplus.evaluation.development import development_closure
 from statsplusplus.evaluation.facet_runs import dev_pace_from_z
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
 from statsplusplus.evaluation.player_value import (
@@ -41,11 +42,9 @@ def outcome_context(ctx: EvaluationContext) -> Optional[OutcomeContext]:
     mapping, anchor = rs.get("comp_mapping"), rs.get("anchor")
     if not mapping or not anchor:
         return None
-    w = ctx.weights
-    raw = w.get("gap_closure_hitter")
-    closure = {int(k): float(v) for k, v in raw.items()} if isinstance(raw, dict) else None
-    return OutcomeContext(prior=w.outcome_prior, comp_mapping=mapping, run_anchor=anchor,
-                          gap_closure=closure, war_floor=anchor.get("sat_bot"))
+    return OutcomeContext(prior=ctx.weights.outcome_prior, comp_mapping=mapping, run_anchor=anchor,
+                          closure=development_closure(ctx.development_rates, "hitter"),
+                          war_floor=anchor.get("sat_bot"))
 
 
 def level_key(level: str) -> str:
@@ -67,7 +66,7 @@ def prospect_dist(
     return outcome_distribution(
         float(tool_only), float(ceiling), float(age), level_key(level), bucket,
         stat_confidence(career_pa, career_ip), ctx.prior, ctx.comp_mapping,
-        ctx.run_anchor, ctx.gap_closure)
+        ctx.run_anchor, ctx.closure)
 
 
 def facet_runs_from_grades(offensive_grade: Any, baserunning_value: Any,

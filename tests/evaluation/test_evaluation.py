@@ -487,7 +487,7 @@ class TestCeiling:
 # FV Grade
 # ---------------------------------------------------------------------------
 
-from statsplusplus.evaluation.fv import calc_fv, dev_weight, age_development_mult
+from statsplusplus.evaluation.fv import calc_fv
 
 
 class TestFV:
@@ -552,49 +552,6 @@ class TestFV:
             offensive_ceiling=40,
         )
         assert grade <= 50
-
-
-class TestDevWeight:
-    def test_young_for_level(self):
-        """3+ years young for level → high weight on ceiling."""
-        w = dev_weight(age=18, norm_age=22)
-        assert w >= 0.50
-
-    def test_old_for_level(self):
-        """2+ years old for level → low weight on ceiling."""
-        w = dev_weight(age=26, norm_age=24)
-        assert w <= 0.15
-
-    def test_age_decay_applied(self):
-        """Older prospects get less development credit."""
-        young = dev_weight(age=20, norm_age=22)
-        old = dev_weight(age=24, norm_age=24)
-        assert young > old
-
-    def test_low_level_boost(self):
-        """Low-level players get a boost vs same age/norm without level."""
-        without_level = dev_weight(age=19, norm_age=19)  # diff=0 → base 0.35
-        with_low_level = dev_weight(age=19, norm_age=19, level="intl")  # +0.10 → 0.45
-        assert with_low_level > without_level
-
-
-class TestAgeDevelopmentMult:
-    def test_young_returns_above_one(self):
-        assert age_development_mult(18) > 1.0
-
-    def test_21_returns_one(self):
-        assert age_development_mult(21) == pytest.approx(1.0)
-
-    def test_old_decays(self):
-        assert age_development_mult(24) < 1.0
-        assert age_development_mult(26) < age_development_mult(24)
-
-    def test_pitcher_retains_more(self):
-        """Pitchers retain more development runway at each age."""
-        for age in [22, 23, 24, 25]:
-            pitcher = age_development_mult(age, is_pitcher=True)
-            hitter = age_development_mult(age, is_pitcher=False)
-            assert pitcher >= hitter
 
 
 # ---------------------------------------------------------------------------

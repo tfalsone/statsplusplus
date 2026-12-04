@@ -65,10 +65,15 @@ from statsplusplus.data.evaluation_engine import (
 )
 from statsplusplus.evaluation.composite import derive_tool_transform
 from statsplusplus.evaluation.woba import woba_weights_from_run_env, player_woba
-from statsplusplus.evaluation.fv import (
-    GAP_CLOSURE_HITTER_DEFAULT as _CLOSURE_PRIOR_HITTER,
-    GAP_CLOSURE_PITCHER_DEFAULT as _CLOSURE_PRIOR_PITCHER,
-)
+# Report-only since Phase 3: the cross-sectional gap-closure / age-runway / expected-gap tables below are
+# still computed and written to model_weights.json for one release so they can be compared with the measured
+# development rates, but nothing in the model reads them (``development_rates.json`` is the source).
+_CLOSURE_PRIOR_HITTER: dict[int, float] = {
+    17: 0.87, 18: 0.86, 19: 0.84, 20: 0.83, 21: 0.80, 22: 0.68, 23: 0.48, 24: 0.38, 25: 0.38,
+}
+_CLOSURE_PRIOR_PITCHER: dict[int, float] = {
+    17: 0.93, 18: 0.92, 19: 0.91, 20: 0.90, 21: 0.87, 22: 0.83, 23: 0.72, 24: 0.59, 25: 0.49,
+}
 from statsplusplus.evaluation.constants import (
     TOOL_TRANSFORM_ANCHORS, TOOL_TRANSFORM_PRIOR, TOOL_TRANSFORM_DEFAULT_PRIOR,
 )
@@ -2027,7 +2032,7 @@ def calibrate(dry_run=False):
     print()
 
     # Development curves (gap closure, age runway, expected gaps)
-    print("=== Development Curves ===")
+    print("=== Development Curves (report only; the model reads development_rates.json) ===")
     dev_curves = _calibrate_development_curves(conn)
     if dev_curves:
         for label in ("hitter", "pitcher"):

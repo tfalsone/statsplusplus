@@ -9,7 +9,8 @@ Model: peak WAR = floor_war + F * (ceiling_war - floor_war).
   * ceiling = WAR of the true ceiling. Both scores map to WAR through the
     run-space spine (``composite_to_runs`` -> ``runs_to_war`` -> ``saturate_war``).
   * F = 0 with probability ``p_bust`` (the player stalls at the floor); otherwise
-    F ~ Beta(mean = the league's gap-closure rate for the age, concentration kappa).
+    F ~ Beta(mean m, concentration kappa), where m = closure / (1 - p_bust) and ``closure`` is the
+    league's measured effective closure by 27 for the age (stall included), so E[F] = closure.
 
 ``p_bust`` is a PROVISIONAL prior (``OUTCOME_PRIOR``): level base, plus a slope per
 year relative to the level's norm age, clamped, scaled by min(1, score gap / 15)
@@ -23,7 +24,7 @@ from typing import Any, Mapping, Optional
 
 from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT, OUTCOME_PRIOR
 from statsplusplus.evaluation.facet_runs import composite_to_runs, runs_to_war, saturate_war
-from statsplusplus.evaluation.fv import GAP_CLOSURE_HITTER_DEFAULT, _interp_table
+from statsplusplus.evaluation.development import closure_at, development_closure
 from statsplusplus.models.outcome import OutcomeDist
 from statsplusplus.utils.positions import LEVEL_NORM_AGE
 
@@ -47,27 +48,6 @@ def score_to_war(
     """Composite-scale score -> peak WAR via the run-space spine (hitters)."""
     runs = composite_to_runs(float(score), dict(comp_mapping), bucket)
     return saturate_war(runs_to_war(runs, dict(run_anchor)), dict(run_anchor))
-
-
-def closure_cap_for_age(age: float, caps: Optional[Mapping[str, Any]]) -> float:
-    """Measured upper bound on the gap-closure mean (``OUTCOME_PRIOR['closure_cap_by_age']``).
-
-    1.0 (no cap) at or below the youngest key minus one year; linear between keys;
-    the oldest key's value beyond it. Ages <= 22 are never capped with the shipped keys.
-    """
-    if not caps:
-        return 1.0
-    pts = sorted((float(k), float(v)) for k, v in caps.items())
-    a0 = pts[0][0] - 1.0
-    if age <= a0:
-        return 1.0
-    pts = [(a0, 1.0)] + pts
-    if age >= pts[-1][0]:
-        return pts[-1][1]
-    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-        if x0 <= age <= x1:
-            return y0 + (age - x0) / (x1 - x0) * (y1 - y0)
-    return 1.0
 
 
 def bust_probability(
@@ -98,7 +78,7 @@ def outcome_distribution(
     params: Optional[Mapping[str, Any]],
     comp_mapping: Mapping[str, Any],
     run_anchor: Mapping[str, float],
-    gap_closure_table: Optional[Mapping[int, float]] = None,
+    closure_table: Optional[Mapping[int, float]] = None,
 ) -> OutcomeDist:
     """Build the peak-WAR distribution for a hitter.
 
@@ -112,8 +92,9 @@ def outcome_distribution(
             None uses the module default.
         comp_mapping, run_anchor: League run-space calibration
             (``tool_weights.json`` ``run_space``).
-        gap_closure_table: League ``gap_closure_hitter`` {age: rate}; None uses
-            ``GAP_CLOSURE_HITTER_DEFAULT``.
+        closure_table: The league's effective closure by 27 per start age, stall and potential
+            cuts included (``development.closure_by_age`` of the league rates); None uses the
+            common prior's hitter table.
 
     Raises:
         ValueError: for pitcher buckets.
@@ -132,8 +113,10 @@ def outcome_distribution(
     )
     if gap <= float(p["gap_point_mass"]) or w1 <= w0:
         return OutcomeDist(w0, w0, 0.0, 0.5, float(p["kappa"]), *ladder)
-    table = dict(gap_closure_table) if gap_closure_table else GAP_CLOSURE_HITTER_DEFAULT
-    mean = min(_interp_table(table, age), closure_cap_for_age(age, p.get("closure_cap_by_age")))
-    mean = max(float(p["closure_floor"]), min(float(p["closure_cap"]), mean))
+    table = dict(closure_table) if closure_table else development_closure(None, "hitter")
     pb = bust_probability(gap, age, level, stat_confidence, p)
+    # The measured closure already contains the stall, so the Beta (the non-stall branch) carries
+    # closure / (1 - p_bust): the distribution's expected share equals the measured one.
+    mean = closure_at(table, age) / max(1e-9, 1.0 - pb)
+    mean = max(float(p["closure_floor"]), min(float(p["closure_cap"]), mean))
     return OutcomeDist(w0, w1, pb, mean, float(p["kappa"]), *ladder)

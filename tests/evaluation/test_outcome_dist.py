@@ -143,7 +143,7 @@ def test_stat_confidence_one_removes_bust_mass():
 def test_no_glitch_near_closure_098():
     # Closure rate above the cap is capped at 0.98; P(>=1) must not be below P(>=2).
     table = {a: 0.995 for a in range(17, 26)}
-    d = dist(floor=30.0, ceil=62.0, age=19, gap_closure_table=table)
+    d = dist(floor=30.0, ceil=62.0, age=19, closure_table=table)
     assert d.closure_mean == pytest.approx(OUTCOME_PRIOR["closure_cap"])
     wars = [d.floor_war + i * (d.ceiling_war - d.floor_war) / 100 for i in range(101)]
     ps = [d.p_at_least(w) for w in wars]
@@ -164,9 +164,11 @@ def test_ladder_round_trip_is_exact():
 
 
 def test_closure_table_is_used():
-    lo = dist(gap_closure_table={a: 0.3 for a in range(17, 26)})
-    hi = dist(gap_closure_table={a: 0.9 for a in range(17, 26)})
-    assert lo.closure_mean == pytest.approx(0.3) and hi.closure_mean == pytest.approx(0.9)
+    lo = dist(closure_table={a: 0.3 for a in range(17, 26)})
+    hi = dist(closure_table={a: 0.6 for a in range(17, 26)})
+    # the table is the expected share of the gap (stall included); the Beta carries it / (1 - p_bust)
+    assert (1 - lo.bust_mass) * lo.closure_mean == pytest.approx(0.3)
+    assert (1 - hi.bust_mass) * hi.closure_mean == pytest.approx(0.6)
     assert lo.mean_war < hi.mean_war
 
 

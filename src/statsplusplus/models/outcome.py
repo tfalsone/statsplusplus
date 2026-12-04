@@ -126,5 +126,5 @@ class OutcomeContext:
     prior: dict[str, Any]     # ModelWeights.outcome_prior
     comp_mapping: dict[str, Any]  # tool_weights.json run_space.comp_mapping
     run_anchor: dict[str, float]  # tool_weights.json run_space.anchor
-    gap_closure: Optional[dict[int, float]]   # model_weights gap_closure_hitter {age: rate}, None = defaults
+    closure: Optional[dict[int, float]]   # league effective closure by 27 per age (development rates); None = prior
     war_floor: Optional[float]    # run_anchor["sat_bot"]: WAR at FV 20

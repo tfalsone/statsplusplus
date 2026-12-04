@@ -25,6 +25,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional, Protocol, Sequence
 
+from statsplusplus.evaluation.constants import DEVELOPMENT_END_GROWTH, DEVELOPMENT_LAST_AGE
 from statsplusplus.models.development import (
     AgeRates, AgeSpread, BlendedAge, ClosureRange, DevObs, JointBin, LeagueRates, MeasureSpec, NoiseModel,
     PooledAge, Regime, ReversalRow, SeasonAgeRates,
@@ -610,3 +611,83 @@ def settings_warnings(settings: Mapping[str, Any], source_settings: Optional[Map
                 + ", ".join(f"{k} {a!r} vs {b!r}" for k, (a, b) in sorted(diff.items()))
                 + ": the prior may fit this league less well (not adjusted)",)
     return ()
+
+
+# ---------------------------------------------------------------------------
+# One development source (Phase 3): closure, progress and the end of development from the league rates
+# ---------------------------------------------------------------------------
+
+class GrowthRates(Protocol):
+    """Per-age growth and potential revision (``BlendedAge`` and ``PooledAge`` both fit)."""
+
+    @property
+    def growth(self) -> float: ...
+
+    @property
+    def revision(self) -> float: ...
+
+
+def closure_by_age(ages: Mapping[int, GrowthRates], last_age: int = DEVELOPMENT_LAST_AGE) -> dict[int, float]:
+    """Effective share of the gap closed by the end of ``last_age``, per start age (stall and cuts included)."""
+    g = {a: r.growth for a, r in ages.items()}
+    c = {a: r.revision for a, r in ages.items()}
+    return {a: effective_closure(g, c, a, last_age, True) for a in sorted(ages)}
+
+
+def closure_at(table: Mapping[int, float], age: float) -> float:
+    """Closure for a (fractional) age: the youngest value below the table, 0 from the age after the last
+    measured one (development is over), linear in between."""
+    if not table:
+        return 0.0
+    lo_age, hi_age = min(table), max(table)
+    if age <= lo_age:
+        return table[lo_age]
+    if age >= hi_age + 1:
+        return 0.0
+    lo = int(age)
+    frac = age - lo
+    return table[lo] * (1 - frac) + table.get(lo + 1, 0.0) * frac
+
+
+def closure_between(ages: Mapping[int, GrowthRates], start_age: float, to_age: float) -> float:
+    """Expected share of the gap at ``start_age`` closed by ``to_age`` (ages before ``to_age`` develop),
+    stall and cuts included. Fractional ``to_age`` interpolates linearly; ``to_age <= start_age`` is 0."""
+    if to_age <= start_age:
+        return 0.0
+    g = {a: r.growth for a, r in ages.items()}
+    c = {a: r.revision for a, r in ages.items()}
+    a0 = int(start_age)
+    hi = int(to_age)
+    base = effective_closure(g, c, a0, hi - 1, True) if hi > a0 else 0.0
+    frac = to_age - hi
+    if frac <= 0:
+        return base
+    return base + frac * (effective_closure(g, c, a0, hi, True) - base)
+
+
+def development_end_age(ages: Mapping[int, GrowthRates], threshold: float = DEVELOPMENT_END_GROWTH,
+                        last_age: int = DEVELOPMENT_LAST_AGE) -> int:
+    """First age from which growth stays below ``threshold`` (share of gap per year) through ``last_age``;
+    ``last_age + 1`` when the type is still growing at the last measured age."""
+    end = last_age + 1
+    for a in sorted(ages, reverse=True):
+        if a > last_age:
+            continue
+        if ages[a].growth >= threshold:
+            break
+        end = a
+    return end
+
+
+def development_ages(raw: Optional[Mapping[str, Any]], kind: str) -> dict[int, BlendedAge]:
+    """The league's blended per-age rates for ``hitter`` / ``pitcher`` (prior alone without learned seasons)."""
+    from statsplusplus.evaluation.constants import (
+        DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, DEVELOPMENT_PRIOR,
+    )
+    return league_rates(raw, kind, DEVELOPMENT_PRIOR, s0=DEVELOPMENT_BLEND_S0, min_players=DEVELOPMENT_MIN_PLAYERS,
+                        break_sds=DEVELOPMENT_BREAK_SDS).ages
+
+
+def development_closure(raw: Optional[Mapping[str, Any]], kind: str) -> dict[int, float]:
+    """The league's effective closure table (``closure_by_age`` of its blended rates)."""
+    return closure_by_age(development_ages(raw, kind))

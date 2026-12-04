@@ -36,7 +36,7 @@ from statsplusplus.data import development_rates
 from statsplusplus.config.evaluation_context import (
     DEVELOPMENT_RATES, load_evaluation_context, save_development_rates)
 from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT
-from statsplusplus.evaluation.development import resolve_regime
+from statsplusplus.evaluation.development import development_closure, resolve_regime
 from statsplusplus.models.evaluation import EvaluationContext
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
 
@@ -123,8 +123,7 @@ def _hitter_prospect_dists(conn: sqlite3.Connection, ctx: EvaluationContext) -> 
     if not mapping or not anchor:
         return None
     weights = ctx.weights
-    closure_raw = weights.get("gap_closure_hitter")
-    closure = {int(k): float(v) for k, v in closure_raw.items()} if isinstance(closure_raw, dict) else None
+    closure = development_closure(ctx.development_rates, "hitter")
     params = weights.outcome_prior
     rows = conn.execute("""
         SELECT pe.player_id, pe.age, pe.level, pe.bucket, pe.fv, pe.stat_confidence,
