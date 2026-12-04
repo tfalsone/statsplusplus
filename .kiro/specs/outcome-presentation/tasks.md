@@ -19,7 +19,7 @@ then build; render checks only on frozen / snapshot copies, never live league da
 - [ ] Build on the prospect list and player page; then farm page, draft board, trade cards, player card.
 
 ## Step 3 — Tier 2 (E4–E7)
-- [ ] E4 risk-appetite ranking toggle (lists, draft board); retire the draft board's hand-tuned risk / ceiling terms.
+- [ ] E4 risk-appetite ranking toggle (lists, draft board); retire the draft board's hand-tuned risk / ceiling terms. It is the replacement for the Risk Tolerance slider (removed in Phase R step R8; the saved `risk_tolerance` setting is still read, validated and kept in `draft_settings.json`).
 - [ ] E7 development path chart (player page).
 - [ ] E5 trade package odds (pure combination function in `evaluation/`; trade tab + `trade_calculator.py`); replace the trade-analyst steering's hand-set consolidation premium with the measured odds.
 - [ ] E6 farm pipeline forecast (team / farm page).

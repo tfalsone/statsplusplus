@@ -278,7 +278,7 @@ proper ordering, and snaps slider values to the nearest discrete position.
 | Slider | Setting key | Internal param | 0.0 | 0.5 (default) | 1.0 |
 |--------|-------------|----------------|-----|----------------|-----|
 | Upside vs Safety | `upside` | `ceiling_weight` | 0.0× | 0.2× | 0.4× |
-| Risk Tolerance | `risk_tolerance` | `risk_scale` | no effect since R7 (risk is inside FV) | | |
+| (Risk Tolerance, slider removed in R8) | `risk_tolerance` | `risk_scale` | saved setting kept; no effect (risk is inside FV) | | |
 | Pitcher/Hitter Mix | `balance` | `balance_target` | 25% pitcher target | 45% (standard) | 65% pitcher target |
 | Organizational Need | `need` | `need_scale` | No needs bonus | 1.5× | 3× needs bonus |
 | Reliever Penalty | `rp_discount` | `rp_discount_scale` | 2× RP penalty | 1× (standard) | 0× (no penalty) |

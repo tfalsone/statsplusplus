@@ -62,7 +62,7 @@ prospects into meaningful groups), documented in one place, and re-checked when 
 
 | # | Element | Shows | Where | Data |
 |---|---|---|---|---|
-| E4 | **Risk-appetite ranking** | Toggle Expected / Safest / Highest upside; each ranks by a different part of the range | Prospect lists, draft board (replaces the draft board's hand-tuned risk / ceiling terms, the spec's deferred percentile lever) | Outcome points |
+| E4 | **Risk-appetite ranking** | Toggle Expected / Safest / Highest upside; each ranks by a different part of the range | Prospect lists, draft board (replaces the draft board's hand-tuned risk / ceiling terms, the spec's deferred percentile lever; also replaces the Risk Tolerance slider, removed in Phase R step R8 once risk moved inside FV, whose saved `risk_tolerance` setting is still read and kept) | Outcome points |
 | E5 | **Trade package odds** | "Chance this package yields at least one regular", "chance it yields nothing", risk concentration; measured basis for the consolidation premium | Trade tab, `trade_calculator.py` | Outcome points per player, combined (independence assumed and stated) |
 | E6 | **Farm pipeline forecast** | Expected internal regulars by year and position: "60% chance of an in-house starting SS by 2036"; "CF: no likely internal answer before 2038" | Team / farm page; feeds trade-target and surplus decisions | Outcome points + ETA from the value path |
 | E7 | **Development path chart** | Projected rating by age as a likely range (low to high path), current marker, ceiling with its own drift band, likely arrival age | Player page | Per-year rating bands (§5) |
