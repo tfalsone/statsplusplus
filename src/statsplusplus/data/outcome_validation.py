@@ -36,6 +36,7 @@ from statsplusplus.data import development_rates
 from statsplusplus.config.evaluation_context import (
     DEVELOPMENT_RATES, load_evaluation_context, save_development_rates)
 from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT
+from statsplusplus.evaluation.development import resolve_regime
 from statsplusplus.models.evaluation import EvaluationContext
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
 
@@ -320,21 +321,28 @@ DEVELOPMENT_RATES_NAME = DEVELOPMENT_RATES
 
 
 def write_development_rates(league_dir: Path) -> Optional[Path]:
-    """Write ``config/development_rates.json`` (report only; nothing reads it yet).
+    """Update ``config/development_rates.json`` once per completed season (not on every refresh).
 
-    Measures the league's own development rates from ``ratings_history``
-    (``data/development_rates.py``). Logs and returns None on any failure.
+    Measures the league's own development rates from ``ratings_history`` (``data/development_rates.py``)
+    when a new whole cycle exists, the rates version or common prior changed, or the experimental
+    development settings changed (which restarts the learned history). Otherwise the stored file stays
+    as it is. Logs and returns None on any failure.
     """
     try:
         ctx = load_evaluation_context(league_dir)
         fit = (ctx.run_space or {}).get("tool_woba_fit")
         state = _load_json(league_dir / "config" / "state.json")
+        game_date = state.get("game_date")
+        regime = resolve_regime((ctx.development_rates or {}).get("regime"), ctx.experimental_development, game_date)
         conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
         try:
+            if development_rates.is_current(conn, ctx.development_rates, regime):
+                logger.info("development rates current (no new whole cycle): kept")
+                return league_dir / "config" / DEVELOPMENT_RATES_NAME
             rates = development_rates.measure_league(
                 conn, scale=ctx.ratings_scale,
                 woba_fit=fit if isinstance(fit, list) and len(fit) == 5 else None,
-                game_date=state.get("game_date"))
+                game_date=game_date, regime=regime)
         finally:
             conn.close()
         path = save_development_rates(league_dir, development_rates.to_json(rates))

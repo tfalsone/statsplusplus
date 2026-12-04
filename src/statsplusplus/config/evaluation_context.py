@@ -47,6 +47,7 @@ def load_evaluation_context(league_dir: Path) -> EvaluationContext:
         perpetual_arb=cfg.perpetual_arb,
         finance=finance_settings.load_settings(league_dir),
         development_rates=_read_json(cfg_dir / DEVELOPMENT_RATES),
+        experimental_development=cfg.experimental_development,
     )
 
 

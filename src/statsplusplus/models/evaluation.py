@@ -128,7 +128,8 @@ class EvaluationContext:
     league_minimum: int
     perpetual_arb: bool
     finance: Mapping[str, Any]                   # finance_settings.json (defaults when absent)
-    development_rates: Optional[Mapping[str, Any]] = None  # development_rates.json; read by Phase 2
+    development_rates: Optional[Mapping[str, Any]] = None  # development_rates.json (per-season rates, blend, regime)
+    experimental_development: Mapping[str, Any] = field(default_factory=dict)   # hidden OOTP development settings (markers only)
 
     @property
     def run_space(self) -> Optional[Mapping[str, Any]]:

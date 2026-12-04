@@ -15,7 +15,7 @@ Usage:
     python3 scripts/research/development_rates_report.py compare [--leagues vmlb ppl emlb] [--n-boot 200]
     python3 scripts/research/development_rates_report.py prior [--baseline baseline-s112] [--write]
     python3 scripts/research/development_rates_report.py validate [--baseline baseline-s112]
-    python3 scripts/research/development_rates_report.py league --leagues emlb vmlb ppl
+    python3 scripts/research/development_rates_report.py league --baseline p2-after --leagues emlb vmlb ppl
 """
 from __future__ import annotations
 
@@ -377,9 +377,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 def cmd_league(args: argparse.Namespace) -> int:
     for lg in args.leagues:
-        fz = BASE / args.baseline / "frozen" / lg
-        ctx = load_evaluation_context(fz)
-        raw = ctx.development_rates
+        snap = BASE / args.baseline / f"{lg}_development_rates.json"       # an eval_baseline snapshot's output
+        raw = json.loads(snap.read_text()) if snap.exists() else load_evaluation_context(BASE / args.baseline / "frozen" / lg).development_rates
         print(f"\n## {lg}  (stored rates version {(raw or {}).get('rates_version')})")
         for kind in ("hitter", "pitcher"):
             r = dev.league_rates(raw, kind, K.DEVELOPMENT_PRIOR, s0=K.DEVELOPMENT_BLEND_S0,

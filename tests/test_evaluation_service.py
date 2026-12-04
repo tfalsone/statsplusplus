@@ -110,3 +110,30 @@ def test_path_sums_to_total_for_the_pure_value_function(kw):
     r = compute_player_value(dpw=8_000_000, min_sal=800_000, **kw)
     assert abs(r["surplus"] - sum(y["surplus"] for y in r["path"])) <= 1e-6
     assert [round(y["war"], 2) for y in r["path"]] == [y["war"] for y in r["breakdown"]]
+
+
+def test_development_rates_load_through_the_context_and_the_service(league):
+    """Phase 2: the rates come through ``EvaluationContext.development_rates`` (no loader of their own)."""
+    from statsplusplus.evaluation.constants import DEVELOPMENT_PRIOR
+    from statsplusplus.evaluation.service import development_rates
+    league_dir, _, ctx = league
+    assert ctx.development_rates is None and ctx.experimental_development == {}     # the fixture league has neither
+    for kind in ("hitter", "pitcher"):
+        r = development_rates(ctx, kind)
+        assert r.status == "prior_only" and r.seasons == 0 and r.w == 0.0
+        assert r.prior_version == DEVELOPMENT_PRIOR["version"] and sorted(r.ages) == list(range(17, 27))
+        assert all(a.source == "prior" for a in r.ages.values()) and r.notes
+
+
+def test_experimental_development_settings_reach_the_context(league):
+    import json
+    league_dir, _, _ = league
+    path = league_dir / "config" / "league_settings.json"
+    original = path.read_text()
+    try:
+        cfg = json.loads(original)
+        cfg["experimental_development"] = {"aging_speed": "Fast", "batter_development_speed": "", "other": "ignored"}
+        path.write_text(json.dumps(cfg))
+        assert load_evaluation_context(league_dir).experimental_development == {"aging_speed": "Fast"}
+    finally:
+        path.write_text(original)

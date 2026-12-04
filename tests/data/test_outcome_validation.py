@@ -42,3 +42,49 @@ def test_regrade_pair_detection():
     assert ov._pair_shift(a, drift) < ov.REGRADE_MEDIAN_SHIFT
     assert ov._pair_shift(a, regrade) >= ov.REGRADE_MEDIAN_SHIFT
     assert ov._pair_shift(a, {}) == 0.0
+
+
+def _settings(league_dir: Path, **dev: str) -> None:
+    path = league_dir / "config" / "league_settings.json"
+    cfg = json.loads(path.read_text())
+    cfg["experimental_development"] = dev
+    path.write_text(json.dumps(cfg))
+
+
+def _rates(league_dir: Path) -> dict:
+    return json.loads((league_dir / "config" / ov.DEVELOPMENT_RATES_NAME).read_text())
+
+
+def test_development_rates_update_once_per_season_not_per_refresh():
+    league_dir = build_fixture(SLUG, with_ovr=True)
+    try:
+        ov.write_development_rates(league_dir)
+        path = league_dir / "config" / ov.DEVELOPMENT_RATES_NAME
+        stored = _rates(league_dir)
+        stored["game_date"] = "KEPT"                       # a later refresh with no new whole cycle must not rewrite it
+        path.write_text(json.dumps(stored))
+        ov.write_development_rates(league_dir)
+        assert _rates(league_dir)["game_date"] == "KEPT"
+        stored["rates_version"] = 0                         # an out-of-date file is measured again
+        path.write_text(json.dumps(stored))
+        ov.write_development_rates(league_dir)
+        assert _rates(league_dir)["game_date"] != "KEPT"
+    finally:
+        remove_fixture(SLUG)
+
+
+def test_changing_filled_experimental_settings_restarts_the_learned_history():
+    league_dir = build_fixture(SLUG, with_ovr=True)
+    try:
+        ov.write_development_rates(league_dir)
+        assert _rates(league_dir)["regime"] == {"settings": {}, "since": None}
+        _settings(league_dir, aging_speed="Fast", unknown_key="x")          # first entry: annotation only
+        ov.write_development_rates(league_dir)
+        assert _rates(league_dir)["regime"] == {"settings": {"aging_speed": "Fast"}, "since": None}
+        assert any("regime markers" in w for w in _rates(league_dir)["warnings"])
+        _settings(league_dir, aging_speed="Slow")                           # a change: restart at the game date
+        ov.write_development_rates(league_dir)
+        state = json.loads((league_dir / "config" / "state.json").read_text())
+        assert _rates(league_dir)["regime"] == {"settings": {"aging_speed": "Slow"}, "since": state["game_date"]}
+    finally:
+        remove_fixture(SLUG)

@@ -178,6 +178,20 @@ def player_inputs(conn: Any, role_map: Any, player_ids: Any = None, **kwargs: An
     return load_player_inputs(conn, role_map, player_ids, **kwargs)
 
 
+def development_rates(ctx: EvaluationContext, kind: str) -> Any:
+    """The league's development rates (``LeagueRates``): the common prior blended with its own seasons.
+
+    ``kind`` is ``hitter`` or ``pitcher``. Computed from ``ctx.development_rates`` and the current prior,
+    so a prior update applies at once. A league with no learned seasons runs on the prior alone.
+    """
+    from statsplusplus.evaluation.constants import (
+        DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, DEVELOPMENT_PRIOR,
+    )
+    from statsplusplus.evaluation.development import league_rates
+    return league_rates(ctx.development_rates, kind, DEVELOPMENT_PRIOR, s0=DEVELOPMENT_BLEND_S0,
+                        min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS)
+
+
 def carrying_tool_bonus(ctx: EvaluationContext, tools: dict[str, Any], bucket: str) -> tuple[float, list[dict[str, Any]]]:
     """Carrying-tool bonus and breakdown for a hitter's tools at ``bucket`` (league config)."""
     from statsplusplus.data.evaluation_engine import load_carrying_tool_config

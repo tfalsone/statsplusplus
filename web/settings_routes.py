@@ -92,6 +92,16 @@ def settings():
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()
 
+        elif action == "save_experimental_development":
+            # Experimental and hidden: the commissioner's OOTP development settings, if known. Regime markers
+            # for the learned development rates only (a change restarts them); never applied as multipliers.
+            s = cfg.settings
+            entered = {k: request.form.get(k, "").strip() for k in cfg.EXPERIMENTAL_DEVELOPMENT_KEYS}
+            s["experimental_development"] = {k: v for k, v in entered.items() if v}
+            settings_path = cfg.league_dir / "config" / "league_settings.json"
+            settings_path.write_text(json.dumps(s, indent=2) + "\n")
+            cfg.reload()
+
         elif action == "save_token":
             # Sanctioned auth (https://wiki.statsplus.net/web-tools/statsplus-api):
             # a per-team API token from this league's Prefs page on StatsPlus.
