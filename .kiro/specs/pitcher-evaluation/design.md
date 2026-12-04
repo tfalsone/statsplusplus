@@ -311,6 +311,12 @@ and potential ratings (never stat-affected, Session 102; ranking and display use
 established players with MLB stat confidence use the player-value path (§7.3). Level / age context fades only what
 remains to be developed, as for hitters.
 
+**Performance modifier and the tables (step 6).** The modifier (§5.3) shifts a player's growth and revision shares by
+`Δ_g`, `Δ_r` (each up to ±.15 a year), so one `F` / `M` table per age no longer serves every player. Step 6 builds
+`F` and `M` per age on a grid of `Δ_g × Δ_r` (about 7 × 7 from −.15 to +.15) and interpolates per player (bilinear).
+The step reports the interpolation error against an exact per-player rebuild on 200 sampled prospects per league: mean
+WAR and P(peak ≥ FV-50 WAR); pass if within 0.02 WAR and 0.5 pp. The 2× `fv_calc` gate applies at step 6 as well.
+
 **Runtime.** The factorization makes the per-player cost N × (3 multiply-adds + one spine + one `tanh`). Measured in
 pure Python on this machine: 3,000 prospects × 512 paths = 0.29 s (256 paths 0.14 s), against `fv_calc`'s ~8 s on
 eMLB. The project's runtime dependency is Flask only (`requirements.txt`, the launcher install), so the core is pure
@@ -368,12 +374,15 @@ tables that step 8 retires). The shared `utils/positions.assign_bucket` is **unc
 - **Changes at step 4 automatically** (they read the stored bucket or the stored FV / surplus): the `prospect_fv` and
   `player_surplus` views and everything built on them (farm and prospect pages, Top 100, draft board and its web
   settings, trade targets and assets, depth chart and spring roster builders reading the stored evaluation, Rule 5 and
-  arbitration pages).
+  arbitration pages), and the two paths that already take the bucket from the inputs loader or the stored row: the
+  draft-detail route (`web/api_routes.py`, through `player_inputs`) and the player card / page header
+  (`web/player_queries.py`, the stored evaluation row). They are listed as **changed pages** in the step 4 report.
 - **Keeps the legacy bucket until finalization Phase 5 (consumer audit)**, which switches them to the new role:
-  `web/player_queries.py` (player-page header and pitcher panels), `web/api_routes.py` (draft-pool detail, line ~506),
   `web/offseason_queries.py` (Rule 5 / spring readiness; its comment on `assign_bucket` rerouting low-stamina SPs to RP),
-  `scripts/farm_analysis.py`, `scripts/comp_validate.py`; research tools are exempt. Until then a pitcher's page header
-  can show a bucket that differs from the stored evaluation; the cross-path consistency test names that exclusion.
+  `scripts/farm_analysis.py`, `scripts/comp_validate.py`; research tools are exempt. The MLB rank pool
+  (`web/player_queries._mlb_context`) already splits pitchers by usage and stays as is. Until Phase 5 those few
+  consumers can show a bucket that differs from the stored evaluation; the cross-path consistency test names that
+  exclusion.
 - Step 4 reports, per league: bucket flips SP → RP and RP → SP with named examples, the count of pitchers whose label
   disagrees with the old rule (stamina / viable pitches), and the pages whose output changes.
 
@@ -441,7 +450,7 @@ byte-identical; report allow-list size (architecture rules), changed rows, then 
 | 3 | `development_paths.py` (generic, `F` / `M` tables per age) + `pitcher_dist.py` (saturated path WAR); invariants incl. a 1-rating (hitter-shaped) vector test; prototype report on frozen data (no consumer); wall time per league for the distribution step; gate fails if the full `fv_calc` more than doubles on any league (then reduce N or reuse paths per (age, gap) bin and report the accuracy cost) | none |
 | 4 | Pitcher prospect FV and odds from the distribution on the absolute ladder; `pitcher_role` for the evaluation bucket (§7.2, option a); penalties as WAR shifts; `player_inputs` fields; legacy pitcher `calc_fv` branch, RP cap and `RP_POT_DISCOUNT` removed; draft-board relief discount removed (§8); reports: bucket flips, draft-board order, RP Bust % / Star % with named closers, V-P tails | pitcher FV, odds, draft order (reported) |
 | 5 | Prospect surplus = expectation; legacy multiplier stack removed for pitchers | pitcher surplus (reported with the hitter : pitcher ratio) |
-| 6 | Performance modifier (P4): V1 coverage with and without; PAC / stat risk removed for pitchers | pitcher prospects with MiLB stats (reported) |
+| 6 | Performance modifier (P4): `F` / `M` grid over (Δ growth, Δ revision) with interpolation, error vs exact rebuild on 200 prospects per league (≤ 0.02 WAR, ≤ 0.5 pp), 2× `fv_calc` gate; V1 coverage with and without; PAC / stat risk removed for pitchers | pitcher prospects with MiLB stats (reported) |
 | 7 | Established pitchers: spine `tool_war`, per-league stat-weight hold-out, per-tool young development; depth chart / spring diff | established pitcher WAR, surplus, depth chart (reported) |
 | 8 | Retire `career_outcome_probs`, pitcher outcome panel / comps / trade-card consumers, `prospect_value.py` pitcher path, per-league `FV_TO_PEAK_WAR_SP/RP` and clamp tables; migrations degrade gracefully | display only |
 | 9 | Docs (`evaluation_system_overview.md`, `valuation_model.md`, `tools_reference.md`, `system_overview.md`, changelog, task list), architecture and cross-path consistency tests for pitchers, final report | none |
