@@ -1,10 +1,10 @@
-"""scripts/page_golden.py refuses anything but a frozen baseline copy and a clean code root."""
+"""scripts/research/page_golden.py refuses anything but a frozen baseline copy and a clean code root."""
 
 import subprocess
 import sys
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "page_golden.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "research" / "page_golden.py"
 
 
 def _run(*args):

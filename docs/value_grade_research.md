@@ -1,6 +1,6 @@
 # Value Grade Research — Findings
 
-> **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/analyze_grade_divergence.py`, `scripts/proto_value_grade.py`)
+> **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/research/analyze_grade_divergence.py`, `scripts/research/proto_value_grade.py`)
 > **Writing standard:** prose · **Last verified against code:** Session 119 (R6 follow-up)
 
 Research into whether composite/ceiling grades mislead users on non-prospect
@@ -9,8 +9,8 @@ Prompted by the concern that an established player can show a high ceiling (e.g.
 55) while his true value is a 40-45 player — and because established players show
 no FV, the user has no corrective lens. Read-only analysis, no model changes.
 
-Scripts: `scripts/analyze_grade_divergence.py` (quantifies the gap),
-`scripts/proto_value_grade.py` (prototypes the value grade).
+Scripts: `scripts/research/analyze_grade_divergence.py` (quantifies the gap),
+`scripts/research/proto_value_grade.py` (prototypes the value grade).
 
 ---
 
@@ -168,6 +168,6 @@ OOTP's own ratings.
 - **Not yet decided:** whether to surface the value grade (and where — player page,
   roster, prospect lists) or keep it internal. Tracked in `task_list.md`.
 - Both scripts retained as validation tools:
-  - `scripts/analyze_grade_divergence.py` — re-run to measure the ceiling-flatters
+  - `scripts/research/analyze_grade_divergence.py` — re-run to measure the ceiling-flatters
     gap after any ceiling/surplus change (success = Cohort 1 median gap → ~0).
-  - `scripts/proto_value_grade.py` — prototype the value grade per bucket/class.
+  - `scripts/research/proto_value_grade.py` — prototype the value grade per bucket/class.

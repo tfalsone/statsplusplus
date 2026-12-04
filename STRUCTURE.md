@@ -82,15 +82,18 @@ statsplusplus/
 │   ├── prospect_query.py           # Prospect rankings
 │   ├── farm_analysis.py            # Farm system report generator
 │   ├── roster_analysis.py          # Roster scaffold generator
-│   ├── benchmark.py                # Evaluation accuracy benchmark
 │   ├── comp_validate.py            # Comp-based FV validation CLI (comps from statsplusplus.data.comps)
-│   ├── model_regression.py         # Model accuracy testing + parameter calibration
 │   ├── check_docs.py               # Documentation staleness checker (ownership map in docs/README.md)
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed
-│   ├── analyze_grade_divergence.py # Research: composite/ceiling vs WAR-anchored value grade (read-only)
-│   ├── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
-│   ├── development_rates_report.py # Development-rate measurement on frozen data: legacy gate and old-vs-new tables (read-only)
-│   └── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
+│   └── research/                   # Research tier: model research, calibration, validation (may use model internals;
+│       │                           #   nothing outside this directory imports it — tests/test_architecture.py)
+│       ├── benchmark.py                # Evaluation accuracy benchmark
+│       ├── model_regression.py         # Model accuracy testing + parameter calibration
+│       ├── analyze_grade_divergence.py # Composite/ceiling vs WAR-anchored value grade (read-only)
+│       ├── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
+│       ├── development_rates_report.py # Development-rate measurement on frozen data (read-only)
+│       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
+│       └── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
 │
 ├── web/                        # Flask web application
 │   ├── app.py                      # Core routes (team, league, player) + middleware

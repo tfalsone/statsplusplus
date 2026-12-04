@@ -1,7 +1,7 @@
 # Evaluation Model Finalization — Measured, Per-League Development Rates
 
 Status: DRAFT (Session 117). Core-model change: run each phase in its own session from a
-clean tree, with frozen-data before/after validation (`scripts/eval_baseline.py`).
+clean tree, with frozen-data before/after validation (`scripts/research/eval_baseline.py`).
 Supersedes the development-rate parts of `outcome-distribution` (§0 item 2, §9.8 "prior,
 not fit", `OUTCOME_PRIOR` bust mass / kappa / `closure_cap_by_age`) and the cross-sectional
 closure tables in `data/calibrate.py`. Keeps that spec's structure (one FV ladder, FV = mean

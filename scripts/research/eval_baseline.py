@@ -31,7 +31,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 BASE = ROOT / "data" / "baselines"
 LEVELS = ["Draft", "Rookie", "A-Short", "A", "AA", "AAA", "MLB"]

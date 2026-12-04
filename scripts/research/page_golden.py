@@ -32,7 +32,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent
 BASELINES = REPO / "data" / "baselines"
 LEAGUES = ("emlb", "vmlb", "ppl")
 LIVE_API_ROUTES = ("/api/draft-picks",)

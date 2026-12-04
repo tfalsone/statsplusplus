@@ -21,7 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Optional
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from statsplusplus.config.evaluation_context import load_evaluation_context  # noqa: E402
 from statsplusplus.data import development_rates as dr  # noqa: E402

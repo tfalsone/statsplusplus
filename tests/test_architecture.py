@@ -2,8 +2,12 @@
 
 Rules (imports found with ``ast``, including in-function imports):
   1. ``web/`` and ``scripts/`` reach evaluation only through ``evaluation.service``,
-     ``data.evaluation_store`` and ``config.evaluation_context``.
+     ``data.evaluation_store`` and ``config.evaluation_context``. Exempt: the research tier
+     ``scripts/research/`` (model research, calibration and validation tools, which work on
+     model internals by design).
   2. ``web/`` never imports ``scripts/`` modules.
+  7. Nothing outside ``scripts/research/`` (``web/``, production ``scripts/``, ``src/``) imports a
+     research-tier module.
   3. Nothing in ``src/`` outside ``statsplusplus.web`` imports ``flask``.
   6. Stored evaluation access from ``web/`` and ``scripts/``: (a) the base table ``player_evaluation`` and
      ``player_value_path`` are read only through ``data.evaluation_store`` (their SQL never names them);
@@ -52,6 +56,8 @@ LOADER = "src/statsplusplus/config/evaluation_context.py"
 
 RULE_EVAL, RULE_SCRIPTS, RULE_FLASK, RULE_FILES = "eval-import", "web-imports-scripts", "src-imports-flask", "weights-file"
 RULE_PURE = "evaluation-imports-data"
+RULE_RESEARCH = "imports-research"
+RESEARCH_DIR = "scripts/research/"
 RULE_TABLES, RULE_DATES, RULE_WRITES = "store-table-read", "store-date-read", "store-write"
 BASE_TABLES = ("player_evaluation", "player_value_path")                  # read only through the store
 STORED_TABLES = BASE_TABLES + ("prospect_fv", "player_surplus")           # written only by the batch
@@ -115,13 +121,21 @@ def scan() -> set[tuple[str, str, str]]:
     """All current violations as ``(rule, relative file, detail)``."""
     found: set[tuple[str, str, str]] = set()
     script_stems = {p.stem for p in (ROOT / "scripts").glob("*.py")}
+    research_stems = {p.stem for p in (ROOT / RESEARCH_DIR).glob("*.py")}
+    for path in _py_files("web", "scripts", "src"):
+        rel = _rel(path)
+        if rel.startswith(RESEARCH_DIR):
+            continue
+        for m in imported_modules(ast.parse(path.read_text(), filename=str(path))):
+            if m.split(".")[0] in research_stems or m.startswith(("scripts.research", "research.")):
+                found.add((RULE_RESEARCH, rel, m))
     consumers = _py_files("web", "scripts", "src/statsplusplus/web")
     for path in consumers:
         tree = ast.parse(path.read_text(), filename=str(path))
         mods = imported_modules(tree)
         rel = _rel(path)
         for m in mods:
-            if _eval_target(m, mods):
+            if _eval_target(m, mods) and not rel.startswith(RESEARCH_DIR):
                 found.add((RULE_EVAL, rel, m))
             if rel.startswith("web/") and (m.split(".")[0] in script_stems or m.startswith("scripts.")):
                 found.add((RULE_SCRIPTS, rel, m.split(".")[0] if not m.startswith("scripts.") else m))

@@ -321,20 +321,20 @@ steady-state refreshes pull `?retired=0` for speed, and `--full` also implies
 
 **Do not run during article writing.** Only run when the game date has advanced.
 
-### `scripts/benchmark.py`
+### `scripts/research/benchmark.py`
 
 Evaluation engine performance benchmark. Measures composite vs WAR correlation by
 position bucket, prospect inflation by level/age, ceiling collapse for high-upside
 young prospects, and cross-league weight stability.
 
 ```bash
-python3 scripts/benchmark.py              # Active league
-python3 scripts/benchmark.py --all        # All leagues side-by-side
-python3 scripts/benchmark.py --json       # Machine-readable output
-STATSPP_LEAGUE=emlb python3 scripts/benchmark.py  # Specific league
+python3 scripts/research/benchmark.py              # Active league
+python3 scripts/research/benchmark.py --all        # All leagues side-by-side
+python3 scripts/research/benchmark.py --json       # Machine-readable output
+STATSPP_LEAGUE=emlb python3 scripts/research/benchmark.py  # Specific league
 ```
 
-### `scripts/eval_baseline.py`
+### `scripts/research/eval_baseline.py`
 
 Before/after evaluation snapshots for model changes. `snapshot` freezes each
 league's `league.db` + config (sqlite backup) into `data/baselines/<tag>/frozen/`,
@@ -352,12 +352,12 @@ in the tag directory and, if the frozen data has none, freezes it into the froze
 `config/` so later runs read the same rates (R-E1).
 
 ```bash
-python3 scripts/eval_baseline.py snapshot --tag before
-python3 scripts/eval_baseline.py snapshot --tag after --data-from before
-python3 scripts/eval_baseline.py compare before after [--leagues emlb]
+python3 scripts/research/eval_baseline.py snapshot --tag before
+python3 scripts/research/eval_baseline.py snapshot --tag after --data-from before
+python3 scripts/research/eval_baseline.py compare before after [--leagues emlb]
 ```
 
-### `statsplusplus.data.development_rates` and `scripts/development_rates_report.py`
+### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
 Report-only measurement of prospect development from `ratings_history` (nothing reads
 it yet; Phase 1 of `.kiro/specs/evaluation-model-finalization`).
@@ -390,8 +390,8 @@ Pure pieces: `evaluation/development.py` (`rates_by_age`, `effective_closure`,
 `models/development.py`.
 
 ```bash
-python3 scripts/development_rates_report.py gate      # legacy method vs data/baselines/clean_leagues.json
-python3 scripts/development_rates_report.py compare   # old vs revised default vs exclude-switch-cycles, per-cycle closure, diagnostics (frozen data, read-only)
+python3 scripts/research/development_rates_report.py gate      # legacy method vs data/baselines/clean_leagues.json
+python3 scripts/research/development_rates_report.py compare   # old vs revised default vs exclude-switch-cycles, per-cycle closure, diagnostics (frozen data, read-only)
 ```
 
 ### `statsplusplus.evaluation.outcome_dist`
@@ -440,7 +440,7 @@ The evaluation facade (Phase R, step R3). One call runs the model for any set of
 - `fv_calc.run` calls `evaluate(conn, None, ctx)` and stores the result in `player_evaluation` and `player_value_path`, then runs the
   dev-speed pass and rebuilds the legacy views. `evaluate` with no overrides reproduces the stored rows and path (tested).
 
-### `scripts/page_golden.py`
+### `scripts/research/page_golden.py`
 
 Before / after proof that a refactor changed no page. Hashes every response of the Flask app (about 1,000 GET and POST requests per
 three leagues: dashboard, league, offseason, team and minors pages, player pages and the `api/*` endpoints for a sample of about 60 players,
@@ -547,6 +547,14 @@ Two-pass execution during refresh:
 - **Pass 2** (after evaluation engine): COMPOSITE_TO_WAR regression using freshly computed composite scores
 
 ---
+
+## Research tier (`scripts/research/`)
+
+Model research, calibration and validation tools: `benchmark.py`, `model_regression.py`, `analyze_grade_divergence.py`,
+`proto_value_grade.py`, `development_rates_report.py`, `eval_baseline.py`, `page_golden.py` (each documented in its own
+section). They may import model internals (exempt from architecture rule 1); nothing in `web/`, production `scripts/` or
+`src/` may import them (rule 7, `tests/test_architecture.py`). Run them from the project root as
+`python3 scripts/research/<tool>.py`.
 
 ## Developer Tools
 

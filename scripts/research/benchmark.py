@@ -17,7 +17,7 @@ import json, math, os, sys
 from collections import defaultdict
 from pathlib import Path
 
-BASE = Path(__file__).parent.parent
+BASE = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(BASE / "scripts"))
 sys.path.insert(0, str(BASE / "web"))
 

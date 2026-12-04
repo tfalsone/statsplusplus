@@ -1,7 +1,7 @@
 # Evaluation Model Finalization — Tasks
 
 Design: `design.md`. Each phase is its own session, starts from a clean tree, ends with a
-frozen-data snapshot (`python3 scripts/eval_baseline.py snapshot --tag <phase> --data-from
+frozen-data snapshot (`python3 scripts/research/eval_baseline.py snapshot --tag <phase> --data-from
 baseline-s112`), a compare against the previous phase, a short gate report (tables plus the
 decisions needed), and a stop for Thomas's approval. Never tune toward the backtest. Never
 run the app or migrations against live league data.
