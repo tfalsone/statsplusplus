@@ -200,14 +200,6 @@ def development_ages(ctx: EvaluationContext, kind: str) -> Any:
     return _da(ctx.development_rates, kind)
 
 
-def carrying_tool_bonus(ctx: EvaluationContext, tools: dict[str, Any], bucket: str) -> tuple[float, list[dict[str, Any]]]:
-    """Carrying-tool bonus and breakdown for a hitter's tools at ``bucket`` (league config)."""
-    from statsplusplus.data.evaluation_engine import load_carrying_tool_config
-    from statsplusplus.evaluation.carrying_tools import compute_carrying_tool_bonus
-    bonus, breakdown = compute_carrying_tool_bonus(tools, bucket, load_carrying_tool_config(Path(ctx.league_dir)))
-    return bonus, breakdown
-
-
 def divergence(score: int, reference: Optional[int], components: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
     """Divergence between the model's score and the game's rating (``detect_divergence``)."""
     from statsplusplus.data.evaluation_engine import detect_divergence

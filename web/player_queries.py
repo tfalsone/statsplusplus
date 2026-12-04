@@ -240,7 +240,8 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
 
     Extracts composite scores, runs divergence detection, classifies archetype,
     identifies carrying/red-flag tools, computes two-way combined value, and
-    enriches with positional context (carrying tool bonus, positional percentile).
+    enriches with positional context (positional percentile). There is no carrying-tool bonus: held out
+    across league-seasons it does not predict development beyond the ratings (Phase 3).
 
     Args:
         rd: Ratings row as a dict (or None).
@@ -254,8 +255,7 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
 
     Returns a dict with keys: composite_score, ceiling_score, tool_only_score,
     secondary_composite, divergence, ceiling_divergence, archetype,
-    carrying_tools, red_flag_tools, two_way_scores, carrying_tool_bonus,
-    carrying_tool_breakdown, positional_percentile, positional_median.
+    carrying_tools, red_flag_tools, two_way_scores, positional_percentile, positional_median.
     """
     result = {
         "composite_score": None, "ceiling_score": None,
@@ -266,7 +266,6 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
         "offensive_grade": None, "baserunning_value": None,
         "defensive_value": None, "durability_score": None,
         "offensive_ceiling": None,
-        "carrying_tool_bonus": 0.0, "carrying_tool_breakdown": [],
         "positional_percentile": None, "positional_median": None,
     }
     if not rd:
@@ -293,23 +292,6 @@ def _build_evaluation_data(rd: dict | None, is_pitcher: bool, norm_fn,
     # Positional context: percentile and median from stored ratings columns
     result["positional_percentile"] = rd.get("positional_percentile")
     result["positional_median"] = rd.get("positional_median")
-
-    # Carrying tool bonus: compute on-the-fly for hitters with offensive grade
-    if not is_pitcher and position_bucket and result["offensive_grade"] is not None:
-        try:
-            # Map display position back to internal bucket for config lookup
-            _internal_bucket = "COF" if position_bucket == "OF" else position_bucket
-            _hitter_tools = {
-                "contact": norm_fn(rd.get("cntct")),
-                "gap": norm_fn(rd.get("gap")),
-                "power": norm_fn(rd.get("pow")),
-                "eye": norm_fn(rd.get("eye")),
-            }
-            _ct_bonus, _ct_breakdown = _svc.carrying_tool_bonus(get_eval_ctx(), _hitter_tools, _internal_bucket)
-            result["carrying_tool_bonus"] = _ct_bonus
-            result["carrying_tool_breakdown"] = _ct_breakdown
-        except Exception:
-            pass
 
     # Divergence detection (tool_only vs OVR, ceiling vs POT)
     try:
@@ -2004,8 +1986,6 @@ def get_player(pid):
         "defensive_value": eval_data["defensive_value"],
         "durability_score": eval_data["durability_score"],
         "offensive_ceiling": eval_data["offensive_ceiling"],
-        "carrying_tool_bonus": eval_data["carrying_tool_bonus"],
-        "carrying_tool_breakdown": eval_data["carrying_tool_breakdown"],
         "positional_percentile": eval_data["positional_percentile"],
         "positional_median": eval_data["positional_median"],
         "mlb_context": mlb_ctx,
