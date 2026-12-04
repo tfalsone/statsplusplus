@@ -79,6 +79,8 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 - [ ] Bust % / If it works / Star % from the new object; Star % possible below a 60 ceiling via potential raises.
 - [ ] Accuracy as a measured rate modifier (L, A vs H, VH) if V1 supports it; otherwise keep the −5 and record why.
 - [ ] Performance modifier replaces PAC (D8): measured in the development-rates module per league (pooled vMLB + PPL by season as the prior), linear, symmetric, bounded, sample-weighted, faded by MLB stat confidence; growth and potential revision both shifted. Remove `compute_performance_adjusted_ceiling` from FV, surplus and odds paths (one place, `evaluation.service`). Re-test `compute_stat_risk_modifier` the same way; keep or remove on the evidence. Gate: V1 coverage with vs without the modifier; spot checks incl. young outperformers and old underperformers.
+- [ ] Graduation cliff: surplus drops when stat confidence crosses 0.1 (switch to the composite-based projection); make the hand-off continuous, report the diff.
+- [ ] eMLB runs low at every FV tier while it is prior-only (D9 test): re-check after its first clean quiet-period season; do not tune.
 - [ ] League-season term (Phase 2 decision): add a shared league-season shift to growth and potential revision, sized from the between-season spread of `DEVELOPMENT_PRIOR` (per age band), so a whole league-season moves together; re-run V1 (PPL 1955 -> 1954 hitters ages 17-22 is the case it must cover).
 - [ ] If V1 shows independent years mispredict (D4), add the measured cross-year reversal to the convolution.
 - [ ] Diagnostics (R-I2): work ethic, MiLB playing time, injuries (pitchers), age-for-level as rate modifiers; keep only if V1 supports.
@@ -90,6 +92,7 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 ## Phase 5 — Surplus, displays, docs, release
 - [ ] Confirm surplus pricing unchanged in code; report per-tier surplus vs FanGraphs (V5, context).
 - [ ] Re-tune display cut-offs that depended on the old odds (draft-board pills, profile labels, `BUST≥60%` flag).
+- [ ] Risk labels read riskier at 23+ after Phase 3 (closure scale x2): retire them for hitters here; pitchers once pitcher odds move to the distribution.
 - [ ] Consumer audit (§7.3): grep every reader and recompute path; remove `draft_value` risk / accuracy double counting for pitchers; migrate waiver wire and draft-sim off the risk label; pitcher career-outcome panel on the new rates.
 - [ ] Cross-path consistency test (§7.3): stored row, player page, trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league.
 - [ ] Update `.kiro/steering/draft-agent.md`, `.kiro/steering/trade-analyst.md` and user docs in the same release.

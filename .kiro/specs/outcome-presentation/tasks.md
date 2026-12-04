@@ -20,7 +20,7 @@ then build; render checks only on frozen / snapshot copies, never live league da
 
 ## Step 3 — Tier 2 (E4–E7)
 - [ ] E4 risk-appetite ranking toggle (lists, draft board); retire the draft board's hand-tuned risk / ceiling terms. It is the replacement for the Risk Tolerance slider (removed in Phase R step R8; the saved `risk_tolerance` setting is still read, validated and kept in `draft_settings.json`).
-- [ ] E7 development path chart (player page).
+- [ ] E7 development path chart (player page); for pitchers, show per-pitch development context (changeups develop markedly slower: growth +.007 at 17-19, +.070 at 20-22 vs fastball +.106 / +.186; pitcher Phase A).
 - [ ] E5 trade package odds: players of one league are **not independent within a season** (a league-season shifts every prospect's development together; `evaluation-model-finalization` design 4.5). The combination function carries the shared league-season term from the distribution (P3 no longer assumes independence), and the UI says so. (pure combination function in `evaluation/`; trade tab + `trade_calculator.py`); replace the trade-analyst steering's hand-set consolidation premium with the measured odds.
 - [ ] E6 farm pipeline forecast (team / farm page).
 
