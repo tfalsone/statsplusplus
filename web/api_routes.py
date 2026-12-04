@@ -714,7 +714,7 @@ def api_draft_sim():
     data = request.get_json(silent=True) or {}
     try:
         from draft_board import load_board, simulate_draft, StalePoolError
-        from draft_settings import load_settings
+        from statsplusplus.config.draft_settings import load_settings
 
         # Session-aware league (see api_draft_upload_list note).
         league_dir = _get_cfg().league_dir
@@ -758,7 +758,7 @@ def api_draft_upload_list():
 
     try:
         from draft_board import load_board, build_pick_list, StalePoolError
-        from draft_settings import load_settings
+        from statsplusplus.config.draft_settings import load_settings
 
         # Use the REQUEST's league (session-aware), not the process-global active
         # league — they can differ when the user switched leagues in the nav, and
@@ -799,7 +799,7 @@ def api_draft_upload_list():
 def api_draft_settings_get():
     """Return current draft board settings for the active league."""
     try:
-        from draft_settings import load_settings, PRESETS
+        from statsplusplus.config.draft_settings import load_settings, PRESETS
         settings = load_settings(_get_cfg().league_dir)
         return jsonify({"ok": True, "settings": settings, "presets": PRESETS})
     except Exception as e:
@@ -814,7 +814,7 @@ def api_draft_settings_post():
     if not settings:
         return jsonify({"ok": False, "error": "Missing 'settings' in request body"}), 400
     try:
-        from draft_settings import save_settings
+        from statsplusplus.config.draft_settings import save_settings
         save_settings(_get_cfg().league_dir, settings)
         return jsonify({"ok": True})
     except ValueError as e:
@@ -832,7 +832,7 @@ def api_draft_settings_copy():
     if not from_league:
         return jsonify({"ok": False, "error": "Missing 'from_league'"}), 400
     try:
-        from draft_settings import copy_settings
+        from statsplusplus.config.draft_settings import copy_settings
 
         source_dir = Path("data") / from_league
         if not source_dir.exists():

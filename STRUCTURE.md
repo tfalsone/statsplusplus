@@ -36,6 +36,7 @@ statsplusplus/
 │   │   ├── league_config.py            # LeagueConfig class, dollars_per_war, league_minimum
 │   │   ├── league_context.py           # Active league resolution, token management
 │   │   ├── finance_settings.py         # Per-league offseason budget pools + available-to-spend calc
+│   │   ├── draft_settings.py           # Per-league draft board slider settings (load/save/validate, slider → parameters)
 │   │   ├── evaluation_context.py       # load_evaluation_context(league_dir) → EvaluationContext; the only reader/writer of model_weights.json, tool_weights.json, development_rates.json
 │   │   └── ratings.py                  # norm(), norm_continuous(), norm_floor() (pure, explicit scale)
 │   ├── client/                     # StatsPlus API client
@@ -81,7 +82,6 @@ statsplusplus/
 │   ├── benchmark.py                # Evaluation accuracy benchmark
 │   ├── comp_validate.py            # Comp-based FV validation
 │   ├── model_regression.py         # Model accuracy testing + parameter calibration
-│   ├── draft_settings.py           # Draft board settings management
 │   ├── check_docs.py               # Documentation staleness checker (ownership map in docs/README.md)
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed
 │   ├── analyze_grade_divergence.py # Research: composite/ceiling vs WAR-anchored value grade (read-only)

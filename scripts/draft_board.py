@@ -623,7 +623,7 @@ def build_pick_list(rows, adp, needs, num_teams, limit, threshold_fn=None,
     # Import settings resolver if settings provided
     _resolve = None
     if settings:
-        from draft_settings import resolve_for_round as _resolve_fn
+        from statsplusplus.config.draft_settings import resolve_for_round as _resolve_fn
         _resolve = _resolve_fn
 
     list_a = sorted(rows, key=lambda r: draft_value(r), reverse=True)
@@ -1016,7 +1016,7 @@ def cmd_pick(args):
     # Load settings from disk if available
     settings = None
     try:
-        from draft_settings import load_settings
+        from statsplusplus.config.draft_settings import load_settings
         settings = load_settings(get_league_dir())
     except Exception:
         pass
@@ -1043,7 +1043,7 @@ def cmd_upload(args):
     # Load settings from disk if available
     settings = None
     try:
-        from draft_settings import load_settings
+        from statsplusplus.config.draft_settings import load_settings
         settings = load_settings(get_league_dir())
     except Exception:
         pass

@@ -236,14 +236,14 @@ Importable: `load_board()`, `draft_value()`, `compute_adp()`, `compute_org_needs
 (players leaving with thin farm depth); perpetual arb leagues use weakness-based needs
 (starter composite below league median with no FV 50+ farm replacement).
 
-### `scripts/draft_settings.py`
+### `statsplusplus.config.draft_settings`
 
 Draft board settings persistence and validation. Manages per-league, per-round-group
 slider configurations that control `draft_value()` and `build_pick_list()` behavior.
 
 ```python
 from pathlib import Path
-from draft_settings import load_settings, save_settings, copy_settings, map_to_params, resolve_for_round
+from statsplusplus.config.draft_settings import load_settings, save_settings, copy_settings, map_to_params, resolve_for_round
 
 league_dir = Path("data/emlb")
 settings = load_settings(league_dir)              # Load from config/draft_settings.json (or defaults)

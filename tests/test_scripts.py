@@ -655,10 +655,10 @@ class TestCalibrateCarryingTools:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class TestDraftSettings:
-    """Unit tests for scripts/draft_settings.py."""
+    """Unit tests for statsplusplus.config.draft_settings."""
 
     def test_snap_to_discrete_rounds_correctly(self):
-        from draft_settings import _snap_to_discrete
+        from statsplusplus.config.draft_settings import _snap_to_discrete
         assert _snap_to_discrete(0.0) == 0.0
         assert _snap_to_discrete(0.1) == 0.0
         assert _snap_to_discrete(0.13) == 0.25
@@ -671,14 +671,14 @@ class TestDraftSettings:
         assert _snap_to_discrete(1.0) == 1.0
 
     def test_snap_handles_invalid_input(self):
-        from draft_settings import _snap_to_discrete
+        from statsplusplus.config.draft_settings import _snap_to_discrete
         assert _snap_to_discrete(None) == 0.5
         assert _snap_to_discrete("abc") == 0.5
         assert _snap_to_discrete(-1.0) == 0.0
         assert _snap_to_discrete(5.0) == 1.0
 
     def test_validate_rejects_overlapping_groups(self):
-        from draft_settings import _validate_and_normalize
+        from statsplusplus.config.draft_settings import _validate_and_normalize
         import pytest
         data = {
             "round_groups": [
@@ -690,7 +690,7 @@ class TestDraftSettings:
             _validate_and_normalize(data)
 
     def test_validate_enforces_catch_all_on_last_group(self):
-        from draft_settings import _validate_and_normalize
+        from statsplusplus.config.draft_settings import _validate_and_normalize
         data = {
             "round_groups": [
                 {"start": 1, "end": 3, "settings": {}},
@@ -702,7 +702,7 @@ class TestDraftSettings:
         assert result["round_groups"][-1]["end"] is None
 
     def test_validate_rejects_null_end_on_non_last_group(self):
-        from draft_settings import _validate_and_normalize
+        from statsplusplus.config.draft_settings import _validate_and_normalize
         import pytest
         data = {
             "round_groups": [
@@ -714,7 +714,7 @@ class TestDraftSettings:
             _validate_and_normalize(data)
 
     def test_validate_fills_missing_keys_with_default(self):
-        from draft_settings import _validate_and_normalize, SETTING_KEYS
+        from statsplusplus.config.draft_settings import _validate_and_normalize, SETTING_KEYS
         data = {
             "round_groups": [
                 {"start": 1, "end": None, "settings": {"upside": 0.75}},
@@ -731,7 +731,7 @@ class TestDraftSettings:
         assert settings["risk_tolerance"] == 0.5
 
     def test_map_to_params_midpoint_matches_defaults(self):
-        from draft_settings import map_to_params, DEFAULT_PARAMS
+        from statsplusplus.config.draft_settings import map_to_params, DEFAULT_PARAMS
         midpoint = {k: 0.5 for k in ("upside", "risk_tolerance", "balance", "need",
                                        "rp_discount", "acc_penalty", "survival",
                                        "personality", "arsenal", "contact_floor",
@@ -741,7 +741,7 @@ class TestDraftSettings:
             assert abs(result[key] - expected) < 0.001, f"{key}: {result[key]} != {expected}"
 
     def test_map_to_params_extremes(self):
-        from draft_settings import map_to_params
+        from statsplusplus.config.draft_settings import map_to_params
         # All sliders at 0 — max safety
         zeros = {k: 0.0 for k in ("upside", "risk_tolerance", "balance", "need",
                                     "rp_discount", "acc_penalty", "survival",
@@ -760,7 +760,7 @@ class TestDraftSettings:
         assert result["need_scale"] == 3.0
 
     def test_resolve_for_round_selects_correct_group(self):
-        from draft_settings import resolve_for_round, DEFAULT_SETTINGS
+        from statsplusplus.config.draft_settings import resolve_for_round, DEFAULT_SETTINGS
         import copy
         settings = copy.deepcopy(DEFAULT_SETTINGS)
         # Group 1: rounds 1-3, upside=0.5 (default)
@@ -776,13 +776,13 @@ class TestDraftSettings:
         assert params_rd5["ceiling_weight"] == 0.0
 
     def test_load_settings_returns_defaults_for_missing_file(self, tmp_path):
-        from draft_settings import load_settings, DEFAULT_SETTINGS
+        from statsplusplus.config.draft_settings import load_settings, DEFAULT_SETTINGS
         result = load_settings(tmp_path)
         assert result["version"] == DEFAULT_SETTINGS["version"]
         assert len(result["round_groups"]) == len(DEFAULT_SETTINGS["round_groups"])
 
     def test_save_and_load_roundtrip(self, tmp_path):
-        from draft_settings import load_settings, save_settings
+        from statsplusplus.config.draft_settings import load_settings, save_settings
         settings = load_settings(tmp_path)
         settings["round_groups"][0]["settings"]["upside"] = 0.75
         save_settings(tmp_path, settings)
@@ -790,7 +790,7 @@ class TestDraftSettings:
         assert loaded["round_groups"][0]["settings"]["upside"] == 0.75
 
     def test_copy_settings_between_dirs(self, tmp_path):
-        from draft_settings import load_settings, save_settings, copy_settings
+        from statsplusplus.config.draft_settings import load_settings, save_settings, copy_settings
         src = tmp_path / "league_a"
         dst = tmp_path / "league_b"
         src.mkdir()

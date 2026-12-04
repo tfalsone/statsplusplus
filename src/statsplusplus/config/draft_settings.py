@@ -8,8 +8,11 @@ Slider values are discrete (0.0, 0.25, 0.5, 0.75, 1.0) and map to internal
 parameters via linear interpolation.
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import Any
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Constants
@@ -20,7 +23,7 @@ SETTING_KEYS = ("upside", "risk_tolerance", "balance", "need",
                 "rp_discount", "acc_penalty", "survival",
                 "personality", "arsenal", "contact_floor", "balance_strength")
 
-DEFAULT_SETTINGS = {
+DEFAULT_SETTINGS: dict[str, Any] = {
     "version": 1,
     "round_groups": [
         {
@@ -41,7 +44,7 @@ DEFAULT_SETTINGS = {
     "active_preset": "balanced",
 }
 
-PRESETS = {
+PRESETS: dict[str, dict[str, float]] = {
     "balanced": {"upside": 0.5, "risk_tolerance": 0.5, "balance": 0.5, "need": 0.25,
                  "rp_discount": 0.5, "acc_penalty": 0.5, "survival": 0.5,
                  "personality": 0.5, "arsenal": 0.5, "contact_floor": 0.5, "balance_strength": 0.5},
@@ -59,7 +62,7 @@ PRESETS = {
 # Internal parameter ranges: (slider_0.0_value, slider_1.0_value)
 # Ranges are calibrated so that slider midpoint (0.5) produces the original
 # hardcoded defaults — ensuring backwards compatibility when settings are untouched.
-_PARAM_RANGES = {
+_PARAM_RANGES: dict[str, tuple[float, float]] = {
     "ceiling_weight": (0.0, 0.40),       # upside slider: 0.5 → 0.2 (original)
     "risk_scale": (2.0, 0.0),            # risk_tolerance slider: 0.5 → 1.0 (original)
     "balance_target": (0.25, 0.65),      # balance slider: 0.5 → 0.45 (original)
@@ -75,7 +78,7 @@ _PARAM_RANGES = {
 }
 
 # Default internal parameters (equivalent to all sliders at 0.5)
-DEFAULT_PARAMS = {
+DEFAULT_PARAMS: dict[str, float] = {
     "ceiling_weight": 0.2,
     "risk_scale": 1.0,
     "acc_scale": 1.0,
@@ -99,7 +102,7 @@ def _settings_path(league_dir: Path) -> Path:
     return league_dir / "config" / "draft_settings.json"
 
 
-def load_settings(league_dir: Path) -> dict:
+def load_settings(league_dir: Path) -> dict[str, Any]:
     """Load settings from file or return defaults.
 
     Args:
@@ -118,7 +121,7 @@ def load_settings(league_dir: Path) -> dict:
         return _deep_copy(DEFAULT_SETTINGS)
 
 
-def save_settings(league_dir: Path, settings: dict):
+def save_settings(league_dir: Path, settings: dict[str, Any]) -> None:
     """Validate and write settings to disk.
 
     Args:
@@ -134,7 +137,7 @@ def save_settings(league_dir: Path, settings: dict):
     path.write_text(json.dumps(validated, indent=2) + "\n")
 
 
-def copy_settings(from_league_dir: Path, to_league_dir: Path) -> dict:
+def copy_settings(from_league_dir: Path, to_league_dir: Path) -> dict[str, Any]:
     """Copy settings from one league to another.
 
     Args:
@@ -164,7 +167,7 @@ def _lerp(val: float, low: float, high: float) -> float:
     return low + val * (high - low)
 
 
-def map_to_params(normalized: dict) -> dict:
+def map_to_params(normalized: dict[str, Any]) -> dict[str, float]:
     """Convert normalized slider values to internal parameter dict.
 
     Args:
@@ -201,7 +204,7 @@ def map_to_params(normalized: dict) -> dict:
     }
 
 
-def resolve_for_round(settings: dict, round_num: int) -> dict:
+def resolve_for_round(settings: dict[str, Any], round_num: int) -> dict[str, float]:
     """Find which round group applies and return mapped internal parameters.
 
     Args:
@@ -211,7 +214,7 @@ def resolve_for_round(settings: dict, round_num: int) -> dict:
     Returns:
         Mapped internal parameter dict for that round.
     """
-    groups = settings.get("round_groups", DEFAULT_SETTINGS["round_groups"])
+    groups: list[dict[str, Any]] = settings.get("round_groups", DEFAULT_SETTINGS["round_groups"])
 
     for group in groups:
         start = group["start"]
@@ -224,19 +227,20 @@ def resolve_for_round(settings: dict, round_num: int) -> dict:
             return map_to_params(group["settings"])
 
     # Fallback: should not happen with valid settings, but be safe
-    return _deep_copy(DEFAULT_PARAMS)
+    return dict(DEFAULT_PARAMS)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Validation
 # ═══════════════════════════════════════════════════════════════════════════
 
-def _deep_copy(d: dict) -> dict:
+def _deep_copy(d: dict[str, Any]) -> dict[str, Any]:
     """Simple deep copy for JSON-serializable dicts."""
-    return json.loads(json.dumps(d))
+    out: dict[str, Any] = json.loads(json.dumps(d))
+    return out
 
 
-def _snap_to_discrete(val) -> float:
+def _snap_to_discrete(val: Any) -> float:
     """Snap a value to the nearest valid discrete position."""
     try:
         v = float(val)
@@ -246,7 +250,7 @@ def _snap_to_discrete(val) -> float:
     return min(VALID_SLIDER_VALUES, key=lambda x: abs(x - v))
 
 
-def _validate_and_normalize(data: dict) -> dict:
+def _validate_and_normalize(data: Any) -> dict[str, Any]:
     """Validate settings structure and snap values to discrete positions.
 
     Raises ValueError for structural issues. Silently fixes slider values
@@ -259,7 +263,7 @@ def _validate_and_normalize(data: dict) -> dict:
     if not groups or not isinstance(groups, list):
         raise ValueError("round_groups must be a non-empty list")
 
-    validated_groups = []
+    validated_groups: list[dict[str, Any]] = []
     for i, group in enumerate(groups):
         if not isinstance(group, dict):
             raise ValueError(f"Round group {i} must be a dict")
@@ -277,7 +281,7 @@ def _validate_and_normalize(data: dict) -> dict:
             raise ValueError(f"Round group {i}: settings must be a dict")
 
         # Snap all slider values to valid discrete positions
-        normalized_settings = {}
+        normalized_settings: dict[str, float] = {}
         for key in SETTING_KEYS:
             normalized_settings[key] = _snap_to_discrete(settings.get(key, 0.5))
 
