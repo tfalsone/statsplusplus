@@ -335,7 +335,8 @@ deep cuts that never occur together in the real rows; the cap `growth ≤ 1 + re
 below its marginal at the oldest ages, where growth is small and cuts are large. Rates version 7: vMLB control growth at
 25–26 drew .015 below the own-rate band rate (gate .012), accepted as known. Rates version 8 (per age): the own-rate gaps are
 within .012 except growth at 24–26 (vMLB movement .032 at 24, stuff .015 at 25, control .017 at 25; PPL stuff .022 at 25,
-control .017 at 26). The marginals themselves are within .011 of the rates; every excess is the cap.
+control .017 at 26). The marginals themselves are within .011 of the rates; every excess is the cap. **Accepted as known
+(review of rates version 8):** the growth shortfall at 24–26, up to .032; no cap-aware assignment is built.
 
 New pure core `evaluation/development_paths.py`, **generic in the rating vector** (a pitcher passes 3 tools, a hitter
 Phase 4 passes one bat unit or four tools; nothing in the core names a tool): for each year from the player's age to the
