@@ -25,8 +25,8 @@ Last updated: Session 117 (planning session), before compaction.
 | R Unification refactor | Done | One `EvaluationContext`, one `PlayerInputs` loader, `evaluation.service.evaluate`, `player_value_path` (+ `war_rate`), `evaluation_store`, store-every-displayed-player, research tier, allow-list 0, cross-path consistency test (CI fixture + frozen copies) |
 | 2 Prior + blend | Done | `DEVELOPMENT_PRIOR` (vMLB + PPL, per season), leave-one-out for source leagues, `w = S/(S+2)`, eMLB prior-only (no usable cycle) |
 | 3 Mean fix | Done | Closure from league rates (hitters + pitcher legacy FV); one development source; carrying-tool bonus tested and removed; hitter FV fell (eMLB FV 60+ 13 → 1); eMLB hitter / pitcher prospect surplus ratio 1.67 → 0.60 |
-| **Pitcher evaluation** | **In progress** (own session) — Phase A research done, spec next | Release blocker (G7): pitchers must use the same evaluation and surplus model as hitters before Phase 4 |
-| 4 Shape fix | Not started (after pitchers) | Distribution from yearly growth × revision for hitters AND pitchers; league-season term; performance modifier (D8); outcome-presentation storage |
+| **Pitcher evaluation** | **In progress** (own session) — Phase A done; spec `45cd825` reviewed, 8 amendments sent (bottom-tail saturation, draft-board RP double count, eMLB movement prior, `assign_bucket` scope, `xruns9` spelled out + direct-fit cross-check, runtime budget, RP Bust % report, one distribution engine before release) | Release blocker (G7): pitchers must use the same evaluation and surplus model as hitters before Phase 4 |
+| 4 Shape fix | Not started (after pitchers) | Distribution from yearly growth × revision for hitters AND pitchers; league-season term; performance modifier (D8); outcome-presentation storage. **Release blocker:** hitters move onto the pitcher session's `development_paths.py` here, so the release ships one distribution engine (the Beta hitter model and the path model must not both ship) |
 | 5 Displays, audit, docs, release | Not started | One minor release with everything on the branch |
 | outcome-presentation spec | Drafted (`.kiro/specs/outcome-presentation/`) | Build after Phase 4; its storage step is inside Phase 4 |
 
@@ -48,8 +48,9 @@ Last updated: Session 117 (planning session), before compaction.
 7. One absolute FV ladder for hitters and pitchers (D9), replacing per-role SP/RP FV tables and the RP cap of 55;
    relievers grade lower naturally; value grades for relievers stay position-relative (Session 95).
 
-Next in that session: write `.kiro/specs/pitcher-evaluation/{design.md, tasks.md}` (supersede
-`pitcher-outcome-distribution` with a banner), commit the four `scripts/research/pitcher_*.py`, stop for review.
+Spec written and committed (`45cd825`, `.kiro/specs/pitcher-evaluation/`). Planning review: approved with 8
+amendments (see the pitcher-evaluation row in §2); next in that session: apply them to design.md / tasks.md, commit,
+stop, then Phase C step 1.
 
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
