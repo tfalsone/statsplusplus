@@ -472,6 +472,15 @@ player-seasons whose current ratings (normalized to 20-80 with the league `scale
 20-80 target profile; WAR per 600 PA / 180 IP. `summarize(comps)` gives n, mean, median, p25, p75, min, max.
 Used by `web/queries.get_prospect_comp_stats` and the `scripts/comp_validate.py` CLI.
 
+### `statsplusplus.projections`
+
+Pure helpers for the depth chart and spring page (moved from `scripts/projections.py` in Phase R step R7):
+`assign_diamond_positions`, `viable_positions`, `identify_dh_candidates`, `allocate_playing_time`,
+`allocate_pitcher_time`, `roster_availability(players, ctx, year_offsets)` (team-option / non-tender decisions from
+`war_by_offset`, the stored value path's `war_rate`), `project_ops_plus` / `project_ops_plus_splits` (ratings -> OPS+,
+explicit ratings scale), `project_era` / `project_fip`, `project_ratings`, `POS_THRESHOLDS`, `LEVEL_DISCOUNT`.
+`project_war` / `project_ovr` are fallbacks for players without a stored path (removed in R8).
+
 ### `statsplusplus.data.player_inputs`
 
 The one loader of per-player model inputs (Phase R, step R2). `fv_calc`, the player page fallback, the draft board and

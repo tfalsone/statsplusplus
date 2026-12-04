@@ -13,6 +13,7 @@ statsplusplus/
 │
 ├── src/statsplusplus/          # Core package (all logic lives here)
 │   ├── version.py                  # Single version source (reads pyproject/metadata) + semver compare
+│   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections
 │   ├── updates.py                  # GitHub update check (cached) + "What's New" highlights gating
 │   ├── models/                     # Typed dataclasses (contracts between layers)
 │   ├── evaluation/                 # Pure computation (no I/O, no global state)
@@ -79,7 +80,6 @@ statsplusplus/
 │   ├── prospect_query.py           # Prospect rankings
 │   ├── farm_analysis.py            # Farm system report generator
 │   ├── roster_analysis.py          # Roster scaffold generator
-│   ├── projections.py              # OPS+/ERA/WAR projection models
 │   ├── benchmark.py                # Evaluation accuracy benchmark
 │   ├── comp_validate.py            # Comp-based FV validation CLI (comps from statsplusplus.data.comps)
 │   ├── model_regression.py         # Model accuracy testing + parameter calibration

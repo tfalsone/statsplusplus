@@ -53,14 +53,6 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'scripts/model_regression.py', 'statsplusplus.evaluation.war'),
     ('eval-import', 'scripts/model_regression.py', 'statsplusplus.evaluation.war.aging_mult'),
     ('eval-import', 'scripts/page_golden.py', 'statsplusplus.data.fv_calc'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.arb'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.arb.arb_salary'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.constants'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.constants.PEAK_AGE_HITTER'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.constants.PEAK_AGE_PITCHER'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.war'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.war.aging_mult'),
-    ('eval-import', 'scripts/projections.py', 'statsplusplus.evaluation.war.peak_war_from_score'),
     ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.arb'),
     ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.arb.arb_salary'),
     ('eval-import', 'scripts/prospect_value.py', 'statsplusplus.evaluation.arb.arb_salary_perpetual'),
@@ -141,9 +133,7 @@ ALLOWLIST: set[tuple[str, str, str]] = {
     ('eval-import', 'web/trade_queries.py', 'statsplusplus.evaluation.player_value.compute_player_value'),
     ('src-imports-flask', 'src/statsplusplus/config/league_context.py', 'flask'),
     ('web-imports-scripts', 'web/api_routes.py', 'draft_board'),
-    ('web-imports-scripts', 'web/offseason_queries.py', 'projections'),
-    ('web-imports-scripts', 'web/team_queries.py', 'projections'),
 }
 
-ALLOWLIST_PIN = 141
+ALLOWLIST_PIN = 131
 TABLE_READS_PIN = 0

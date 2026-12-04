@@ -1650,7 +1650,7 @@ def get_rule5(team_id):
 # See .kiro/specs/spring-training-page/design.md.
 #
 # The web layer here does the DB pull + roster/playing-time assembly (it may
-# use scripts/projections.py, the established pattern); the pure projection math
+# use statsplusplus.projections, the established pattern); the pure projection math
 # lives in statsplusplus.evaluation.team_projection.
 # ===========================================================================
 
@@ -1869,7 +1869,7 @@ def _spring_pool(conn, team_id, ed):
     import sys as _sys
     league_dir = get_cfg().league_dir
     _sys.path.insert(0, str(league_dir.parent.parent / "scripts"))
-    from projections import (
+    from statsplusplus.projections import (
         project_ops_plus, project_ops_plus_splits, project_era, project_fip,
         LEVEL_DISCOUNT, POS_THRESHOLDS,
     )
@@ -2099,7 +2099,7 @@ def _spring_viable_at(p, pos):
         return pos in p["eligible"]
     import sys as _sys
     _sys.path.insert(0, str(get_cfg().league_dir.parent.parent / "scripts"))
-    from projections import POS_THRESHOLDS
+    from statsplusplus.projections import POS_THRESHOLDS
     fld, thresh = POS_THRESHOLDS.get(pos, (None, None))
     if fld and p.get(fld) is not None:
         return (p.get(fld) or 0) >= thresh
@@ -2560,7 +2560,7 @@ def _spring_contributions(pool, config, staff_ip=None):
     """
     import sys as _sys
     _sys.path.insert(0, str(get_cfg().league_dir.parent.parent / "scripts"))
-    from projections import allocate_playing_time, allocate_pitcher_time
+    from statsplusplus.projections import allocate_playing_time, allocate_pitcher_time
     from statsplusplus.evaluation.team_projection import PlayerContribution
 
     by_id = {p["player_id"]: p for p in pool}

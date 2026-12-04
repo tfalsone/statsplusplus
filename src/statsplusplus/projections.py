@@ -2,8 +2,12 @@
 projections.py — Player projection utilities for depth chart and roster planning.
 
 Pure functions — no DB access. Takes player dicts as input, returns projections.
-Used by web/team_queries.py::get_depth_chart().
+Used by the depth chart (``web/team_queries.get_depth_chart``) and the spring page
+(``web/offseason_queries``).
 """
+from __future__ import annotations
+
+from typing import Any, Optional, cast
 
 from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr, aging_mult
 from statsplusplus.evaluation.constants import PEAK_AGE_PITCHER, PEAK_AGE_HITTER
@@ -28,20 +32,21 @@ _SP_FULL_IP = 200
 _RP_FULL_IP = 65
 
 
-def project_ovr(ovr, pot, age, bucket, year_offset):
+def project_ovr(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float) -> float:
     """Project Ovr for a future year using development ramp."""
     peak_age = PEAK_AGE_PITCHER if bucket in ("SP", "RP") else PEAK_AGE_HITTER
     future_age = age + year_offset
     ovr = ovr or 0
     pot = pot or ovr
     if pot <= ovr or age >= peak_age:
-        return ovr
+        return cast(float, ovr)
     years_to_peak = max(1, peak_age - age)
     progress = min(year_offset / years_to_peak, 1.0)
-    return ovr + (pot - ovr) * progress
+    return cast(float, ovr + (pot - ovr) * progress)
 
 
-def project_war(ovr, pot, age, bucket, year_offset=0, stat_war=None):
+def project_war(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float = 0,
+                stat_war: Optional[float] = None) -> float:
     """Full-season WAR projection.
 
     year_offset=0 with stat_war: uses stat_war (actual performance).
@@ -62,12 +67,12 @@ def project_war(ovr, pot, age, bucket, year_offset=0, stat_war=None):
         blended = stat_weight * stat_war + (1 - stat_weight) * ratings_war
         # Apply aging from current year forward
         age_ratio = aging_mult(future_age, bucket) / max(aging_mult(age, bucket), 0.01)
-        return max(blended * age_ratio, 0.0)
+        return cast(float, max(blended * age_ratio, 0.0))
 
     return ratings_war
 
 
-def _to_model_scale(val, scale):
+def _to_model_scale(val: float, scale: str) -> float:
     """Convert a tool rating to the 1-100 scale used by projection model coefficients.
     On 1-100 leagues this is a no-op. On 20-80 leagues, maps 20→0, 50→50, 80→100."""
     if scale == "20-80":
@@ -75,7 +80,7 @@ def _to_model_scale(val, scale):
     return val
 
 
-def project_ops_plus(cntct, gap, pow_, eye, scale):
+def project_ops_plus(cntct: float, gap: float, pow_: float, eye: float, scale: str) -> float:
     """Ratings -> OPS+ projection. Inputs are converted from the league ratings
     ``scale`` (``EvaluationContext.ratings_scale``) to the model scale."""
     c, g, p, e = (_to_model_scale(v, scale) for v in (cntct, gap, pow_, eye))
@@ -83,7 +88,7 @@ def project_ops_plus(cntct, gap, pow_, eye, scale):
         + _OPS_B["pow"] * p + _OPS_B["eye"] * e
 
 
-def _int_or(val, default=50):
+def _int_or(val: Any, default: int = 50) -> int:
     """Coerce to int, returning default for None or non-numeric values."""
     if val is None:
         return default
@@ -93,7 +98,7 @@ def _int_or(val, default=50):
         return default
 
 
-def project_ops_plus_splits(ratings, scale):
+def project_ops_plus_splits(ratings: dict[str, Any], scale: str) -> tuple[float, float, float]:
     """Weighted OPS+ from L/R splits. ~60% of PA come vs RHP.
 
     ratings: dict with cntct_l, cntct_r, pow_l, pow_r, eye_l, eye_r, gap_l, gap_r
@@ -111,7 +116,8 @@ def project_ops_plus_splits(ratings, scale):
     return weighted, vl, vr
 
 
-def project_era(ovr, pot, age, bucket, year_offset=0, lg_era=4.55, stat_war=None):
+def project_era(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float = 0, lg_era: float = 4.55,
+                stat_war: Optional[float] = None) -> float:
     """Projected ERA from WAR -> run prevention."""
     war = project_war(ovr, pot, age, bucket, year_offset, stat_war)
     ip_full = _SP_FULL_IP if bucket == "SP" else _RP_FULL_IP
@@ -119,7 +125,8 @@ def project_era(ovr, pot, age, bucket, year_offset=0, lg_era=4.55, stat_war=None
     return repl - war * 81 / ip_full
 
 
-def project_fip(ovr, pot, age, bucket, year_offset=0, lg_fip=4.55, stat_war=None):
+def project_fip(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float = 0, lg_fip: float = 4.55,
+                stat_war: Optional[float] = None) -> float:
     """Projected FIP from WAR -> run prevention."""
     war = project_war(ovr, pot, age, bucket, year_offset, stat_war)
     ip_full = _SP_FULL_IP if bucket == "SP" else _RP_FULL_IP
@@ -127,7 +134,7 @@ def project_fip(ovr, pot, age, bucket, year_offset=0, lg_fip=4.55, stat_war=None
     return repl - war * 81 / ip_full
 
 
-def project_ratings(ratings, year_offset, age, bucket):
+def project_ratings(ratings: dict[str, Any], year_offset: float, age: float, bucket: str) -> dict[str, float]:
     """Interpolate ratings toward potential for pre-peak players.
 
     Returns a new dict with projected values for cntct, gap, pow, eye,
@@ -140,12 +147,12 @@ def project_ratings(ratings, year_offset, age, bucket):
         years_to_peak = max(1, peak_age - age)
         progress = min(year_offset / years_to_peak, 1.0)
 
-    def _interp(cur, pot):
+    def _interp(cur: Any, pot: Any) -> float:
         if cur is None:
             return pot or 50
         if pot is None or pot <= cur:
-            return cur
-        return cur + (pot - cur) * progress
+            return cast(float, cur)
+        return cast(float, cur + (pot - cur) * progress)
 
     return {
         "cntct": _interp(ratings.get("cntct"), ratings.get("pot_cntct")),
@@ -180,7 +187,7 @@ DEFAULT_TEAM_IP = 1450
 SP_IP_SHARES = [0.20, 0.19, 0.18, 0.17, 0.16, 0.10]  # top 6 SP
 
 
-def viable_positions(ratings, use_pot=False):
+def viable_positions(ratings: dict[str, Any], use_pot: bool = False) -> list[str]:
     """Return list of diamond positions a player is viable at, given ratings dict."""
     positions = []
     for pos, (field, thresh) in POS_THRESHOLDS.items():
@@ -191,7 +198,8 @@ def viable_positions(ratings, use_pot=False):
     return positions
 
 
-def assign_diamond_positions(player, fielding_games=None, batting_games=0, use_pot=False):
+def assign_diamond_positions(player: dict[str, Any], fielding_games: Optional[dict[int, int]] = None,
+                             batting_games: Optional[int] = 0, use_pot: bool = False) -> list[tuple[str, float]]:
     """Determine which diamond positions a player appears at and their weight.
 
     player: dict with ratings fields + 'role'. May also include:
@@ -216,7 +224,7 @@ def assign_diamond_positions(player, fielding_games=None, batting_games=0, use_p
 
     # Year 1: use fielding data if available, with ratings fallback
     if fielding_games:
-        field_pos = {POS_NUM_MAP[p]: g for p, g in fielding_games.items()
+        field_pos: dict[str, float] = {POS_NUM_MAP[p]: g for p, g in fielding_games.items()
                      if p in POS_NUM_MAP and p != 10 and g >= 3}
 
         # Detect DH-primary: if player has many more batting games than fielding games,
@@ -260,11 +268,11 @@ def assign_diamond_positions(player, fielding_games=None, batting_games=0, use_p
     # stays DH in future years (they don't suddenly become a fielder).
     # Also catches year-1 DH detection (batting games but no fielding).
     if player.get("dh_primary") or (batting_games >= 5 and not fielding_games):
-        field_pos = viable_positions(player, use_pot=use_pot)
-        if field_pos:
+        dh_viable = viable_positions(player, use_pot=use_pot)
+        if dh_viable:
             result = [("DH", 0.90)]
             weights = {}
-            for pos in field_pos:
+            for pos in dh_viable:
                 fld, _ = POS_THRESHOLDS[pos]
                 key = f"pot_{fld}" if use_pot else fld
                 weights[pos] = player.get(key) or player.get(fld) or 0
@@ -303,7 +311,8 @@ def assign_diamond_positions(player, fielding_games=None, batting_games=0, use_p
     return [(pos, w / total) for pos, w in weights.items()]
 
 
-def identify_dh_candidates(players, position_assignments):
+def identify_dh_candidates(players: list[dict[str, Any]],
+                           position_assignments: dict[int, list[tuple[str, float]]]) -> list[dict[str, Any]]:
     """Find players who should be DH — significant hitters with no/minimal field position.
 
     players: list of player dicts (with 'player_id', 'war_proj', 'role')
@@ -325,7 +334,8 @@ def identify_dh_candidates(players, position_assignments):
     return candidates[:5]
 
 
-def allocate_playing_time(players_by_pos, team_pa=None, team_ip=None):
+def allocate_playing_time(players_by_pos: dict[str, list[dict[str, Any]]], team_pa: Optional[float] = None,
+                          team_ip: Optional[float] = None) -> dict[str, list[dict[str, Any]]]:
     """Allocate playing time across positions.
 
     players_by_pos: dict of position -> list of player dicts, each with:
@@ -363,7 +373,7 @@ def allocate_playing_time(players_by_pos, team_pa=None, team_ip=None):
     CATCHER_STARTER_MAX = 0.75
 
     # Pass 1: initial allocation per position
-    raw = {}  # pos -> [(player_dict, share), ...]
+    raw: dict[str, list[tuple[dict[str, Any], float]]] = {}  # pos -> [(player_dict, share), ...]
     for pos in FIELD_POSITIONS:
         players = players_by_pos.get(pos, [])
         if not players:
@@ -447,7 +457,7 @@ def allocate_playing_time(players_by_pos, team_pa=None, team_ip=None):
 
     # Pass 2: enforce per-player PA cap across all positions
     # Sum each player's total PA across positions, then scale down if over cap
-    player_total_pa = {}  # pid -> total PA
+    player_total_pa: dict[Any, float] = {}  # pid -> total PA
     for pos, entries in raw.items():
         pos_pa = pos_pa_map.get(pos, team_pa / 9)
         for p, share in entries:
@@ -458,7 +468,7 @@ def allocate_playing_time(players_by_pos, team_pa=None, team_ip=None):
     # Compute scale factors for over-cap players
     player_scale = {}
     # Track which players are DH-primary (>50% of their raw PA from DH)
-    player_dh_pa = {}
+    player_dh_pa: dict[Any, float] = {}
     for pos, entries in raw.items():
         pos_pa = pos_pa_map.get(pos, team_pa / 9)
         for p, share in entries:
@@ -482,7 +492,7 @@ def allocate_playing_time(players_by_pos, team_pa=None, team_ip=None):
             player_scale[pid] = cap / total
 
     # Pass 3: build final output, redistributing excess PA to backups
-    result = {}
+    result: dict[str, list[dict[str, Any]]] = {}
     for pos in FIELD_POSITIONS:
         entries = raw.get(pos, [])
         if not entries:
@@ -522,7 +532,8 @@ def allocate_playing_time(players_by_pos, team_pa=None, team_ip=None):
     return result
 
 
-def allocate_pitcher_time(sp_list, rp_list, team_ip=None):
+def allocate_pitcher_time(sp_list: list[dict[str, Any]], rp_list: list[dict[str, Any]],
+                          team_ip: Optional[float] = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Allocate innings to SP and RP lists.
 
     Each pitcher dict needs: 'player_id', 'name', 'war_proj', 'level_discount'
@@ -578,7 +589,8 @@ def allocate_pitcher_time(sp_list, rp_list, team_ip=None):
 # for each year in a multi-year projection window.
 # ---------------------------------------------------------------------------
 
-def roster_availability(players, ctx, year_offsets=(0, 1, 2)):
+def roster_availability(players: list[dict[str, Any]], ctx: Any,
+                        year_offsets: tuple[int, ...] = (0, 1, 2)) -> dict[int, list[dict[str, Any]]]:
     """Determine which players are available in each projected year.
 
     ``ctx`` is the league ``EvaluationContext`` ($/WAR, minimum salary).
@@ -598,7 +610,7 @@ def roster_availability(players, ctx, year_offsets=(0, 1, 2)):
     min_sal = ctx.league_minimum
     import math
 
-    result = {off: [] for off in year_offsets}
+    result: dict[int, list[dict[str, Any]]] = {off: [] for off in year_offsets}
 
     for p in players:
         c = p.get("contract")

@@ -1325,7 +1325,7 @@ def _resolve_depth_score(row, is_pitcher=False):
 
 def _league_pos_rankings(conn, year):
     """Rank all 34 MLB teams by WAR at each position. Returns {pos: [(team_id, war), ...]}."""
-    from projections import project_war
+    from statsplusplus.projections import project_war
     from collections import defaultdict
 
     team_pos = defaultdict(lambda: defaultdict(list))
@@ -1476,7 +1476,7 @@ def get_depth_chart(team_id):
         team_pa, team_ip, total_war, departed (list of names gone since prior year)
     """
     import json, math
-    from projections import (
+    from statsplusplus.projections import (
         project_war, project_ovr, project_ops_plus, project_ops_plus_splits,
         project_era, project_fip, project_ratings,
         assign_diamond_positions, allocate_playing_time, allocate_pitcher_time,
@@ -1576,7 +1576,7 @@ def get_depth_chart(team_id):
         # Also include positions where current ratings are well above viable
         # (not just barely qualifying). This lets Rockwell (RF=76) play RF
         # without letting Gentry (RF=45, barely viable) leak there.
-        from projections import POS_THRESHOLDS
+        from statsplusplus.projections import POS_THRESHOLDS
         for pos, (field, thresh) in POS_THRESHOLDS.items():
             val = row[field] if field in row.keys() else 0
             if val and val >= thresh + 15:  # solidly above threshold
