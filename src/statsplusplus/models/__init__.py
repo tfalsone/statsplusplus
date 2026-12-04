@@ -14,7 +14,6 @@ from statsplusplus.models.player import (
 )
 from statsplusplus.models.evaluation import (
     EvaluationResult,
-    PlayerEvaluationContext,
     EvaluationContext,
     CompositeWeights,
     RecombinationWeights,
@@ -60,7 +59,6 @@ __all__ = [
     "PositionalBucket",
     # evaluation
     "EvaluationResult",
-    "PlayerEvaluationContext",
     "EvaluationContext",
     "CompositeWeights",
     "RecombinationWeights",

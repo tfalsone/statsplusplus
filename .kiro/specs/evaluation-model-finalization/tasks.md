@@ -43,9 +43,9 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [x] R6 (done, Session 119) trade calculator, offseason, FA contract what-if through `evaluate(..., Overrides)` (zero diff); depth chart and spring read the stored value path (diff reported in the changelog). `projections.project_war` / `project_ovr` remain only as fallbacks for players without a stored path and inside `project_era` / `project_fip` (R8 deletes the dead parts).
 - [x] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).
 - [x] R6 follow-up (Session 119): `player_value_path.war_rate` (full-season talent WAR, no playing-time ramp) beside `war`; depth chart and spring read `war_rate`, surplus and the player-page value table keep `war` (diff vs R4 reported).
-- [ ] R7 / R8 `scripts/projections` `project_war` / `project_ovr`: route `project_era` / `project_fip` through the path WAR or delete the fallbacks, so no fifth WAR model survives.
+- [x] R7 / R8 `project_war` / `project_ovr` deleted; `project_era` / `project_fip` take the path WAR (R8).
 - [x] R7 Move `projections`, `draft_settings`, `draft_board` core (and the comps used by the player page) into the package; one presentation adapter (`statsplusplus.presentation`); `draft_value` stops re-applying risk / Acc=L (pitcher order change reported in the changelog).
-- [ ] R8 Allow-list empty (exit condition) + cross-path consistency test; delete dead duplicates.
+- [x] R8 (Session 119) Allow-list empty for production (130 -> 0) with the research tier `scripts/research/` declared and enforced (rule 7); production web / CLIs on `evaluation.service`; legacy CLIs thin over the store and `evaluate`; one WAR model (`project_war` / `project_ovr` deleted, ERA/FIP from `war_rate`); legacy `prospect_surplus` deleted; comps scale fix; cross-path consistency test. Diffs in the changelog. **Phase R complete.**
 
 ## Phase 2 — Common prior and per-league blend (zero FV change)
 - [ ] `DEVELOPMENT_PRIOR` in `evaluation/constants.py`: pooled vMLB + PPL rates, documented spans, n, method (source leagues' settings unknown).

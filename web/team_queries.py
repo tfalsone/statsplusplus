@@ -1348,8 +1348,6 @@ def _league_pos_rankings(conn, year):
         seen.add(r['player_id'])
         pos = pos_map().get(r['position'])
         if pos:
-            _ovr = _resolve_depth_score(r, is_pitcher=False)
-            _pot = r['pot'] or _ovr
             team_pos[r['team_id']][pos].append(rates.get(r['player_id'], 0.0))
 
     # Pitchers
@@ -1365,8 +1363,6 @@ def _league_pos_rankings(conn, year):
         GROUP BY ps.player_id
     """, (year,)).fetchall():
         bucket = 'SP' if r['role'] == 11 else 'RP'
-        _ovr = _resolve_depth_score(r, is_pitcher=True)
-        _pot = r['pot'] or _ovr
         team_pos[r['team_id']][bucket].append(rates.get(r['player_id'], 0.0))
 
     TOP_N = {'C':1,'1B':1,'2B':1,'3B':1,'SS':1,'LF':1,'CF':1,'RF':1,'DH':1,'SP':5,'RP':5}

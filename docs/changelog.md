@@ -88,7 +88,49 @@ Output-changing step (decision A1: store every displayed player). Diffs, measure
   `prospect_fv` or outside the organizations).
 - **`data.player_inputs`** keeps one scores mode; `use_custom_scores` is the league setting. Allow-list 162 -> 155.
 
-## Session 119 (cont.) — Phase R step R7: package moves, presentation adapter, draft value
+## Session 119 (cont.) — Phase R step R8: research tier, one surplus engine, one WAR model (Phase R complete)
+
+- **Architecture allow-list is empty** (130 -> 0; production code has no violation). Research tier `scripts/research/`
+  (`benchmark`, `model_regression`, `analyze_grade_divergence`, `proto_value_grade`, `development_rates_report`,
+  `eval_baseline`, `page_golden`): exempt from the facade rule; new rule 7 forbids importing it from `web/`, production
+  `scripts/` or `src/`. `config/league_context.py` no longer imports Flask (its request guard checks `sys.modules`).
+- **Production `web/` and CLIs reach the model only through `evaluation.service`**: contract projection (`service_time`,
+  `team_control`, `arb_salary`, `arb_salary_perpetual`, `payroll_adjusted_performance`), outcome odds (`outcome_display`:
+  the stored hitter distribution, else the legacy engine for pitchers, in one place), point prices (`price_fv_point`),
+  spring slot facets (new pure `evaluation/slot_facets.py`) and team projection, ratings-analysis panels
+  (`milb_performance` moved out of the player page), and the batch trigger (`run_batch`; the settings page now
+  re-evaluates the request's league, not the process-global one). Constants come from `EvaluationContext`;
+  `DEFAULT_MINIMUM_SALARY` from `config.league_config`.
+- **One surplus engine.** `scripts/contract_value.py` and `scripts/prospect_value.py` are thin CLIs over the stored
+  evaluation and `evaluate(..., Overrides)` (`--retention`; `--fv/--age/--level/--bucket` on a player); their own contract
+  and prospect surplus engines are deleted, with `evaluation.surplus.prospect_surplus` and `PROSPECT_WAR_RAMP`.
+  Lost: the CLI-only handling of pending `contract_extensions` (never in the evaluation; task added) and the
+  prospect CLI's manual mode without a player.
+- **One WAR model** (output change, intended). `projections.project_war` / `project_ovr` are deleted. Depth chart and
+  spring ERA / FIP come from the path's `war_rate`; a season off a player's path takes the nearest path season; a
+  starting-pitcher prospect pushed to the bullpen is re-priced through `evaluate(..., Overrides(bucket="RP"))`; league
+  position ranks read `evaluation_store.season_war_rates`. Against R7 on the frozen leagues, own team: depth-chart ERA
+  changed for 35 of 36 / 38 of 39 / 37 of 37 pitcher slots (eMLB / vMLB / PPL; median −0.09 / −0.35 / −0.49, ranges
+  −1.6 to +1.2, −2.1 to +0.3, −2.4 to +1.5), FIP alike; pitcher WAR changed for 9 / 5 / 3 slots and hitter WAR for
+  3 / 13 / 6 (within ±0.6); year-1 team WAR 39.5 → 40.4, 36.9 → 36.9, 44.7 → 44.8; PPL years 2–3 rise 40.4 → 43.4 and
+  35.8 → 40.1 because two arbitration players (Andrew Nebel, Takuya Inouye) are now tendered on their stored talent WAR
+  instead of the ratings WAR model. Position ranks move by up to 8 places. Spring: pitcher ERA changed for 22 / 20 / 21
+  pool players (median −0.10 to −0.16); projected wins unchanged.
+- **Bug fix: draft-board hitters had no odds and zero surplus.** The draft pool passed the league dir where the outcome
+  call expects the evaluation context, so every hitter's entry raised and fell back to surplus 0, no Bust % and no If it
+  works. Hitters with Bust %: 0 → 324 / 1282 / 623; with surplus > 0: 0 → 132 / 137 / 271. The new consistency test
+  catches it on the old code.
+- **Comps on the league scale** (output change). Prospect comp stats normalize the target and the comps with the league
+  ratings scale; vMLB / PPL had used a 1-100 frame. Player pages changed: eMLB 0, vMLB 16 (3 lose the panel: no comps
+  within tolerance), PPL 23 (12 lose the panel).
+- **Draft board:** the inert Risk Tolerance slider is removed; the saved `risk_tolerance` setting is still read and kept
+  (outcome-presentation E4 replaces it).
+- **Cross-path consistency test** (`tests/test_cross_path_consistency.py`, marker `frozen_data`): stored row, player page,
+  trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league (hitter and
+  pitcher prospects, young MLB players, minor-league veterans, draft-pool and own-farm prospects) on the page harness's
+  frozen copies; skips without them (CI).
+- **Deleted:** `PlayerEvaluationContext` (unused since R1), dead score lookups in the position ranks.
+
 
 - **Moves into the package** (zero page diff for each move): `draft_settings` -> `statsplusplus.config.draft_settings`,
   tool-profile comps (`find_comps`, `summarize`) -> `statsplusplus.data.comps` (explicit ratings scale),

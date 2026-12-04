@@ -178,6 +178,9 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 
 ## Bugs — CLI Scripts
 
+- [ ] **Two carrying-tool bonus implementations** — Seen Phase R step R8. `data/evaluation_engine.compute_carrying_tool_bonus` (player page panel, via `service.carrying_tool_bonus`) and `evaluation/carrying_tools.compute_carrying_tool_bonus` (used by `evaluation/ceiling.py` in the batch) are different code; the panel can disagree with the bonus the model applies. Keep one (the evaluation one) and point the panel at it. Output change on the player page. **LOE: Low.**
+- [ ] **`projections.project_ratings` is still a linear ramp to potential by peak age (D-e)** — It only drives the depth chart's future-year OPS+ display (WAR comes from the stored path since R8). Phase 3's single development model should replace it. **LOE: Low (after Phase 3).**
+
 - [ ] **Payroll contract list filters on the default minimum salary, not the league's** — Seen Phase R step R8. `web/team_queries.get_contracts` hides one-year deals at or below `DEFAULT_MINIMUM_SALARY` (825K) instead of the league's own minimum (`get_eval_ctx().league_minimum`); on leagues with another minimum (PPL) the list shows or hides the wrong rows. R8 kept the behavior (the constant now comes from `config.league_config`). Output change on such leagues. **LOE: Trivial.**
 
 - [ ] **Pending contract extensions are not in the evaluation** — Found Phase R step R8. Only the old `scripts/contract_value.py` engine read `contract_extensions` (appending extension years and salaries after the current deal); the unified evaluation (`player_evaluation`, player page, trade calculator) never did, and R8 removed that engine. Feed pending extensions into the batch's contract inputs (`data.player_inputs` contract terms) so the stored path includes them. Output change for players with a pending extension. **LOE: Low-Medium.**

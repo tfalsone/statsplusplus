@@ -62,34 +62,6 @@ class StatSeason:
 
 
 @dataclass(slots=True)
-class PlayerEvaluationContext:
-    """Context required for FV calculation beyond raw ratings.
-
-    This packages the "extra state" that calc_fv needs: age-for-level context,
-    evaluation settings, and pre-computed scores from the evaluation engine.
-    """
-
-    bucket: PositionalBucket
-    norm_age: int  # Expected age at this level for on-track prospect
-    level: str  # Level string key (e.g., "aaa", "aa", "a")
-    is_pitcher: bool = False
-
-    # Pre-computed evaluation engine outputs
-    composite_score: int = 0
-    ceiling_score: int = 0
-    offensive_grade: Optional[int] = None
-    offensive_ceiling: Optional[int] = None
-    defensive_value: Optional[int] = None
-    durability_score: Optional[int] = None
-
-    # MiLB stat context (when available)
-    stat_risk_modifier: float = 0.0
-
-    # Ratings scale for this league
-    ratings_scale: str = "1-100"
-
-
-@dataclass(slots=True)
 class EvaluationResult:
     """Complete output from evaluating a single player.
 

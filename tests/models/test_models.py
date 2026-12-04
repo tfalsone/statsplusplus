@@ -13,7 +13,6 @@ from statsplusplus.models.player import (
 )
 from statsplusplus.models.evaluation import (
     EvaluationResult,
-    PlayerEvaluationContext,
     CompositeWeights,
     RecombinationWeights,
     StatSeason,
@@ -291,25 +290,6 @@ class TestLeagueSettings:
         assert settings.division_for_team(44) == "AL West"
         assert settings.division_for_team(45) == "AL East"
         assert settings.division_for_team(999) == ""
-
-
-# ---------------------------------------------------------------------------
-# PlayerEvaluationContext
-# ---------------------------------------------------------------------------
-
-class TestEvaluationContext:
-    def test_construction(self):
-        ctx = PlayerEvaluationContext(
-            bucket=PositionalBucket.SS,
-            norm_age=24,
-            level="aa",
-            is_pitcher=False,
-            composite_score=55,
-            ceiling_score=65,
-        )
-        assert ctx.bucket == PositionalBucket.SS
-        assert ctx.norm_age == 24
-        assert ctx.stat_risk_modifier == 0.0
 
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 119 (R7)
+> **Writing standard:** prose · **Last verified against code:** Session 119 (R8)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -464,6 +464,9 @@ trade value, draft simulation) using the test client on copies of frozen baselin
 - `compare a.json b.json`: lists differing responses; exit 1 when any differ.
 - Live-API endpoints (`/api/draft-picks`) are excluded. Offseason mode is switched on in the copies so the offseason page renders,
   and the offseason page is rendered once more in the Spring phase (Opening Day builder).
+
+The cross-path consistency test (`tests/test_cross_path_consistency.py`, marker `frozen_data`) uses the same frozen copies
+(`data/baselines/$STATSPP_GOLDEN`, default `golden-data`) and skips when they are absent.
 
 ### `statsplusplus.data.evaluation_store`
 
