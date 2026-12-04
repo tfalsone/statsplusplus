@@ -242,6 +242,18 @@ def pitcher_outcome(ctx: EvaluationContext, tables: Any, *, age: int, sp: bool, 
     return _outcome(space, table_for(tables, age), sp=sp, stamina=stamina, cur=cur, pot=pot, pbabip=pbabip, bottom=bottom)
 
 
+def pitcher_outcome_probs(dist: Any, bucket: str) -> dict[str, Any]:
+    """Outcome odds of a pitcher prospect (``pitcher_outcome``'s distribution): the hitters' payload and definitions."""
+    from statsplusplus.evaluation.outcomes import pitcher_outcome_probs as _probs
+    return _probs(dist, bucket)
+
+
+def hitter_outcome_probs(dist: Any, bucket: str) -> dict[str, Any]:
+    """Outcome odds of a hitter prospect from the shared outcome distribution."""
+    from statsplusplus.evaluation.outcomes import hitter_outcome_probs as _probs
+    return _probs(dist, bucket)
+
+
 def development_ages(ctx: EvaluationContext, kind: str) -> Any:
     """The league's blended per-age growth / revision (``{age: BlendedAge}``) for ``hitter`` / ``pitcher``:
     the one development source for FV, player projection and the depth chart."""

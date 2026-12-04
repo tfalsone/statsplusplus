@@ -733,7 +733,7 @@ class TestDraftSettings:
     def test_map_to_params_midpoint_matches_defaults(self):
         from statsplusplus.config.draft_settings import map_to_params, DEFAULT_PARAMS
         midpoint = {k: 0.5 for k in ("upside", "risk_tolerance", "balance", "need",
-                                       "rp_discount", "acc_penalty", "survival",
+                                       "acc_penalty", "survival",
                                        "personality", "arsenal", "contact_floor",
                                        "balance_strength")}
         result = map_to_params(midpoint)
@@ -744,7 +744,7 @@ class TestDraftSettings:
         from statsplusplus.config.draft_settings import map_to_params
         # All sliders at 0 — max safety
         zeros = {k: 0.0 for k in ("upside", "risk_tolerance", "balance", "need",
-                                    "rp_discount", "acc_penalty", "survival",
+                                    "acc_penalty", "survival",
                                     "personality", "arsenal", "contact_floor",
                                     "balance_strength")}
         result = map_to_params(zeros)

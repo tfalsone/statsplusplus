@@ -9,39 +9,9 @@ import pytest
 
 from statsplusplus.evaluation import pitcher_runs as pr
 from statsplusplus.evaluation.constants import PITCHER_SAT_POOLED, PITCHER_SAT_SHRINK_K, PITCHER_SAT_SP_MIN_IP
-from statsplusplus.models.pitcher_runs import PitcherSeason
 
-K_STUFF, K_CTRL = 0.0045, 0.0009
-BB_CTRL = -0.0027
-HR_MOV = -0.0009
-BABIP_PB = -0.0018
-
-
-def _season(rng: random.Random, pid: int, year: int, *, pbabip: bool = True, hr_ctrl: float = 0.0, k_ctrl: float = K_CTRL,
-            sp: Optional[bool] = None) -> PitcherSeason:
-    is_sp = rng.random() < 0.4 if sp is None else sp
-    stuff, mov, ctrl = (min(75.0, max(25.0, rng.gauss(50, 8))) for _ in range(3))
-    pb = min(75.0, max(25.0, rng.gauss(50, 8)))
-    stamina = min(75.0, max(25.0, rng.gauss(55 if is_sp else 40, 6)))
-    ip = (150 + 0.9 * (stamina - 55) + rng.gauss(0, 8)) if is_sp else (60 + 0.6 * (stamina - 40) + rng.gauss(0, 5))
-    bf = ip * 4.3
-    k = (-0.05 + K_STUFF * stuff + k_ctrl * ctrl) * bf
-    bb = (0.22 + BB_CTRL * ctrl) * bf
-    hr = (0.07 + HR_MOV * mov + hr_ctrl * ctrl + rng.gauss(0, 0.004)) * bf
-    hbp = 0.01 * bf
-    ab = bf - bb - hbp
-    babip = 0.39 + (BABIP_PB * pb if pbabip else 0.0) - 0.0 + rng.gauss(0, 0.01)
-    bip = ab - k - hr
-    hits = hr + babip * bip
-    fip9 = (13 * hr + 3 * (bb + hbp) - 2 * k) / ip
-    war = ip / 9 * (0.10 - 0.12 * (fip9 - 0.7) + (0.05 if is_sp else 0.0)) + rng.gauss(0, 0.2)
-    return PitcherSeason(pid, year, is_sp, stuff, mov, ctrl, pb if pbabip else None, stamina, bf, ip, k, bb, hbp, hr,
-                         hits, ab, 0.0, fip9 * ip / 9 + (babip - 0.30) * bip * 0.5, 30.0 if is_sp else 2.0, 30.0 if is_sp else 40.0, war)
-
-
-def _league(n: int = 250, years: tuple[int, ...] = (2033, 2034), **kw: object) -> list[PitcherSeason]:
-    rng = random.Random(7)
-    return [_season(rng, i, y, **kw) for y in years for i in range(n)]  # type: ignore[arg-type]
+from tests._pitcher_fixture import BABIP_PB, BB_CTRL, HR_MOV, K_CTRL, K_STUFF  # noqa: F401  (slopes the tests check)
+from tests._pitcher_fixture import league as _league, season as _season  # noqa: F401
 
 
 @pytest.fixture(scope="module")

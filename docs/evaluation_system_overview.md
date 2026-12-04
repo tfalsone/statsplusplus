@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, rates version 8)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 4)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -326,14 +326,27 @@ point down by their WAR equivalent, so a penalized FV also lowers surplus.
 
 ### 5.2 How The Pitcher FV Works
 
-The pitcher FV uses the older composite-anchored method. It projects a peak
-composite from the gap between the composite and the ceiling, discounts it, and
-blends in some ceiling credit. This method is also the fallback for any league
-without run-space calibration.
+A pitcher prospect's FV is the ladder grade of the mean of his **peak-WAR distribution** (step 4 of
+`.kiro/specs/pitcher-evaluation/`). The distribution carries his current and potential stuff, movement tool and control along
+the league's development paths (`evaluation/development_paths.py`, per-age joint rows of the per-tool rates) to age 27, and
+prices each path's ratings with fixed PBABIP through the pitcher run spine (below), both tails bent
+(`evaluation/pitcher_dist.py`; shrunk bottom anchor). The ladder is the one absolute ladder of the hitters
+(`FV_TO_PEAK_WAR_DEFAULT`, FV 50 = 2.0 WAR; sub-40 steps to FV 20 at the league's hitter `sat_bot`), for starters and
+relievers alike: there is no reliever FV cap and no reliever potential discount. A mean at or below the league floor is
+FV 20 (the sub-40 ladder runs backwards below the floor where the floor is above its FV-25 WAR). The documented penalties
+(Acc=L −5, weak stuff split −5) come off the grade as for hitters. Bust %, Star % and *If it works* come from the same
+distribution. The legacy composite-anchored method stays only as the fallback for hitters in a league without run-space
+calibration; a league without a calibrated pitcher spine grades no pitcher prospect until its next calibrate. Pitcher
+surplus still runs on the legacy multiplier stack (read through the per-role FV ladder) until step 5.
+
+**Pitcher role.** The evaluation bucket of a pitcher is `evaluation/pitcher_role.pitcher_role`: MLB usage when he threw at
+least 20 MLB innings in the current or prior season (starter = starts at least half his games), else the game label
+(starter = SP, reliever or closer = RP), else the arsenal (SP with three or more pitches of potential 45+). Stamina is never
+used. The inputs loader, the evaluation engine and calibrate use it; the shared `utils/positions.assign_bucket` is unchanged
+(its few direct callers move in finalization Phase 5).
 
 Calibration also writes the **pitcher run spine** (`pitcher_run_space` in `tool_weights.json`), the pitcher
-counterpart of the hitter run-space. Nothing reads it yet (step 1 of `.kiro/specs/pitcher-evaluation/`); it is the map the
-pitcher FV, surplus and odds will use once the build steps switch them. It rests on MLB pitcher-seasons joined to the ratings
+counterpart of the hitter run-space. It rests on MLB pitcher-seasons joined to the ratings
 snapshot at the end of the same season (the snapshot nearest the last game, on the pre-switch side of any engine switch):
 
 1. Rate fits per league of K %, BB %, HR % and BABIP on stuff, the movement tool (HRA when the league has the rating, else
@@ -353,7 +366,7 @@ The pure code is `evaluation/pitcher_runs.py`; `data/pitcher_spine_data.py` load
 
 ### 5.3 The Risk Label (pitchers)
 
-Hitter prospects use Bust % and *If it works* (section 5.4). Pitchers, and hitters in a league that has not refreshed on the distribution model, keep the risk label. It is separate from the grade, but it uses the same inputs. The system
+Prospects graded from an outcome distribution (hitters, and pitchers since step 4) show Bust % and *If it works* (section 5.4). The stored risk label is still computed for every prospect, and it is what hitters in a league that has not refreshed on the distribution model show. It is separate from the grade, but it uses the same inputs. The system
 computes a development-confidence number from the age, the tool gap, the measured closure
 (scaled by `RISK_CLOSURE_SCALE` to keep the label thresholds' meaning), and the character traits. A minor-league stat signal can adjust it.
 
@@ -567,15 +580,16 @@ script and the whole web layer read these tables. They never recompute value.
 | Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
-| Development paths (generic engine) and the pitcher outcome distribution (step 3; nothing calls it yet) | `evaluation/development_paths.py`, `evaluation/pitcher_dist.py`, `EmpiricalOutcomeDist` in `models/outcome.py`, `evaluation.service.pitcher_outcome` |
-| Pitcher development by tool: joint (stuff, movement, control) player-year samples, the prior by tool with both movement definitions, the per-league reader (step 2 of the pitcher-evaluation spec; nothing reads it yet) | `evaluation/development_tools.py`, `evaluation/development_prior_tools.py` (generated), `PitcherToolRates` in `models/development.py`, `evaluation.service.pitcher_tool_rates`; measurement in `data/development_rates.py` |
+| Development paths (generic engine) and the pitcher outcome distribution (pitcher FV and odds since step 4) | `evaluation/development_paths.py`, `evaluation/pitcher_dist.py`, `EmpiricalOutcomeDist` in `models/outcome.py`, `evaluation.service.pitcher_outcome` / `pitcher_outcome_probs`; graded in `data/evaluation_run._fv_pass` |
+| Pitcher evaluation role (usage, else label, else arsenal) | `evaluation/pitcher_role.py`; usage loaded by `data.player_inputs.load_pitcher_usage` |
+| Pitcher development by tool: joint (stuff, movement, control) player-year samples, the prior by tool with both movement definitions, the per-league reader (step 2 of the pitcher-evaluation spec; the pitcher distribution reads it) | `evaluation/development_tools.py`, `evaluation/development_prior_tools.py` (generated), `PitcherToolRates` in `models/development.py`, `evaluation.service.pitcher_tool_rates`; measurement in `data/development_rates.py` |
 | Development-rate measurement, common prior and per-league blend (Phases 1-2 of the model finalization; the FV / surplus path does not read them yet) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py`, `DEVELOPMENT_PRIOR` in `evaluation/constants.py`. Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the prior). Rates are per season; the prior pools vMLB and PPL seasons with equal weight per season; a league blends with it at `w = S / (S + 2)`; read through `evaluation.service.development_rates`. See `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
 | Per-player model inputs (ratings row, role class, bucket, level key, norm age, floor / ceiling scores) | `data/player_inputs.py`, `models/player_inputs.py` (`PlayerInputs`) |
 | League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates and the hidden development settings), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
-| Pitcher run spine (calibrated, not yet read by FV / surplus): rate fits, runs per 9, WAR per 9 IP, innings, saturation anchors | `evaluation/pitcher_runs.py`, `data/pitcher_spine_data.py`, `models/pitcher_runs.py`, `PITCHER_*` in `evaluation/constants.py` |
+| Pitcher run spine (calibrated; read by the pitcher FV and odds, not yet by surplus): rate fits, runs per 9, WAR per 9 IP, innings, saturation anchors | `evaluation/pitcher_runs.py`, `data/pitcher_spine_data.py`, `models/pitcher_runs.py`, `PITCHER_*` in `evaluation/constants.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |
 | Typed readers of the stored evaluation tables | `data/evaluation_store.py` |
 | Evaluate players (FV pass, value pass, per-year value path); the single entry point | `evaluation/service.py` (`evaluate`), `data/evaluation_run.py` |

@@ -1,7 +1,7 @@
 # Value Grade Research — Findings
 
 > **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/research/analyze_grade_divergence.py`, `scripts/research/proto_value_grade.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (Phase 3; findings unaffected)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation step 4; FV note added, value-grade findings unaffected)
 
 Research into whether composite/ceiling grades mislead users on non-prospect
 players, and whether a separate WAR-anchored "value grade" should be added.
@@ -125,8 +125,11 @@ The grade should read like an FV that keeps going after prospect status, not lik
 a universal WAR number.
 
 Consequence: a value grade must **never** be presented as a cross-position
-absolute ("80 = elite, period"). It is read within a position, like FV and like
-OOTP's own ratings.
+absolute ("80 = elite, period"). It is read within a position, like OOTP's own ratings.
+
+**Update (pitcher evaluation step 4, decision P7).** The *prospect FV* no longer works this way for pitchers: starters and
+relievers are graded on the one absolute ladder of the hitters (FV 50 = 2.0 WAR), so relievers mostly grade 40-45. The
+decision above is about the *value grade*, which stays position-relative; it is not changed by step 4.
 
 ---
 

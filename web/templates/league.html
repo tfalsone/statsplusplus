@@ -1878,9 +1878,6 @@ var DS_SLIDER_CONFIG = [
 ];
 
 var DS_ADVANCED_CONFIG = [
-  {key: 'rp_discount', label: 'Reliever Penalty', left: 'Heavy', right: 'None',
-   values: ['Very Heavy', 'Heavy', 'Default', 'Light', 'None'],
-   tooltip: 'Controls how much relief pitchers are penalized relative to starters. Heavy = relievers are significantly discounted (fungible). None = relievers are valued equally to starters at the same FV.'},
   {key: 'acc_penalty', label: 'Scouting Accuracy', left: 'Penalize', right: 'Ignore',
    values: ['Heavy Penalty', 'Penalize', 'Default', 'Light', 'Ignore'],
    tooltip: 'Controls how much the board penalizes players with low scouting accuracy (Acc=L or VL). Penalize = significantly downgrade players whose grades are uncertain. Ignore = treat all players the same regardless of scouting confidence.'},
@@ -2150,7 +2147,7 @@ function updateGroupBounds(idx, newStart, newEnd) {
 
 function _defaultSliderSettings() {
   return {upside: 0.5, risk_tolerance: 0.5, balance: 0.5, need: 0.5,
-          rp_discount: 0.5, acc_penalty: 0.5, survival: 0.5,
+          acc_penalty: 0.5, survival: 0.5,
           personality: 0.5, arsenal: 0.5, contact_floor: 0.5, balance_strength: 0.5};
 }
 

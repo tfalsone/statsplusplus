@@ -1188,7 +1188,8 @@ def get_draft_pool():
 
     def _load_pool(**kw):
         # Draft board adds bats / throws.
-        return load_player_inputs(conn, role_map, extra_select="r.bats AS Bats, r.throws AS Throws", **kw)
+        return load_player_inputs(conn, role_map, extra_select="r.bats AS Bats, r.throws AS Throws",
+                                  ratings_scale=get_cfg().ratings_scale, **kw)
     _POS_LABEL = {1:'P',2:'C',3:'1B',4:'2B',5:'3B',6:'SS',7:'LF',8:'CF',9:'RF',10:'DH'}
 
     def _build_prospect(inp):

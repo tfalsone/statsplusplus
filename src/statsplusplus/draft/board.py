@@ -212,7 +212,7 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
                 params: Optional[dict[str, float]] = None) -> float:
     """Compute draft value score for a prospect row.
 
-    Components: FV + ceiling bonus + RP discount + Acc penalty + risk + needs.
+    Components: FV + ceiling bonus + Acc=VL penalty + floors / arsenal + needs + personality (no reliever discount).
 
     Args:
         r: Prospect row (sqlite3.Row or dict with rating fields).
@@ -229,23 +229,8 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
     ceiling_weight = params["ceiling_weight"] if params else 0.2
     val = fv + (ceil - 55) * ceiling_weight
 
-    if r["bucket"] == "RP":
-        rp_scale = params["rp_discount_scale"] if params else 1.0
-        stm = r["stm"] if "stm" in r.keys() else 0
-        # Tweener = has SP upside (stamina + arsenal to potentially start)
-        # Requires STM >= 35 AND 3+ pitches with pot >= 45
-        viable_pitches = 0
-        if stm and stm >= 35:
-            for k in _PITCH_KEYS:
-                pot_key = f"pot_{k}"
-                pot_val = r[pot_key] if pot_key in r.keys() else 0
-                if pot_val and pot_val >= 45:
-                    viable_pitches += 1
-        is_tweener = stm >= 35 and viable_pitches >= 3
-        if is_tweener:
-            val -= 2 * rp_scale  # Tweener — SP upside with reliever risk
-        else:
-            val -= 5 * rp_scale  # Pure reliever
+    # No reliever discount: on the absolute FV ladder a reliever's FV already carries the role (pitcher evaluation
+    # step 4 removed the former -5 / -2 "tweener" block and its slider, which counted the role twice).
 
     # Development risk and the documented Acc=L -5 penalty are inside every prospect's FV
     # (hitters: the outcome distribution; pitchers and the legacy path: gap closure x bust

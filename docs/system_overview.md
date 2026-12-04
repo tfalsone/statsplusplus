@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, rates version 8)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4)
 
 ## Purpose
 
@@ -290,7 +290,7 @@ All other analysis scripts are read-only against the DB.
 | `roster_analysis.py` | 515 | Angels MLB roster scaffold — player cards, stat lines, contract info, surplus. |
 | `prospect_query.py` | 220 | League-wide prospect rankings and farm system comparisons. |
 | `draft_board.py` | ~500 | Draft board CLI; the core is `statsplusplus.draft.board` (league dir passed explicitly). `draft_value` adds no risk-label or Acc=L penalty (both inside FV since R7). Draft board analysis — board display, best-available, two-list-merge pick list, auto-draft upload, comparison, simulation. Configurable via `statsplusplus.config.draft_settings` parameters. |
-| `config/draft_settings.py` (package) | ~180 | Draft board settings persistence and validation. Manages 11 slider parameters (the draft board shows 10; risk tolerance is kept in the saved settings but has no slider since R8, because risk is inside FV) (ceiling weight, risk tolerance, needs, surplus, balance, arsenal, personality, RP discount, control/contact penalties, survival threshold) per round group. Stored at `config/draft_settings.json`. |
+| `config/draft_settings.py` (package) | ~180 | Draft board settings persistence and validation. Manages 10 slider parameters (the draft board shows 9; risk tolerance is kept in the saved settings but has no slider since R8, because risk is inside FV; the reliever discount slider was removed in pitcher evaluation step 4) (ceiling weight, risk tolerance, needs, surplus, balance, arsenal, personality, control/contact penalties, survival threshold) per round group. Stored at `config/draft_settings.json`. |
 | `scripts/research/` | — | Research tier (R8): `benchmark` (the `statsplusplus.cli.benchmark` shim runs it), `model_regression`, `analyze_grade_divergence`, `proto_value_grade`, `development_rates_report`, `eval_baseline`, `page_golden`. May use model internals; nothing outside the directory imports it (architecture rule 7). |
 | `presentation.py` (package) | ~60 | Presentation adapter: bust flag, Bust % / risk colours, draft-board profile-pill cut-offs. Jinja global `pres` (registered in `web/app.py`) and CLI (`draft_board` flags). |
 | `projections.py` (package) | ~680 | Depth chart and spring helpers: position assignment, playing-time allocation (`allocate_playing_time`, `allocate_pitcher_time`), roster availability (option / non-tender decisions), OPS+ display projections, and ERA / FIP from a full-season WAR (`project_era(war, bucket, lg_era)`). No WAR model of its own since R8: WAR comes from the stored value path (`war_rate`; a season off the path takes the nearest path season), a starting-pitcher prospect pushed to the bullpen is re-priced through `evaluate(..., Overrides(bucket="RP"))`, and the league position ranks read `evaluation_store.season_war_rates`. |

@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, rates version 8)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -222,10 +222,10 @@ python3 scripts/draft_board.py compare "Name1" "Name2"    # Side-by-side compari
 python3 scripts/draft_board.py sim PICK [--rounds 7] [--seed S]  # Draft simulation
 ```
 
-Draft value formula: `FV + (ceiling-55)×0.2 + RP_discount + Acc(VL:-4) + contact(-2 if cnt<50,pow≥80,eye<70) + ctl<45(-3) + arsenal(-2 to +1) + personality(±0.9) + needs(Rd3+)`.
+Draft value formula: `FV + (ceiling-55)×0.2 + Acc(VL:-4) + contact(-2 if cnt<50,pow≥80,eye<70) + ctl<45(-3) + arsenal(-2 to +1) + personality(±0.9) + needs(Rd3+)`.
 Development risk and the Acc=L −5 penalty are inside every prospect's FV, so `draft_value` adds no risk-label or Acc=L
 penalty (Phase R step R7; pitchers previously paid both twice).
-RP discount: -2 if stamina ≥ 30 (tweener with SP upside), -5 if stamina < 30 (pure reliever).
+No reliever discount: on the absolute FV ladder a reliever's FV already carries the role (pitcher evaluation step 4 removed the −5 / −2 "tweener" block and the `rp_discount` slider; a saved settings file with the key still loads and the key is dropped).
 ADP computed from POT rank. `pick` and `upload` commands use two-list merge: List A (our draft_value + position-scaled surplus weight `0.02+0.06/√pos`) vs List B (POT rank),
 deferring sleepers beyond survival threshold (default: `30 + 6√pos`, configurable via `_threshold_sqrt` or `_threshold_fixed`).
 Value gap override: if the best available player's draft_value exceeds the best survival-passing player by ≥3 points, take them regardless of ADP.
@@ -280,7 +280,6 @@ proper ordering, and snaps slider values to the nearest discrete position.
 | (Risk Tolerance, slider removed in R8) | `risk_tolerance` | `risk_scale` | saved setting kept; no effect (risk is inside FV) | | |
 | Pitcher/Hitter Mix | `balance` | `balance_target` | 25% pitcher target | 45% (standard) | 65% pitcher target |
 | Organizational Need | `need` | `need_scale` | No needs bonus | 1.5× | 3× needs bonus |
-| Reliever Penalty | `rp_discount` | `rp_discount_scale` | 2× RP penalty | 1× (standard) | 0× (no penalty) |
 | Scouting Accuracy | `acc_penalty` | `acc_scale` | 2× Acc=VL penalty | 1× (standard) | 0× (ignore Acc=VL) |
 | Survival Strategy | `survival` | `survival_base/scale` | Tight (grab early) | 30+6√pos | Wide (let them fall) |
 | Personality Weight | `personality` | `personality_scale` | No personality | 1× (standard) | 2× personality |
@@ -441,7 +440,7 @@ python3 scripts/research/pitcher_tool_rates_report.py corr       # V-D2: measure
 python3 scripts/research/pitcher_tool_rates_report.py league --baseline <snapshot>   # the rates each league runs on through the service reader
 ```
 
-**Pitcher outcome distribution (step 3; nothing calls it yet).** Rates version 7 stores, per season, tool, coordinate and age
+**Pitcher outcome distribution (step 3; pitcher FV and odds read it since step 4).** Rates version 7 stores, per season, tool, coordinate and age
 band, an empirical marginal under `pitchers.tools.<tool>.marginals` (`data.development_rates.season_marginals`: 128 evenly
 spaced gap-weighted values of the per-tool rates' population; the prior carries the same under `marginals`). Rates version 8
 adds an entry per age (`age` set) where the age has at least 40 kept players; the prior keys those by the age (`"17"` …
@@ -457,6 +456,9 @@ Service: `pitcher_run_space`, `pitcher_path_tables`, `pitcher_outcome` (shrunk b
 ```bash
 python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|means [--rates <snapshot>]   # step 3 gate tables on frozen data (report only; means = drawn means vs marginals and stored band rates)
 python3 scripts/research/pitcher_ceiling_lookback.py all   # MLB seasons at >= 2 WAR traced back to their earliest prospect snapshot (ceiling then, later potential raises, origin), prospect potentials vs MLB ratings, relievers' prospect usage (report only)
+python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing, draft board order
+python3 scripts/research/pitcher_step4_report.py all [--old <tag>] [--new <tag>]   # step 4 gate: tiers, FV moves, bottom anchors, penalties, relievers, spot checks, role flips, draft board, tails, invariants, surplus attribution, timing
+python3 scripts/research/draft_boundary_revision.py   # potential change of draftees across the draft boundary vs professionals of the same age over the same snapshots
 python3 scripts/research/pitcher_level_check.py all [--rates <snapshot>] [--hitters <snapshot>]   # FV >= 50 / 45 by level (hitters, SP, RP), prospect potentials vs MLB ratings by level, near-ready floor WAR vs established MLB, near-ready FV with spine parts pooled or swapped (report only)
 python3 scripts/research/pitcher_imbalance_report.py all [--rates <snapshot>] [--hitters <snapshot>]   # hitter : pitcher FV >= 50 imbalance split into ceiling, development, role / IP, anchor and MLB-WAR parts (report only)
 python3 scripts/research/pitch_mix_test.py   # does the pitch mix change stuff development beyond the stuff rate (held out by league; sub-groups by pitch type)
@@ -536,9 +538,9 @@ each function below delegates to the module named, so a model change swaps in on
 |---|---|
 | Batch | `run_batch(league_dir)` (`fv_calc.run`; the settings page's re-evaluation after a ratings-scale change) |
 | Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `arb_salary(ctx, composite, bucket, arb_year, prior_salary)`, `arb_salary_perpetual(ctx, age, war, career_war, model)`, `payroll_adjusted_performance(ctx, war, salary, team_games)` |
-| Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (stored hitter distribution, else the legacy career-outcome engine for pitchers; the one place that swap happens), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `war_from_score(score, bucket)` |
+| Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (stored hitter distribution, else the legacy career-outcome engine for pitchers until step 8; the one place that swap happens), `hitter_outcome_probs(dist, bucket)` / `pitcher_outcome_probs(dist, bucket)` (the odds payload of a distribution; same definitions), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `war_from_score(score, bucket)` |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
-| Ratings analysis | `player_inputs(conn, role_map, ids, **kw)`, `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, ...)` |
+| Ratings analysis | `player_inputs(conn, role_map, ids, **kw)` (pitchers: bucket from `pitcher_role`, plus `usage_role`, `stamina`, `pbabip`, `hra`, `pot_hra`; pass `ratings_scale=` for the arsenal fallback), `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, ...)` |
 
 ### `scripts/research/page_golden.py`
 
@@ -895,7 +897,7 @@ league_minimum(league_dir)    # int — league minimum salary
 
 Named constants for all model levers. Sections:
 - **Shared identifiers**: `PITCH_FIELDS`, `ROLE_MAP`, `DEFAULT_DOLLARS_PER_WAR`, `DEFAULT_MINIMUM_SALARY`, `PEAK_AGE_PITCHER/HITTER`, `SERVICE_GAMES_*`
-- **Prospect model**: `ARB_PCT`, `FV_TO_PEAK_WAR*`, `DEVELOPMENT_DISCOUNT`, `YEARS_TO_MLB`, `PROSPECT_DISCOUNT_RATE`, `LEVEL_AGE_DISCOUNT_RATE`, `NO_TRACK_RECORD_DISCOUNT`, `RP_POT_DISCOUNT`, `SCARCITY_MULT`, `MIN_REGRESSION_N`, `CALIBRATION_YEARS`
+- **Prospect model**: `ARB_PCT`, `FV_TO_PEAK_WAR*`, `DEVELOPMENT_DISCOUNT`, `YEARS_TO_MLB`, `PROSPECT_DISCOUNT_RATE`, `LEVEL_AGE_DISCOUNT_RATE`, `NO_TRACK_RECORD_DISCOUNT`, `SCARCITY_MULT`, `MIN_REGRESSION_N`, `CALIBRATION_YEARS`
 - **MLB contract model**: `MLB_SCARCITY`, `ARB_HITTER_BASE/EXP`, `ARB_RP_BASE/EXP`, `ARB_RAISE_*`, `ARB_DEEP_SALARY_THRESHOLD`
 - **WAR tables**: `OVR_TO_WAR`, `OVR_TO_WAR_CALIBRATED`
 - **Aging curves**: `AGING_HITTER`, `AGING_PITCHER`

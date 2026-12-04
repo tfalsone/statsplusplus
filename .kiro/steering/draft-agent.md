@@ -77,7 +77,6 @@ draft_value = FV
             + arsenal_adjustment
             + risk_penalty
             + acc_penalty
-            + rp_discount
             + personality_adjustment
             + needs_bonus
 ```
@@ -88,7 +87,7 @@ draft_value = FV
 |-----------|-------|-----------|
 | **FV** | 45-65 | Dominant factor. 5-point gap = 5 points. |
 | **Ceiling bonus** | ~0-3 pts | `(true_ceiling - 55) × 0.2`. Rewards upside within tier. |
-| **RP discount** | -5 | `bucket == "RP"` |
+| **RP discount** | none | Removed in pitcher evaluation step 4: a reliever's FV is on the absolute ladder, so the role is already in it |
 | **Acc penalty** | -4 | Acc=VL (Acc=L is the −5 inside FV) |
 | **Risk penalty** | none | Development risk is inside FV (removed in Phase R step R7) |
 | **Control penalty** | -3 | SP with `pot_ctrl < 45` (reliever risk) |

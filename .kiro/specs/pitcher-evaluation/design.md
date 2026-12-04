@@ -212,6 +212,21 @@ Same conclusion as hitters (D8): real, small, linear, symmetric.
 9. Pitch mix and potential revision (`pitch_mix_test.py`, 6413f03): changeup-led arms take more large potential cuts at
    20–22, same sign in both leagues (in-league t 2.9 / 7.8), but the effect does not transfer between leagues. Not in the
    model; retest for pitch-mix effects on potential revision when a second clean season exists.
+10. vMLB hitter : pitcher FV gap (step 3 review; `pitcher_imbalance_report.py`, `pitcher_ceiling_lookback.py`,
+    `pitcher_level_check.py`): no spine change. Of the MLB seasons at 2+ WAR that came through the prospect pool, the
+    pitchers were already visible at a 2-WAR ceiling (vMLB 81 %, PPL 97 %, hitters 76 %), and a raise beyond gap-scaled
+    revision created that ceiling once in each league. The gap sits in near-ready players (AAA and MLB-level rookies: vMLB
+    69 of the 100 FV 50+ hitters against 8 pitchers), and in their current ratings (vMLB near-ready starters 40 / 40 / 40 at
+    the median against MLB pitchers' 45 / 50 / 50); no single spine part moves the count by more than three. At FV 45+ the
+    near-ready gap is modest (hitters 43 %, starters 32 % of their near-ready pools); the FV 50 line amplifies it, because
+    the near-ready starters cluster just under it. The lookback window is short (79 % of vMLB's 2+ WAR starter seasons
+    belong to pitchers established before history begins); re-run it when the history is longer.
+11. Potential revision across the draft boundary (step 4 report, `draft_boundary_revision.py`, report only): draftees aged
+    17–19 lose more potential between the last pre-draft and the first post-draft snapshot than professionals of the same
+    age over the same snapshots, for both player types (PPL pitchers −1.1 to −1.6 points per tool, hitters −1.3 to −2.3;
+    vMLB pitchers stuff −0.9 and control −0.6, hitters gap −1.4 and eye −1.0; the share cut by 5+ about doubles). At 20–22
+    the difference is small and mixed; eMLB ratings barely move in either group. A level effect for both player types:
+    for Phase 4 (league-season and level terms), not this spec.
 
 ## 3. Decisions (approved by Thomas after Phase A)
 
@@ -329,6 +344,13 @@ an age entry only where a source season had one). The reader gives each age the 
 marginals (same rank assignment, same re-pairing rule), and paths draw the age's rows. On the frozen leagues every age of
 vMLB and PPL has its own marginal (smallest age population 49, vMLB control); the worst single-age gap to the stored blended
 rate drops from .079 to .039.
+
+**Grading floor (step 4).** FV 20 sits at the league's hitter `sat_bot` (vMLB −1.00, PPL −1.06, eMLB −1.44). Where that
+floor is above the sub-40 ladder's FV-25 WAR (−1.2), `fv_from_peak_war` runs backwards below the floor. Hitters never get
+there (their saturated WAR stays above `sat_bot`); relievers can (their own bottom anchor is −1.3 to −1.5), so the pitcher
+grade clamps the distribution mean at the floor before the ladder (a mean at or below it is FV 20). The shared function is
+not changed at this step: its inverse (`peak_war_from_fv`) has the same kink between FV 20 and 25, and the hitters' penalty
+shift prices points through it, so changing it would move hitter surplus (V-F). Recorded for Phase 4.
 
 **Known miss: the growth cap under rank assignment (accepted, step 3 review).** Rank assignment pairs high growth values with
 deep cuts that never occur together in the real rows; the cap `growth ≤ 1 + revision` then trims them, so drawn growth sits

@@ -506,12 +506,10 @@ class TestFV:
         )
         assert grade >= 55
 
-    def test_rp_cap(self):
-        """RP FV capped at 55."""
-        grade, risk, continuous = calc_fv(
-            ovr=55, pot=75, age=20, bucket="RP", norm_age=22,
-        )
-        assert grade <= 55
+    def test_pitchers_need_their_distribution(self):
+        """Pitchers are graded only from their outcome distribution (no legacy branch, no RP cap)."""
+        with pytest.raises(ValueError):
+            calc_fv(ovr=55, pot=75, age=20, bucket="RP", norm_age=22)
 
     def test_accuracy_penalty(self):
         """Acc=L reduces FV."""

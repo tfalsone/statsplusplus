@@ -1361,6 +1361,8 @@ _PITCH_COLS = ["fst", "snk", "crv", "sld", "chg", "splt", "cutt",
 
 # Role ID → role string for assign_bucket
 _ROLE_MAP = {11: "starter", 12: "reliever", 13: "closer"}
+_POT_PITCH_KEYS = ("PotFst", "PotSnk", "PotCrv", "PotSld", "PotChg", "PotSplt", "PotCutt", "PotCirChg", "PotScr",
+                   "PotFrk", "PotKncrv", "PotKnbl")
 
 
 def _build_player_dict(row: dict) -> dict:
@@ -1885,9 +1887,12 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     from statsplusplus.config.ratings import norm as _norm_display_pkg
     from statsplusplus.utils.positions import assign_bucket as _assign_bucket
     from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS
+    from statsplusplus.evaluation.pitcher_role import pitcher_role as _pitcher_role
+    from statsplusplus.data.player_inputs import load_pitcher_usage
     from statsplusplus.config.league_config import LeagueConfig as _LC
     from statsplusplus.config.evaluation_context import load_evaluation_context
     ctx = load_evaluation_context(league_dir)
+    _usage = load_pitcher_usage(conn)
     _lc = _LC(base_dir=league_dir)
     _scale = ctx.ratings_scale
     _primary_lid = _lc.primary_league_id  # None → single-top-league DB (no scoping)
@@ -2000,11 +2005,16 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             or p.get("_role") in ("starter", "reliever", "closer")
         )
 
-        # Determine bucket
-        try:
-            bucket = _assign_bucket(p, use_pot=False)
-        except Exception:
-            bucket = "COF" if not is_pitcher else "SP"
+        # Determine bucket: pitchers by pitcher_role (usage, else the game label, else the arsenal; never stamina),
+        # position players by the shared assign_bucket.
+        if is_pitcher:
+            bucket = _pitcher_role(p.get("_role"), _usage.get(player_id),
+                                   (_norm(p.get(k)) for k in _POT_PITCH_KEYS))
+        else:
+            try:
+                bucket = _assign_bucket(p, use_pot=False)
+            except Exception:
+                bucket = "COF"
 
         # Extract tools
         hitter_tools = _extract_hitter_tools(row_dict, _norm)

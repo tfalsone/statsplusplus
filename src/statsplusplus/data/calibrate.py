@@ -25,6 +25,7 @@ from statsplusplus.data.db import get_connection as _get_connection, init_schema
 from statsplusplus.config.league_context import get_league_dir
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.utils.positions import assign_bucket
+from statsplusplus.data.player_inputs import load_pitcher_usage
 from statsplusplus.config.ratings import norm as _norm_pkg
 from statsplusplus.evaluation.composite import defensive_score as _def_score_pkg
 from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS, OVR_TO_WAR_DEFAULT as OVR_TO_WAR, \
@@ -135,13 +136,24 @@ def _primary_lid(conn):
         return None
 
 
-def _bucket_player(row, role_map):
-    """Assign bucket to a player row from the calibration query."""
+_PITCH_DB_KEYS = ("fst", "snk", "crv", "sld", "chg", "splt", "cutt", "cir_chg", "scr", "frk", "kncrv", "knbl")
+
+
+def _bucket_player(row, role_map, usage=None):
+    """Assign bucket to a player row from the calibration query.
+
+    Pitchers: ``pitcher_role`` (``usage`` = ``load_pitcher_usage``, else the game label, else the arsenal), as the
+    batch's inputs loader and the evaluation engine; position players: the shared ``assign_bucket``.
+    """
     p = dict(row)
     p["Pos"] = str(p.get("pos") or "")
     p["_role"] = role_map.get(str(p.get("role") or 0), "position_player")
     p["_is_pitcher"] = (p["Pos"] == "P" or p["_role"] in ("starter", "reliever", "closer"))
     p["Age"] = p["age"]
+    if p["_is_pitcher"]:
+        from statsplusplus.evaluation.pitcher_role import pitcher_role
+        pots = (norm(p["pot_" + k]) if p.get("pot_" + k) is not None else None for k in _PITCH_DB_KEYS)
+        return pitcher_role(p["_role"], (usage or {}).get(p.get("player_id")), pots)
     for db_key, api_key in _KEY_MAP.items():
         if db_key in p:
             v = p[db_key]
@@ -351,7 +363,7 @@ def _calibrate_tool_weights(conn, game_year, role_map):
     # Pitcher tool weights (age 27-32, WAR target)
     # -------------------------------------------------------------------
     pitcher_rows = conn.execute("""
-        SELECT r.stf, r.mov, r.ctrl, r.hra AS rating_hra, r.pbabip AS rating_pbabip,
+        SELECT r.player_id, r.stf, r.mov, r.ctrl, r.hra AS rating_hra, r.pbabip AS rating_pbabip,
                r.fst, r.snk, r.crv, r.sld, r.chg, r.splt, r.cutt,
                r.cir_chg, r.scr, r.frk, r.kncrv, r.knbl,
                r.stm, p.role, p.age, p.pos, ps.war, ps.ip, ps.gs
@@ -377,8 +389,9 @@ def _calibrate_tool_weights(conn, game_year, role_map):
     # function always receives 'movement' as input, so we calibrate against it.
     # Extended ratings only matter if we later decompose the composite function.
 
+    _usage = load_pitcher_usage(conn)
     for r in pitcher_rows:
-        bucket = _bucket_player(r, role_map)
+        bucket = _bucket_player(r, role_map, _usage)
         if bucket not in PITCHER_BUCKETS:
             continue
 
@@ -1029,8 +1042,9 @@ def _calibrate_ovr_to_war(conn, game_year, role_map):
     for r in hitter_rows:
         bucket = _bucket_player(r, role_map)
         bucket_data[bucket].append((r["ovr"], r["war"]))
+    _usage = load_pitcher_usage(conn)
     for r in pitcher_rows:
-        bucket = _bucket_player(r, role_map)
+        bucket = _bucket_player(r, role_map, _usage)
         bucket_data[bucket].append((r["ovr"], r["war"]))
 
     # Run regression per bucket; fall back to grouped for small samples
@@ -1314,8 +1328,9 @@ def _calibrate_composite_to_war(conn, game_year, role_map):
     for r in hitter_rows:
         bucket = _bucket_player(r, role_map)
         bucket_data[bucket].append((r["composite_score"], r["war"]))
+    _usage = load_pitcher_usage(conn)
     for r in pitcher_rows:
-        bucket = _bucket_player(r, role_map)
+        bucket = _bucket_player(r, role_map, _usage)
         bucket_data[bucket].append((r["composite_score"], r["war"]))
 
     # Check if we have enough total data

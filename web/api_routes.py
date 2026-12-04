@@ -503,8 +503,9 @@ def api_draft_detail(pid):
     from statsplusplus.evaluation.service import player_inputs as load_player_inputs
     _cfg = _get_cfg()  # session/request league — not a fresh global LeagueConfig
     # Same inputs loader as the batch, so the bucket matches the stored evaluation
-    # (the raw latest_ratings columns are lowercase and assign_bucket ignores them).
-    _inp = load_player_inputs(conn, {str(k): v for k, v in _cfg.role_map.items()}, [pid])
+    # (pitchers: pitcher_role; the raw latest_ratings columns are lowercase and assign_bucket ignores them).
+    _inp = load_player_inputs(conn, {str(k): v for k, v in _cfg.role_map.items()}, [pid],
+                              ratings_scale=_cfg.ratings_scale)
     bucket = _inp[0].bucket if _inp else ("SP" if is_pitcher else "COF")
     if bucket in ("SP", "RP"):
         is_pitcher = True

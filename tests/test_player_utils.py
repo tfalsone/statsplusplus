@@ -9,6 +9,8 @@ from model_weights.json. Tests use invariant/structural assertions rather than
 exact values to remain stable across recalibrations.
 """
 import sys
+
+import pytest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
@@ -68,11 +70,40 @@ def test_norm_zero_returns_none():
 # calc_fv()
 # ---------------------------------------------------------------------------
 
-def test_calc_fv_sp():
+def _pitcher_dist(values):
+    from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L
+    from statsplusplus.models.outcome import EmpiricalOutcomeDist
+    v = tuple(sorted(values))
+    return EmpiricalOutcomeDist(v[0], v[-1], v, tuple([1.0 / len(v)] * len(v)), L[40], L[50], L[60])
+
+
+def test_calc_fv_sp_is_the_ladder_grade_of_the_distribution_mean():
+    """Pitchers are graded only from their outcome distribution, on the absolute ladder (step 4)."""
+    from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET, calc_fv_from_dict as calc_fv
+    from statsplusplus.evaluation.surplus import fv_from_peak_war
+    p = _sp()
+    p["_pitcher_dist"] = _pitcher_dist([1.0, 2.0, 3.0])
+    fv, risk = calc_fv(p)
+    assert p["_fv_continuous"] == pytest.approx(fv_from_peak_war(2.0, ABSOLUTE_LADDER_BUCKET, None))
+    assert fv == 50 and risk in ("Low", "Medium", "High", "Extreme")
+
+
+def test_calc_fv_pitcher_below_the_league_floor_is_fv_20_and_monotone():
+    """Where the league floor (-1.0) sits above the sub-40 ladder's FV-25 WAR (-1.2), the ladder runs backwards below
+    the floor; a pitcher mean at or below the floor is FV 20, and FV never falls as the mean rises."""
+    from statsplusplus.evaluation.fv import calc_fv_with_dist
+    grades = []
+    for mean in (-1.3, -1.18, -1.05, -1.0, -0.8, 0.0):
+        _, _, fvc, _ = calc_fv_with_dist(48, 55, 21, "RP", 26, is_pitcher=True, run_anchor={"sat_bot": -1.0},
+                                         pitcher_dist=_pitcher_dist([mean - 0.01, mean, mean + 0.01]))
+        grades.append(fvc)
+    assert grades[:4] == [20.0, 20.0, 20.0, 20.0] and grades == sorted(grades) and grades[-1] > 30
+
+
+def test_calc_fv_pitcher_without_a_distribution_is_refused():
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-    fv, risk = calc_fv(_sp())
-    assert fv == 65  # expected peak with ceiling blend
-    assert risk in ("Low", "Medium", "High", "Extreme")
+    with pytest.raises(ValueError):
+        calc_fv(_sp())
 
 def test_calc_fv_ss():
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
@@ -80,20 +111,26 @@ def test_calc_fv_ss():
     assert fv == 60
     assert risk in ("Low", "Medium", "High", "Extreme")
 
-def test_calc_fv_rp():
+def test_calc_fv_rp_reads_the_same_ladder_with_no_cap():
+    """No RP cap and no RP potential discount: a reliever with a starter's distribution gets the starter's FV."""
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-    fv, risk = calc_fv(_rp())
-    assert fv == 50  # ceiling 60 * 0.85 RP discount = 51 → FV 50
-    assert risk in ("Low", "Medium", "High", "Extreme")
+    sp, rp = _sp(), _rp()
+    big = _pitcher_dist([4.0, 5.0, 6.0])
+    sp["_pitcher_dist"] = rp["_pitcher_dist"] = big
+    rp["Acc"] = sp["Acc"] = "A"
+    fv_sp, _ = calc_fv(sp)
+    fv_rp, _ = calc_fv(rp)
+    assert fv_rp == fv_sp and fv_rp > 55
 
-def test_calc_fv_rp_capped_at_55():
-    """RPs should never exceed FV 55 regardless of ratings."""
+
+def test_calc_fv_pitcher_penalty_lowers_the_grade_by_its_points():
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-    p = _rp()
-    p['Pot'] = 80
-    p['Ovr'] = 70
-    fv, _ = calc_fv(p)
-    assert fv <= 55
+    a, b = _sp(), _sp()
+    a["_pitcher_dist"] = b["_pitcher_dist"] = _pitcher_dist([1.5, 2.5, 3.5])
+    b["Acc"] = "L"
+    calc_fv(a)
+    calc_fv(b)
+    assert b["_fv_continuous"] == pytest.approx(a["_fv_continuous"] - 5.0) and b["_fv_penalty"] == 5.0
 
 
 # ---------------------------------------------------------------------------

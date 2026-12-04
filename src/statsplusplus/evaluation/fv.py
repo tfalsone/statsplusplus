@@ -15,8 +15,12 @@ if TYPE_CHECKING:
     from statsplusplus.models.evaluation import EvaluationContext
     from statsplusplus.models.outcome import OutcomeDist
 
-from statsplusplus.evaluation.constants import RISK_CLOSURE_SCALE, RP_POT_DISCOUNT
+from statsplusplus.evaluation.constants import RISK_CLOSURE_SCALE
 from statsplusplus.evaluation.development import closure_at, development_closure
+
+# fv_from_peak_war reads the documented (absolute) ladder for any bucket except RP when no calibrated weights are given;
+# pitchers are graded on that one ladder (design §6, P7), so their grade uses this bucket key.
+ABSOLUTE_LADDER_BUCKET = "SP"
 
 
 # ---------------------------------------------------------------------------
@@ -79,6 +83,7 @@ def calc_fv_with_dist(
     tool_ovr: Optional[int] = None,
     level: str = "",
     stat_confidence: float = 0.0,
+    pitcher_dist: Any = None,
 ) -> tuple[int, str, float, Optional["OutcomeDist"]]:
     """Compute FV grade, risk label and (hitters) the outcome distribution.
 
@@ -102,19 +107,21 @@ def calc_fv_with_dist(
         closure_table: The league's effective closure by 27 per age, stall and cuts included
             (``development.closure_by_age`` of the league rates); None uses the common prior.
         expected_gap_table: Override expected gap table (from model_weights).
+        pitcher_dist: A pitcher prospect's peak-WAR distribution (``pitcher_dist.pitcher_outcome``). Pitchers are graded
+            only from it: FV = ladder grade of its mean on the absolute ladder (``FV_TO_PEAK_WAR_DEFAULT`` + sub-40, FV 20
+            at ``run_anchor["sat_bot"]``) minus the documented penalties, as hitters (design §6). Required for pitchers.
 
     Returns:
         Tuple of (fv_grade: int, risk: str, fv_continuous: float, dist), where
-        ``dist`` is the hitter ``OutcomeDist`` (None on the legacy path).
+        ``dist`` is the outcome distribution (hitter ``OutcomeDist`` or the pitcher's; None on the legacy hitter path).
         fv_grade is rounded to nearest 5 (20-80).
         risk is "Low", "Medium", "High", or "Extreme".
         fv_continuous is the pre-rounding value for surplus interpolation.
-    """
-    # Apply RP pot discount
-    effective_pot = pot
-    if bucket == "RP":
-        effective_pot = round(pot * RP_POT_DISCOUNT)
 
+    Raises:
+        ValueError: for a pitcher without ``pitcher_dist``.
+    """
+    effective_pot = pot
     gap = max(0, effective_pot - ovr)
 
     # --- Ceiling-anchored WAR path (hitters) ---------------------------------
@@ -131,8 +138,20 @@ def calc_fv_with_dist(
         and comp_mapping is not None
         and ("slope" in comp_mapping or comp_mapping.get("comp_sd", 0) > 0)
     )
-    dist: Optional[OutcomeDist] = None
-    if ceiling_anchored:
+    dist: Any = None
+    if is_pitcher or bucket in ("SP", "RP"):
+        # --- Pitchers: the development-path distribution on the absolute ladder (pitcher evaluation step 4) ---
+        if pitcher_dist is None:
+            raise ValueError("pitchers are graded from their outcome distribution (pitcher_dist)")
+        from statsplusplus.evaluation.surplus import fv_from_peak_war
+        dist = pitcher_dist
+        floor = (run_anchor or {}).get("sat_bot")
+        # FV 20 sits at the league's (hitter) WAR floor. Where that floor is above the sub-40 ladder's FV-25 WAR
+        # (vMLB, PPL), the ladder runs backwards below it; hitters never get there (their saturated WAR stays above
+        # sat_bot), relievers can (their own bottom anchor is lower). A mean at or below the floor is FV 20.
+        mean = dist.mean_war if floor is None else max(dist.mean_war, float(floor))
+        fv = fv_from_peak_war(mean, ABSOLUTE_LADDER_BUCKET, None, war_floor=floor)
+    elif ceiling_anchored:
         from statsplusplus.evaluation.outcome_dist import outcome_distribution
         from statsplusplus.evaluation.surplus import fv_from_peak_war
 
@@ -152,14 +171,14 @@ def calc_fv_with_dist(
         fv = fv_from_peak_war(
             dist.mean_war, bucket, None, war_floor=run_anchor.get("sat_bot"))
     else:
-        # --- Legacy composite-anchored path (pitchers + no-run-space fallback) ---
+        # --- Legacy composite-anchored path (hitters without run-space calibration) ---
         # Compute expected peak composite
         if gap <= 3:
             fv = float(ovr)
         else:
             # The measured effective closure already contains stalls and cuts, so it is the share of
             # the gap realized (the former closure x bust-discount product, set to a target by hand).
-            closure_tbl = closure_table or development_closure(None, "pitcher" if is_pitcher else "hitter")
+            closure_tbl = closure_table or development_closure(None, "hitter")
             peak = ovr + gap * closure_at(closure_tbl, age)
             ceil_weight = max(0.0, min(0.5, (effective_pot - 50) / 30.0))
             fv = peak * (1.0 - ceil_weight) + effective_pot * ceil_weight
@@ -169,11 +188,7 @@ def calc_fv_with_dist(
     # fv_continuous == max(20, fv_from_peak_war(dist.mean_war) - penalties)).
     fv -= fv_penalty(accuracy, is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
 
-    # RP cap
-    if bucket == "RP":
-        fv = min(fv, 55)
-
-    if not ceiling_anchored:
+    if not ceiling_anchored and dist is None:
         # Composite-scale caps — only meaningful for the legacy composite path.
         # Ceiling cap: FV cannot exceed true_ceiling - 3
         fv = min(fv, effective_pot - 3)
@@ -479,6 +494,7 @@ def calc_fv_from_dict(
         tool_ovr=tool_ovr,
         level=p.get("_level", ""),
         stat_confidence=float(p.get("_stat_confidence", 0.0)),
+        pitcher_dist=p.get("_pitcher_dist"),
     )
 
     # Mutate player dict (legacy behavior)

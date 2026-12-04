@@ -4,6 +4,23 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 4 (pitcher FV and odds from the distribution; hitters unchanged)
+
+- **Pitcher prospects are graded from their peak-WAR distribution** on the same absolute ladder as hitters: current and
+  potential stuff, movement tool and control carried along the league's development paths and priced through the pitcher run
+  spine. FV is the grade of the distribution's mean minus the documented penalties; Bust %, Star % and *If it works* are
+  stored from the same distribution. `evaluation.service.pitcher_outcome_probs` gives the odds payload.
+- **Removed for pitchers:** the composite-gap FV branch, the reliever FV caps (55 in the grade, 50 in the value pass) and the
+  85 % reliever potential discount. Relievers now grade on their own lower WAR and mostly land at FV 40-45.
+- **Pitcher role** (`evaluation/pitcher_role.py`): MLB usage in the current or prior season (20+ innings), else the game
+  label, else the arsenal (three pitches of potential 45+); stamina is no longer used. The inputs loader, the evaluation
+  engine and calibrate use it; the shared `assign_bucket` is unchanged. The inputs loader also carries PBABIP, HRA, current
+  stamina and the usage role.
+- **Draft board:** the reliever discount (−5, or −2 for a "tweener") and its slider are gone; a saved settings file with the
+  old key still loads.
+- **Migration:** a league grades pitcher prospects once its next calibrate has written the pitcher run spine (every refresh
+  calibrates first). Pitcher surplus still runs on the legacy path until step 5.
+
 ## Session 121 — Pitcher evaluation, per-age marginals (rates version 8; zero evaluation change)
 
 - **Rates version 8.** Measurement also stores each pitcher tool's growth and revision marginal per age wherever the age has

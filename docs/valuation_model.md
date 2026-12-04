@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 3)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -23,7 +23,7 @@ These decisions define the model's scope and are not subject to incremental tuni
    grade (or every toolsy teenager is an FV 60); the residual uncertainty is the
    label.
 
-3. **No "+" grades.** Clean 5-point FV tiers (40/45/50/55/60/65/70). For hitters the risk dimension is **Bust %** (with *If it works*) from the outcome distribution; pitchers keep the Low/Medium/High/Extreme label.
+3. **No "+" grades.** Clean 5-point FV tiers (40/45/50/55/60/65/70). The risk dimension is **Bust %** (with *If it works*) from the outcome distribution, for hitters and (since pitcher evaluation step 4) pitchers; the Low/Medium/High/Extreme label is still stored.
 
 4. **MLB players get a performance-blended score** in addition to the pure tool composite. The blended score (`composite_score` in the DB) incorporates stat signal for MLB players; the pure tool score (`tool_only_score`) is always available for apples-to-apples comparison.
 
@@ -87,8 +87,8 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
 - **Outcome columns** from the same distribution: *If it works* (`fv_if_works`, ladder
   grade of the non-bust median), `bust_pct` (P(peak below the FV-40 role)),
   `star_pct` (P(peak at the FV-60 role or above)). Displays show *If it works* and Bust %
-  for hitters; the risk label is still written for pitchers and as the fallback before a
-  league's first refresh on this model. Star % displays `--` when the ceiling WAR is below
+  for hitters (pitchers store them too since step 4; their display panel moves at step 8); the risk label
+  is still written for everyone and is the fallback before a league's first refresh on this model. Star % displays `--` when the ceiling WAR is below
   the FV-60 WAR (the upside tail is not modeled); the stored value is unchanged.
 - **Gap closure is the measured effective closure by age 27** (stall and potential cuts included); the former 23+ caps are retired. Ages after the end of development have closure 0.
 - **Hitter-prospect surplus is an expectation over the same distribution** (Session
@@ -99,9 +99,12 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
   $0 floor** separately (you never pay negative dollars). The same ladder prices
   sub-40 players in surplus, so a 30 or 25 no longer values as a 40.
 
-**Pitchers** remain on the legacy composite-gap FV path (the run spine is
-hitters-only); the legacy path is also the graceful fallback whenever run-space
-calibration is unavailable.
+**Pitchers** are graded from their own peak-WAR distribution (pitcher evaluation step 4): current and potential
+stuff, movement tool and control carried along the league's development paths, priced through the pitcher run spine,
+on the same absolute ladder as hitters. A reliever's FV carries the role through his lower WAR, so relievers mostly grade
+40-45 (no FV 50 reliever on the frozen leagues), which matches how analysts grade relief prospects. Pitcher surplus still
+uses the legacy stack (it reads the FV through the per-role SP / RP ladder) until step 5. The legacy composite-gap FV path
+is now only the hitters' fallback when run-space calibration is unavailable.
 
 **Risk label** (variance of the outcome; pitchers and the pre-refresh fallback only,
 since hitter displays use Bust % from the distribution):
@@ -117,12 +120,12 @@ discount, gap normality for age, and character traits (work ethic, intelligence)
 (weaker-side contact / stuff ≤ 25 and a gap ≥ 10) −5. Work ethic and intelligence
 move only the risk label.
 
-**RP positional discount**: Relief pitchers produce less WAR per talent grade than
-other positions. Before calculating FV, an RP's ceiling is scaled to 85% of its raw value.
-RPs are capped at FV 55.
+**No reliever FV discount or cap** (since pitcher evaluation step 4): the former 85 % ceiling scale and the FV-55 cap
+counted the role a second time on top of the reliever's lower WAR. The reliever *surplus* discount (a market effect) is
+kept and is reviewed at step 5.
 
 **FV grades use 5-point increments** (40, 45, 50, etc.) with no "+" modifier.
-For pitchers, risk labels (Low/Medium/High/Extreme) provide the granularity that "+" was capturing; for hitters Bust % and *If it works* do.
+Bust % and *If it works* provide the granularity that "+" was capturing.
 
 ### Prospect Surplus
 

@@ -194,6 +194,14 @@ def _add_sample_players(league_dir: Path) -> None:
     conn.commit()
     conn.close()
     (league_dir / "config" / "draft_pool.json").write_text(json.dumps({"player_ids": [310, 311, 312, 313]}))
+    # Pitcher prospects are graded from the calibrated pitcher run spine (pitcher evaluation step 4): give the synthetic
+    # league one, fitted on synthetic MLB seasons (the fixture rates the movement rating, not HRA or PBABIP).
+    from statsplusplus.evaluation.pitcher_runs import space_to_json
+    from tests._pitcher_fixture import synthetic_space
+    tw_path = league_dir / "config" / "tool_weights.json"
+    tw = json.loads(tw_path.read_text()) if tw_path.exists() else {}
+    tw["pitcher_run_space"] = space_to_json(synthetic_space("movement", has_pbabip=False))
+    tw_path.write_text(json.dumps(tw))
     fv_calc.run(league_dir)
 
 

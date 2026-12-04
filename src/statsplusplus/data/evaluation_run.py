@@ -6,9 +6,9 @@ objects. ``fv_calc`` calls it for every player and stores the results.
 
 Two passes, as the batch has always run them:
 
-1. FV pass: grade every rookie-eligible player (outcome distribution for hitters,
-   legacy gap closure for pitchers), apply the MiLB stat context (PAC ceiling and
-   stat-risk modifier).
+1. FV pass: grade every rookie-eligible player from an outcome distribution (hitters:
+   the stall-mass + Beta model; pitchers: the development paths through the pitcher run
+   spine), apply the MiLB stat context (PAC ceiling and stat-risk modifier).
 2. Value pass: per player, control years and salary schedule, then
    ``compute_player_value`` (or the expectation over the outcome distribution for
    hitter prospects) into surplus and a per-year value path.
@@ -47,6 +47,9 @@ class EvalEnv:
     milb_averages: dict[Any, Any]
     dev_pace_map: dict[int, tuple[float, float]]
     draft_pool: frozenset[int] = frozenset()   # uploaded draft pool: unsigned members are amateurs, not free agents
+    # (pitcher run spine, path tables per start age), built on the first pitcher prospect graded; None until then.
+    pitcher_model: Optional[tuple[Any, Any]] = None
+    pitcher_model_missing: bool = False        # the league has no calibrated pitcher_run_space: pitchers get no FV
 
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
@@ -107,7 +110,7 @@ def evaluate_players(
     env = env or build_env(conn, ctx)
     ids = None if player_ids is None else list(player_ids)
     inputs = load_player_inputs(conn, env.role_map, ids, with_history=True,
-                                use_custom_scores=env.use_custom_scores)
+                                use_custom_scores=env.use_custom_scores, ratings_scale=ctx.ratings_scale)
     if ids is None:
         # Filter to our league's organizations
         tids = env.cfg.mlb_team_ids
@@ -181,21 +184,60 @@ def _fv_pass(
                 continue
             level_label = LEVEL_INT_LABEL.get(int(level), str(level))
 
+        if inp.is_pitcher:
+            pdist = _pitcher_prospect_dist(ctx, env, inp)
+            if pdist is None:
+                continue                      # no calibrated pitcher spine, or ratings missing: no FV grade
+            p["_pitcher_dist"] = pdist
+
         _apply_milb_context(p, conn, pid, env.milb_averages, milb_discounts, milb_norm_ages, load_milb_stat_seasons)
         adjusted_ceilings[pid] = int(p.get("Pot") or 0)
         p["_stat_confidence"] = stat_conf(inp.career_pa, inp.career_ip)
         fv_base, fv_risk = calc_fv(p, scale=scale, ctx=ctx)
         if p.get("_outcome_dist") is not None:
             dists[pid] = (p["_outcome_dist"], float(p.get("_fv_penalty") or 0.0))
-        if bucket == "RP":
-            p["_bucket"] = "SP"
-            raw_fv, _ = calc_fv(p, scale=scale, ctx=ctx)
-            p["_bucket"] = bucket
-        else:
-            raw_fv = fv_base
-        fv_continuous = p.get("_fv_continuous", raw_fv)
+        fv_continuous = p.get("_fv_continuous", fv_base)
         fv_lookup[pid] = (pid, fv_base, str(fv_base), fv_continuous, level_label, bucket, fv_risk)
     return fv_lookup, dists, adjusted_ceilings
+
+
+def pitcher_dist_inputs(inp: PlayerInputs, movement_tool: str, scale: str) -> Optional[dict[str, Any]]:
+    """The 20-80 inputs of a pitcher's outcome distribution (``pitcher_dist.pitcher_outcome``), or None when a rating of
+    the spine is missing. ``movement_tool`` is the league's (``hra`` where the league rates HRA, else ``movement``)."""
+    from statsplusplus.config.ratings import norm_continuous
+    r = inp.row
+
+    def n(v: Any) -> Optional[float]:
+        return norm_continuous(v, scale) if v is not None else None
+
+    mv, pmv = (inp.hra, inp.pot_hra) if movement_tool == "hra" else (r.get("Mov"), r.get("PotMov"))
+    cur = {"stuff": n(r.get("Stf")), "movement": n(mv), "control": n(r.get("Ctrl"))}
+    pot = {"stuff": n(r.get("PotStf")), "movement": n(pmv), "control": n(r.get("PotCtrl"))}
+    if any(v is None for v in (*cur.values(), *pot.values())):
+        return None
+    return {"age": int(inp.age), "sp": inp.bucket == "SP", "stamina": n(inp.stamina), "cur": cur, "pot": pot,
+            "pbabip": n(inp.pbabip)}
+
+
+def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, bottom: Optional[str] = None) -> Any:
+    """A pitcher prospect's peak-WAR distribution on the league's spine and path tables (built once per run), or None."""
+    from statsplusplus.evaluation import pitcher_dist as pdist
+    from statsplusplus.evaluation.service import pitcher_path_tables, pitcher_run_space
+    if env.pitcher_model is None:
+        if env.pitcher_model_missing:
+            return None
+        space = pitcher_run_space(ctx)
+        if space is None:
+            env.pitcher_model_missing = True
+            logger.warning("no calibrated pitcher_run_space: pitcher prospects get no FV until the next calibrate")
+            return None
+        env.pitcher_model = (space, pitcher_path_tables(ctx))
+    space, tables = env.pitcher_model
+    x = pitcher_dist_inputs(inp, space.movement_tool, ctx.ratings_scale)
+    if x is None:
+        return None
+    return pdist.pitcher_outcome(space, pdist.table_for(tables, x["age"]), sp=x["sp"], stamina=x["stamina"],
+                                 cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom=bottom or pdist.ANCHOR_DEFAULT)
 
 
 def _apply_milb_context(
@@ -319,14 +361,6 @@ def _value_pass(
             risk = pf[6]
             # Use prospect_fv's bucket (which may differ from raw assignment)
             bucket = pf[5] or bucket
-            # RP FV cap: fv_continuous for RPs may be the uncapped SP-based value
-            # (fv_calc computes SP-based FV for surplus interpolation). Cap it here
-            # to prevent RPs from appearing with inflated FV in rankings.
-            # Real baseball caps RP prospect FV at 50 (elite closer ceiling).
-            if bucket == "RP":
-                fv_continuous = min(fv_continuous, 50.0)
-                fv = min(fv, 50)
-                fv_str = str(fv)
         else:
             # Established player without prospect FV — no FV grade needed.
             # Surplus is driven by stat_war at high stat_confidence.
@@ -446,7 +480,7 @@ def _value_pass(
             fv_continuous, level_str, facet_runs, dev_pace, dist = 0.0, "MLB", None, 1.0, None
         if ov.fv_continuous is not None:
             fv_continuous, dist = float(ov.fv_continuous), None
-        elif dist is not None and out_ctx is not None and (
+        elif dist is not None and out_ctx is not None and bucket not in ("SP", "RP") and not inp.is_pitcher and (
                 ov.age is not None or ov.level is not None or ov.bucket is not None):
             # The distribution follows an age / level / bucket what-if (same inputs as the FV grade).
             from statsplusplus.data.prospect_valuation import prospect_dist
@@ -509,15 +543,17 @@ def _value_pass(
 
 
 def _dist_cols(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any) -> dict[str, Optional[float]]:
-    """(fv_if_works, bust_pct, star_pct) for a hitter prospect, else NULLs.
+    """(fv_if_works, bust_pct, star_pct) for a prospect graded from an outcome distribution, else NULLs.
 
-    fv_if_works is the continuous ladder FV of the non-bust median; bust_pct and
-    star_pct are percentages (0-100) of the same distribution.
+    fv_if_works is the continuous ladder FV of the non-bust median ("if it works", R1); bust_pct and
+    star_pct are percentages (0-100) of the same distribution. Pitchers read the one absolute ladder.
     """
-    if dist is None or bucket in ("SP", "RP"):
+    if dist is None:
         return {"fv_if_works": None, "bust_pct": None, "star_pct": None}
+    from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET
+    ladder = ABSOLUTE_LADDER_BUCKET if bucket in ("SP", "RP") else bucket
     return {
-        "fv_if_works": round(fv_from_peak_war(dist.nonbust_median_war, bucket, None, war_floor=war_floor), 2),
+        "fv_if_works": round(fv_from_peak_war(dist.nonbust_median_war, ladder, None, war_floor=war_floor), 2),
         "bust_pct": round(100.0 * dist.bust_prob, 1),
         "star_pct": round(100.0 * dist.star_prob, 1),
     }

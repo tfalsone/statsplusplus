@@ -29,6 +29,16 @@ from statsplusplus.evaluation.war import peak_war_from_score
 _PREMIUM_DEF_POSITIONS = {"SS", "C", "CF"}
 
 
+def pitcher_outcome_probs(dist: Any, bucket: str) -> dict[str, Any]:
+    """Display payload for a pitcher prospect from his development-path distribution (``EmpiricalOutcomeDist``).
+
+    The same shape and definitions as ``hitter_outcome_probs`` (design §8): Bust = P(peak < FV-40 WAR), Star =
+    P(peak >= FV-60 WAR) on the one absolute ladder, for starters and relievers alike (a reliever's Bust % is against the
+    absolute WAR floor, not the role).
+    """
+    return hitter_outcome_probs(dist, bucket)
+
+
 def hitter_outcome_probs(dist: OutcomeDist, bucket: str) -> dict[str, Any]:
     """Display payload for a hitter prospect from the shared outcome distribution.
 

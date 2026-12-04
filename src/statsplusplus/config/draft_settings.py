@@ -6,6 +6,9 @@ Settings are per-league and per-round-group, stored in:
 
 Slider values are discrete (0.0, 0.25, 0.5, 0.75, 1.0) and map to internal
 parameters via linear interpolation.
+
+The former ``rp_discount`` slider (reliever penalty) is gone (pitcher evaluation step 4): on the absolute FV ladder a
+reliever's FV already carries the role. A stored settings file that still has the key loads; the key is dropped.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from typing import Any
 
 VALID_SLIDER_VALUES = (0.0, 0.25, 0.5, 0.75, 1.0)
 SETTING_KEYS = ("upside", "risk_tolerance", "balance", "need",
-                "rp_discount", "acc_penalty", "survival",
+                "acc_penalty", "survival",
                 "personality", "arsenal", "contact_floor", "balance_strength")
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -30,14 +33,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "start": 1,
             "end": 3,
             "settings": {"upside": 0.5, "risk_tolerance": 0.5, "balance": 0.5, "need": 0.25,
-                         "rp_discount": 0.5, "acc_penalty": 0.5, "survival": 0.5,
+                         "acc_penalty": 0.5, "survival": 0.5,
                          "personality": 0.5, "arsenal": 0.5, "contact_floor": 0.5, "balance_strength": 0.5},
         },
         {
             "start": 4,
             "end": None,
             "settings": {"upside": 0.5, "risk_tolerance": 0.5, "balance": 0.5, "need": 0.5,
-                         "rp_discount": 0.5, "acc_penalty": 0.5, "survival": 0.5,
+                         "acc_penalty": 0.5, "survival": 0.5,
                          "personality": 0.5, "arsenal": 0.5, "contact_floor": 0.5, "balance_strength": 0.5},
         },
     ],
@@ -46,16 +49,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
 PRESETS: dict[str, dict[str, float]] = {
     "balanced": {"upside": 0.5, "risk_tolerance": 0.5, "balance": 0.5, "need": 0.25,
-                 "rp_discount": 0.5, "acc_penalty": 0.5, "survival": 0.5,
+                 "acc_penalty": 0.5, "survival": 0.5,
                  "personality": 0.5, "arsenal": 0.5, "contact_floor": 0.5, "balance_strength": 0.5},
     "upside": {"upside": 1.0, "risk_tolerance": 0.75, "balance": 0.5, "need": 0.0,
-               "rp_discount": 0.5, "acc_penalty": 0.25, "survival": 0.5,
+               "acc_penalty": 0.25, "survival": 0.5,
                "personality": 0.5, "arsenal": 0.5, "contact_floor": 0.25, "balance_strength": 0.5},
     "conservative": {"upside": 0.0, "risk_tolerance": 0.25, "balance": 0.5, "need": 0.25,
-                     "rp_discount": 0.5, "acc_penalty": 0.75, "survival": 0.25,
+                     "acc_penalty": 0.75, "survival": 0.25,
                      "personality": 0.75, "arsenal": 0.75, "contact_floor": 0.75, "balance_strength": 0.5},
     "org_needs": {"upside": 0.5, "risk_tolerance": 0.5, "balance": 0.5, "need": 1.0,
-                  "rp_discount": 0.5, "acc_penalty": 0.5, "survival": 0.5,
+                  "acc_penalty": 0.5, "survival": 0.5,
                   "personality": 0.5, "arsenal": 0.5, "contact_floor": 0.5, "balance_strength": 0.5},
 }
 
@@ -67,7 +70,6 @@ _PARAM_RANGES: dict[str, tuple[float, float]] = {
     "risk_scale": (2.0, 0.0),            # risk_tolerance: slider removed (R8), setting kept; draft_value ignores it (risk is inside FV)
     "balance_target": (0.25, 0.65),      # balance slider: 0.5 → 0.45 (original)
     "need_scale": (0.0, 3.0),            # need slider: 0.5 → 1.5
-    "rp_discount_scale": (2.0, 0.0),     # rp_discount slider: 0.5 → 1.0 (original)
     "acc_scale": (2.0, 0.0),             # acc_penalty slider: 0.5 → 1.0 (original)
     "survival_base": (15, 45),           # survival slider: 0.5 → 30 (original)
     "survival_scale": (3, 9),            # survival slider: 0.5 → 6 (original)
@@ -84,7 +86,6 @@ DEFAULT_PARAMS: dict[str, float] = {
     "acc_scale": 1.0,
     "balance_target": 0.45,
     "need_scale": 1.5,
-    "rp_discount_scale": 1.0,
     "survival_base": 30,
     "survival_scale": 6,
     "personality_scale": 1.0,
@@ -180,7 +181,6 @@ def map_to_params(normalized: dict[str, Any]) -> dict[str, float]:
     risk = normalized.get("risk_tolerance", 0.5)
     balance = normalized.get("balance", 0.5)
     need = normalized.get("need", 0.5)
-    rp_discount = normalized.get("rp_discount", 0.5)
     acc_penalty = normalized.get("acc_penalty", 0.5)
     survival = normalized.get("survival", 0.5)
     personality = normalized.get("personality", 0.5)
@@ -194,7 +194,6 @@ def map_to_params(normalized: dict[str, Any]) -> dict[str, float]:
         "acc_scale": _lerp(acc_penalty, *_PARAM_RANGES["acc_scale"]),
         "balance_target": _lerp(balance, *_PARAM_RANGES["balance_target"]),
         "need_scale": _lerp(need, *_PARAM_RANGES["need_scale"]),
-        "rp_discount_scale": _lerp(rp_discount, *_PARAM_RANGES["rp_discount_scale"]),
         "survival_base": _lerp(survival, *_PARAM_RANGES["survival_base"]),
         "survival_scale": _lerp(survival, *_PARAM_RANGES["survival_scale"]),
         "personality_scale": _lerp(personality, *_PARAM_RANGES["personality_scale"]),

@@ -31,7 +31,7 @@ class PlayerInputs:
     role: str                       # "starter" | "reliever" | "closer" | "position_player"
     pos: str                        # game position code as a string
     is_pitcher: bool
-    bucket: str                     # evaluation bucket (assign_bucket)
+    bucket: str                     # evaluation bucket: assign_bucket for hitters, pitcher_role for pitchers
     level_key: Optional[str]        # LEVEL_NORM_AGE key (rookie-eligible MLB uses "aaa"); None if unmapped
     norm_age: Optional[int]         # expected age at ``level_key``
     composite: int                  # current-ability score the value pass reads
@@ -44,6 +44,12 @@ class PlayerInputs:
     career_pa: int = 0
     career_ip: float = 0.0
     contract: Optional[ContractTerms] = None
+    # Pitcher inputs (pitcher evaluation step 4), on the league's stored scale; None for a hitter or a missing rating.
+    usage_role: Optional[str] = None    # "SP" / "RP" from MLB usage in the current or prior season (pitcher_role)
+    stamina: Optional[float] = None     # current stamina
+    pbabip: Optional[float] = None
+    hra: Optional[float] = None
+    pot_hra: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         """The legacy mutable dict ``calc_fv_from_dict`` and its helpers read."""

@@ -59,6 +59,7 @@ PLAYER_INPUTS_SQL = """
            r.fst AS Fst, r.snk AS Snk, r.crv AS Crv, r.sld AS Sld, r.chg AS Chg,
            r.splt AS Splt, r.cutt AS Cutt, r.cir_chg AS CirChg, r.scr AS Scr,
            r.frk AS Frk, r.kncrv AS Kncrv, r.knbl AS Knbl, r.stm AS Stm, r.vel AS Vel,
+           r.hra AS Hra, r.pot_hra AS PotHra, r.pbabip AS Pbabip, r.pot_pbabip AS PotPbabip,
            r.pot_stf AS PotStf, r.pot_mov AS PotMov, r.pot_ctrl AS PotCtrl,
            r.pot_fst AS PotFst, r.pot_snk AS PotSnk, r.pot_crv AS PotCrv,
            r.pot_sld AS PotSld, r.pot_chg AS PotChg, r.pot_splt AS PotSplt,
@@ -90,6 +91,56 @@ PLAYER_INPUTS_SQL = """
 
 
 _PITCHER_ROLES = ("starter", "reliever", "closer")
+_PITCH_COLS = ("PotFst", "PotSnk", "PotCrv", "PotSld", "PotChg", "PotSplt", "PotCutt", "PotCirChg", "PotScr", "PotFrk",
+               "PotKncrv", "PotKnbl")
+
+
+def load_pitcher_usage(conn: sqlite3.Connection, player_ids: Optional[Iterable[int]] = None) -> dict[int, str]:
+    """Usage role (``pitcher_role.usage_role``) of every pitcher with enough MLB innings in the current or prior season.
+
+    The current season is the latest MLB season with pitching stats; the current season decides when it reaches the
+    innings minimum, else the prior one. Pitchers without either are absent.
+    """
+    from statsplusplus.evaluation.pitcher_role import usage_role
+    try:
+        latest = conn.execute("SELECT MAX(year) FROM mlb_pitching_stats WHERE split_id=1").fetchone()[0]
+    except sqlite3.OperationalError:
+        return {}
+    if latest is None:
+        return {}
+    sql = ("SELECT player_id, year, SUM(g), SUM(gs), SUM(ip) FROM mlb_pitching_stats "
+           "WHERE split_id=1 AND year IN (?, ?) {where} GROUP BY player_id, year")
+    rows: list[Any] = []
+    if player_ids is None:
+        rows = conn.execute(sql.format(where=""), (latest, latest - 1)).fetchall()
+    else:
+        ids = list(player_ids)
+        for k in range(0, len(ids), 500):
+            chunk = ids[k:k + 500]
+            rows += conn.execute(sql.format(where=f"AND player_id IN ({','.join('?' * len(chunk))})"),
+                                 (latest, latest - 1, *chunk)).fetchall()
+    by: dict[int, dict[int, Optional[str]]] = {}
+    for pid, year, g, gs, ip in rows:
+        by.setdefault(pid, {})[year] = usage_role(float(g or 0), float(gs or 0), float(ip or 0.0))
+    out: dict[int, str] = {}
+    for pid, seasons in by.items():
+        role = seasons.get(latest) or seasons.get(latest - 1)
+        if role:
+            out[pid] = role
+    return out
+
+
+def _norm(v: Any, scale: Optional[str]) -> Optional[float]:
+    if v is None:
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    if scale is None:
+        return x
+    from statsplusplus.config.ratings import norm_continuous
+    return norm_continuous(x, scale)
 
 
 def classify_player(row: Mapping[str, Any], role_map: Mapping[str, str]) -> tuple[str, str, bool]:
@@ -113,11 +164,15 @@ def build_player_inputs(
     role_map: Mapping[str, str],
     *,
     use_custom_scores: bool = True,
+    usage: Optional[Mapping[int, str]] = None,
+    ratings_scale: Optional[str] = None,
 ) -> Optional[PlayerInputs]:
     """Typed inputs from one ``PLAYER_INPUTS_SQL`` row, or None for a malformed rating.
 
     ``use_custom_scores`` is the league setting: True reads the app's composite / ceiling
     (primary and secondary combined, component extras); False reads the raw OOTP Ovr / Pot.
+    ``usage`` is ``load_pitcher_usage``; a pitcher's bucket is ``pitcher_role`` (usage, else the game label, else the
+    arsenal, whose pitch potentials are read on ``ratings_scale``; None reads them as stored).
     """
     r = dict(row)
     extras: dict[str, Any] = {}
@@ -142,11 +197,17 @@ def build_player_inputs(
         except (ValueError, TypeError):
             return None
     role, pos, is_pitcher = classify_player(r, role_map)
-    probe = dict(r, _role=role, Pos=pos, _is_pitcher=is_pitcher)
     level_key = level_key_for(r.get("level"))
+    usage_role = (usage or {}).get(r["ID"]) if is_pitcher else None
+    if is_pitcher:
+        from statsplusplus.evaluation.pitcher_role import pitcher_role
+        bucket = pitcher_role(role, usage_role, (_norm(r.get(c), ratings_scale) for c in _PITCH_COLS))
+    else:
+        bucket = assign_bucket(dict(r, _role=role, Pos=pos, _is_pitcher=is_pitcher))
     return PlayerInputs(
         player_id=r["ID"], age=r["Age"], level=r.get("level"),  # type: ignore[arg-type]
-        role=role, pos=pos, is_pitcher=is_pitcher, bucket=assign_bucket(probe),
+        role=role, pos=pos, is_pitcher=is_pitcher, bucket=bucket, usage_role=usage_role,
+        stamina=r.get("Stm"), pbabip=r.get("Pbabip"), hra=r.get("Hra"), pot_hra=r.get("PotHra"),
         level_key=level_key, norm_age=LEVEL_NORM_AGE.get(level_key) if level_key else None,
         composite=(r.get("composite_score") or r.get("Ovr") or 0) if use_custom_scores else (r.get("Ovr") or 0),
         ceiling=(r.get("true_ceiling") or r.get("ceiling_score") or r.get("Pot") or 0) if use_custom_scores
@@ -165,6 +226,7 @@ def load_player_inputs(
     where: str = "",
     suffix: str = "",
     with_history: bool = False,
+    ratings_scale: Optional[str] = None,
 ) -> list[PlayerInputs]:
     """Inputs for every rated player (or just ``player_ids``).
 
@@ -172,6 +234,7 @@ def load_player_inputs(
     ``where`` is an extra SQL condition (ANDed) and ``suffix`` an ORDER BY / LIMIT tail;
     both are built by the caller from constants, never from user input.
     ``with_history`` fills the MLB career totals (AB, PA, IP) and the contract.
+    ``ratings_scale`` reads the pitch potentials of the arsenal role fallback (pitchers without a label or usage).
     """
     sql = PLAYER_INPUTS_SQL
     if extra_select:
@@ -188,8 +251,10 @@ def load_player_inputs(
     if suffix:
         sql += " " + suffix
     out = []
+    usage = load_pitcher_usage(conn, None if player_ids is None else params)
     for row in conn.execute(sql, params).fetchall():
-        pi = build_player_inputs(row, role_map, use_custom_scores=use_custom_scores)
+        pi = build_player_inputs(row, role_map, use_custom_scores=use_custom_scores, usage=usage,
+                                 ratings_scale=ratings_scale)
         if pi is not None:
             out.append(pi)
     if with_history:

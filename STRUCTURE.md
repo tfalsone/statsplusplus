@@ -55,7 +55,7 @@ statsplusplus/
 │   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior); pitchers also per tool with joint player-year samples
 │   │   ├── pitcher_spine_data.py       # MLB pitcher-seasons joined to the end-of-season ratings snapshot (input of the pitcher run spine)
 │   │   # evaluation/development_paths.py (generic path engine), evaluation/pitcher_dist.py (pitcher outcome distribution),
-│   │   # evaluation/development_tools.py + development_prior_tools.py (per-tool rates, joint rows, generated prior), evaluation/pitcher_runs.py (spine)
+│   │   # evaluation/development_tools.py + development_prior_tools.py (per-tool rates, joint rows, generated prior), evaluation/pitcher_runs.py (spine), evaluation/pitcher_role.py (pitcher evaluation bucket)
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
 │   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path

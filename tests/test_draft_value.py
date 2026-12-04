@@ -25,3 +25,23 @@ def test_hitter_with_and_without_distribution_treated_alike():
 
 def test_acc_vl_keeps_its_penalty():
     assert _v(acc="VL") == _v() - 4
+
+
+def test_relievers_get_no_role_discount():
+    """Pitcher evaluation step 4: a reliever's FV is on the absolute ladder, so the board adds no -5 / -2 discount."""
+    rp = dict(bucket="RP", stm=30)
+    assert _v(**rp) == _v(bucket="RP", stm=40)          # no stamina "tweener" test either
+    assert _v(**rp) == 45 + (55 - 55) * 0.2             # FV + ceiling term only
+
+
+def test_a_settings_file_with_the_old_reliever_slider_still_loads(tmp_path):
+    import json
+    from statsplusplus.config.draft_settings import SETTING_KEYS, load_settings, resolve_for_round
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "draft_settings.json").write_text(json.dumps({"version": 1, "round_groups": [
+        {"start": 1, "end": None, "settings": {"upside": 0.75, "rp_discount": 0.0}}]}))
+    s = load_settings(tmp_path)
+    assert "rp_discount" not in SETTING_KEYS and "rp_discount" not in s["round_groups"][0]["settings"]
+    assert s["round_groups"][0]["settings"]["upside"] == 0.75
+    assert "rp_discount_scale" not in resolve_for_round(s, 1)
