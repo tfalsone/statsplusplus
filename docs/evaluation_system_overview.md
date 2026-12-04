@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 120 (Phase 2)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (Phase 3)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -268,10 +268,10 @@ with one documented role ladder. The steps are:
                       └──────────── outcome distribution ──────┘
                         bust (prob. p_bust): stays at floor_WAR
                         else: realizes a share F of the gap,
-                              F ~ Beta(mean = gap-closure rate, kappa 4)
+                              F ~ Beta(mean = closure / (1 − p_bust), kappa 4)
                                      │
                                      ▼
-   mean_WAR = floor_WAR + (1 − p_bust) × closure × (ceiling_WAR − floor_WAR)
+   mean_WAR = floor_WAR + closure × (ceiling_WAR − floor_WAR)
                                      │
                  read the grade off the documented FV→WAR ladder
                                      │
@@ -305,14 +305,12 @@ Four points explain the design:
   `star_pct` in `player_evaluation`. Invariant (tested):
   `fv_continuous = max(20, fv_from_peak_war(mean_WAR) − penalties)`.
 
-**Closure for ages 23+ is capped.** `OUTCOME_PRIOR["closure_cap_by_age"]` (23 0.60,
-24 0.32, 25 0.15, 26+ 0.15) bounds the gap-closure mean; the distribution uses
-min(league table, cap), so ages ≤ 22 do not change. The values are measured, not
-assumed: hitter prospects aged 23-25 in the accuracy backtest closed far less of
-their gap than the tables said (vMLB 2033-09-16 → 2034-11-04, primary; eMLB
-2033-11-09 → 2034-07-03, secondary; PPL excluded because its grade scale moved).
-They are shrunk toward the default table and are provisional (see
-`valuation_model.md` for the rule).
+**Closure comes from the league's measured development rates** (Phase 3 of the model finalization). `closure` is the
+league's effective share of the gap closed by age 27, stall and potential cuts included (`development.closure_by_age`
+of the blended rates: the common vMLB + PPL prior blended with the league's own seasons). The Beta carries
+`closure / (1 − p_bust)`, so the distribution's expected share equals the measured one. The former
+`closure_cap_by_age` and the cross-sectional gap-closure tables are retired from the model (calibration still
+computes the tables, report only, for one release).
 
 **Surplus reads the same distribution (Phase 4b).** A hitter prospect's surplus is
 the expectation over the distribution points; the development, certainty and option
@@ -336,8 +334,8 @@ without run-space calibration.
 ### 5.3 The Risk Label (pitchers)
 
 Hitter prospects use Bust % and *If it works* (section 5.4). Pitchers, and hitters in a league that has not refreshed on the distribution model, keep the risk label. It is separate from the grade, but it uses the same inputs. The system
-computes a development-confidence number from the age, the tool gap, the gap-closure
-rate, and the character traits. A minor-league stat signal can adjust it.
+computes a development-confidence number from the age, the tool gap, the measured closure
+(scaled by `RISK_CLOSURE_SCALE` to keep the label thresholds' meaning), and the character traits. A minor-league stat signal can adjust it.
 
 | Development confidence | Risk label |
 |---|---|
@@ -365,8 +363,8 @@ trade calculator agree. The templates share `_prospect_macros.html`. Star % disp
 `--` when the ceiling WAR is below the FV-60 WAR, because the upside tail is not modeled.
 
 - **Inputs:** the floor (`tool_only_score`), the ceiling (`true_ceiling`), age, level,
-  bucket, `stat_confidence`, the league run-space calibration, and the league
-  `gap_closure_hitter` table.
+  bucket, `stat_confidence`, the league run-space calibration, and the league's measured
+  closure table (`development_rates.json`).
 - **Spine:** each score goes to WAR through `composite_to_runs`, `runs_to_war` and
   `saturate_war`. Peak WAR is the floor WAR plus a share F of the floor-to-ceiling WAR gap.
 - **Shape:** with probability `p_bust`, F is 0 (the player stalls at the floor).

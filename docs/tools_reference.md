@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 120 (Phase 2)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (Phase 3)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -402,6 +402,8 @@ from the earlier seasons (or from the prior, for a one-season league) is flagged
 spread comes from the seasons, never from the player bootstrap (overlapping cycles make that too narrow); a band
 without two seasons of any league has `dof = 0` and no estimate.
 
+**One development source (Phase 3).** `evaluation/development.py`: `closure_by_age`, `closure_at`, `closure_between(ages, from, to)` (share of the gap at `from` closed before `to`), `development_end_age` (first age from which growth stays below `DEVELOPMENT_END_GROWTH`, hitters 25) and `development_ages(raw, kind)` / `development_closure(raw, kind)`; `evaluation.service.development_ages(ctx, kind)`. Readers: the hitter outcome distribution and the pitcher legacy FV (closure), the risk label (closure × `RISK_CLOSURE_SCALE`), `player_value.compute_player_value(development_rates=)` (growth of young established players until the end of development), and `projections.project_ratings(..., development=)` (depth chart).
+
 **Update cadence and regime.** `outcome_validation.write_development_rates` rewrites
 `config/development_rates.json` once per completed season, not on every refresh: `is_current(conn, stored, regime)`
 holds while the file has the current rates version and prior version, was measured under the same regime, and
@@ -425,7 +427,9 @@ python3 scripts/research/development_rates_report.py gate      # legacy method v
 python3 scripts/research/development_rates_report.py compare   # old vs revised default vs exclude-switch-cycles, per-cycle closure, diagnostics (frozen data, read-only)
 python3 scripts/research/development_rates_report.py prior [--write]   # pool vMLB + PPL seasons into DEVELOPMENT_PRIOR (--write patches constants.py)
 python3 scripts/research/development_rates_report.py validate [--detail]   # V1 time / V2 league holdout coverage of the predicted quantiles
-python3 scripts/research/development_rates_report.py league --leagues emlb vmlb ppl   # the blended rates each league runs on
+python3 scripts/research/development_rates_report.py league --baseline p2-after   # the blended rates each league runs on
+python3 scripts/research/carrying_tool_test.py   # does a carrying tool predict development beyond the ratings (held out across league-seasons)
+python3 scripts/research/phase_compare.py p2-after p3-after   # phase gate tables: tiers, FV moves by age / level, surplus by level, hitter / pitcher ratio, farm, biggest movers
 ```
 
 `validate` reports, per player type and age band, how many of six coverage cells (growth / revision x P10 / P50 / P90 of
@@ -436,9 +440,9 @@ the tolerance of that interval. vMLB has one season, so its V1 is a within-seaso
 
 ### `statsplusplus.evaluation.outcome_dist`
 
-Pure hitter peak-WAR distribution. Hitter-prospect FV is the ladder grade of its `mean_war` (Session 115); `fv_calc` stores `fv_if_works` / `bust_pct` / `star_pct` from it, and hitter-prospect surplus is its expectation (`data.prospect_valuation`). `closure_cap_for_age(age, caps)` applies `OUTCOME_PRIOR['closure_cap_by_age']` (ages 23+).
+Pure hitter peak-WAR distribution. Hitter-prospect FV is the ladder grade of its `mean_war` (Session 115); `fv_calc` stores `fv_if_works` / `bust_pct` / `star_pct` from it, and hitter-prospect surplus is its expectation (`data.prospect_valuation`). The Beta mean is `closure_at(closure_table, age) / (1 - p_bust)` (measured effective closure).
 
-- `outcome_distribution(floor_score, ceiling_score, age, level, bucket, stat_confidence, params, comp_mapping, run_anchor, gap_closure_table=None) -> OutcomeDist`.
+- `outcome_distribution(floor_score, ceiling_score, age, level, bucket, stat_confidence, params, comp_mapping, run_anchor, closure_table=None) -> OutcomeDist`. `closure_table` is the league's effective closure per age (None: the prior's hitter table).
   `params` is `ModelWeights.outcome_prior` (None uses `OUTCOME_PRIOR`). SP and RP raise `ValueError`.
 - `bust_probability(gap, age, level, stat_confidence, params=None)` and `score_to_war(score, bucket, comp_mapping, run_anchor)`.
 - `OutcomeDist` (`statsplusplus.models`): `mean_war`, `quantile(q)`, `p_at_least(war)`,
@@ -490,7 +494,7 @@ each function below delegates to the module named, so a model change swaps in on
 | Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `arb_salary(ctx, composite, bucket, arb_year, prior_salary)`, `arb_salary_perpetual(ctx, age, war, career_war, model)`, `payroll_adjusted_performance(ctx, war, salary, team_games)` |
 | Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (stored hitter distribution, else the legacy career-outcome engine for pitchers; the one place that swap happens), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `war_from_score(score, bucket)` |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
-| Ratings analysis | `player_inputs(conn, role_map, ids, **kw)`, `carrying_tool_bonus(ctx, tools, bucket)`, `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, ...)` |
+| Ratings analysis | `player_inputs(conn, role_map, ids, **kw)`, `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, ...)` |
 
 ### `scripts/research/page_golden.py`
 
@@ -734,7 +738,7 @@ get_ratings_scale()   # → '1-100' or '20-80'
 
 ### `fv_model`
 
-Prospect FV grade calculation. Empirical gap closure model with MLB-anchored grading.
+Prospect FV grade calculation. Closure from the league's measured development rates, MLB-anchored grading.
 
 ```python
 from statsplusplus.evaluation.fv import calc_fv_from_dict

@@ -31,7 +31,7 @@ statsplusplus/
 │   │   ├── war.py                      # WAR projection, aging curves, stat history
 │   │   ├── surplus.py                  # Prospect/contract surplus helpers, scarcity
 │   │   ├── arb.py                      # Arb salary, service time, team control
-│   │   ├── carrying_tools.py           # Carrying tool bonus
+│   │   ├── carrying_tools.py           # Carrying tool bonus (disabled in the model; not predictive, Phase 3)
 │   │   ├── team_projection.py          # Spring Opening Day team projection (WAR→record→run-diff→facets)
 │   │   ├── slot_facets.py              # Per-slot facet runs for roster what-ifs (spring); reached through service
 │   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation

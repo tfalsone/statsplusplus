@@ -4,6 +4,48 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Evaluation model finalization, Phase 2 review decisions and Phase 3 (closure tables replaced by the league rates)
+
+Output changes are expected here (hitters most).
+
+- **Leave-one-out prior.** A source league (vMLB, PPL) blends against the prior built without its own seasons
+  (`DEVELOPMENT_PRIOR["leave_one_out"]`, prior version 2); eMLB and any other league keep the full prior. Matching is by the
+  cycle dates the prior was built from (`source_league`). Rate shift for the source leagues: effective closure by 27 at
+  start ages 17 / 19 / 21 / 23, hitters vMLB .42 / .46 / .37 / .16 to .42 / .44 / .36 / .16 and PPL .41 / .43 / .34 / .16 to
+  .42 / .45 / .37 / .16; pitchers vMLB .50 / .52 / .46 / .31 to .46 / .48 / .42 / .27 and PPL .43 / .45 / .40 / .24 to
+  .49 / .51 / .45 / .30. V1 / V2 re-run with it: same passes and misses.
+- **V1 miss recorded** (design.md 4.5): a whole league-season moves together; Phase 4 adds a league-season term sized from
+  the between-season spread; outcome-presentation P3 (package odds) no longer assumes independence.
+- **Hitter distribution** reads its closure from `evaluation.development` (the league's blended rates): the Beta mean is the
+  measured effective closure by 27 (stall and potential cuts included) divided by (1 - p_bust), so the expected share of the
+  gap equals the measured one. `closure_cap_by_age` is retired.
+- **Pitcher legacy FV** reads the same table. The measured closure is the share realized (the former closure x bust-discount
+  product, hand-set to a target near .47 by age), so the discount step is gone. The pitcher product was already near the
+  measured closure, which is why pitcher FV barely moves.
+- **Risk label**: the closure term is scaled by `RISK_CLOSURE_SCALE` (2.0) so the label thresholds keep their meaning; older
+  prospects (23+) read riskier because their closure really is lower.
+- **One development source.** `player_value`: growth of young established players follows the league's rates until the end
+  of development (`development_end_age`: first age from which growth stays under 2% of the gap per year; hitters 25 on the
+  shipped prior) instead of `DEV_BAT` to 28 / 27. `projections.project_ratings` (depth chart) uses the same share. The
+  per-facet `DEV_*` curves, `project_facet_runs`, `dev_weight`, `age_development_mult`, the old gap-closure / age-runway
+  tables in `fv.py` and `PEAK_AGE_*` are removed. The debut ramp stays a playing-time term on `war` only (`war_rate`
+  unchanged by it). Aging tables are unchanged (first key 27): between the end of development and 27 a player sits at his
+  (revised) ceiling.
+- **Calibration**: `gap_closure_*`, `age_runway_*`, `expected_gap_*` are still computed and written, report only, for one
+  release; nothing reads them. The risk label's expected-gap table is the documented default.
+- **Carrying-tool bonus** tested like PAC (`scripts/research/carrying_tool_test.py`, held out across vMLB 2034, PPL 1954,
+  PPL 1955): not supported (coefficients on growth -0.007 to -0.029 and on potential revision -0.014 to -0.035 per year,
+  same sign in every league-season, error removed under 0.1%). Removed from the player-page data and from `evaluation.service`;
+  the model already had it off in composite and ceiling, so page and model agree. Dead plumbing stays listed in `task_list.md`.
+- `stash@{0}` (eMLB-sourced 17+ caps) reviewed and dropped: its youngest-key extension is `closure_at`; its pooled closure
+  values were measured with eMLB at half weight and are superseded by the league rates; its Beta-mean rule
+  (closure / (1 - mean p_bust)) is the one used here.
+- Tests: `tests/evaluation/test_development_source.py`, `test_development_prior.py` (leave-one-out), closure semantics in
+  `test_outcome_dist.py` / `test_fv_distribution.py`; the surplus gradient test uses the FV its tools imply.
+- Reports: `scripts/research/phase_compare.py` (phase gate tables), `carrying_tool_test.py`.
+
+---
+
 ## Session 120 — Evaluation model finalization, Phase 2 (common prior and per-league blend)
 
 No FV, surplus or odds change: frozen-data `players.csv` / `metrics.json` are byte-identical to the previous snapshot

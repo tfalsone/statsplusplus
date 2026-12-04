@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 120 (Phase 2)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (Phase 3)
 
 ## Purpose
 
@@ -405,12 +405,11 @@ Pitcher FV path (also the fallback for hitters in a league without run-space cal
 
 Core formula (developing prospects, gap > 3):
 ```
-peak = composite + gap × closure × bust
+peak = composite + gap × closure
 ceil_weight = max(0, min(0.5, (ceiling - 50) / 30))
 FV = peak × (1 - ceil_weight) + ceiling × ceil_weight
 ```
-- `closure`: league-calibrated gap closure rate by age and player type
-- `bust`: closure-normalized discount (`target_product / closure`, capped 0.85). Ensures leagues with higher closure rates get proportionally lower bust credit.
+- `closure`: the league's measured effective closure by age 27 for the player type (`development.closure_by_age`; the stall and potential cuts are already in it, so the former bust discount is gone)
 - `ceil_weight`: elite ceilings (>50) get partial ceiling credit (up to 50% at ceiling 80)
 - Maxed players (gap ≤ 3): `FV = composite` (standard rounding)
 - Developing players: floor rounding (must project to 50.0+ for FV 50)

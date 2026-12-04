@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 120 (Phase 2, no valuation change)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (Phase 3)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -31,7 +31,7 @@ These decisions define the model's scope and are not subject to incremental tuni
 
 6. **Sub-MLB floor penalty.** Tools below 35 (the MLB P5 threshold) impose a composite-level penalty. Empirically, MLB hitters with a sub-35 tool underperform their OVR by ~0.3-0.5 WAR/season. Rate: 0.25 composite points per point below 35.
 
-7. **All development curves are league-calibrated.** Gap closure rates, age runway tables, expected gaps, and years-to-MLB are derived per league from cross-sectional data during calibration. Hardcoded VMLB-derived values serve as fallbacks.
+7. **Development comes from measured, per-league rates.** Gap closure, the end of development and the growth of young established players all read one source: the league's development rates (the common vMLB + PPL prior blended with the league's own seasons, `development_rates.json`). Years-to-MLB is still calibrated per league from cross-sectional data.
 
 8. **Durability and injury risk are out of scope** for the current model.
 
@@ -67,8 +67,8 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
     floor_WAR    = WAR of the tool grade;  ceiling_WAR = WAR of the ceiling
                    (run-space spine, tail-saturated)
     F            = realized share of the gap:  0 with P(bust)  (stall at the floor)
-                   else Beta(mean = league gap-closure rate for the age, kappa 4)
-    mean_WAR     = floor_WAR + (1 − P(bust)) × closure × (ceiling_WAR − floor_WAR)
+                   else Beta(mean = measured closure / (1 − P(bust)), kappa 4)
+    mean_WAR     = floor_WAR + closure × (ceiling_WAR − floor_WAR)
     FV           = documented FV→WAR ladder⁻¹(mean_WAR) − documented penalties
 
 - **One ladder for every hitter position** — `FV_TO_PEAK_WAR_DEFAULT` (40 = 0.5,
@@ -90,18 +90,7 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
   for hitters; the risk label is still written for pitchers and as the fallback before a
   league's first refresh on this model. Star % displays `--` when the ceiling WAR is below
   the FV-60 WAR (the upside tail is not modeled); the stored value is unchanged.
-- **Gap closure for ages 23+ is capped** (`OUTCOME_PRIOR["closure_cap_by_age"]`:
-  23 0.60, 24 0.32, 25 0.15, 26+ 0.15). The distribution uses min(league closure
-  table, cap), so ages ≤ 22 are untouched. Measured from the Session 112-114 accuracy
-  backtest (hitter prospects aged 23-25 at the start; realized current-tool wOBA gain
-  ÷ the starting floor-to-ceiling gap, one tool fit at both dates): vMLB 2033-09-16 →
-  2034-11-04 (1.13 y, primary; the clean span before the December 2034 league
-  re-grade) and eMLB 2033-11-09 → 2034-07-03 (0.65 y, secondary; after its re-grade).
-  PPL is excluded because its grade scale moved. Rule: full-path closure =
-  realized ÷ ((1 − P(bust)) × min(1, horizon / (27 − age))), pooled by n × horizon
-  (eMLB half weight), shrunk toward the default table with w = W / (W + 150). Age 26
-  has no data and repeats 25. Provisional; re-measure when ratings history grows. No
-  per-refresh fit; a league can override it in `model_weights.json`.
+- **Gap closure is the measured effective closure by age 27** (stall and potential cuts included); the former 23+ caps are retired. Ages after the end of development have closure 0.
 - **Hitter-prospect surplus is an expectation over the same distribution** (Session
   115, Phase 4b): see Prospect Surplus below.
 - **Role ladder below 40** (`FV_SUB40_WAR_LADDER`: 35 up/down AAAA, 30 org,
@@ -121,8 +110,8 @@ since hitter displays use Bust % from the distribution):
 - High: ≥ 0.15
 - Extreme: < 0.15
 
-Development confidence combines gap closure rate (empirical, per league), age-based
-bust discount, gap normality for age, and character traits (work ethic, intelligence).
+Development confidence combines the measured closure (per league), age-based
+discount, gap normality for age, and character traits (work ethic, intelligence).
 
 **Modifiers** (both FV paths): scouting accuracy L −5; weak platoon split
 (weaker-side contact / stuff ≤ 25 and a gap ≥ 10) −5. Work ethic and intelligence

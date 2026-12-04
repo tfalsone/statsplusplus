@@ -60,14 +60,15 @@ Pre-work (done): the cross-path consistency test also runs on the synthetic fixt
 - Decisions taken while building (for Thomas's review): V1 for vMLB is a within-season split by player id (one season only); coverage is an interval because the quantiles often sit in the "no change" mass; the PPL mean-within-CI test is circular (one season pair estimates the spread it is judged by); the prior includes PPL's own seasons, so V1 uses a leakage-free prior (vMLB plus the training season only).
 
 ## Phase 3 — Mean fix: replace closure tables (hitters and pitchers together)
-- [ ] Hitter distribution reads its closure mean from the league rates; retire `closure_cap_by_age` and the cross-sectional `gap_closure_*` tables in `calibrate.py` (keep their report output for one release for comparison).
-- [ ] Pitcher legacy `calc_fv` reads the same rates (table swap only).
-- [ ] One development source (R-C2): replace the `player_value.py` growth projection (`DEV_BAT`, growth to full ceiling by 28 / 27) with the league rates; retire `calibrate` `age_runway` / `expected_gap`; measure or document `_UNIFIED_WAR_RAMP` as a playing-time assumption.
-- [ ] `projections.project_ratings` (depth-chart future-year OPS+) reads the single development model (the league rates through `evaluation.service.project_development`), not its own linear ramp to potential.
-- [ ] One documented end of development from the measured rates; aging curves start there (R-I4).
-- [ ] Development swap happens only inside `evaluation.service.project_development` (Phase R done first); D-a … D-g collapse into it.
-- [ ] Review `stash@{0}` (D7) for reusable pieces (e.g. the youngest-key `closure_cap_for_age` behaviour, test cases), then drop it once Phase 3 lands.
-- [ ] Gate: frozen-data compare — tier counts, FV moves by age/level, surplus by level, hitter/pitcher surplus ratio, TB / CHC / ANA spot checks + 10 biggest FV movers per league (D6).
+Phase 2 review decisions applied first: V1 miss recorded (league-season term in Phase 4, non-independent package odds in outcome-presentation); leave-one-out prior for the source leagues.
+- [x] Hitter distribution reads its closure mean from the league rates (`closure / (1 - p_bust)`); `closure_cap_by_age` retired; `calibrate`'s `gap_closure_*` stay as report output for one release.
+- [x] Pitcher legacy `calc_fv` reads the same rates (table swap; the bust-discount step is gone because the measured closure already includes stalls).
+- [x] One development source (R-C2): `player_value` growth of young established players and `projections.project_ratings` read the rates; `calibrate` `age_runway` / `expected_gap` no longer read (report only); `_UNIFIED_WAR_RAMP` stays a playing-time term on `war` only.
+- [x] One documented end of development from the measured rates (`development_end_age`, hitters 25); aging tables unchanged, so between the end of development and age 27 the player sits at his ceiling (see decision in the Phase 3 report).
+- [x] `projections.project_ratings` reads the single development model.
+- [x] Carrying-tool bonus tested like PAC: not supported; removed from the page data (model already off).
+- [x] `stash@{0}` reviewed and dropped.
+- [x] Gate: frozen-data compare vs `p2-after` (`phase_compare.py p2-after p3-after`), page harness summary, full suite, mypy, check_docs.
 
 ## Phase 4 — Shape fix: outcome distribution from the rates
 - [ ] Decide the If it works definition before coding (R-C3).

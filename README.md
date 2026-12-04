@@ -187,7 +187,7 @@ For hitters, FV is the expected peak WAR over a range of outcomes between the pl
 
 The Career Outcome panel and the draft board columns (Contributor, Regular, Star %, Bust %) use the same range and the same ladder lines (Contributor = FV 40 role, Regular = FV 50, Star = FV 60). **Star % shows `--`** when the player's ceiling is below the FV 60 role: the model does not yet price upside above the ceiling, so it will not quote an odds figure it cannot support.
 
-Pitchers use an older composite-based FV and still show a **risk label** (Low / Medium / High / Extreme) derived from age, the gap between current ability and ceiling, gap closure rates and character traits. Leagues that have not refreshed since the model change also show the risk label until their next refresh.
+Pitchers use an older composite-based FV and still show a **risk label** (Low / Medium / High / Extreme) derived from age, the gap between current ability and ceiling, measured development rates and character traits. Leagues that have not refreshed since the model change also show the risk label until their next refresh.
 
 ### Surplus Value
 
@@ -201,7 +201,7 @@ All model parameters are derived from each league's own data during calibration:
 
 - **Tool weights** — Per-position regression of tool ratings against WAR
 - **WAR curves** — OVR-to-WAR and Composite-to-WAR tables per position
-- **Development curves** — Gap closure rates, age runway, and expected gaps from cross-sectional OVR/POT analysis
+- **Development rates** — measured from your league's rating history (per age, per season) and blended with a common starting set; gap closure and the end of development come from them
 - **Financial tables** — Arbitration percentages, scarcity multipliers, years-to-MLB by level
 
 This means the model adapts to each league's settings (development speed, aging, financial structure) rather than using one-size-fits-all assumptions.
