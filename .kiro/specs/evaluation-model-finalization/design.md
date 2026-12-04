@@ -352,6 +352,20 @@ distribution stays in `pitcher-outcome-distribution`, now unblocked on rates.
 | V4 Realized debut value | Expected team-control WAR vs realized for debut classes | Report only until ≥ 3 seasons of history |
 | V5 Surplus level | Per-tier mean surplus vs FanGraphs (Clemens 2026) | Directional context only |
 
+**Phase 2 result (Session 120) and decision.** V1 passes for PPL 1954 -> 1955 (blend) and the vMLB within-season split-half,
+and V2 passes in both directions; PPL 1955 -> 1954 misses for hitters at ages 17-22 (potential-cut P10, growth P50 / P90):
+1954 was a slow-development season (growth lower by .04-.06 at ages 20-23, fewer potential cuts). **Accepted as real
+season-to-season variance (Thomas), not tuned away.** Consequences:
+- A whole league-season moves together. Prospects of one league are not independent draws within a season: the season's
+  growth and revision shift every player's rates at once.
+- Phase 4's distribution adds a **league-season term** sized from the between-season spread (`DEVELOPMENT_PRIOR` spread,
+  per age band), so the outcome distribution is wider than the player-level spread alone and its P10 / P50 / P90 are
+  checked against season-level misses like this one.
+- Outcome-presentation P3 (package / pipeline odds) must **not assume independence** across a league's prospects within a
+  season: the combination function takes the shared league-season term into account.
+- The mean-within-CI part of V1 is circular for PPL (one season pair estimates the spread it is judged by); it becomes
+  testable when a second league has two seasons.
+
 Retired as pass/fail: the flow guardrail (kept in the report as context with its documented
 limits), FV rank correlation against later ratings (`acc_report`), and tier-$ matching.
 The backtest stays a guardrail and is never tuned toward.

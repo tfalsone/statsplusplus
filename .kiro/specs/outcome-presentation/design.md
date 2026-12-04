@@ -106,6 +106,6 @@ request time (pure function in `evaluation/`, no model run).
 |---|---|---|
 | P1 | Role ladder steps (which WAR cut-offs name Bench / Platoon / Regular / Above avg / All-Star) | Reuse the FV ladder (FV 40 / 45 / 50 / 55 / 60) so the strip and FV speak one language |
 | P2 | Profile labels: fixed thresholds or population-relative | Population-relative per league, documented, re-checked each model change |
-| P3 | Package odds independence assumption | State it in the UI ("treats players as independent"); revisit if a correlation signal shows up |
+| P3 | Package odds independence assumption | **Superseded (Session 121):** players of one league are correlated within a season (V1 miss, PPL 1955 -> 1954, accepted as real variance); the package odds use the shared league-season term from the distribution and the UI says outcomes move together |
 | P4 | Pitchers before the pitcher distribution exists | Show the strip only for hitters until pitchers move onto the distribution; pitchers keep current odds with a note |
 | P5 | First build scope | Tier 1 (E1–E3) on the prospect list and player page, then E4 and E7 |

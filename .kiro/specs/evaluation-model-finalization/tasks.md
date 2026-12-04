@@ -75,6 +75,7 @@ Pre-work (done): the cross-path consistency test also runs on the synthetic fixt
 - [ ] Bust % / If it works / Star % from the new object; Star % possible below a 60 ceiling via potential raises.
 - [ ] Accuracy as a measured rate modifier (L, A vs H, VH) if V1 supports it; otherwise keep the −5 and record why.
 - [ ] Performance modifier replaces PAC (D8): measured in the development-rates module per league (pooled vMLB + PPL by season as the prior), linear, symmetric, bounded, sample-weighted, faded by MLB stat confidence; growth and potential revision both shifted. Remove `compute_performance_adjusted_ceiling` from FV, surplus and odds paths (one place, `evaluation.service`). Re-test `compute_stat_risk_modifier` the same way; keep or remove on the evidence. Gate: V1 coverage with vs without the modifier; spot checks incl. young outperformers and old underperformers.
+- [ ] League-season term (Phase 2 decision): add a shared league-season shift to growth and potential revision, sized from the between-season spread of `DEVELOPMENT_PRIOR` (per age band), so a whole league-season moves together; re-run V1 (PPL 1955 -> 1954 hitters ages 17-22 is the case it must cover).
 - [ ] If V1 shows independent years mispredict (D4), add the measured cross-year reversal to the convolution.
 - [ ] Diagnostics (R-I2): work ethic, MiLB playing time, injuries (pitchers), age-for-level as rate modifiers; keep only if V1 supports.
 - [ ] Performance within budget (R-E2); invariant tests (R-E5).
