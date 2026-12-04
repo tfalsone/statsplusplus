@@ -13,6 +13,7 @@ statsplusplus/
 │
 ├── src/statsplusplus/          # Core package (all logic lives here)
 │   ├── version.py                  # Single version source (reads pyproject/metadata) + semver compare
+│   ├── presentation.py             # Display thresholds and labels (bust flag, bust/risk colours, draft profile-pill cut-offs); Jinja global `pres` + CLI
 │   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections
 │   ├── updates.py                  # GitHub update check (cached) + "What's New" highlights gating
 │   ├── models/                     # Typed dataclasses (contracts between layers)

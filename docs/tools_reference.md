@@ -475,6 +475,14 @@ player-seasons whose current ratings (normalized to 20-80 with the league `scale
 20-80 target profile; WAR per 600 PA / 180 IP. `summarize(comps)` gives n, mean, median, p25, p75, min, max.
 Used by `web/queries.get_prospect_comp_stats` and the `scripts/comp_validate.py` CLI.
 
+### `statsplusplus.presentation`
+
+The one presentation adapter (Phase R step R7): display thresholds and labels for evaluation outputs. Templates read
+it as the Jinja global `pres` (registered in `web/app.py`); CLI tools import it. Constants: `BUST_FLAG_PCT` /
+`BUST_FLAG_MIN_FV` (draft-board and CLI bust flag), `BUST_COLOR_BANDS`, `RISK_COLORS`, the `PROFILE_*` cut-offs of the
+draft-board profile pill (hitter and legacy-pitcher variants). Functions: `bust_flag(bust_pct, fv)`,
+`bust_color(bust_pct)`, `risk_color(risk)`. Model thresholds (FV ladder, outcome tiers) stay in the model.
+
 ### `statsplusplus.projections`
 
 Pure helpers for the depth chart and spring page (moved from `scripts/projections.py` in Phase R step R7):

@@ -56,7 +56,7 @@ markers = [
 
 [tool.mypy]
 packages = ["statsplusplus.models", "statsplusplus.evaluation", "statsplusplus.config", "statsplusplus.utils", "statsplusplus.data", "statsplusplus.client", "statsplusplus.draft"]
-modules = ["statsplusplus.projections"]
+modules = ["statsplusplus.projections", "statsplusplus.presentation"]
 mypy_path = "src"
 strict = true
 

@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
+from statsplusplus.presentation import bust_flag
 from statsplusplus.draft.board import (
     _arsenal_adjustment, _connect, _load_pool_ids, _query_board, build_pick_list, compute_adp, draft_value,
     load_board, simulate_draft,
@@ -57,7 +58,7 @@ def _flags(r):
     if r["acc"] == "L":
         flags.append("Acc=L!")
     if "bust_pct" in r.keys() and r["bust_pct"] is not None and r["bucket"] not in ("SP", "RP"):
-        if r["bust_pct"] >= 60:
+        if bust_flag(r["bust_pct"], r["fv"]):
             flags.append(f"BUST{r['bust_pct']:.0f}%")
     elif r["risk"] == "Extreme":
         flags.append("EXTREME")

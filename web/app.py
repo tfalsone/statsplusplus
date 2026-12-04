@@ -81,6 +81,9 @@ _PHASE_ICONS = {
 app = Flask(__name__)
 app.json.sort_keys = False
 app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}
+# Display thresholds and labels (outcome pills, flags, colours): one adapter for web and CLI.
+from statsplusplus import presentation as _presentation  # noqa: E402
+app.jinja_env.globals["pres"] = _presentation
 
 # Flask session secret key — generated once, persisted in app_config.json
 import json as _json

@@ -1712,19 +1712,19 @@ function profilePill(oc, p) {
   var bust = 100 - c;
   // Realization: how developed are their tools relative to ceiling?
   var realization = (p && p.ovr && p.pot && p.pot > 0) ? p.ovr / p.pot : 0.5;
-  var proven = realization >= 0.6;  // tools are well-developed
+  var proven = realization >= {{ pres.PROFILE_PROVEN_REALIZATION }};  // tools are well-developed
   var label, cls;
   if (!oc.dist) {
     // Legacy engine (pitchers, leagues not yet refreshed): original cutoffs on its own tiers.
-    if (proven && c >= 50 && a >= 25) { label = 'Safe Star'; cls = 'dp-prof-star'; }
-    else if (!proven && a >= 25 && bust >= 40) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
-    else if (a >= 25 && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
-    else if (a >= 25) { label = 'Projectn'; cls = 'dp-prof-up'; }
-    else if (proven && c >= 50) { label = 'Safe'; cls = 'dp-prof-safe'; }
-    else if (c >= 50) { label = 'Likely'; cls = 'dp-prof-safe'; }
-    else if (bust >= 70) { label = 'Lottery'; cls = 'dp-prof-lot'; }
-    else if (c >= 35 && a >= 15) { label = 'Upside'; cls = 'dp-prof-up'; }
-    else if (c >= 35) { label = 'Steady'; cls = 'dp-prof-steady'; }
+    if (proven && c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }} && a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Safe Star'; cls = 'dp-prof-star'; }
+    else if (!proven && a >= {{ pres.PROFILE_STAR_PCT }} && bust >= {{ pres.PROFILE_BOOM_BUST_PCT }}) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
+    else if (a >= {{ pres.PROFILE_STAR_PCT }} && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
+    else if (a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Projectn'; cls = 'dp-prof-up'; }
+    else if (proven && c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }}) { label = 'Safe'; cls = 'dp-prof-safe'; }
+    else if (c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }}) { label = 'Likely'; cls = 'dp-prof-safe'; }
+    else if (bust >= {{ pres.PROFILE_LEGACY_LOTTERY_PCT }}) { label = 'Lottery'; cls = 'dp-prof-lot'; }
+    else if (c >= {{ pres.PROFILE_LEGACY_STEADY_PCT }} && a >= {{ pres.PROFILE_LEGACY_UPSIDE_STAR_PCT }}) { label = 'Upside'; cls = 'dp-prof-up'; }
+    else if (c >= {{ pres.PROFILE_LEGACY_STEADY_PCT }}) { label = 'Steady'; cls = 'dp-prof-steady'; }
     else { label = 'Lottery'; cls = 'dp-prof-lot'; }
     return '<span class="draft-pill ' + cls + '">' + label + '</span>';
   }
@@ -1732,14 +1732,14 @@ function profilePill(oc, p) {
   //   Star odds   >= 25%  one in four reaches an FV 60+ role (Upside tier: >= 10%)
   //   Regular odds >= 50% more likely than not to become an FV 50+ regular (Safe / Likely)
   //   Lottery     bust >= 50%  the most likely outcome is never a big-league part-timer
-  if (proven && r >= 50 && a >= 25) { label = 'Safe Star'; cls = 'dp-prof-star'; }
-  else if (!proven && a >= 25 && bust >= 40) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
-  else if (a >= 25 && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
-  else if (a >= 25) { label = 'Projectn'; cls = 'dp-prof-up'; }
-  else if (proven && r >= 50) { label = 'Safe'; cls = 'dp-prof-safe'; }
-  else if (r >= 50) { label = 'Likely'; cls = 'dp-prof-safe'; }
-  else if (bust >= 50) { label = 'Lottery'; cls = 'dp-prof-lot'; }
-  else if (a >= 10) { label = 'Upside'; cls = 'dp-prof-up'; }
+  if (proven && r >= {{ pres.PROFILE_REGULAR_PCT }} && a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Safe Star'; cls = 'dp-prof-star'; }
+  else if (!proven && a >= {{ pres.PROFILE_STAR_PCT }} && bust >= {{ pres.PROFILE_BOOM_BUST_PCT }}) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
+  else if (a >= {{ pres.PROFILE_STAR_PCT }} && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
+  else if (a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Projectn'; cls = 'dp-prof-up'; }
+  else if (proven && r >= {{ pres.PROFILE_REGULAR_PCT }}) { label = 'Safe'; cls = 'dp-prof-safe'; }
+  else if (r >= {{ pres.PROFILE_REGULAR_PCT }}) { label = 'Likely'; cls = 'dp-prof-safe'; }
+  else if (bust >= {{ pres.PROFILE_LOTTERY_PCT }}) { label = 'Lottery'; cls = 'dp-prof-lot'; }
+  else if (a >= {{ pres.PROFILE_UPSIDE_STAR_PCT }}) { label = 'Upside'; cls = 'dp-prof-up'; }
   else { label = 'Steady'; cls = 'dp-prof-steady'; }
   return '<span class="draft-pill ' + cls + '">' + label + '</span>';
 }
@@ -2484,7 +2484,7 @@ function applyDraftFilters() {
     var flags = '';
     if (p.acc === 'L') flags += ' <span class="draft-flag draft-flag-acc" title="Low accuracy — development uncertain">⚠</span>';
     if (p.bust_pct != null) {
-      if (p.bust_pct >= 60 && p.fv >= 40) flags += ' <span class="draft-flag draft-flag-risk" title="Bust risk: ' + Math.round(p.bust_pct) + '% chance he never becomes a big-league part-timer (flag: 60%+ on a prospect graded FV 40 or better)">☠</span>';
+      if (p.bust_pct >= {{ pres.BUST_FLAG_PCT }} && p.fv >= {{ pres.BUST_FLAG_MIN_FV }}) flags += ' <span class="draft-flag draft-flag-risk" title="Bust risk: ' + Math.round(p.bust_pct) + '% chance he never becomes a big-league part-timer (flag: {{ pres.BUST_FLAG_PCT }}%+ on a prospect graded FV {{ pres.BUST_FLAG_MIN_FV }} or better)">☠</span>';
     } else if (p.risk === 'Extreme') flags += ' <span class="draft-flag draft-flag-risk" title="Extreme bust risk">☠</span>';
     tr += '<td class="left"><a class="player-link" href="/player/' + p.pid + '">' + p.name + '</a>' + flags + '</td>';
     tr += '<td>' + p.age + '</td><td>' + lvlPill(p.type) + '</td>';
