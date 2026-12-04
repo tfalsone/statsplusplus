@@ -4,9 +4,13 @@ For a sample per league (hitter and pitcher prospects, a graduated young MLB pla
 veteran, draft-pool players, own-org farm prospects) the stored row (``data.evaluation_store``), the
 player page, the trade calculator, the draft board and the farm report must agree.
 
-Runs on the page harness's frozen copies (``data/baselines/<tag>/<league>``, tag from
-``STATSPP_GOLDEN``, default ``golden-data``; prepared by ``scripts/research/page_golden.py prepare``),
-copied to ``data/_xp_<league>`` for the run. Skips when the copies are absent (CI).
+Two runs of the same checks:
+
+- the page harness's frozen copies (``data/baselines/<tag>/<league>``, tag from ``STATSPP_GOLDEN``,
+  default ``golden-data``; prepared by ``scripts/research/page_golden.py prepare``), copied to
+  ``data/_xp_<league>`` for the run; marker ``frozen_data``, skips when the copies are absent;
+- the synthetic fixture league (``tests/_fixture_league.py`` plus one player per sample type, then
+  the batch), which runs everywhere including CI.
 """
 from __future__ import annotations
 
@@ -24,10 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "data" / "baselines" / os.environ.get("STATSPP_GOLDEN", "golden-data")
 LEAGUES = ("emlb", "vmlb", "ppl")
 
-pytestmark = [pytest.mark.real_web, pytest.mark.frozen_data]
+pytestmark = [pytest.mark.real_web]
 
 
-def _sample(db: Path, league_dir: Path) -> dict[str, list[int]]:
+def _sample(db: Path, league_dir: Path, *, odds: bool = True) -> dict[str, list[int]]:
     c = sqlite3.connect(db)
 
     def q(sql: str, n: int) -> list[int]:
@@ -38,7 +42,7 @@ def _sample(db: Path, league_dir: Path) -> dict[str, list[int]]:
     pool = json.loads(pool_path.read_text())["player_ids"] if pool_path.exists() else []
     ph = ",".join(str(int(p)) for p in pool) or "NULL"
     out = {
-        "hitter prospect": q(f"SELECT player_id FROM {ep} WHERE bust_pct IS NOT NULL AND level != 'MLB' AND fv >= 45", 3),
+        "hitter prospect": q(f"SELECT player_id FROM {ep} WHERE {'bust_pct IS NOT NULL AND fv >= 45' if odds else 'bucket NOT IN (' + chr(39) + 'SP' + chr(39) + ',' + chr(39) + 'RP' + chr(39) + ') AND fv IS NOT NULL'} AND level != 'MLB'", 3),
         "pitcher prospect": q(f"SELECT player_id FROM {ep} WHERE bucket IN ('SP','RP') AND fv IS NOT NULL AND level != 'MLB'", 3),
         "young MLB": q(f"SELECT player_id FROM {ep} WHERE level = 'MLB' AND age <= 25 AND fv IS NULL", 2),
         "minor-league veteran": q(f"SELECT player_id FROM {ep} WHERE fv IS NULL AND level != 'MLB' AND ctrl_type != 'fa'", 2),
@@ -72,12 +76,11 @@ def leagues():
             shutil.rmtree(d, ignore_errors=True)
 
 
-@pytest.mark.parametrize("lg", LEAGUES)
-def test_every_path_shows_the_stored_fv_bust_and_surplus(leagues, lg):
-    os.environ["STATSPP_LEAGUE"] = f"_xp_{lg}"
-    league_dir = leagues[lg]
-    sample = _sample(league_dir / "league.db", league_dir)
-    assert sample["hitter prospect"] and sample["pitcher prospect"], sample
+def _check_paths(lg: str, league_dir: Path, *, odds: bool) -> None:
+    os.environ["STATSPP_LEAGUE"] = league_dir.name
+    sample = _sample(league_dir / "league.db", league_dir, odds=odds)
+    # Minor-league veterans without a graded row may legitimately not exist (the batch grades them).
+    assert all(v for k, v in sample.items() if k != "minor-league veteran"), f"a sample type is empty: {sample}"
 
     from app import app as flask_app   # imported after the copies exist (init_schema runs at import)
     from statsplusplus.data import evaluation_store as store
@@ -137,3 +140,79 @@ def test_every_path_shows_the_stored_fv_bust_and_surplus(leagues, lg):
     assert [p for p in sample["draft pool"] if p in board], "no draft-pool player on the board"
     assert sample["own farm"], "no own-org prospect in the farm report"
     assert not bad, "\n".join(bad)
+
+
+@pytest.mark.frozen_data
+@pytest.mark.parametrize("lg", LEAGUES)
+def test_every_path_shows_the_stored_fv_bust_and_surplus(leagues, lg):
+    _check_paths(lg, leagues[lg], odds=True)
+
+
+SYNTH = "xp_synthetic"
+
+
+def _add_sample_players(league_dir: Path) -> None:
+    """One player per sample type on top of the fixture league (ids 300+), a draft pool, then the batch."""
+    from statsplusplus.data import fv_calc
+    from statsplusplus.data.db import get_connection
+
+    settings_path = league_dir / "config" / "league_settings.json"
+    settings = json.loads(settings_path.read_text())
+    settings["role_map"] = {"0": "position_player", "11": "starter", "12": "starter", "13": "reliever"}
+    settings["pos_map"] = {"1": "P", "2": "C", "3": "1B", "4": "2B", "5": "3B", "6": "SS", "7": "LF", "8": "CF", "9": "RF", "10": "DH"}
+    settings_path.write_text(json.dumps(settings))
+    conn = get_connection(league_dir)
+
+    def add(pid, name, age, level, pos, role, team, parent, comp, ceil, *, amateur=False, pitcher=False, stats=None):
+        conn.execute(
+            "INSERT OR REPLACE INTO players (player_id, name, age, team_id, parent_team_id, level, pos, role, "
+            "free_agent, draft_eligible, pro_service_years) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (pid, name, age, 0 if amateur else team, 0 if amateur else parent, level, pos, role,
+             1 if amateur else 0, 1 if amateur else 0, 0 if amateur else None))
+        conn.execute(
+            "INSERT OR REPLACE INTO ratings (player_id, snapshot_date, ovr, pot, composite_score, ceiling_score, "
+            "tool_only_score, league_id, cntct, gap, pow, eye, ks, speed, steal, pot_cntct, pot_gap, pot_pow, "
+            "pot_eye, pot_ks, ss, cf, stf, mov, ctrl, ctrl_r, ctrl_l, stm, vel, pot_stf, pot_mov, pot_ctrl, "
+            "acc, wrk_ethic, height, bats, throws) VALUES (?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (pid, "2033-04-01", comp, ceil, comp, ceil, comp,
+             50 if not pitcher else 20, 48, 50, 52, 50, 55, 45, ceil - 3, ceil - 6, ceil - 2, ceil - 4, 52, 50, 50,
+             55 if pitcher else 20, 52, 50, 50, 50, 55, "93", 60, 55, 54, "A", "N", 185, "R", "R"))
+        if stats:
+            conn.execute(
+                "INSERT OR REPLACE INTO batting_stats (player_id, year, team_id, split_id, pa, ab, h, hr, bb, k, g, "
+                "avg, obp, slg, war) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (pid, 2033, team, 1, *stats))
+
+    own = (1, 1)
+    add(300, "Hitter Prospect", 19, "4", 8, 0, *own, 47, 63)
+    add(301, "Pitcher Prospect", 20, "3", 1, 11, *own, 45, 62, pitcher=True)
+    add(302, "Young Regular", 24, "1", 6, 0, *own, 52, 60, stats=(350, 320, 90, 12, 30, 70, 90, .281, .340, .450, 1.8))
+    add(303, "Minor Veteran", 29, "2", 7, 0, *own, 44, 46)
+    for i, (age, comp, ceil) in enumerate([(18, 40, 66), (19, 42, 60), (21, 46, 58)]):
+        add(310 + i, f"Draft Bat {i}", age, "10", 6, 0, 0, 0, comp, ceil, amateur=True)
+    add(313, "Draft Arm", 20, "10", 1, 11, 0, 0, 40, 62, amateur=True, pitcher=True)
+    conn.execute("UPDATE batting_stats SET hbp = COALESCE(hbp, 0), sf = COALESCE(sf, 0), d = COALESCE(d, 0), t = COALESCE(t, 0)")
+    conn.commit()
+    conn.close()
+    (league_dir / "config" / "draft_pool.json").write_text(json.dumps({"player_ids": [310, 311, 312, 313]}))
+    fv_calc.run(league_dir)
+
+
+@pytest.fixture(scope="module")
+def synthetic_league():
+    from tests._fixture_league import build_fixture, remove_fixture
+    prev = os.environ.get("STATSPP_LEAGUE")
+    league_dir = build_fixture(SYNTH, with_ovr=True)
+    sys.path[:0] = [str(ROOT / "web"), str(ROOT / "scripts")]
+    try:
+        _add_sample_players(league_dir)
+        yield league_dir
+    finally:
+        if prev is None:
+            os.environ.pop("STATSPP_LEAGUE", None)
+        else:
+            os.environ["STATSPP_LEAGUE"] = prev
+        remove_fixture(SYNTH)
+
+
+def test_every_path_agrees_on_the_synthetic_league(synthetic_league):
+    _check_paths("synthetic", synthetic_league, odds=False)
