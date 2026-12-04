@@ -15,7 +15,7 @@ from statsplusplus.evaluation.development import (
     quantile_coverage, resolve_regime, season_break_flags, settings_warnings,
 )
 from statsplusplus.models.development import (
-    AgeSpread, DevObs, MeasureSpec, PooledAge, SeasonAgeRates, SeasonRates, TypeRates,
+    AgeSpread, CycleInfo, DevObs, MeasureSpec, PooledAge, SeasonAgeRates, SeasonRates, TypeRates,
 )
 
 Q = ("p05", "p10", "p25", "p50", "p75", "p90", "p95")
@@ -123,20 +123,28 @@ class TestSeasonBreakFlags:
         assert not any("20-22" in f for f in season_break_flags([(1, _season(0.9))], _prior(0.10), self.SPREAD, 2.0))
 
 
-def _type_json(seasons: list[tuple[int, dict[int, SeasonAgeRates]]], status: str = "learned", reason: str = "") -> dict:
-    t = TypeRates("bat_woba", 0.01, 1.0, status, reason, "quiet_period", (), (), (), None, {}, (), (), 0.0, 0,   # type: ignore[arg-type]
+def _type_json(seasons: list[tuple[int, dict[int, SeasonAgeRates]]], status: str = "learned", reason: str = "",
+               cycles: tuple[tuple[str, str], ...] = ()) -> dict:
+    infos = tuple(CycleInfo(a, b, 1.0, {}, 0.0, 0.0, 0, 0, 0) for a, b in cycles)
+    t = TypeRates("bat_woba", 0.01, 1.0, status, reason, "quiet_period", infos, (), (), None, {}, (), (), 0.0, 0,   # type: ignore[arg-type]
                   seasons=tuple(SeasonRates(y, (("a", "b"),), 1, ages) for y, ages in seasons))
     d = asdict(t)
     d.pop("noise")
     return d
 
 
-def _prior_const(growth: float = 0.10) -> dict:
-    ages = {a: {"growth": growth, "revision": -0.05, "growth_q": _q(growth), "revision_q": _q(-0.05),
-                "n_seasons": 3, "n_obs": 1000, "n_players": 900} for a in range(17, 27)}
+SRC_CYCLE = ("2033-10-04", "2034-10-07")
+
+
+def _prior_const(growth: float = 0.10, loo_growth: float = 0.30) -> dict:
+    def ages(g: float) -> dict:
+        return {a: {"growth": g, "revision": -0.05, "growth_q": _q(g), "revision_q": _q(-0.05),
+                    "n_seasons": 3, "n_obs": 1000, "n_players": 900} for a in range(17, 27)}
     spread = {"17-19": {"growth_sd": 0.01, "revision_sd": 0.01, "dof": 3}}
-    return {"version": 7, "source_settings": None, "hitters": {"ages": ages, "spread": spread},
-            "pitchers": {"ages": ages, "spread": spread}}
+    loo = {"SRC": {"hitters": {"ages": ages(loo_growth)}, "pitchers": {"ages": ages(loo_growth)}}}
+    return {"version": 7, "source_settings": None, "hitters": {"ages": ages(growth), "spread": spread},
+            "pitchers": {"ages": ages(growth), "spread": spread}, "leave_one_out": loo,
+            "sources": [{"league": "SRC", "cycles": {2034: [" -> ".join(SRC_CYCLE)]}}]}
 
 
 def _rates(raw: dict | None, kind: str = "hitter", prior: dict | None = None):
@@ -169,6 +177,28 @@ class TestLeagueRates:
     def test_a_new_prior_applies_without_a_new_measurement(self) -> None:
         raw = {"hitters": _type_json([(2034, _season(0.40))])}
         assert _rates(raw, prior=_prior_const(0.10)).ages[20].growth != _rates(raw, prior=_prior_const(0.20)).ages[20].growth
+
+    def test_a_source_league_blends_against_the_prior_built_without_its_own_seasons(self) -> None:
+        raw = {"hitters": _type_json([(2034, _season(0.50))], cycles=(SRC_CYCLE, ("2034-10-07", "2035-10-01")))}
+        r = _rates(raw)
+        assert r.notes and "(SRC)" in r.notes[0]
+        assert r.ages[20].growth == pytest.approx(0.30 + (0.50 - 0.30) / 3)       # LOO prior .30, not the full .10
+        full = league_rates(raw, "hitter", _prior_const(), s0=2.0, min_players=40, break_sds=2.0,
+                                                      leave_one_out=False)
+        assert full.ages[20].growth == pytest.approx(0.10 + (0.50 - 0.10) / 3) and not full.notes
+
+    def test_a_league_that_is_not_a_source_uses_the_full_prior(self) -> None:
+        raw = {"hitters": _type_json([(2034, _season(0.50))], cycles=(("2040-01-01", "2041-01-01"),))}
+        r = _rates(raw)
+        assert not r.notes and r.ages[20].growth == pytest.approx(0.10 + (0.50 - 0.10) / 3)
+
+    def test_a_source_league_with_later_seasons_still_matches(self) -> None:
+        raw = {"hitters": _type_json([(2034, _season(0.50)), (2035, _season(0.50))], cycles=(SRC_CYCLE, ("2034-10-07", "2035-10-01")))}
+        assert "(SRC)" in _rates(raw).notes[0] and _rates(raw).w == pytest.approx(0.5)
+
+    def test_a_league_with_no_usable_cycle_uses_the_full_prior(self) -> None:
+        r = _rates({"hitters": _type_json([], "no_usable_cycle", "x")})
+        assert r.ages[20].growth == pytest.approx(0.10)
 
     def test_pitchers_read_their_own_block(self) -> None:
         raw = {"hitters": _type_json([(2034, _season(0.40))])}
@@ -250,12 +280,16 @@ class TestShippedPrior:
         p = DEVELOPMENT_PRIOR
         assert p["version"] >= 1 and p["source_settings"] is None and "equal weight per season" in p["method"]
         assert [s["league"] for s in p["sources"]] == ["vMLB", "PPL"]
+        assert set(p["leave_one_out"]) == {"vMLB", "PPL"}
         assert len(p["sources"][0]["seasons"]) == 1 and len(p["sources"][1]["seasons"]) == 2
         for kind in ("hitters", "pitchers"):
             ages, spread = prior_from_constant(p, kind)
             assert sorted(ages) == list(range(17, 27))
             assert [s.band for s in spread] == [f"{lo}-{hi}" for lo, hi in DEVELOPMENT_AGE_BANDS]
             assert all(a.n_seasons == 3 for a in ages.values())      # vMLB 1 + PPL 2
+            for src, seasons in (("vMLB", 2), ("PPL", 1)):           # built without the source's own seasons
+                loo, _ = prior_from_constant(p, kind, src)
+                assert sorted(loo) == list(range(17, 27)) and all(a.n_seasons == seasons for a in loo.values())
             for a in ages.values():
                 assert list(a.growth_q) == list(Q) and list(a.revision_q) == list(Q)
                 assert list(a.growth_q.values()) == sorted(a.growth_q.values())

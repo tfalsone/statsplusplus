@@ -455,33 +455,58 @@ def season_rates_from_json(raw: Mapping[str, Any]) -> list[tuple[int, dict[int, 
     return out
 
 
-def prior_from_constant(prior: Mapping[str, Any], kind: str) -> tuple[dict[int, PooledAge], tuple[AgeSpread, ...]]:
-    """Typed per-age rates and spread of ``DEVELOPMENT_PRIOR[kind]`` (kind ``hitters`` or ``pitchers``)."""
-    node = prior[kind]
+def prior_from_constant(prior: Mapping[str, Any], kind: str, exclude: Optional[str] = None
+                        ) -> tuple[dict[int, PooledAge], tuple[AgeSpread, ...]]:
+    """Typed per-age rates and spread of ``DEVELOPMENT_PRIOR[kind]`` (kind ``hitters`` or ``pitchers``).
+
+    ``exclude`` names a source league (``sources[i]["league"]``): its rates come from the prior built without
+    that league's seasons (``leave_one_out``). The spread is always the full prior's: it measures how much
+    seasons differ, which does not depend on which league is being predicted.
+    """
+    node = prior["leave_one_out"][exclude][kind] if exclude else prior[kind]
     ages = {int(a): PooledAge(int(a), **d) for a, d in node["ages"].items()}
-    spread = tuple(AgeSpread(band, d["growth_sd"], d["revision_sd"], d["dof"]) for band, d in node["spread"].items())
+    spread = tuple(AgeSpread(band, d["growth_sd"], d["revision_sd"], d["dof"]) for band, d in prior[kind]["spread"].items())
     return ages, spread
 
 
+def source_league(stored: Mapping[str, Any], prior: Mapping[str, Any]) -> Optional[str]:
+    """The prior's source league whose seasons this league's stored cycles contain, or None.
+
+    A source league learns against the prior built without its own seasons (leave-one-out), so its own
+    data is not counted twice. Matching is by the exact cycle dates the prior was built from, so it needs
+    no league name and survives a league adding later seasons.
+    """
+    have = {(c["start"], c["end"]) for c in stored.get("cycles") or []}
+    for src in prior["sources"]:
+        want = {tuple(c.split(" -> ")) for cs in src["cycles"].values() for c in cs}
+        if want and want <= have:
+            return str(src["league"])
+    return None
+
+
 def league_rates(raw: Optional[Mapping[str, Any]], kind: str, prior: Mapping[str, Any], *,
-                 s0: float, min_players: int, break_sds: float) -> LeagueRates:
+                 s0: float, min_players: int, break_sds: float, leave_one_out: bool = True) -> LeagueRates:
     """The rates a league runs on, from its stored ``development_rates.json`` (or None) and the prior.
 
     ``kind`` is ``hitter`` or ``pitcher``. A league with no stored file, no learned rates (R-E3) or no
-    seasons runs on the prior alone, with a note saying why.
+    seasons runs on the full prior alone, with a note saying why. A source league of the prior (vMLB, PPL)
+    blends against the prior built without its own seasons; eMLB and any other league use the full prior.
+    ``leave_one_out=False`` gives the pre-LOO behavior (for the report's before / after).
     """
     key = "hitters" if kind == "hitter" else "pitchers"
-    pages, spread = prior_from_constant(prior, key)
     tr = (raw or {}).get(key) or {}
     seasons = season_rates_from_json(tr) if tr.get("status") == "learned" else []
     ver = int(prior["version"])
+    src = source_league(tr, prior) if seasons and leave_one_out else None
+    pages, spread = prior_from_constant(prior, key, src)
     if not seasons:
         why = tr.get("status_reason") or ("no development_rates.json" if raw is None else f"status {tr.get('status', 'missing')}")
         ages, w = blend_league(pages, [], s0, min_players)
         return LeagueRates(kind, "prior_only", 0, w, ver, ages, spread, (), (f"no learned seasons ({why}); runs on the prior",))
     ages, w = blend_league(pages, [r for _, r in seasons], s0, min_players)
     flags = season_break_flags(seasons, pages, spread, break_sds)
-    return LeagueRates(kind, "blended", len(seasons), w, ver, ages, spread, flags)
+    notes = (f"source league of the prior: blended against the prior built without its own seasons ({src})",) if src else ()
+    return LeagueRates(kind, "blended", len(seasons), w, ver, ages, spread, flags, notes)
 
 
 # ---------------------------------------------------------------------------
