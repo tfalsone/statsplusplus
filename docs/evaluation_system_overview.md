@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 119 (R8, Phase R complete)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 120 (Phase 2)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -529,7 +529,7 @@ because later stages read the output of earlier stages.
        ▼
    outcome_validation.run()   (report only, never changes a value)
        Write config/outcome_validation.json.
-       Write config/development_rates.json (measured development rates; nothing reads it yet).
+       Update config/development_rates.json once per completed season (per-season rates, blend with the common prior, regime; nothing in the FV / surplus path reads it yet).
        A failure in either is logged and ignored.
 ```
 
@@ -549,11 +549,11 @@ script and the whole web layer read these tables. They never recompute value.
 | Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
-| Development-rate measurement (report only, Phase 1 of the model finalization) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py` Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the common prior); see `tools_reference.md`. |
+| Development-rate measurement, common prior and per-league blend (Phases 1-2 of the model finalization; the FV / surplus path does not read them yet) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py`, `DEVELOPMENT_PRIOR` in `evaluation/constants.py`. Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the prior). Rates are per season; the prior pools vMLB and PPL seasons with equal weight per season; a league blends with it at `w = S / (S + 2)`; read through `evaluation.service.development_rates`. See `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
 | Per-player model inputs (ratings row, role class, bucket, level key, norm age, floor / ceiling scores) | `data/player_inputs.py`, `models/player_inputs.py` (`PlayerInputs`) |
-| League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
+| League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates and the hidden development settings), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |
 | Typed readers of the stored evaluation tables | `data/evaluation_store.py` |

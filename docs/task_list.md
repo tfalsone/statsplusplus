@@ -50,6 +50,7 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 
 ### Model simplification / correctness review (post-FV-reframe)
 
+- [ ] **Batch ceiling applies no carrying-tool bonus; the player-page panel shows one** — Found in Phase 2 pre-work. `evaluation_engine.run` loads the carrying-tool config but passes `ct_config=None` at both `compute_component_ceilings` call sites, so the stored ceiling never includes the bonus, while `evaluation.service.carrying_tool_bonus` (the player-page panel) computes it from the same config. Decide whether the bonus belongs in the ceiling (a ceiling and FV change, its own validated step) or the panel should say it is display-only. **LOE: Low (decision) / Medium (if applied).**
 - [ ] **Pitcher outcome distribution (blocks the outcome-distribution release)** — Planned
   Session 116. Pitchers are still on the legacy FV / multiplier / risk-label path while
   hitters use the distribution. Blocker: pitcher composite→WAR tables cover only 40–80 and

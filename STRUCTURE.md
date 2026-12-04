@@ -52,7 +52,7 @@ statsplusplus/
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
-│   │   ├── development_rates.py        # Measured development rates from ratings_history (report only)
+│   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior)
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
 │   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
@@ -92,7 +92,7 @@ statsplusplus/
 │       ├── model_regression.py         # Model accuracy testing + parameter calibration
 │       ├── analyze_grade_divergence.py # Composite/ceiling vs WAR-anchored value grade (read-only)
 │       ├── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
-│       ├── development_rates_report.py # Development-rate measurement on frozen data (read-only)
+│       ├── development_rates_report.py # Development-rate measurement, prior generation and V1/V2 validation on frozen data (read-only)
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
 │       └── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
 │

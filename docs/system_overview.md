@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 119 (R8)
+> **Writing standard:** prose · **Last verified against code:** Session 120 (Phase 2)
 
 ## Purpose
 
@@ -49,7 +49,7 @@ fv_calc.py ───────────────────────
   Writes: prospect_fv, player_surplus                                           │
      │                                                                          │
      ├──► outcome_validation.py    (report only: writes config/outcome_validation.json
-     │                              and config/development_rates.json: quiet-period cycles, cycles with an engine switch excluded)              │
+     │                              and, once per completed season, config/development_rates.json: per-season rates, blend with the common prior)              │
      ├──► farm_analysis.py         (prospect_fv → tmp/farm_scaffold)            │
      ├──► roster_analysis.py       (ratings, stats, contracts → tmp/roster_scaffold)
      ├──► prospect_query.py        (prospect_fv, players, teams — read-only)    │
@@ -527,7 +527,7 @@ Local Flask app at `web/`. Dark theme, monospace font, no CSS/JS frameworks.
 | `/team/<id>` | `team.html` or `team_minor.html` | MLB team page (roster, depth chart, contracts, farm) or minor league team page (notables, full roster). Detected by player level. |
 | `/league` | `league.html` | League overview (vitals KPIs, 2×3 division standings grid with WC badges, scrollable power rankings with score heatmap, hero leader cards with MLB/AL/NL toggle), top 100 prospects with side panel, Advanced stats tab (1D distribution / 2D scatter; stat OR current-rating axes via grouped optgroup; HR/FB% selectable; regression + goodness-oriented r/R², good-zone gradient, position/threshold filters, and a toggleable indicator suite — line/confidence band/outliers/quadrants/mean/good-zone/league-avg; click a point → player page), trade builder tab, draft tab with sim/upload |
 | `/player/<id>` | `player.html` | Player detail — ratings, stats, percentiles, contract, surplus projection |
-| `/settings` | `settings.html` | Team selector (`my_team_id` in `config/state.json`) |
+| `/settings` | `settings.html` | Team selector (`my_team_id` in `config/state.json`); league identity, financial, token and structure forms; a collapsed, hidden-by-default "Experimental: league development settings" form (`experimental_development` in `league_settings.json`; regime markers for the learned development rates, never rate multipliers) |
 | `/refresh` | JSON | POST — starts background refresh (`refresh.py`). Returns 409 if already running. |
 | `/refresh/status` | JSON | GET — returns `{running, result, message}` for polling. |
 | `/api/player-search` | JSON | GET — autocomplete player search (`?q=`), up to 15 results. Used by nav search bar and trade tab. |
