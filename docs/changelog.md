@@ -88,7 +88,26 @@ Output-changing step (decision A1: store every displayed player). Diffs, measure
   `prospect_fv` or outside the organizations).
 - **`data.player_inputs`** keeps one scores mode; `use_custom_scores` is the league setting. Allow-list 162 -> 155.
 
-## Session 119 (cont.) — Phase R step R6 follow-up: talent WAR without the playing-time ramp
+## Session 119 (cont.) — Phase R step R7: package moves, presentation adapter, draft value
+
+- **Moves into the package** (zero page diff for each move): `draft_settings` -> `statsplusplus.config.draft_settings`,
+  tool-profile comps (`find_comps`, `summarize`) -> `statsplusplus.data.comps` (explicit ratings scale),
+  `projections` -> `statsplusplus.projections`, the draft-board core -> `statsplusplus.draft.board` (every entry point
+  takes the league directory; no active-league fallback). All typed and covered by mypy strict. `web/` no longer imports
+  `scripts/`; the CLIs keep argument parsing and printing. Allow-list 143 -> 130 (`web-imports-scripts` 5 -> 0; the 8
+  `scripts/projections.py` eval-import entries left with the file).
+- **Presentation adapter** `statsplusplus.presentation`: bust flag, Bust % / risk colours and the draft-board
+  profile-pill cut-offs, read by templates (Jinja global `pres`) and the draft-board CLI. Zero page diff. The CLI bust
+  flag now also requires FV 40+, as the web board did.
+- **`draft_value` (output change, intended):** development risk and the Acc=L −5 penalty are inside every prospect's
+  FV, so the board no longer subtracts its own risk-label (Extreme −3, High −1) and Acc=L (−2) penalties; pitchers paid
+  both twice. Acc=VL (−4, not in FV) stays. On the frozen leagues, full auto-draft list with saved settings:
+  draft value changes for 78 / 133 / 74 pitchers (eMLB / vMLB / PPL) and no hitter; pitchers move in the list for
+  190 of 368, 833 of 1447 and 152 of 351 (median 0; eMLB range −56 to +65, e.g. SP Bobby Aldama FV 35 High Acc=L
+  #131 -> #84); hitters shift only around them (eMLB −5 to +2). The top 30 is the same set in all three leagues;
+  the top 60 gains one pitcher in eMLB and vMLB. The Risk Tolerance slider no longer has an effect (tooltip says so).
+- **Prospect comp stats keep their old normalization frame** (`1-100` on both sides); the league-scale bug is a task.
+
 
 - **`player_value_path.war_rate`** (new column, added by migration): the full-season talent WAR for each season (development +
   aging, no playing-time ramp), stored beside `war` (expected realized WAR, with the ramp) from the same `evaluate` call. The

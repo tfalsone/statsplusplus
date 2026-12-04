@@ -89,8 +89,8 @@ draft_value = FV
 | **FV** | 45-65 | Dominant factor. 5-point gap = 5 points. |
 | **Ceiling bonus** | ~0-3 pts | `(true_ceiling - 55) × 0.2`. Rewards upside within tier. |
 | **RP discount** | -5 | `bucket == "RP"` |
-| **Acc penalty** | -2 / -4 | Acc=L / Acc=VL |
-| **Risk penalty** | -3 / -1 | Extreme / High risk |
+| **Acc penalty** | -4 | Acc=VL (Acc=L is the −5 inside FV) |
+| **Risk penalty** | none | Development risk is inside FV (removed in Phase R step R7) |
 | **Control penalty** | -3 | SP with `pot_ctrl < 45` (reliever risk) |
 | **Contact penalty** | -2 | Hitter with `pot_cntct < 50`, `pot_pow >= 80`, `pot_eye < 70` |
 | **Arsenal adjustment** | -2 to +1 | See Arsenal Quality section below |
@@ -232,7 +232,7 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 
 5. **Personality** — WE/INT/Lead. Development probability modifiers.
 
-6. **Risk/Accuracy** — Penalized in sort. Extreme -3, High -1, Acc=L -2.
+6. **Risk/Accuracy** — Inside FV (development risk, Acc=L −5); the board adds only Acc=VL −4.
 
 7. **Positional Value** — C > SS > CF > 2B/3B > COF > 1B (via surplus).
 

@@ -64,7 +64,7 @@ PRESETS: dict[str, dict[str, float]] = {
 # hardcoded defaults — ensuring backwards compatibility when settings are untouched.
 _PARAM_RANGES: dict[str, tuple[float, float]] = {
     "ceiling_weight": (0.0, 0.40),       # upside slider: 0.5 → 0.2 (original)
-    "risk_scale": (2.0, 0.0),            # risk_tolerance slider: 0.5 → 1.0 (original)
+    "risk_scale": (2.0, 0.0),            # risk_tolerance slider: no longer read by draft_value (risk is inside FV, R7)
     "balance_target": (0.25, 0.65),      # balance slider: 0.5 → 0.45 (original)
     "need_scale": (0.0, 3.0),            # need slider: 0.5 → 1.5
     "rp_discount_scale": (2.0, 0.0),     # rp_discount slider: 0.5 → 1.0 (original)

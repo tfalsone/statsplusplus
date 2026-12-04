@@ -44,7 +44,7 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [x] R6 What-ifs through `evaluate(..., overrides)`: trade calculator, offseason, depth chart, spring (depth chart / spring diff reported).
 - [x] R6 follow-up (Session 119): `player_value_path.war_rate` (full-season talent WAR, no playing-time ramp) beside `war`; depth chart and spring read `war_rate`, surplus and the player-page value table keep `war` (diff vs R4 reported).
 - [ ] R7 / R8 `scripts/projections` `project_war` / `project_ovr`: route `project_era` / `project_fip` through the path WAR or delete the fallbacks, so no fifth WAR model survives.
-- [ ] R7 Move `projections`, `draft_settings`, `draft_board` core into the package; one presentation adapter; `draft_value` stops re-applying risk (reported).
+- [x] R7 Move `projections`, `draft_settings`, `draft_board` core (and the comps used by the player page) into the package; one presentation adapter (`statsplusplus.presentation`); `draft_value` stops re-applying risk / Acc=L (pitcher order change reported in the changelog).
 - [ ] R8 Allow-list empty (exit condition) + cross-path consistency test; delete dead duplicates.
 
 ## Phase 2 — Common prior and per-league blend (zero FV change)

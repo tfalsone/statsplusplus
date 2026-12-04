@@ -247,30 +247,13 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
         else:
             val -= 5 * rp_scale  # Pure reliever
 
-    # Hitters graded on the outcome distribution (bust_pct set) carry development
-    # risk inside FV (the mean of the distribution) and the documented Acc=L -5 FV
-    # penalty, so the board's hand risk penalty and its Acc=L penalty would count
-    # the same risk twice. Pitchers (legacy FV) keep both.
-    in_fv = (r["bucket"] not in ("SP", "RP") and "bust_pct" in r.keys()
-             and r["bust_pct"] is not None)
-
-    # Accuracy penalty, scaled by settings (Acc=L is already in FV for distribution hitters)
+    # Development risk and the documented Acc=L -5 penalty are inside every prospect's FV
+    # (hitters: the outcome distribution; pitchers and the legacy path: gap closure x bust
+    # discount), so the board adds no risk-label or Acc=L penalty of its own (Phase R step R7;
+    # before, pitchers paid both twice). Acc=VL is not in FV and keeps its penalty.
     acc_scale = params["acc_scale"] if params else 1.0
-    acc = r["acc"] or ""
-    if acc == "L":
-        if not in_fv:
-            val -= 2 * acc_scale
-    elif acc == "VL":
+    if (r["acc"] or "") == "VL":
         val -= 4 * acc_scale
-
-    # Risk penalty, scaled by settings (pitchers only; hitters' risk is inside FV)
-    risk_scale = params["risk_scale"] if params else 1.0
-    risk = r["risk"] or ""
-    if not in_fv:
-        if risk == "Extreme":
-            val -= 3 * risk_scale
-        elif risk == "High":
-            val -= 1 * risk_scale
 
     # Contact floor penalty: power-dependent hitters with contact ceiling < 50
     # AND eye ceiling < 70 (no plate discipline to compensate)

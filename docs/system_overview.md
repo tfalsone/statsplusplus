@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 8)
+> **Writing standard:** prose · **Last verified against code:** Session 119 (R7)
 
 ## Purpose
 
@@ -289,7 +289,7 @@ All other analysis scripts are read-only against the DB.
 | `farm_analysis.py` | 691 | Angels farm scaffold — ranked prospects, grade tables, FV history, dev signals. |
 | `roster_analysis.py` | 515 | Angels MLB roster scaffold — player cards, stat lines, contract info, surplus. |
 | `prospect_query.py` | 220 | League-wide prospect rankings and farm system comparisons. |
-| `draft_board.py` | ~500 | Draft board CLI; the core is `statsplusplus.draft.board` (league dir passed explicitly). Draft board analysis — board display, best-available, two-list-merge pick list, auto-draft upload, comparison, simulation. Configurable via `statsplusplus.config.draft_settings` parameters. |
+| `draft_board.py` | ~500 | Draft board CLI; the core is `statsplusplus.draft.board` (league dir passed explicitly). `draft_value` adds no risk-label or Acc=L penalty (both inside FV since R7). Draft board analysis — board display, best-available, two-list-merge pick list, auto-draft upload, comparison, simulation. Configurable via `statsplusplus.config.draft_settings` parameters. |
 | `config/draft_settings.py` (package) | ~180 | Draft board settings persistence and validation. Manages 11 slider parameters (ceiling weight, risk tolerance, needs, surplus, balance, arsenal, personality, RP discount, control/contact penalties, survival threshold) per round group. Stored at `config/draft_settings.json`. |
 | `presentation.py` (package) | ~60 | Presentation adapter: bust flag, Bust % / risk colours, draft-board profile-pill cut-offs. Jinja global `pres` (registered in `web/app.py`) and CLI (`draft_board` flags). |
 | `projections.py` (package) | ~680 | Depth chart and spring helpers: position assignment, playing-time allocation (`allocate_playing_time`, `allocate_pitcher_time`), roster availability (option / non-tender decisions), OPS+ / ERA / FIP display projections. `project_war` / `project_ovr` remain only as fallbacks for players without a stored path (R8 removes them). |

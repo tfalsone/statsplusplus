@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 118 (rev. 7)
+> **Writing standard:** prose · **Last verified against code:** Session 119 (R7)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -223,7 +223,9 @@ python3 scripts/draft_board.py compare "Name1" "Name2"    # Side-by-side compari
 python3 scripts/draft_board.py sim PICK [--rounds 7] [--seed S]  # Draft simulation
 ```
 
-Draft value formula: `FV + (ceiling-55)×0.2 + RP_discount + Acc(L:-2,VL:-4) + risk(Extreme:-3,High:-1) + contact(-2 if cnt<50,pow≥80,eye<70) + ctl<45(-3) + arsenal(-2 to +1) + personality(±0.9) + needs(Rd3+)`.
+Draft value formula: `FV + (ceiling-55)×0.2 + RP_discount + Acc(VL:-4) + contact(-2 if cnt<50,pow≥80,eye<70) + ctl<45(-3) + arsenal(-2 to +1) + personality(±0.9) + needs(Rd3+)`.
+Development risk and the Acc=L −5 penalty are inside every prospect's FV, so `draft_value` adds no risk-label or Acc=L
+penalty (Phase R step R7; pitchers previously paid both twice).
 RP discount: -2 if stamina ≥ 30 (tweener with SP upside), -5 if stamina < 30 (pure reliever).
 ADP computed from POT rank. `pick` and `upload` commands use two-list merge: List A (our draft_value + position-scaled surplus weight `0.02+0.06/√pos`) vs List B (POT rank),
 deferring sleepers beyond survival threshold (default: `30 + 6√pos`, configurable via `_threshold_sqrt` or `_threshold_fixed`).
@@ -276,11 +278,11 @@ proper ordering, and snaps slider values to the nearest discrete position.
 | Slider | Setting key | Internal param | 0.0 | 0.5 (default) | 1.0 |
 |--------|-------------|----------------|-----|----------------|-----|
 | Upside vs Safety | `upside` | `ceiling_weight` | 0.0× | 0.2× | 0.4× |
-| Risk Tolerance | `risk_tolerance` | `risk_scale` | 2× penalties | 1× (standard) | 0× (ignore risk) |
+| Risk Tolerance | `risk_tolerance` | `risk_scale` | no effect since R7 (risk is inside FV) | | |
 | Pitcher/Hitter Mix | `balance` | `balance_target` | 25% pitcher target | 45% (standard) | 65% pitcher target |
 | Organizational Need | `need` | `need_scale` | No needs bonus | 1.5× | 3× needs bonus |
 | Reliever Penalty | `rp_discount` | `rp_discount_scale` | 2× RP penalty | 1× (standard) | 0× (no penalty) |
-| Scouting Accuracy | `acc_penalty` | `acc_scale` | 2× Acc penalty | 1× (standard) | 0× (ignore Acc) |
+| Scouting Accuracy | `acc_penalty` | `acc_scale` | 2× Acc=VL penalty | 1× (standard) | 0× (ignore Acc=VL) |
 | Survival Strategy | `survival` | `survival_base/scale` | Tight (grab early) | 30+6√pos | Wide (let them fall) |
 | Personality Weight | `personality` | `personality_scale` | No personality | 1× (standard) | 2× personality |
 | Arsenal Penalty | `arsenal` | `arsenal_scale` | No arsenal adj | 1× (standard) | 2× arsenal |
