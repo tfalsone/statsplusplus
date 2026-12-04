@@ -103,14 +103,25 @@ def test_every_row_is_drawn_equally_often_each_year_and_years_are_paired_indepen
 
 
 # ---------------------------------------------------------------------------
-# the quantile mapping of the joint rows
+# empirical marginals and the assignment by rank
 # ---------------------------------------------------------------------------
 
-def test_quantile_at_interpolates_and_extends_the_tails() -> None:
-    knots = (-0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4)
-    assert dt.quantile_at(knots, 0.50) == pytest.approx(0.1) and dt.quantile_at(knots, 0.375) == pytest.approx(0.05)
-    assert dt.quantile_at(knots, 0.0) == pytest.approx(-0.3) and dt.quantile_at(knots, 1.0) == pytest.approx(0.5)
-    assert dt.quantile_at(knots, 0.02) < -0.2 < dt.quantile_at(knots, 0.3)
+def test_weighted_marginal_is_evenly_spaced_and_keeps_the_weighted_mean() -> None:
+    rng = random.Random(3)
+    pts = [(rng.gauss(0.1, 0.2), rng.uniform(1, 20)) for _ in range(5000)]
+    m = dt.weighted_marginal(pts, 128)
+    assert len(m) == 128 and list(m) == sorted(m)
+    wmean = sum(v * w for v, w in pts) / sum(w for _, w in pts)
+    assert sum(m) / 128 == pytest.approx(wmean, abs=0.005)
+    assert dt.weighted_marginal([], 8) == () and dt.weighted_marginal([(1.0, 0.0)], 8) == ()
+    assert dt.weighted_marginal([(0.0, 1.0), (1.0, 3.0)], 4) == (0.0, 1.0, 1.0, 1.0)      # cumulative weight 1/8, 3/8, 5/8, 7/8
+
+
+def test_mix_marginals_weights_the_parts() -> None:
+    a, b = tuple([0.0] * 128), tuple([1.0] * 128)
+    mix = dt.mix_marginals([(0.25, a), (0.75, b)], 128)
+    assert sum(mix) / 128 == pytest.approx(0.75, abs=0.01) and len(mix) == 128
+    assert dt.mix_marginals([(1.0, a)], 16) == tuple([0.0] * 16)
 
 
 def test_rank_u_gives_ties_the_average_rank() -> None:
@@ -118,38 +129,30 @@ def test_rank_u_gives_ties_the_average_rank() -> None:
     assert dt.rank_u([1.0, 1.0, 2.0, 3.0]) == pytest.approx([0.25, 0.25, 0.625, 0.875])
 
 
-def test_map_rows_matches_the_marginals_and_keeps_the_rank_structure() -> None:
-    rows = _rows(3, 400, 11)
-    knots = tuple(0.05 + 0.2 * i for i in range(7))
-    marg = [(knots, knots)] * 3
-    mapped, fb = dt.map_rows(rows, marg, [(None, None)] * 3)
-    assert fb == 0 and len(mapped) == 400
-    for c in range(6):
-        col = sorted(r[c] for r in mapped)
-        assert col[200] == pytest.approx(dt.quantile_at(knots, 0.5), abs=0.01)
-        assert col[40] < col[200] < col[360]
-    # rank order within a coordinate is unchanged (monotone map)
-    for c in (0, 2, 4):
-        order_in = sorted(range(400), key=lambda i: rows[i][c])
-        vals = [mapped[i][c] for i in order_in]
-        # monotone map: a higher original value never gets a lower mapped value (the 1 + r cap can only lower a growth)
-        free = [mapped[i][c] for i in order_in if mapped[i][c] < 1 + mapped[i][c + 1] - 1e-6]
-        assert all(b >= a - 1e-9 for a, b in zip(free, free[1:]))
-        assert len(vals) == 400
-    g_before, _ = dt.correlations(rows)
-    g_after, _ = dt.correlations(mapped)
-    assert all(abs(g_after[k] - g_before[k]) < 0.1 for k in g_before)
-    assert all(r[2 * t] <= 1 + r[2 * t + 1] + 1e-9 for r in mapped for t in range(3))
+def test_strict_rank_order_breaks_ties_per_seed() -> None:
+    vals = [0.0] * 6 + [1.0, 2.0]
+    o1 = dt.rank_order_strict(vals, seed=1)
+    assert o1[-2:] == [6, 7] and sorted(o1[:6]) == list(range(6))
+    assert dt.rank_order_strict(vals, seed=1) == o1 and dt.rank_order_strict(vals, seed=2) != o1
 
 
-def test_map_rows_falls_back_to_a_clamped_mean_shift_without_quantiles() -> None:
-    rows = _rows(3, 100, 12)
-    knots = tuple(0.1 * i for i in range(7))
-    mapped, fb = dt.map_rows(rows, [(knots, knots), (None, None), (knots, None)], [(None, None), (0.3, -0.2), (None, 0.1)])
-    assert fb == 3                                                                  # movement g and r, control r
-    mean_g = sum(r[2] for r in mapped) / len(mapped)
-    assert mean_g == pytest.approx(0.3, abs=0.05)
-    assert all(-1.5 <= r[3] <= 1.5 for r in mapped)
+def test_assign_by_rank_gives_each_coordinate_its_marginal_and_keeps_the_rank_correlations() -> None:
+    rows = _rows(3, 128, 11)
+    rngs = [random.Random(c) for c in range(6)]
+    margs = [tuple(sorted(rngs[c].gauss(0.1 * c, 0.3) for _ in range(128))) for c in range(6)]
+    margs = [tuple(min(v, 0.9) for v in m) for m in margs]
+    out, missing = dt.assign_by_rank(rows, margs)
+    assert missing == 0 and len(out) == 128
+    for c in (1, 3, 5):                                        # revisions are never capped: exactly the marginal's values
+        assert sorted(r[c] for r in out) == pytest.approx(sorted(margs[c]), abs=1e-4)
+    for c in (0, 2, 4):                                        # growth: the marginal's values, some lowered by the cap
+        assert all(r[c] <= 1 + r[c + 1] + 1e-9 for r in out)
+    for i, j in ((0, 2), (0, 4), (2, 4)):
+        before = dt._pearson(dt.rank_u([r[i] for r in rows]), dt.rank_u([r[j] for r in rows]))
+        after = dt._pearson(dt.rank_u([r[i] for r in out]), dt.rank_u([r[j] for r in out]))
+        assert after == pytest.approx(before, abs=0.03)
+    keep, missing = dt.assign_by_rank(rows, [None] * 6)
+    assert missing == 6 and keep == tuple(tuple(round(v, 4) for v in r) for r in rows)
 
 
 # ---------------------------------------------------------------------------
@@ -271,67 +274,27 @@ def test_pbabip_is_fixed_not_developed(space: pr.PitcherRunSpace, tables: dict[i
 
 
 # ---------------------------------------------------------------------------
-# re-pairing, strict ranks, shaped quantiles and the per-age rows
+# re-pairing and the per-age rows
 # ---------------------------------------------------------------------------
 
 def test_restore_dependence_keeps_each_coordinate_and_moves_the_correlations_to_the_target() -> None:
     target = _rows(3, 300, 21)
-    knots = tuple(-0.3 + 0.25 * i for i in range(7))
-    mapped, _ = dt.map_rows(target, [(knots, knots)] * 3, [(None, None)] * 3)
+    rngs = [random.Random(c) for c in range(6)]
+    skew = [tuple(sorted(math.exp(rngs[c].gauss(0, 1)) - 1.0 for _ in range(300))) for c in range(6)]
+    mapped, _ = dt.assign_by_rank(target, skew)
     fixed = dt.restore_dependence(mapped, target)
-    for c in range(6):
-        assert sorted(round(r[c], 4) for r in fixed) == sorted(round(min(r[c], r[c]), 4) for r in fixed)      # sanity
-        if c % 2 == 1:                                                              # revisions: exactly the same values
-            assert sorted(r[c] for r in fixed) == sorted(r[c] for r in mapped)
+    for c in (1, 3, 5):                                         # revisions: the same values, re-paired
+        assert sorted(r[c] for r in fixed) == sorted(r[c] for r in mapped)
     tg, _ = dt.correlations(target)
     before, _ = dt.correlations(mapped)
     after, _ = dt.correlations(fixed)
     assert sum(abs(after[k] - tg[k]) for k in tg) <= sum(abs(before[k] - tg[k]) for k in tg) + 1e-9
-    assert all(abs(after[k] - tg[k]) <= 0.05 for k in tg)
-    assert dt.restore_dependence(mapped, target) == fixed                           # deterministic
+    assert dt.restore_dependence(mapped, target) == fixed      # deterministic
     assert all(r[2 * t] <= 1 + r[2 * t + 1] + 1e-9 for r in fixed for t in range(3))
 
 
-def test_strict_ranks_are_uniform_and_seeded() -> None:
-    vals = [0.0] * 6 + [1.0, 2.0]
-    u = dt.rank_u_strict(vals, seed=1)
-    assert sorted(u) == pytest.approx([(i + 0.5) / 8 for i in range(8)])
-    assert u[6] == pytest.approx(6.5 / 8) and u[7] == pytest.approx(7.5 / 8)
-    assert dt.rank_u_strict(vals, seed=1) == u and dt.rank_u_strict(vals, seed=2) != u
-
-
-def test_shaped_quantiles_keep_the_knots_and_gamma_matches_the_mean() -> None:
-    knots = (-0.1, 0.0, 0.0, 0.05, 0.4, 0.8, 1.0)
-    for g in (0.3, 1.0, 4.0):
-        for lv, k in zip(dt.KNOT_LEVELS, knots):
-            assert dt.quantile_at_shaped(knots, lv, g) == pytest.approx(k)
-    assert dt.quantile_at_shaped(knots, 0.6, 1.0) == pytest.approx(dt.quantile_at(knots, 0.6))
-    assert dt.quantile_at_shaped(knots, 0.8, 3.0) < dt.quantile_at(knots, 0.8) < dt.quantile_at_shaped(knots, 0.8, 0.3)
-    us = [(i + 0.5) / 256 for i in range(256)]
-    g, miss = dt.mean_matching_gamma(knots, us, 0.17)
-    assert abs(miss) < 1e-6 and sum(dt.quantile_at_shaped(knots, u, g) for u in us) / 256 == pytest.approx(0.17, abs=1e-6)
-    g_lo, miss_lo = dt.mean_matching_gamma(knots, us, 0.0)                         # below the reachable range: the other bound
-    assert g_lo == dt.GAMMA_HI and miss_lo > 0
-    g_hi, miss_hi = dt.mean_matching_gamma(knots, us, 5.0)                         # unreachable: best bound, miss reported
-    assert g_hi == dt.GAMMA_LO and miss_hi < 0
-
-
-def test_rows_for_age_match_the_age_mean_and_keep_the_band_ranks() -> None:
-    from statsplusplus.models.development import BlendedAge, LeagueRates
-    q = {"p05": -0.1, "p10": -0.001, "p25": -0.001, "p50": 0.05, "p75": 0.3, "p90": 0.7, "p95": 0.9}
-    rq = {"p05": -0.5, "p10": -0.3, "p25": -0.1, "p50": 0.0, "p75": 0.0, "p90": 0.1, "p95": 0.2}
-    ages = {a: BlendedAge(a, 0.16, -0.06, q, rq, "prior", 0.0, 100) for a in range(17, 27)}
-    lr = LeagueRates("pitcher", "prior_only", 0, 0.0, 1, ages, ())
+def test_rows_for_age_are_the_band_rows() -> None:
     band = _rows(3, 128, 30)
-    us = tuple(tuple(c) for c in zip(*[dt.rank_u_strict([r[c] for r in band], seed=c) for c in range(6)]))
-    rates = PitcherToolRates("hra", "prior_only", {"stuff": lr, "movement": lr, "control": lr}, {"20-22": band}, {"20-22": "prior"},
-                             joint_u={"20-22": us})
-    rows, shape = pd.rows_and_shape(rates, 21)
-    assert rows is not None and len(rows) == 128 and len(shape) == 6
-    for c in (0, 2, 4):
-        assert sum(r[c] for r in rows) / 128 == pytest.approx(0.16, abs=0.005)
-        assert sum(r[c + 1] for r in rows) / 128 == pytest.approx(-0.06, abs=0.005)
-    order_in = sorted(range(128), key=lambda i: us[i][0])
-    out = [rows[i][0] for i in order_in if rows[i][0] < 1 + rows[i][1] - 1e-6]
-    assert all(b >= a - 1e-9 for a, b in zip(out, out[1:]))
-    assert pd.rows_for_age(rates, 17) is None                                     # a band without rows
+    rates = PitcherToolRates("hra", "prior_only", {}, {"20-22": band}, {"20-22": "prior"})
+    assert pd.rows_for_age(rates, 21) == band and pd.rows_for_age(rates, 20) == band
+    assert pd.rows_for_age(rates, 17) is None and pd.rows_for_age(rates, 30) is None

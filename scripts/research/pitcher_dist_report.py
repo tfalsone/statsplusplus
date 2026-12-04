@@ -84,6 +84,7 @@ def cmd_mapping(args: argparse.Namespace) -> int:
     out: list[str] = []
     fb_total = 0
     maxdiff: dict[str, float] = {}
+    repairs: list[str] = []
     for lg in LEAGUES:
         ctx = ctx_for(args.baseline, args.rates, lg)
         ctx, space = with_spine(ctx, args.baseline, lg)
@@ -110,14 +111,23 @@ def cmd_mapping(args: argparse.Namespace) -> int:
                 corr.append(f"| {b} | {name} | " + " | ".join(f"{a:+.2f} | {c:+.2f}" for a, c in vals) + " |")
                 maxdiff[f"{lg} {b} {name}"] = max(abs(c - a) for (a, c), k in zip(vals, ("pg", "sg", "pr", "sr")) if k in ("sg", "sr"))
         out += ["", *corr]
-        out.append(f"\nmapping fallbacks (coordinates shifted instead of mapped): {r.mapping_fallbacks}")
+        out.append(f"\nmarginal coordinates missing (kept the row values): {r.mapping_fallbacks}")
+        for b in r.joint:
+            mapped, _ = dt.assign_by_rank(r.joint_raw[b], [m or None for m in r.marginals[b]])
+            tp, _ = dt.correlations(r.joint_raw[b])
+            mp, _ = dt.correlations(mapped)
+            tr, mr = dt._rev_corr(r.joint_raw[b]), dt._rev_corr(mapped)
+            miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr])
+            repairs.append(f"| {lg} | {b} | {miss:.3f} | {'yes' if r.repaired.get(b) else 'no'} |")
     out.append(f"\nTotal fallback coordinates: {fb_total}. Largest change of a Spearman (rank) correlation between tools: {max(maxdiff.values()):.3f}")
+    out += ["", "Largest Pearson miss of the rank-assigned rows (before any re-pairing) against the real rows; re-paired when > .05:",
+            "| league | band | max Pearson miss | re-paired |", "|---|---|---|---|", *repairs]
     text = "\n".join(out)
-    path = BASE / "pe3-reports"
+    path = BASE / f"{args.rates}-reports"
     path.mkdir(exist_ok=True)
     (path / "mapping.md").write_text(text)
     print(text if args.full else text.split("\n### ")[0] + f"\n(full tables: {path / 'mapping.md'}; --full prints them)\n" +
-          f"Total fallback coordinates: {fb_total}. Largest change of a Spearman (rank) correlation between tools: {max(maxdiff.values()):.3f}")
+          text[text.index("\nTotal fallback"):])
     return 0
 
 
@@ -353,14 +363,76 @@ def cmd_timing(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_means(args: argparse.Namespace) -> int:
+    """Drawn means vs the stored rates: per band (against the band's gap-weighted stored rate) and per age (the age's own
+    stored rate, which the band's rows stand for)."""
+    print("Drawn means (the band's 128 rows) against three references, max over the four bands:")
+    print("  (a) the blended marginal the rows were given (only the growth <= 1 + revision cap separates them);")
+    print("  (b) own-rates case (w = 1, the league's own seasons only): the band's stored rate computed from the same observations")
+    print("      (gap-weighted, top gainers per age trimmed as rates_by_age does, per season, seasons weighted equally);")
+    print("  (c) the largest gap to one age's own stored (blended) rate: the cost of one marginal per band.\n")
+    print("| league | tool | coordinate | (a) drawn - marginal (band) | (b) own: drawn - stored band rate (band) | own marginal mean - stored band rate | (c) worst age (age) |")
+    print("|---|---|---|---|---|---|---|")
+    from statsplusplus.evaluation.development_tools import pitcher_tool_rates as reader
+    for lg in LEAGUES:
+        ctx, _ = with_spine(ctx_for(args.baseline, args.rates, lg), args.baseline, lg)
+        r = service.pitcher_tool_rates(ctx)
+        own = reader(ctx.development_rates, PITCHER_TOOL_PRIOR, r.movement_tool, bands=BANDS, s0=1e-9, min_players=K.DEVELOPMENT_MIN_PLAYERS,
+                     break_sds=K.DEVELOPMENT_BREAK_SDS, joint_n=K.PITCHER_JOINT_N, joint_min_obs=K.PITCHER_JOINT_MIN_OBS)
+        mm = Measured(args.baseline, lg) if lg in PRIMARY else None
+        for ci, slot in enumerate(pdist.TOOLS):
+            tool = r.movement_tool if slot == "movement" else slot
+            for key, off in (("growth", 0), ("revision", 1)):
+                wa = wb = wc = 0.0
+                ba_, bb_ = "", ""
+                wq = 0.0
+                at = 0
+                for lo, hi in BANDS:
+                    b = dt.band_label(lo, hi)
+                    rows = r.joint.get(b)
+                    if not rows:
+                        continue
+                    dm = sum(x[2 * ci + off] for x in rows) / len(rows)
+                    marg = r.marginals[b][2 * ci + off]
+                    if marg:
+                        if abs(dm - sum(marg) / len(marg)) > wa:
+                            wa, ba_ = abs(dm - sum(marg) / len(marg)), b
+                    if mm is not None and own.joint.get(b):
+                        rates_s: list[float] = []
+                        for season in sorted(set(mm.seasons_of)):
+                            idx = {i for i, s in enumerate(mm.seasons_of) if s == season}
+                            kept: list[DevObs] = []
+                            for a in range(lo, hi + 1):
+                                sel = sorted((x for x in mm.obs[tool] if x.cycle in idx and x.age == a and x.gap > 0),
+                                             key=lambda x: x.grow / x.gap / x.years)
+                                kept += sel[: len(sel) - int(len(sel) * mm.spec.trim_top)]
+                            if len(kept) >= K.DEVELOPMENT_MIN_PLAYERS:
+                                rates_s.append(sum((x.grow if key == "growth" else x.cut) / x.years for x in kept) / sum(x.gap for x in kept))
+                        if rates_s:
+                            rate = sum(rates_s) / len(rates_s)          # seasons weighted equally, as the reader mixes them
+                            om = sum(x[2 * ci + off] for x in own.joint[b]) / len(own.joint[b])
+                            omg = own.marginals[b][2 * ci + off]
+                            if omg:
+                                wq = max(wq, abs(sum(omg) / len(omg) - rate))
+                            if abs(om - rate) > wb:
+                                wb, bb_ = abs(om - rate), b
+                    for a in range(lo, hi + 1):
+                        ba = r.tools[slot].ages.get(a)
+                        if ba is not None and abs(dm - getattr(ba, key)) > wc:
+                            wc, at = abs(dm - getattr(ba, key)), a
+                print(f"| {lg} | {slot} | {key} | {wa:.3f} ({ba_}) | {('%.3f (%s) | %.3f' % (wb, bb_, wq)) if mm is not None else 'no own data | -'} | {wc:.3f} ({at}) |")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["mapping", "vd1", "vd2", "proto", "timing"])
+    p.add_argument("cmd", choices=["mapping", "vd1", "vd2", "proto", "timing", "means"])
     p.add_argument("--baseline", default="baseline-s112")
-    p.add_argument("--rates", default="pe2-after", help="eval_baseline snapshot holding <league>_development_rates.json (rates version 6)")
+    p.add_argument("--rates", default="pe4a-after", help="eval_baseline snapshot holding <league>_development_rates.json (rates version 7)")
     p.add_argument("--full", action="store_true")
     args = p.parse_args()
-    return {"mapping": cmd_mapping, "vd1": cmd_vd1, "vd2": cmd_vd2, "proto": cmd_proto, "timing": cmd_timing}[args.cmd](args)
+    return {"mapping": cmd_mapping, "vd1": cmd_vd1, "vd2": cmd_vd2, "proto": cmd_proto, "timing": cmd_timing,
+            "means": cmd_means}[args.cmd](args)
 
 
 if __name__ == "__main__":

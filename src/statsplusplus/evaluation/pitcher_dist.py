@@ -14,7 +14,6 @@ from typing import Callable, Mapping, Optional, Sequence
 
 from statsplusplus.evaluation.constants import DEVELOPMENT_LAST_AGE, FV_TO_PEAK_WAR_DEFAULT, PITCHER_JOINT_BANDS
 from statsplusplus.evaluation.development_paths import N_PATHS, RATING_MAX, PathTable, build_path_table
-from statsplusplus.evaluation import development_tools as dt
 from statsplusplus.evaluation.development_tools import Row, band_of
 from statsplusplus.evaluation.pitcher_runs import anchor_of, linear_form
 from statsplusplus.models.development import PitcherToolRates
@@ -27,58 +26,18 @@ TOOLS = ("stuff", "movement", "control")
 
 
 def rows_for_age(rates: PitcherToolRates, age: int) -> Optional[tuple[Row, ...]]:
-    """The joint rows drawn in the year a pitcher is ``age``: the age band's rows, each coordinate re-read at the age's
-    own blended quantile (``dt.quantile_at``) for the rank the row holds in the band.
-
-    The band's rows carry the dependence between the tools (ranks); the age's marginals come from its own blended rates, so
-    the drawn growth and revision shares of each tool have exactly the stored per-age quantiles. An age without stored
-    quantiles keeps the band's values. Growth is limited to ``1 + revision``. None when the band has no rows.
-    """
-    return rows_and_shape(rates, age)[0]
-
-
-def rows_and_shape(rates: PitcherToolRates, age: int) -> tuple[Optional[tuple[Row, ...]], list[tuple[float, float]]]:
-    """``rows_for_age`` plus, per coordinate, the stretch shape ``gamma`` and the mean left unmatched (see below).
-
-    Seven quantiles do not fix a mean: linear interpolation between, say, P75 = .39 and P90 = .81 of stuff growth at 21
-    averages .25 against the stored mean of .17 (the real stretch is concentrated near its lower end). So each stretch
-    between knots is bent by one ``gamma`` per coordinate and age, chosen so the drawn rows average the stored (trimmed,
-    gap-weighted) mean; the knot values themselves are kept, so the stored quantiles stay matched.
-    """
+    """The joint rows drawn in the year a pitcher is ``age``: the rows of the age's band (each coordinate carries the
+    band's blended empirical marginal, the rows' order the real rows' rank structure). None when the band has no rows."""
     band = band_of(age, PITCHER_JOINT_BANDS)
     if band is None or band not in rates.joint:
-        return None, []
-    rows, us = rates.joint[band], rates.joint_u.get(band)
-    if not us:
-        return rows, []
-    knots: list[Optional[Sequence[float]]] = []
-    targets: list[Optional[float]] = []
-    for slot in TOOLS:
-        ba = rates.tools[slot].ages.get(age)
-        for q, m in ((ba.growth_q, ba.growth), (ba.revision_q, ba.revision)) if ba is not None else ((None, None), (None, None)):
-            ok = q is not None and all(n in q for n in dt.KNOT_NAMES)
-            knots.append(tuple(q[n] for n in dt.KNOT_NAMES) if ok and q is not None else None)
-            targets.append(m if ok else None)
-    shape: list[tuple[float, float]] = []
-    for c, (kc, tc) in enumerate(zip(knots, targets)):
-        if kc is None or tc is None:
-            shape.append((1.0, 0.0))
-        else:
-            shape.append(dt.mean_matching_gamma(kc, [u[c] for u in us], tc))
-    out: list[Row] = []
-    for row, u in zip(rows, us):
-        vals = [row[c] if (kc := knots[c]) is None else dt.quantile_at_shaped(kc, u[c], shape[c][0]) for c in range(len(row))]
-        for t in range(len(vals) // 2):
-            vals[2 * t] = min(vals[2 * t], 1.0 + vals[2 * t + 1])
-        out.append(tuple(vals))
-    return tuple(out), shape
+        return None
+    return rates.joint[band]
 
 
 def path_tables(rates: PitcherToolRates, *, last_age: int = DEVELOPMENT_LAST_AGE, n_paths: int = N_PATHS) -> dict[int, PathTable]:
     """The path table of every start age 17 .. ``last_age`` (a league's rates; build once, reuse for every pitcher).
 
-    The rows drawn in a year are ``rows_for_age`` (the band's rank structure, the age's own marginals). An age without
-    rows develops nothing.
+    The rows drawn in a year are ``rows_for_age`` (the age band's rows). An age without rows develops nothing.
     """
     rows_by_age: dict[int, Sequence[Row]] = {}
     for a in range(MIN_START_AGE, last_age + 1):

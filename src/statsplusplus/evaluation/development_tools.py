@@ -199,87 +199,41 @@ def correlations(rows: Sequence[Row]) -> tuple[dict[str, float], dict[str, float
 
 
 # ---------------------------------------------------------------------------
-# Mapping the joint rows onto the blended per-tool marginals
+# Empirical marginals and the mapping of the joint rows onto them (rates version 7)
 # ---------------------------------------------------------------------------
 
-KNOT_LEVELS = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
-KNOT_NAMES = ("p05", "p10", "p25", "p50", "p75", "p90", "p95")
-SHIFT_CLAMP = 1.5               # a mean-shifted coordinate stays within +-this share of the gap
+MARGINAL_N = 128                 # values stored per marginal (equal weight each)
+REPAIR_MISS = 0.05               # re-pair the values only when a drawn Pearson correlation misses its target by more
 
 
-def quantile_at(knots: Sequence[float], u: float) -> float:
-    """The value at cumulative probability ``u`` of a distribution known at ``KNOT_LEVELS``.
+def weighted_marginal(points: Sequence[tuple[float, float]], n: int = MARGINAL_N) -> tuple[float, ...]:
+    """``n`` evenly spaced values of a weighted sample: the value at cumulative weight ``(i + 0.5) / n`` for each ``i``.
 
-    Linear between knots; outside the first and last knot the adjacent segment's slope is extended to ``u = 0`` and
-    ``u = 1`` (one more segment width at most), so the tails beyond P05 / P95 are not cut off.
+    ``points`` are ``(value, weight)``. With weights proportional to each observation's gap, the values average the
+    gap-weighted mean (to the resolution of ``n``). Deterministic; ties keep their order.
     """
-    lv = KNOT_LEVELS
-    if u <= lv[0]:
-        slope = (knots[1] - knots[0]) / (lv[1] - lv[0])
-        return knots[0] - slope * (lv[0] - max(0.0, u))
-    if u >= lv[-1]:
-        slope = (knots[-1] - knots[-2]) / (lv[-1] - lv[-2])
-        return knots[-1] + slope * (min(1.0, u) - lv[-1])
-    for i in range(len(lv) - 1):
-        if u <= lv[i + 1]:
-            return knots[i] + (knots[i + 1] - knots[i]) * (u - lv[i]) / (lv[i + 1] - lv[i])
-    return knots[-1]
+    pts = sorted(((v, w) for v, w in points if w > 0), key=lambda t: t[0])
+    if not pts:
+        return ()
+    total = sum(w for _, w in pts)
+    out: list[float] = []
+    cum, j = 0.0, 0
+    for i in range(n):
+        target = (i + 0.5) / n * total
+        while j < len(pts) - 1 and cum + pts[j][1] < target:
+            cum += pts[j][1]
+            j += 1
+        out.append(round(pts[j][0], ROUND))
+    return tuple(out)
 
 
-GAMMA_LO, GAMMA_HI = 0.05, 20.0
-
-
-def quantile_at_shaped(knots: Sequence[float], u: float, gamma: float) -> float:
-    """``quantile_at`` with the stretch between two knots bent by ``t ** gamma`` (``t`` the position in the stretch).
-
-    Every knot value is kept, so the stored quantiles are matched exactly; ``gamma > 1`` keeps a stretch near its lower
-    knot for longer (lowers the mean), ``gamma < 1`` near its upper knot (raises it). ``gamma = 1`` is ``quantile_at``.
-    """
-    lv = KNOT_LEVELS
-    if u <= lv[0] or u >= lv[-1]:
-        return quantile_at(knots, u)
-    for i in range(len(lv) - 1):
-        if u <= lv[i + 1]:
-            t = (u - lv[i]) / (lv[i + 1] - lv[i])
-            bend: float = t ** gamma
-            return knots[i] + (knots[i + 1] - knots[i]) * bend
-    return knots[-1]
-
-
-def mean_matching_gamma(knots: Sequence[float], us: Sequence[float], target: float) -> tuple[float, float]:
-    """The ``gamma`` whose shaped quantiles at ``us`` average ``target`` (bisection on log gamma, bounded), and the
-    remaining difference (0 when the target is reachable; else the best bound's miss)."""
-    def mean(g: float) -> float:
-        return sum(quantile_at_shaped(knots, u, g) for u in us) / len(us)
-    lo, hi = math.log(GAMMA_LO), math.log(GAMMA_HI)
-    m_lo, m_hi = mean(GAMMA_LO), mean(GAMMA_HI)          # mean is non-increasing in gamma
-    if target >= m_lo:
-        return GAMMA_LO, m_lo - target
-    if target <= m_hi:
-        return GAMMA_HI, m_hi - target
-    for _ in range(40):
-        mid = (lo + hi) / 2
-        if mean(math.exp(mid)) > target:
-            lo = mid
-        else:
-            hi = mid
-    g = math.exp((lo + hi) / 2)
-    return g, mean(g) - target
-
-
-def band_knots(rates: LeagueRates, lo: int, hi: int, key: str) -> Optional[tuple[float, ...]]:
-    """Quantiles of ``growth`` / ``revision`` over the ages of a band: the equal-weight mean of the ages' quantile values."""
-    attr = "growth_q" if key == "growth" else "revision_q"
-    qs = [getattr(rates.ages[a], attr) for a in range(lo, hi + 1) if a in rates.ages]
-    qs = [q for q in qs if all(n in q for n in KNOT_NAMES)]
-    if not qs:
-        return None
-    return tuple(sum(q[n] for q in qs) / len(qs) for n in KNOT_NAMES)
-
-
-def band_mean(rates: LeagueRates, lo: int, hi: int, key: str) -> Optional[float]:
-    vals: list[float] = [float(getattr(rates.ages[a], key)) for a in range(lo, hi + 1) if a in rates.ages]
-    return sum(vals) / len(vals) if vals else None
+def mix_marginals(parts: Sequence[tuple[float, Sequence[float]]], n: int = MARGINAL_N) -> tuple[float, ...]:
+    """The weighted mixture of equal-weight marginals (``(weight, values)``), as ``n`` evenly spaced values."""
+    pts: list[tuple[float, float]] = []
+    for w, vals in parts:
+        if w > 0 and vals:
+            pts += [(v, w / len(vals)) for v in vals]
+    return weighted_marginal(pts, n)
 
 
 def rank_u(values: Sequence[float]) -> list[float]:
@@ -299,56 +253,42 @@ def rank_u(values: Sequence[float]) -> list[float]:
     return u
 
 
-def rank_u_strict(values: Sequence[float], seed: int = 0) -> list[float]:
-    """Rank positions ``(rank + 0.5) / n`` with ties broken in a fixed pseudo-random order, so the positions are uniform.
-
-    Used to re-read a band's rows at an age's own quantiles: average ranks would give a tie block (the large "no change"
-    mass of young players) one shared position and shift the age's quantiles; strict ranks spread the block over its
-    whole span, and a flat stretch of the age's quantiles (several knots at "no change") maps it back to a tie. The tie
-    order differs by ``seed`` (one per coordinate), so breaking ties adds no correlation between coordinates.
-    """
+def rank_order_strict(values: Sequence[float], seed: int = 0) -> list[int]:
+    """Row indices in ascending order of ``values``, ties broken in a fixed pseudo-random order that differs by ``seed``
+    (one per coordinate), so breaking a tie block (the large "no change" mass) adds no correlation between coordinates."""
     rng = random.Random(9_973 + seed)
     jitter = [rng.random() for _ in values]
-    order = sorted(range(len(values)), key=lambda i: (values[i], jitter[i]))
-    u = [0.0] * len(values)
-    for pos, i in enumerate(order):
-        u[i] = (pos + 0.5) / len(values)
-    return u
+    return sorted(range(len(values)), key=lambda i: (values[i], jitter[i]))
 
 
-def map_rows(rows: Sequence[Row], marginals: Sequence[tuple[Optional[Sequence[float]], Optional[Sequence[float]]]],
-             means: Sequence[tuple[Optional[float], Optional[float]]]) -> tuple[tuple[Row, ...], int]:
-    """Replace each coordinate with the blended per-tool quantile at its rank within ``rows``.
+def assign_by_rank(rows: Sequence[Row], marginals: Sequence[Optional[Sequence[float]]]) -> tuple[tuple[Row, ...], int]:
+    """Give each coordinate of ``rows`` the values of its marginal in the rows' rank order (ties broken per coordinate).
 
-    ``marginals[t]`` is the (growth, revision) quantile knots of tool ``t`` (None when the tool has none stored). The
-    rank within the sample is kept (so the rank correlations between tools survive), the marginal becomes the blended one
-    exactly. A coordinate without knots is shifted by the difference between its blended mean and the sample mean and
-    clamped to +-``SHIFT_CLAMP`` (the number of such coordinates is returned). Finally growth is limited to ``1 + revision``,
-    so the current rating can never pass the potential after the year's revision.
+    ``marginals[c]`` holds as many values as there are rows (or None: that coordinate keeps its values; the count of such
+    coordinates is returned). The rank correlations of the rows are kept exactly; each coordinate's values become the
+    marginal's exactly. Finally growth is limited to ``1 + revision`` (the current rating cannot pass the revised potential).
     """
     if not rows:
         return (), 0
     n = len(rows)
-    cols: list[list[float]] = []
-    fallbacks = 0
-    for c in range(len(rows[0])):
-        t, is_rev = divmod(c, 2)
-        vals = [r[c] for r in rows]
-        knots = marginals[t][1 if is_rev else 0]
-        if knots is not None:
-            cols.append([quantile_at(knots, u) for u in rank_u(vals)])
+    cols = [[r[c] for r in rows] for c in range(len(rows[0]))]
+    missing = 0
+    for c, marg in enumerate(marginals):
+        if marg is None or len(marg) != n:
+            missing += 1
             continue
-        fallbacks += 1
-        target = means[t][1 if is_rev else 0]
-        shift = 0.0 if target is None else target - sum(vals) / n
-        cols.append([max(-SHIFT_CLAMP, min(SHIFT_CLAMP, v + shift)) for v in vals])
+        vals = sorted(marg)
+        new = [0.0] * n
+        for pos, i in enumerate(rank_order_strict(cols[c], seed=c)):
+            new[i] = vals[pos]
+        cols[c] = new
     out: list[Row] = []
     for i in range(n):
         row = [cols[c][i] for c in range(len(cols))]
         for t in range(len(row) // 2):
             row[2 * t] = min(row[2 * t], 1.0 + row[2 * t + 1])
         out.append(tuple(round(v, ROUND) for v in row))
-    return tuple(out), fallbacks
+    return tuple(out), missing
 
 
 REPAIR_PASSES = 6
@@ -460,9 +400,11 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
     prior for that part, with a note. A source league of the prior blends against the prior built without its own seasons
     (``leave_out`` names it explicitly, for the validation).
 
-    The blended joint rows are then mapped onto the blended per-tool marginals (``map_rows``): each coordinate takes the
-    blended quantile at its rank within the band, so the rows' marginals equal the stored rates and the rank structure
-    between the tools is the measured one. ``joint_raw`` keeps the rows before the mapping.
+    The blended joint rows then take the blended empirical marginals (``assign_by_rank``): each coordinate's values are the
+    band's 128 marginal values (league seasons and prior mixed by ``w``), assigned in the rows' rank order, so the drawn
+    marginals are the stored ones and the rank correlations between the tools are the real rows'. Values are re-paired
+    (``restore_dependence``) only where a Pearson correlation then misses the real rows' by more than ``REPAIR_MISS``.
+    ``joint_raw`` keeps the rows before the mapping.
     """
     node = (raw or {}).get("pitchers") or {}
     learned = node.get("status") == "learned"
@@ -487,7 +429,8 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
 
     joint: dict[str, tuple[Row, ...]] = {}
     joint_raw: dict[str, tuple[Row, ...]] = {}
-    joint_u: dict[str, tuple[Row, ...]] = {}
+    marginals: dict[str, tuple[tuple[float, ...], ...]] = {}
+    repaired: dict[str, bool] = {}
     fallbacks: dict[str, int] = {}
     source: dict[str, str] = {}
     own = {j["band"]: j for j in (node.get("joint") or []) if j.get("movement_tool") == movement_tool} if learned else {}
@@ -512,17 +455,48 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
             source[label] = "prior"
         else:
             notes.append(f"no joint sample for ages {label}")
-    slots = ("stuff", "movement", "control")
+    slots = (("stuff", "stuff"), ("movement", movement_tool), ("control", "control"))
     for lo, hi in bands:
         label = band_label(lo, hi)
         if label not in joint:
             continue
         joint_raw[label] = joint[label]
-        marg = [(band_knots(tools[t], lo, hi, "growth"), band_knots(tools[t], lo, hi, "revision")) for t in slots]
-        mus = [(band_mean(tools[t], lo, hi, "growth"), band_mean(tools[t], lo, hi, "revision")) for t in slots]
-        mapped, fallbacks[label] = map_rows(joint_raw[label], marg, mus)
-        joint[label] = restore_dependence(mapped, joint_raw[label])
-        cols_u = [rank_u_strict([r[c] for r in joint[label]], seed=c) for c in range(len(joint[label][0]))]
-        joint_u[label] = tuple(tuple(col[i] for col in cols_u) for i in range(len(joint[label])))
+        margs: list[Optional[tuple[float, ...]]] = []
+        for slot, tool in slots:
+            for key in ("growth", "revision"):
+                margs.append(_blended_marginal(node if learned else {}, prior, tool, label, key, src, tools[slot].w, len(joint[label])))
+        marginals[label] = tuple(m or () for m in margs)
+        mapped, fallbacks[label] = assign_by_rank(joint_raw[label], margs)
+        tp, _ = correlations(joint_raw[label])
+        mp, _ = correlations(mapped)
+        tr, mr = _rev_corr(joint_raw[label]), _rev_corr(mapped)
+        miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr])
+        repaired[label] = miss > REPAIR_MISS
+        joint[label] = restore_dependence(mapped, joint_raw[label]) if repaired[label] else mapped
     status = "blended" if any(t.status == "blended" for t in tools.values()) else "prior_only"
-    return PitcherToolRates(movement_tool, status, tools, joint, source, tuple(notes), joint_raw, fallbacks, joint_u)
+    return PitcherToolRates(movement_tool, status, tools, joint, source, tuple(notes), joint_raw, fallbacks, marginals, repaired)
+
+
+def _rev_corr(rows: Sequence[Row]) -> dict[str, float]:
+    return correlations(rows)[1]
+
+
+def _marginal_node(container: Mapping[str, Any], tool: str) -> Mapping[str, Any]:
+    out = ((container.get("marginals") or {}).get(tool)) or {}
+    return out if isinstance(out, Mapping) else {}
+
+
+def _blended_marginal(node: Mapping[str, Any], prior: Mapping[str, Any], tool: str, band: str, key: str,
+                      exclude: Optional[str], w: float, n: int) -> Optional[tuple[float, ...]]:
+    """The league's marginal of one tool, coordinate and band: its seasons (weight ``w`` shared equally) mixed with the prior
+    (weight ``1 - w``; the leave-one-out prior for a source league). None when neither has values."""
+    parts: list[tuple[float, Sequence[float]]] = []
+    tnode = (node.get("tools") or {}).get(tool) or {}
+    own = [m[key] for m in (tnode.get("marginals") or []) if m.get("band") == band and m.get(key)]
+    if own and w > 0:
+        parts += [(w / len(own), v) for v in own]
+    pnode = prior["leave_one_out"][exclude] if exclude else prior
+    pv = (_marginal_node(pnode, tool).get(band) or {}).get(key)
+    if pv:
+        parts.append((1.0 - w if own and w > 0 else 1.0, pv))
+    return mix_marginals(parts, n) if parts else None

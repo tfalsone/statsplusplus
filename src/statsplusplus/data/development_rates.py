@@ -43,19 +43,19 @@ from statsplusplus.evaluation.constants import (
     PITCHER_JOINT_N, PITCHER_MOVEMENT_TOOLS, PITCHER_TOOLS, SWITCH_MAX_DAYS, SWITCH_MIN_RAW_POINTS,
     UNOBSERVABLE_GAP_DAYS,
 )
-from statsplusplus.evaluation.development_tools import band_label, correlations, joint_sample
+from statsplusplus.evaluation.development_tools import MARGINAL_N, band_label, correlations, joint_sample, weighted_marginal
 from statsplusplus.evaluation.development import (
     bootstrap_ranges, closure_table, effective_closure, estimate_noise, noise_adjusted_growth,
     league_rates, rates_by_age, reversal_table, season_age_rates, settings_warnings, with_ranges,
 )
 from statsplusplus.models.development import (
     CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, JointBand, JointSeason, MeasureSpec, NoiseModel, Regime,
-    SeasonRates, SwitchInfo, ToolRates, TypeRates,
+    SeasonRates, SwitchInfo, ToolMarginal, ToolRates, TypeRates,
 )
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 6                # 6: pitcher rates by tool (stuff / movement / HRA / control) and joint player-year samples
+RATES_VERSION = 7                # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start
@@ -649,6 +649,27 @@ def measure_pitcher_tools(conn: sqlite3.Connection, *, scale: str, cycles: Seque
     return tool_rates_from_obs(obs, noises, cycles, seasons_of, spec)
 
 
+def season_marginals(obs: Sequence[DevObs], season: int, spec: MeasureSpec) -> list[ToolMarginal]:
+    """Empirical marginals of one season's observations of one tool, per age band (rates version 7).
+
+    The population is the stored per-tool rates' one: per age, the top ``spec.trim_top`` of growth shares are dropped
+    (``rates_by_age``'s trim); the band pools its ages. Values are annual shares, weighted by the observation's gap, so the
+    marginal's mean is the band's gap-weighted rate.
+    """
+    out: list[ToolMarginal] = []
+    for lo, hi in PITCHER_JOINT_BANDS:
+        kept: list[DevObs] = []
+        for a in range(lo, hi + 1):
+            sel = sorted((x for x in obs if x.age == a and x.gap > 0), key=lambda x: x.grow / x.gap / x.years)
+            kept += sel[: len(sel) - int(len(sel) * spec.trim_top)]
+        if len(kept) < DEVELOPMENT_MIN_PLAYERS:
+            continue
+        g = weighted_marginal([(x.grow / x.gap / x.years, x.gap) for x in kept], MARGINAL_N)
+        r = weighted_marginal([(x.cut / x.gap / x.years, x.gap) for x in kept], MARGINAL_N)
+        out.append(ToolMarginal(season, band_label(lo, hi), len(kept), g, r))
+    return out
+
+
 def tool_rates_from_obs(obs: Mapping[str, Sequence[DevObs]], noises: Mapping[str, NoiseModel],
                         cycles: Sequence[tuple[str, str]], seasons_of: Sequence[int],
                         spec: MeasureSpec) -> tuple[dict[str, ToolRates], tuple[JointBand, ...]]:
@@ -664,13 +685,15 @@ def tool_rates_from_obs(obs: Mapping[str, Sequence[DevObs]], noises: Mapping[str
             tools[tool] = ToolRates(tool, "absent", 0, NoiseModel.none(), {}, ())
             continue
         by_season = []
+        margs: list[ToolMarginal] = []
         for season in sorted(set(seasons_of)):
             idx = {i for i, s in enumerate(seasons_of) if s == season}
             so = [x for x in o if x.cycle in idx]
             if so:
                 by_season.append(SeasonRates(season, tuple(cycles[i] for i in sorted(idx)), len(so),
                                              season_age_rates(so, spec, noise)))
-        tools[tool] = ToolRates(tool, "learned", len(o), noise, rates_by_age(o, spec, noise), tuple(by_season))
+                margs += season_marginals(so, season, spec)
+        tools[tool] = ToolRates(tool, "learned", len(o), noise, rates_by_age(o, spec, noise), tuple(by_season), tuple(margs))
     joint: list[JointBand] = []
     for mt in PITCHER_MOVEMENT_TOOLS:
         if not (obs["stuff"] and obs[mt] and obs["control"]):

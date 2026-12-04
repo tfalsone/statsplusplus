@@ -4,6 +4,18 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, empirical marginals (rates version 7; zero evaluation change)
+
+- **Rates version 7.** Measurement also stores, per season, pitcher tool, coordinate and age band, the empirical marginal of
+  the annual growth and revision shares (128 evenly spaced gap-weighted values of the same population as the per-tool rates);
+  the prior carries the same. Hitter rates and every FV, surplus and page are unchanged.
+- **Joint rows take the marginal's values.** The reader blends league and prior marginals as a weighted mixture and assigns
+  the values to the joint rows by rank within each coordinate. This replaces step 3's quantile interpolation and its gamma
+  mean correction; the tools' correlations are re-paired only where a Pearson correlation misses the real rows' by more
+  than .05.
+- **Spec.** The pitch-mix revision signal (changeup-led arms, same sign in both leagues, no transfer yet) is on the
+  re-measure list for the second clean season.
+
 ## Session 121 — Pitcher evaluation, step 3 (development paths and the pitcher distribution; zero evaluation change)
 
 - **One distribution engine.** `evaluation/development_paths.py` is generic in the rating vector (a pitcher passes three

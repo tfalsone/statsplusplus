@@ -209,6 +209,9 @@ Same conclusion as hitters (D8): real, small, linear, symmetric.
 7. Re-grades are engine switches (Phase 1); the spine uses season-end snapshots before the switches (vMLB 2034-10-07,
    PPL 1954-11-08 / 1955-10-09, eMLB 2033-09-05).
 8. Pitch-level and two-way considerations are out of scope (§12).
+9. Pitch mix and potential revision (`pitch_mix_test.py`, 6413f03): changeup-led arms take more large potential cuts at
+   20–22, same sign in both leagues (in-league t 2.9 / 7.8), but the effect does not transfer between leagues. Not in the
+   model; retest for pitch-mix effects on potential revision when a second clean season exists.
 
 ## 3. Decisions (approved by Thomas after Phase A)
 
@@ -307,16 +310,18 @@ tool it uses. Stuff and control have one definition.
 
 ### 5.2 The distribution (shared machinery)
 
-**Joint rows on the stored marginals (step 2 review, as built in step 3).** Within each age band, each coordinate of the
-blended joint rows is replaced by the blended per-tool quantile (interpolated between the stored P05 … P95, extended one
-segment beyond them) at that row's rank in the band; a coordinate without stored quantiles is shifted by the mean
-difference and clamped to ±1.5 instead (none needed on the frozen leagues); growth ≤ 1 + revision. Two corrections found
-while building: (1) a rank-preserving map keeps rank correlations but moves the Pearson correlations (by up to .17), so values
-are re-paired within each coordinate (`restore_dependence`) until both correlation sets match the real rows'; (2) seven
-quantiles do not fix a mean (linear interpolation between P75 = .39 and P90 = .81 averaged .25 for vMLB stuff growth at 21
-against the stored mean of .17), so per age each stretch between knots is bent by one `gamma` per coordinate so the drawn rows
-average the stored mean, with the knot values kept. The 128 rows then hit the stored quantiles only to the resolution of 128
-points (see the step 3 report).
+**Joint rows on empirical marginals (rates version 7; replaces step 3's quantile + gamma mapping).** Measurement stores,
+per league, season, tool, coordinate (growth / revision) and age band, the **empirical marginal**: 128 evenly spaced values
+(the value at cumulative weight `(i + 0.5) / 128`) of the annual shares of the full per-tool population (the stored per-tool
+rates' population: per age the top `trim_top` of growth shares dropped, weighted by each observation's gap, so the marginal
+averages the band's gap-weighted rate). The prior stores the same per source league and pooled. The reader mixes the league's
+seasons (weight `w`, shared equally) with the prior's marginal (`1 − w`) as a weighted mixture and assigns its values to the
+band's blended joint rows in the rows' rank order within each coordinate (ties broken in a fixed per-coordinate order), so
+the rank correlations are kept by construction and each coordinate's values are the marginal's exactly; growth ≤ 1 + revision.
+No gamma bend and no quantile interpolation. `restore_dependence` (re-pairing within each coordinate) runs only for a band
+where a drawn Pearson correlation then misses the real rows' by more than .05 (`REPAIR_MISS`); on the frozen leagues that is
+11 of 12 band-league cells (largest miss before re-pairing .149). One marginal serves every age in its band, so a single
+age's drawn mean can sit away from that age's stored rate (largest: stuff growth at 19, .08); the band as a whole matches.
 
 New pure core `evaluation/development_paths.py`, **generic in the rating vector** (a pitcher passes 3 tools, a hitter
 Phase 4 passes one bat unit or four tools; nothing in the core names a tool): for each year from the player's age to the

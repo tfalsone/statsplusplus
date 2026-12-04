@@ -35,7 +35,7 @@ Each league's data lives in `data/<league>/`:
 | `config/league_settings.json` | Team names/abbreviations, division structure, role/pos/level maps, financial settings |
 | `config/league_averages.json` | Computed league-wide batting/pitching averages and $/WAR |
 | `config/outcome_validation.json` | Outcome-distribution validation report, rewritten each refresh after fv_calc (report only; never read by the model) |
-| `config/development_rates.json` | Measured development rates (per player type, age and season, with the league's blend with the common prior and its regime), rewritten once per completed season by `outcome_validation.run` (not read by the FV / surplus path yet). Pitchers also carry per-tool rates (stuff, movement, HRA, control) and joint player-year samples (rates version 6) |
+| `config/development_rates.json` | Measured development rates (per player type, age and season, with the league's blend with the common prior and its regime), rewritten once per completed season by `outcome_validation.run` (not read by the FV / surplus path yet). Pitchers also carry per-tool rates (stuff, movement, HRA, control) and joint player-year samples (rates version 6), plus per-band empirical marginals of each tool's growth and revision (rates version 7) |
 | `history/prospects.json` | Scouting summaries and FV history (keyed by player_id) |
 | `history/roster_notes.json` | MLB player summaries (keyed by player_id) |
 | `reports/<year>/` | Published analysis reports |

@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 3)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, rates version 7)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -422,7 +422,7 @@ Pure pieces: `evaluation/development.py` (`rates_by_age`, `effective_closure`, `
 `season_break_flags`, `league_rates`, `resolve_regime`, `settings_warnings`, `quantile_coverage`); types in
 `models/development.py`.
 
-**Pitcher rates by tool (rates version 6).** `data.development_rates.measure_pitcher_tools` measures each pitcher rating
+**Pitcher rates by tool (rates version 6; marginals added in 7).** `data.development_rates.measure_pitcher_tools` measures each pitcher rating
 (stuff, movement, HRA, control; HRA is `status = "absent"` in a league without the rating) on its own gap over the cycles the
 unit measurement kept, with the same exclusions, released-as-stalled rule, noise correction and trim, and keeps whole
 player-years as joint rows `(g_S, r_S, g_M, r_M, g_C, r_C)` (annual shares of each tool's own gap; only player-years whose
@@ -441,17 +441,19 @@ python3 scripts/research/pitcher_tool_rates_report.py corr       # V-D2: measure
 python3 scripts/research/pitcher_tool_rates_report.py league --baseline <snapshot>   # the rates each league runs on through the service reader
 ```
 
-**Pitcher outcome distribution (step 3; nothing calls it yet).** The reader maps each band's joint rows onto the blended
-per-tool quantiles at each row's rank (`map_rows`) and re-pairs values so the Pearson and rank correlations of the real rows
-survive (`restore_dependence`). `evaluation/pitcher_dist.rows_for_age` re-reads the band's rows at each age's own quantiles,
-with the stretch between two quantiles bent by one `gamma` per coordinate so the rows average the stored mean (seven
-quantiles do not fix a mean). `evaluation/development_paths.py` (generic in the rating vector) builds 512 deterministic paths
+**Pitcher outcome distribution (step 3; nothing calls it yet).** Rates version 7 stores, per season, tool, coordinate and age
+band, an empirical marginal under `pitchers.tools.<tool>.marginals` (`data.development_rates.season_marginals`: 128 evenly
+spaced gap-weighted values of the per-tool rates' population; the prior carries the same under `marginals`). The reader mixes
+the league's and the prior's marginals by `w` (`mix_marginals`) and gives each coordinate of the band's joint rows those
+values in the rows' rank order (`assign_by_rank`); values are re-paired (`restore_dependence`) only where a Pearson
+correlation then misses the real rows' by more than `REPAIR_MISS` (.05). `evaluation/pitcher_dist.rows_for_age` returns the
+band's rows. `evaluation/development_paths.py` (generic in the rating vector) builds 512 deterministic paths
 per start age (every row drawn equally often each year, years paired by a seeded shuffle) and folds them into per-path
 progress `F` (bounded to [0, 1]). `pitcher_dist.pitcher_outcome` takes a pitcher's current and potential stuff / movement /
 control and fixed PBABIP through the spine to an `EmpiricalOutcomeDist` (`models/outcome.py`, the `OutcomeDist` members).
 Service: `pitcher_run_space`, `pitcher_path_tables`, `pitcher_outcome` (shrunk bottom anchor by default, `bottom="league"`).
 ```bash
-python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing   # step 3 gate tables on frozen data (report only)
+python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|means [--rates <snapshot>]   # step 3 gate tables on frozen data (report only; means = drawn means vs marginals and stored band rates)
 python3 scripts/research/pitch_mix_test.py   # does the pitch mix change stuff development beyond the stuff rate (held out by league; sub-groups by pitch type)
 ```
 

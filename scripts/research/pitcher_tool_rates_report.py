@@ -121,6 +121,34 @@ def _joint_mix(m: dict[str, Measured], leagues: tuple[str, ...], mt: str, band: 
     return n_obs, dt.mix_joint(parts, K.PITCHER_JOINT_N)
 
 
+def _vals(vals: tuple[float, ...], indent: str) -> list[str]:
+    out = []
+    for i in range(0, len(vals), 16):
+        out.append(indent + " ".join(f"{v:.4f}," for v in vals[i:i + 16]))
+    return out
+
+
+def _marginals_block(m: dict[str, Measured], leagues: tuple[str, ...], indent: str) -> list[str]:
+    """Per tool and band: the equal-weight-per-season mixture of the leagues' season marginals (growth and revision)."""
+    out: list[str] = []
+    for t in TOOLS:
+        out.append(f'{indent}"{t}": {{')
+        for lo, hi in K.PITCHER_JOINT_BANDS:
+            band = dt.band_label(lo, hi)
+            seas = [mg for lg in leagues for mg in m[lg].tools[t].marginals if mg.band == band]
+            if not seas:
+                continue
+            g = dt.mix_marginals([(1.0, mg.growth) for mg in seas])
+            r = dt.mix_marginals([(1.0, mg.revision) for mg in seas])
+            out.append(f'{indent}    "{band}": {{"n_obs": {sum(mg.n_obs for mg in seas)}, "n_seasons": {len(seas)}, "growth": (')
+            out += _vals(g, indent + "        ")
+            out.append(f"{indent}    ), \"revision\": (")
+            out += _vals(r, indent + "        ")
+            out.append(f"{indent}    )}},")
+        out.append(f"{indent}}},")
+    return out
+
+
 def prior_literal(baseline: str, m: dict[str, Measured]) -> str:
     out = ['"""The pitcher common prior by tool (generated; do not edit by hand).',
            "",
@@ -134,7 +162,7 @@ def prior_literal(baseline: str, m: dict[str, Measured]) -> str:
            "", "from __future__ import annotations", "", "from typing import Any", "",
            "# fmt: off",
            "PITCHER_TOOL_PRIOR: dict[str, Any] = {",
-           '    "version": 1,',
+           '    "version": 2,   # 2: per-tool empirical marginals (rates version 7)',
            '    "method": "Per-season trimmed-mean rates of each pitcher rating on its own gap (top 1% of gainers dropped, scouting-noise '
            'corrected, released players stalled) over the usable cycles of the unit measurement, equal weight per season. Joint samples: '
            'player-years with all three tools (stuff, movement tool, control) having a gap of at least 3 points, evenly spaced by rank of '
@@ -153,6 +181,8 @@ def prior_literal(baseline: str, m: dict[str, Measured]) -> str:
         for sp in spread:
             out.append(f'            "{sp.band}": {{"growth_sd": {sp.growth_sd:.4f}, "revision_sd": {sp.revision_sd:.4f}, "dof": {sp.dof}}},')
         out.append("        }},")
+    out += ["    },", '    "marginals": {']
+    out += _marginals_block(m, PRIMARY, "        ")
     out += ["    },", '    "joint": {']
     for mt in K.PITCHER_MOVEMENT_TOOLS:
         out.append(f'        "{mt}": {{')
@@ -174,6 +204,8 @@ def prior_literal(baseline: str, m: dict[str, Measured]) -> str:
             out.append(f'            "{t}": {{"ages": {{')
             out += _ages_block(pooled, "                ")
             out.append("            }},")
+        out.append("        }, \"marginals\": {")
+        out += _marginals_block(m, others, "            ")
         out.append("        }, \"joint\": {")
         for mt in K.PITCHER_MOVEMENT_TOOLS:
             out.append(f'            "{mt}": {{')

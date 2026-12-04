@@ -27,4 +27,4 @@ rebase onto main, no app or migrations against live data.
 ## After this session
 - [ ] **Release-blocking:** Phase 4 of `evaluation-model-finalization` moves hitters off the Beta model onto `development_paths.py` (shape fix, league-season term, "If it works" per R1); the release does not ship two distribution engines. The core stays generic from step 3 on.
 - [ ] `outcome-presentation`: changeup development finding as a display item.
-- [ ] Re-measure spine and development when a second clean season exists (eMLB first usable cycle).
+- [ ] Re-measure spine and development when a second clean season exists (eMLB first usable cycle). Include a retest for pitch-mix effects on potential revision: changeup-led arms take more large potential cuts at 20–22, same sign in vMLB and PPL (in-league t 2.9 / 7.8) but no transfer between leagues yet (design §2.6 item 9).
