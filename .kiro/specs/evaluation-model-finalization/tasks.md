@@ -74,6 +74,7 @@ Each step its own commit; frozen-data `eval_baseline` output byte-identical to t
 - [ ] Diagnostics (R-I2): work ethic, MiLB playing time, injuries (pitchers), age-for-level as rate modifiers; keep only if V1 supports.
 - [ ] Performance within budget (R-E2); invariant tests (R-E5).
 - [ ] Spot checks reconfirm FV = mean with the wider distribution (R-I6).
+- [ ] Storage for `outcome-presentation` (its Step 1): `player_outcome_points`, likely-low / likely-high bands on `player_value_path`, `player_outcome_drivers`, outcome-summary history; typed store readers.
 - [ ] Gate: V1 coverage of predicted vs realized window outcomes; spot checks; display check on snapshot copies.
 
 ## Phase 5 — Surplus, displays, docs, release

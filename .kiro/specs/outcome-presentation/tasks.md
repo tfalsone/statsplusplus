@@ -1,0 +1,35 @@
+# Outcome Presentation — Tasks
+
+Design: `design.md`. Starts after `evaluation-model-finalization` Phase 4 (the storage step lands
+inside Phase 4). Each step: real-data mockup first (written to `data/<league>/tmp/`), Thomas reacts,
+then build; render checks only on frozen / snapshot copies, never live league data.
+
+## Step 0 — Decisions
+- [ ] Thomas decides P1–P5 (`design.md` §7).
+
+## Step 1 — Storage (inside model Phase 4)
+- [ ] `player_outcome_points` (weighted points, role-tier odds, profile label) written by the batch from the same `evaluate` call as FV.
+- [ ] `player_value_path`: likely-low / likely-high rating and WAR per year.
+- [ ] `player_outcome_drivers` (E11) and outcome-summary history by eval date (E8, E10).
+- [ ] Typed `evaluation_store` readers; consistency test covers the new fields.
+
+## Step 2 — Tier 1 (E1–E3)
+- [ ] Mockups on TB / CHC / ANA prospects: outcome strip, profile labels with legend, one-sentence outlook.
+- [ ] Profile thresholds set from the population (P2), documented in one place.
+- [ ] Build on the prospect list and player page; then farm page, draft board, trade cards, player card.
+
+## Step 3 — Tier 2 (E4–E7)
+- [ ] E4 risk-appetite ranking toggle (lists, draft board); retire the draft board's hand-tuned risk / ceiling terms.
+- [ ] E7 development path chart (player page).
+- [ ] E5 trade package odds (pure combination function in `evaluation/`; trade tab + `trade_calculator.py`); replace the trade-analyst steering's hand-set consolidation premium with the measured odds.
+- [ ] E6 farm pipeline forecast (team / farm page).
+
+## Step 4 — Tier 3 (E8–E11)
+- [ ] E9 league development profile (learned vs common rates, seasons, switches, exclusions).
+- [ ] E8 outlook-changed feed (user's org first).
+- [ ] E11 why-this-range drivers (player page, expandable).
+- [ ] E10 model report card, enabled once ≥ 2–3 seasons of stored history exist.
+
+## Step 5 — Docs and release
+- [ ] User docs and steering (`.kiro/steering/trade-analyst.md`, `draft-agent.md`) describe the new views and the risk lever.
+- [ ] Ship with or after the model release; release notes explain the range, not just the grade.
