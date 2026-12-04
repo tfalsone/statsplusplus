@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any, Optional, cast
 
-from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr, aging_mult
 from statsplusplus.evaluation.constants import PEAK_AGE_PITCHER, PEAK_AGE_HITTER
 
 # ---------------------------------------------------------------------------
@@ -30,46 +29,6 @@ _ERA_REPL_OFFSET = 0.40
 _FIP_REPL_OFFSET = 0.53
 _SP_FULL_IP = 200
 _RP_FULL_IP = 65
-
-
-def project_ovr(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float) -> float:
-    """Project Ovr for a future year using development ramp."""
-    peak_age = PEAK_AGE_PITCHER if bucket in ("SP", "RP") else PEAK_AGE_HITTER
-    future_age = age + year_offset
-    ovr = ovr or 0
-    pot = pot or ovr
-    if pot <= ovr or age >= peak_age:
-        return cast(float, ovr)
-    years_to_peak = max(1, peak_age - age)
-    progress = min(year_offset / years_to_peak, 1.0)
-    return cast(float, ovr + (pot - ovr) * progress)
-
-
-def project_war(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float = 0,
-                stat_war: Optional[float] = None) -> float:
-    """Full-season WAR projection.
-
-    year_offset=0 with stat_war: uses stat_war (actual performance).
-    year_offset>0 with stat_war: blends stat_war into ratings projection
-      with exponential decay (stat influence halves each year).
-    Otherwise: Ovr-based with development ramp and aging curve.
-    """
-    proj_ovr = project_ovr(ovr, pot, age, bucket, year_offset)
-    future_age = age + year_offset
-    ratings_war = peak_war_from_ovr(proj_ovr, bucket) * aging_mult(future_age, bucket)
-    ratings_war = max(ratings_war, 0.0)
-
-    if stat_war is not None and stat_war > 0:
-        if year_offset == 0:
-            return stat_war
-        # Blend: stat influence decays by half each year
-        stat_weight = 0.5 ** year_offset
-        blended = stat_weight * stat_war + (1 - stat_weight) * ratings_war
-        # Apply aging from current year forward
-        age_ratio = aging_mult(future_age, bucket) / max(aging_mult(age, bucket), 0.01)
-        return cast(float, max(blended * age_ratio, 0.0))
-
-    return ratings_war
 
 
 def _to_model_scale(val: float, scale: str) -> float:
@@ -116,19 +75,15 @@ def project_ops_plus_splits(ratings: dict[str, Any], scale: str) -> tuple[float,
     return weighted, vl, vr
 
 
-def project_era(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float = 0, lg_era: float = 4.55,
-                stat_war: Optional[float] = None) -> float:
-    """Projected ERA from WAR -> run prevention."""
-    war = project_war(ovr, pot, age, bucket, year_offset, stat_war)
+def project_era(war: float, bucket: str, lg_era: float = 4.55) -> float:
+    """Projected ERA from a full-season WAR (the stored path's ``war_rate``) -> run prevention."""
     ip_full = _SP_FULL_IP if bucket == "SP" else _RP_FULL_IP
     repl = lg_era + _ERA_REPL_OFFSET
     return repl - war * 81 / ip_full
 
 
-def project_fip(ovr: Any, pot: Any, age: float, bucket: str, year_offset: float = 0, lg_fip: float = 4.55,
-                stat_war: Optional[float] = None) -> float:
-    """Projected FIP from WAR -> run prevention."""
-    war = project_war(ovr, pot, age, bucket, year_offset, stat_war)
+def project_fip(war: float, bucket: str, lg_fip: float = 4.55) -> float:
+    """Projected FIP from a full-season WAR (the stored path's ``war_rate``) -> run prevention."""
     ip_full = _SP_FULL_IP if bucket == "SP" else _RP_FULL_IP
     repl = lg_fip + _FIP_REPL_OFFSET
     return repl - war * 81 / ip_full
@@ -589,6 +544,16 @@ def allocate_pitcher_time(sp_list: list[dict[str, Any]], rp_list: list[dict[str,
 # for each year in a multi-year projection window.
 # ---------------------------------------------------------------------------
 
+def _war_at(p: dict[str, Any], off: int) -> float:
+    """WAR for year offset ``off``: the stored path's value, else its nearest offset, else ``war_proj``."""
+    wbo: dict[int, float] = p.get("war_by_offset") or {}
+    if off in wbo:
+        return wbo[off]
+    if wbo:
+        return wbo[min(wbo, key=lambda k: (abs(k - off), k))]
+    return float(p.get("war_proj", 0.0) or 0.0)
+
+
 def roster_availability(players: list[dict[str, Any]], ctx: Any,
                         year_offsets: tuple[int, ...] = (0, 1, 2)) -> dict[int, list[dict[str, Any]]]:
     """Determine which players are available in each projected year.
@@ -600,7 +565,8 @@ def roster_availability(players: list[dict[str, Any]], ctx: Any,
                    team_option, player_option},
         control: {ctrl_years, pre_arb_left} or None (for FA/unknown),
         war_proj (full-season WAR at current age),
-        war_by_offset (optional {year offset: WAR} from the stored value path; used for option decisions),
+        war_by_offset (optional {year offset: WAR} from the stored value path; used for option decisions;
+                       a missing offset takes the nearest one, else war_proj),
         ovr, pot, bucket
 
     Returns dict of {year_offset: [player_dict, ...]} with players available
@@ -617,7 +583,6 @@ def roster_availability(players: list[dict[str, Any]], ctx: Any,
         ctrl = p.get("control")
         age = p["age"]
         ovr = p.get("ovr", 40)
-        pot = p.get("pot", ovr)
         bucket = p.get("bucket", "CF")
         level = p.get("level", "MLB")
 
@@ -647,9 +612,7 @@ def roster_availability(players: list[dict[str, Any]], ctx: Any,
                     # Check if this is the option year (last year of contract)
                     if off == last_yr_off and has_to:
                         # Team option — exercise if surplus > 0
-                        future_war = p.get("war_by_offset", {}).get(off)
-                        if future_war is None:
-                            future_war = project_war(ovr, pot, age, bucket, off)
+                        future_war = _war_at(p, off)
                         opt_idx = cur_yr + off
                         opt_sal = c["salaries"][opt_idx] if opt_idx < 15 else 0
                         if future_war * dpw > (opt_sal or 0):
@@ -673,9 +636,7 @@ def roster_availability(players: list[dict[str, Any]], ctx: Any,
                     arb_yr = off - pre_arb + 1  # 1-indexed
                     base_sal = c["salaries"][0] if c["salaries"] else min_sal
                     arb_sal = _arb_salary(ovr, bucket, arb_yr, base_sal, min_sal)
-                    future_war = p.get("war_by_offset", {}).get(off)
-                    if future_war is None:
-                        future_war = project_war(ovr, pot, age, bucket, off)
+                    future_war = _war_at(p, off)
                     if arb_sal > max(future_war * dpw, min_sal):
                         continue  # non-tendered
                 result[off].append(p)

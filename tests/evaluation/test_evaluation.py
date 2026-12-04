@@ -673,7 +673,6 @@ class TestArbSalaryPerpetual:
 # ---------------------------------------------------------------------------
 
 from statsplusplus.evaluation.surplus import (
-    prospect_surplus as new_prospect_surplus,
     peak_war_from_fv,
     fv_from_peak_war,
     scarcity_multiplier,
@@ -681,65 +680,6 @@ from statsplusplus.evaluation.surplus import (
     market_value as new_market_value,
     certainty_multiplier,
 )
-
-
-class TestProspectSurplus:
-    def test_basic_surplus_positive(self):
-        """FV 50 prospect at A-ball should have positive surplus."""
-        result = new_prospect_surplus(
-            fv=50.0, age=20, level="A", bucket="SS",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert result["total_surplus"] > 0
-        assert len(result["breakdown"]) == 6
-
-    def test_higher_fv_higher_surplus(self):
-        """FV 60 > FV 50 surplus."""
-        low = new_prospect_surplus(
-            fv=50.0, age=20, level="AA", bucket="SS",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        high = new_prospect_surplus(
-            fv=60.0, age=20, level="AA", bucket="SS",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert high["total_surplus"] > low["total_surplus"]
-
-    def test_younger_higher_surplus(self):
-        """Younger player at same level = higher surplus (more control)."""
-        young = new_prospect_surplus(
-            fv=55.0, age=19, level="A", bucket="CF",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        old = new_prospect_surplus(
-            fv=55.0, age=23, level="A", bucket="CF",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert young["total_surplus"] > old["total_surplus"]
-
-    def test_ss_surplus_gt_1b(self):
-        """SS surplus > 1B surplus at same FV due to scarcity (with defense)."""
-        ss = new_prospect_surplus(
-            fv=50.0, age=20, level="AA", bucket="SS",
-            dpw=8_000_000, min_sal=825_000, pot=50, def_rating=65,
-        )
-        first = new_prospect_surplus(
-            fv=50.0, age=20, level="AA", bucket="1B",
-            dpw=8_000_000, min_sal=825_000, pot=50, def_rating=40,
-        )
-        assert ss["total_surplus"] > first["total_surplus"]
-
-    def test_six_year_breakdown(self):
-        """Breakdown has exactly 6 control years."""
-        result = new_prospect_surplus(
-            fv=50.0, age=21, level="AAA", bucket="SP",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert len(result["breakdown"]) == 6
-        for row in result["breakdown"]:
-            assert "control_year" in row
-            assert "war" in row
-            assert "salary" in row
 
 
 class TestPeakWarFromFv:

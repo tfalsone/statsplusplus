@@ -472,7 +472,7 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 
 - Dates: `latest_evaluation_date(conn)`, `latest_prospect_date(conn)`, `latest_surplus_date(conn)`.
 - Single and batch: `get_evaluation(conn, pid, eval_date=None) -> PlayerEvaluation | None`, `get_evaluations(conn, ids, eval_date=None) -> dict`,
-  `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
+  `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `season_war_rates(conn, season, eval_date=None) -> {pid: war_rate}` (nearest path season), `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
   `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`.
 - Lists and aggregates: `rookie_eligible_ids`, `evaluation_records` (column-name dicts for research scripts), `team_surplus_total`,
   `org_prospect_surplus_total`, `org_prospect_count`, `surplus_by_team`, `prospect_surplus_by_org`, `positive_surplus_by_bucket`,
@@ -502,7 +502,7 @@ Pure helpers for the depth chart and spring page (moved from `scripts/projection
 `allocate_pitcher_time`, `roster_availability(players, ctx, year_offsets)` (team-option / non-tender decisions from
 `war_by_offset`, the stored value path's `war_rate`), `project_ops_plus` / `project_ops_plus_splits` (ratings -> OPS+,
 explicit ratings scale), `project_era` / `project_fip`, `project_ratings`, `POS_THRESHOLDS`, `LEVEL_DISCOUNT`.
-`project_war` / `project_ovr` are fallbacks for players without a stored path (removed in R8).
+`project_era(war, bucket, lg_era)` / `project_fip(war, bucket, lg_fip)` convert a full-season WAR (the stored path's `war_rate`) to ERA / FIP; there is no WAR model here (`project_war` / `project_ovr` were removed in R8). `roster_availability` takes a missing offset's WAR from the nearest `war_by_offset`, else `war_proj`.
 
 ### `statsplusplus.data.player_inputs`
 
@@ -802,7 +802,7 @@ league_minimum(league_dir)    # int — league minimum salary
 
 Named constants for all model levers. Sections:
 - **Shared identifiers**: `PITCH_FIELDS`, `ROLE_MAP`, `DEFAULT_DOLLARS_PER_WAR`, `DEFAULT_MINIMUM_SALARY`, `PEAK_AGE_PITCHER/HITTER`, `SERVICE_GAMES_*`
-- **Prospect model**: `ARB_PCT`, `FV_TO_PEAK_WAR*`, `DEVELOPMENT_DISCOUNT`, `YEARS_TO_MLB`, `PROSPECT_DISCOUNT_RATE`, `LEVEL_AGE_DISCOUNT_RATE`, `PROSPECT_WAR_RAMP`, `NO_TRACK_RECORD_DISCOUNT`, `RP_POT_DISCOUNT`, `SCARCITY_MULT`, `MIN_REGRESSION_N`, `CALIBRATION_YEARS`
+- **Prospect model**: `ARB_PCT`, `FV_TO_PEAK_WAR*`, `DEVELOPMENT_DISCOUNT`, `YEARS_TO_MLB`, `PROSPECT_DISCOUNT_RATE`, `LEVEL_AGE_DISCOUNT_RATE`, `NO_TRACK_RECORD_DISCOUNT`, `RP_POT_DISCOUNT`, `SCARCITY_MULT`, `MIN_REGRESSION_N`, `CALIBRATION_YEARS`
 - **MLB contract model**: `MLB_SCARCITY`, `ARB_HITTER_BASE/EXP`, `ARB_RP_BASE/EXP`, `ARB_RAISE_*`, `ARB_DEEP_SALARY_THRESHOLD`
 - **WAR tables**: `OVR_TO_WAR`, `OVR_TO_WAR_CALIBRATED`
 - **Aging curves**: `AGING_HITTER`, `AGING_PITCHER`
@@ -829,7 +829,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `search_players(query)` | Up to 15 matching players (MLB + prospects) across all orgs |
 | `get_prospect_comps(pid)` | 3-tier MLB comps for a prospect (Upside/Likely/Floor) |
 | `get_player_card(pid)` | Side-panel-style data for any player (tools, pitches, defense, stats) |
-| `get_draft_pool()` | Draft board: state detection, surplus-ranked pool (via `prospect_surplus_with_option`), outcome probabilities, `$Val` per player |
+| `get_draft_pool()` | Draft board: state detection, surplus-ranked pool (stored surplus), outcome probabilities (`service.outcome_display`), `$Val` per player (`service.price_fv_point`) |
 
 ### Team-Level (`team_queries.py`)
 

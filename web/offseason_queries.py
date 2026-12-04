@@ -1939,12 +1939,11 @@ def _spring_pool(conn, team_id, ed):
             _war_per_ip = (d["war_proj"] or 0.0) / native_full_ip
             d["sp_war"] = round(_war_per_ip * (_sp_total_ip / 5.0), 1)
             d["rp_war"] = round(_war_per_ip * (_rp_total_ip / _SPRING_RP_SLOTS), 1)
-            # Projected ERA/FIP from the composite score (depth-chart parity).
-            comp = r["composite"] or 50
+            # Projected ERA/FIP from this season's WAR (depth-chart parity: one WAR model).
             d["stats"] = {
                 "war": d["war_proj"],
-                "era": round(project_era(comp, comp, age, bucket, 0, _lg_era), 2),
-                "fip": round(project_fip(comp, comp, age, bucket, 0, _lg_fip), 2),
+                "era": round(project_era(d["war_proj"] or 0.0, bucket, _lg_era), 2),
+                "fip": round(project_fip(d["war_proj"] or 0.0, bucket, _lg_fip), 2),
             }
         pool.append(d)
     return pool

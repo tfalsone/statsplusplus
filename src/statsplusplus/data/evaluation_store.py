@@ -97,6 +97,22 @@ def get_path(conn: Any, player_id: int, eval_date: Optional[str] = None) -> list
     return [YearValue(*tuple(r)) for r in rows]
 
 
+def season_war_rates(conn: Any, season: int, eval_date: Optional[str] = None) -> dict[int, float]:
+    """Full-season talent WAR (``war_rate``) of every player with a stored path, for ``season``.
+
+    A player whose path does not cover ``season`` takes the nearest season on his path (a prospect
+    before his ETA, the first path season; ties go to the earlier season).
+    """
+    ed = eval_date if eval_date is not None else latest_evaluation_date(conn)
+    best: dict[int, tuple[tuple[int, int], float]] = {}
+    for pid, sn, wr in conn.execute(
+            "SELECT player_id, season, COALESCE(war_rate, war) FROM player_value_path WHERE eval_date=?", (ed,)):
+        key = (abs(sn - season), sn)
+        if pid not in best or key < best[pid][0]:
+            best[pid] = (key, wr or 0.0)
+    return {pid: v for pid, (_, v) in best.items()}
+
+
 def get_prospect(conn: Any, player_id: int, eval_date: Optional[str] = None) -> Optional[ProspectRow]:
     """The player's row in the prospect view (age <= 25, stat confidence < 0.5, graded), or None."""
     ed = eval_date if eval_date is not None else latest_prospect_date(conn)

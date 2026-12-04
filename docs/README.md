@@ -90,11 +90,11 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 119 (R6 follow-up) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 119 (R8) |
 | `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 119 (R7) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 119 (R6 follow-up) |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 119 (R8) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 119 (R6 follow-up) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 119 (R8) |
+| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 119 (R8, one WAR model) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 119 (R8) |
 | `client_reference.md` | StatsPlus API client and fields | Session 118 |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 118 |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 119 (R7) |

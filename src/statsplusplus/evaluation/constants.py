@@ -193,7 +193,6 @@ ARB_PCT_DEFAULT: dict[int, float] = {1: 0.20, 2: 0.22, 3: 0.33}
 PROSPECT_DISCOUNT_RATE: float = 0.05
 LEVEL_AGE_DISCOUNT_RATE: float = 0.04
 
-PROSPECT_WAR_RAMP: dict[int, float] = {1: 0.60, 2: 0.80}
 
 NO_TRACK_RECORD_DISCOUNT: float = 0.50
 

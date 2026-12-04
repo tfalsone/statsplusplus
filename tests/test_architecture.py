@@ -216,9 +216,12 @@ if __name__ == "__main__":      # regenerate: python tests/test_architecture.py 
     rows = sorted(scan())
     print('"""Today\'s architecture violations (ratchet, see tests/test_architecture.py). Only ever shrinks."""')
     print("from __future__ import annotations\n")
-    print("ALLOWLIST: set[tuple[str, str, str]] = {")
-    for r in rows:
-        print(f"    {r!r},")
-    print("}\n")
+    if rows:
+        print("ALLOWLIST: set[tuple[str, str, str]] = {")
+        for r in rows:
+            print(f"    {r!r},")
+        print("}\n")
+    else:
+        print("ALLOWLIST: set[tuple[str, str, str]] = set()\n")
     print(f"ALLOWLIST_PIN = {len(rows)}")
     print(f"TABLE_READS_PIN = {sum(int(d.split(':')[1]) for r, _, d in rows if r in (RULE_TABLES, RULE_DATES, RULE_WRITES))}")

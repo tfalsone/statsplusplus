@@ -3,7 +3,6 @@
 Pure functions for computing dollar surplus value. No DB access.
 
 Public API:
-    prospect_surplus(fv, age, level, bucket, ...) -> dict
     peak_war_from_fv(fv, bucket, weights) -> float
     scarcity_multiplier(ceiling, bucket, def_rating) -> float
     age_adjusted_discount(level, age, ovr) -> float
@@ -14,22 +13,17 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from statsplusplus.evaluation.arb import arb_salary, arb_salary_perpetual
 from statsplusplus.evaluation.constants import (
     FV_TO_PEAK_WAR_DEFAULT,
     FV_TO_PEAK_WAR_RP_DEFAULT,
     FV_SUB40_WAR_LADDER,
-    PROSPECT_DISCOUNT_RATE,
-    PROSPECT_WAR_RAMP,
     SCARCITY_MULT_DEFAULT,
     ModelWeights,
 )
-from statsplusplus.evaluation.war import aging_mult, peak_war_from_score
+from statsplusplus.evaluation.war import peak_war_from_score  # noqa: F401  (re-exported)
 from statsplusplus.utils.positions import (
     DEVELOPMENT_DISCOUNT,
     LEVEL_NORM_AGE,
-    YEARS_TO_MLB,
-    POSITIONAL_WAR_ADJUSTMENTS,
 )
 
 
@@ -284,133 +278,6 @@ def market_value(war: float, dpw: int, min_sal: int) -> float:
 # ---------------------------------------------------------------------------
 # Main prospect surplus calculation
 # ---------------------------------------------------------------------------
-
-def prospect_surplus(
-    fv: float,
-    age: int,
-    level: str,
-    bucket: str,
-    dpw: int,
-    min_sal: int,
-    ovr: Optional[int] = None,
-    pot: Optional[int] = None,
-    def_rating: Optional[int] = None,
-    positional_adjust: bool = False,
-    perpetual_arb: bool = False,
-    perp_model: Optional[dict[str, Any]] = None,
-    weights: Optional[ModelWeights] = None,
-    scarcity_table: Optional[dict[int, float]] = None,
-) -> dict[str, Any]:
-    """Compute surplus value for a prospect over their 6-year control period.
-
-    Args:
-        fv: Continuous FV grade (supports fractional for interpolation).
-        age: Player's current age.
-        level: Current level string (e.g., "AAA", "AA").
-        bucket: Positional bucket.
-        dpw: Dollars per WAR.
-        min_sal: League minimum salary.
-        ovr: Current composite score (optional, for realization blend).
-        pot: Ceiling score (optional, for scarcity).
-        def_rating: Defensive rating (optional, for scarcity adjustment).
-        positional_adjust: Whether to add positional WAR adjustment.
-        perpetual_arb: Whether this is a perpetual arb league.
-        perp_model: Perpetual arb model parameters.
-        weights: Calibrated model weights.
-        scarcity_table: Override scarcity table.
-
-    Returns:
-        Dict with total_surplus, breakdown, and component multipliers.
-    """
-    # Determine years to MLB
-    effective_level = level
-    if level.lower() in ("draft", "dsl", "intl", "college", "hs") and ovr is not None:
-        if ovr >= 50:
-            effective_level = "AAA"
-        elif ovr >= 42:
-            effective_level = "AA"
-        elif ovr >= 35:
-            effective_level = "A"
-        else:
-            effective_level = "A-Short"
-
-    ytm_key = _LEVEL_ALIAS.get(effective_level.lower(), effective_level)
-    years_out = YEARS_TO_MLB.get(ytm_key.lower(), 3.5)
-    debut_age = age + years_out
-
-    pw = peak_war_from_fv(fv, bucket, weights)
-    pos_adj = POSITIONAL_WAR_ADJUSTMENTS.get(bucket, 0.0) if positional_adjust else 0.0
-
-    # Near-maxed prospect blend
-    if ovr and pot and pot > 0:
-        realization = ovr / pot
-        ovr_war = peak_war_from_score(ovr, bucket, weights)
-        if realization > 0.7 and ovr_war < pw:
-            blend_w = max(0.0, (realization - 0.7) / 0.3) ** 2
-            pw = pw * (1 - blend_w) + ovr_war * blend_w
-
-    rows: list[dict[str, Any]] = []
-    total_surplus = 0.0
-    dev_discount = age_adjusted_discount(level, age, ovr=ovr)
-
-    for yr in range(6):
-        ctrl_year = yr + 1
-        player_age = debut_age + yr
-        discount = (1 - PROSPECT_DISCOUNT_RATE) ** (years_out + yr)
-        ramp = PROSPECT_WAR_RAMP.get(ctrl_year, 1.0)
-
-        war = (pw + pos_adj) * aging_mult(player_age, bucket) * ramp
-        mkt_val = market_value(war, dpw, min_sal) * discount
-
-        # Salary projection
-        if perpetual_arb:
-            cum_war = sum(r["war"] for r in rows) + war
-            salary = arb_salary_perpetual(
-                int(player_age), war, dpw, min_sal,
-                career_war=cum_war, model=perp_model,
-            )
-        elif ctrl_year <= 3:
-            salary = min_sal
-        else:
-            arb_yr = ctrl_year - 3
-            arb_ovr = max(40, min(75, int((pw + pos_adj) / 0.19 + 50)))
-            if arb_yr == 1:
-                salary = arb_salary(arb_ovr, bucket, 1, min_sal, min_sal)
-            else:
-                prior_sal = rows[-1]["salary"]
-                salary = arb_salary(arb_ovr, bucket, arb_yr, prior_sal, min_sal)
-
-        surplus = mkt_val - salary * discount
-        total_surplus += surplus
-
-        rows.append({
-            "control_year": ctrl_year,
-            "player_age": round(player_age, 1),
-            "war": round(war, 2),
-            "market_value": round(mkt_val),
-            "salary": round(salary),
-            "surplus": round(surplus),
-        })
-
-    cert_mult = certainty_multiplier(ovr or 0, pot or 0)
-    scar_mult = scarcity_multiplier(
-        float(pot) if pot else fv, bucket=bucket,
-        def_rating=def_rating, scarcity_table=scarcity_table,
-    )
-    combined = dev_discount * cert_mult * scar_mult
-    base_surplus = max(0, round(total_surplus * combined))
-
-    for r in rows:
-        r["surplus"] = round(r["surplus"] * combined)
-
-    return {
-        "fv": fv, "bucket": bucket, "level": level, "age": age,
-        "years_to_mlb": years_out, "debut_age": round(debut_age, 1),
-        "dev_discount": dev_discount, "certainty_mult": cert_mult,
-        "scarcity_mult": scar_mult,
-        "total_surplus": base_surplus, "breakdown": rows,
-    }
-
 
 def calc_pap(
     war: float | None,
