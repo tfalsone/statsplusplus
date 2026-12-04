@@ -49,10 +49,6 @@ from statsplusplus.data.evaluation_engine import (
     compute_durability_score,
     derive_composite_from_components,
     compute_component_ceilings,
-    compute_carrying_tool_bonus,
-    apply_carrying_tool_bonus,
-    _scarcity_multiplier,
-    _CARRYING_TOOL_GRADE_THRESHOLD,
     compute_positional_medians,
     compute_positional_percentile,
     _compute_stat_signal,
@@ -66,6 +62,12 @@ from statsplusplus.evaluation.composite import (
     derive_tool_transform,
     apply_tool_transform,
     tool_transform,
+)
+from statsplusplus.evaluation.carrying_tools import (
+    CARRYING_TOOL_GRADE_THRESHOLD,
+    apply_carrying_tool_bonus,
+    compute_carrying_tool_bonus,
+    tool_scarcity_multiplier,
 )
 from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS
 
@@ -3184,43 +3186,43 @@ class TestScarcityMultiplier:
 
     def test_at_first_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(65, schedule) == 1.0
+        assert tool_scarcity_multiplier(65, schedule) == 1.0
 
     def test_at_last_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(80, schedule) == 3.0
+        assert tool_scarcity_multiplier(80, schedule) == 3.0
 
     def test_midpoint_interpolation(self):
         """Grade 67 between 65 (1.0) and 70 (1.5) → 1.0 + 2/5 * 0.5 = 1.2."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        result = _scarcity_multiplier(67, schedule)
+        result = tool_scarcity_multiplier(67, schedule)
         assert abs(result - 1.2) < 1e-9
 
     def test_below_first_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(60, schedule) == 1.0
+        assert tool_scarcity_multiplier(60, schedule) == 1.0
 
     def test_above_last_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(85, schedule) == 3.0
+        assert tool_scarcity_multiplier(85, schedule) == 3.0
 
     def test_empty_schedule(self):
-        assert _scarcity_multiplier(70, []) == 1.0
+        assert tool_scarcity_multiplier(70, []) == 1.0
 
     def test_exact_middle_breakpoint(self):
         """Grade 70 exactly at a breakpoint → 1.5."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(70, schedule) == 1.5
+        assert tool_scarcity_multiplier(70, schedule) == 1.5
 
     def test_grade_75(self):
         """Grade 75 exactly at a breakpoint → 2.0."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(75, schedule) == 2.0
+        assert tool_scarcity_multiplier(75, schedule) == 2.0
 
     def test_interpolation_between_75_and_80(self):
         """Grade 77 between 75 (2.0) and 80 (3.0) → 2.0 + 2/5 * 1.0 = 2.4."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        result = _scarcity_multiplier(77, schedule)
+        result = tool_scarcity_multiplier(77, schedule)
         assert abs(result - 2.4) < 1e-9
 
 
@@ -3458,7 +3460,7 @@ class TestProperty1CarryingToolBonusQualification:
             grade = tools.get(tool_name)
             tool_cfg = pos_carrying.get(tool_name, {})
             threshold = tool_cfg.get("_calibration", {}).get(
-                "threshold", _CARRYING_TOOL_GRADE_THRESHOLD
+                "threshold", CARRYING_TOOL_GRADE_THRESHOLD
             )
             # If the tool is absent from the breakdown, at least one of these
             # must be true:
@@ -3562,9 +3564,9 @@ class TestProperty2CarryingToolBonusFormula:
             grade = entry["grade"]
             wpf = pos_carrying[tool_name]["war_premium_factor"]
             threshold = pos_carrying[tool_name].get("_calibration", {}).get(
-                "threshold", _CARRYING_TOOL_GRADE_THRESHOLD
+                "threshold", CARRYING_TOOL_GRADE_THRESHOLD
             )
-            scarcity = _scarcity_multiplier(grade, schedule)
+            scarcity = tool_scarcity_multiplier(grade, schedule)
             expected_bonus = wpf * (grade - threshold) * scarcity
             assert abs(entry["bonus"] - expected_bonus) < 1e-9, (
                 f"Bonus mismatch for {tool_name} grade={grade}: "
@@ -3653,8 +3655,8 @@ class TestProperty3CarryingToolBonusMonotonicity:
         schedule = config["scarcity_schedule"]
         wpf = pos_carrying[tool_name]["war_premium_factor"]
 
-        bonus_a = wpf * (grade_a - 60) * _scarcity_multiplier(grade_a, schedule)
-        bonus_b = wpf * (grade_b - 60) * _scarcity_multiplier(grade_b, schedule)
+        bonus_a = wpf * (grade_a - 60) * tool_scarcity_multiplier(grade_a, schedule)
+        bonus_b = wpf * (grade_b - 60) * tool_scarcity_multiplier(grade_b, schedule)
 
         assert bonus_b > bonus_a, (
             f"Monotonicity violated for {position}/{tool_name}: "
@@ -4625,7 +4627,7 @@ class TestReadCase:
 
         # Verify the formula: wpf × (grade - threshold) × scarcity_multiplier(80)
         # threshold = 65 (default), scarcity_multiplier(80) = 3.0 (last breakpoint)
-        scarcity = _scarcity_multiplier(80, config["scarcity_schedule"])
+        scarcity = tool_scarcity_multiplier(80, config["scarcity_schedule"])
         assert abs(scarcity - 3.0) < 1e-9
 
         expected_bonus = ss_contact_wpf * (80 - 65) * scarcity

@@ -4,8 +4,12 @@ Pure functions for computing the additive carrying tool bonus based on
 positional context. A "carrying tool" is an elite offensive tool at a
 position where that tool has outsized WAR impact (e.g., power at SS).
 
+The one implementation: ``evaluation.ceiling`` (potential-tool bonus), the player-page
+panel (``evaluation.service.carrying_tool_bonus``) and the engine all call it.
+
 Public API:
     compute_carrying_tool_bonus(tools, position, config) -> tuple[float, list[dict]]
+    apply_carrying_tool_bonus(base_offensive_grade, tools, position, config) -> tuple[int, float, list[dict]]
     tool_scarcity_multiplier(tool_grade, schedule) -> float
 """
 
@@ -14,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 # Only offensive tools can qualify for the carrying tool bonus.
-CARRYING_TOOL_ELIGIBLE: frozenset[str] = frozenset({"contact", "gap", "power", "eye"})
+CARRYING_TOOL_ELIGIBLE: tuple[str, ...] = ("contact", "gap", "power", "eye")   # fixed order: stable breakdown
 
 # Default minimum tool grade to qualify.
 CARRYING_TOOL_GRADE_THRESHOLD: int = 65
@@ -117,3 +121,17 @@ def compute_carrying_tool_bonus(
             breakdown.append({"tool": tool_name, "grade": int(grade), "bonus": bonus})
 
     return total_bonus, breakdown
+
+
+def apply_carrying_tool_bonus(
+    base_offensive_grade: float,
+    tools: dict[str, float | int | None],
+    position: str,
+    config: dict[str, Any],
+) -> tuple[int, float, list[dict[str, Any]]]:
+    """Add the carrying tool bonus to a base offensive grade, clamped to [20, 80].
+
+    Returns ``(enhanced_grade, bonus_amount, breakdown)``.
+    """
+    bonus, breakdown = compute_carrying_tool_bonus(tools, position, config)
+    return max(20, min(80, round(base_offensive_grade + bonus))), bonus, breakdown

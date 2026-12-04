@@ -180,7 +180,8 @@ def player_inputs(conn: Any, role_map: Any, player_ids: Any = None, **kwargs: An
 
 def carrying_tool_bonus(ctx: EvaluationContext, tools: dict[str, Any], bucket: str) -> tuple[float, list[dict[str, Any]]]:
     """Carrying-tool bonus and breakdown for a hitter's tools at ``bucket`` (league config)."""
-    from statsplusplus.data.evaluation_engine import compute_carrying_tool_bonus, load_carrying_tool_config
+    from statsplusplus.data.evaluation_engine import load_carrying_tool_config
+    from statsplusplus.evaluation.carrying_tools import compute_carrying_tool_bonus
     bonus, breakdown = compute_carrying_tool_bonus(tools, bucket, load_carrying_tool_config(Path(ctx.league_dir)))
     return bonus, breakdown
 

@@ -837,15 +837,6 @@ class TestCarryingToolBonus:
         assert len(breakdown) == 1
         assert breakdown[0]["tool"] == "power"
 
-    def test_matches_legacy(self, ss_config):
-        """Verify identical to legacy compute_carrying_tool_bonus."""
-        from statsplusplus.data.evaluation_engine import compute_carrying_tool_bonus as legacy_ct
-        tools = {"contact": 72, "gap": 60, "power": 68, "eye": 65}
-        new_bonus, new_bd = new_ct_bonus(tools, "SS", ss_config)
-        old_bonus, old_bd = legacy_ct(tools, "SS", ss_config)
-        assert abs(new_bonus - old_bonus) < 0.001
-        assert len(new_bd) == len(old_bd)
-
 
 class TestToolScarcityMultiplier:
     def test_below_first_breakpoint(self):
