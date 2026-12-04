@@ -852,11 +852,9 @@ PITCHER_SAT_BOOT_N: int = 400                # bootstrap resamples for the range
 PITCHER_SAT_BOOT_SEED: int = 20261204
 PITCHER_SAT_BOOT_RANGE: tuple[float, float] = (0.05, 0.95)
 
-# Pitcher evaluation role (design §7.2, step 4): usage, else the game label, else the arsenal; never stamina.
+# Pitcher evaluation role (design §7.2, step 4): usage, else the game label, else the listed position; never stamina.
 PITCHER_USAGE_MIN_IP: float = 20.0           # MLB innings in the current or prior season for usage to decide the role
 PITCHER_USAGE_SP_SHARE: float = 0.5          # starter usage: GS >= this share of G
-PITCHER_ARSENAL_MIN_POT: float = 45.0        # arsenal fallback (no label, no usage): a pitch counts at this potential
-PITCHER_ARSENAL_MIN_PITCHES: int = 3         # ... and a starter needs at least this many of them (20-80 scale)
 PITCHER_SNAPSHOT_WINDOW_BEFORE: int = 35     # season-end snapshot: this many days before the last game ...
 PITCHER_SNAPSHOT_WINDOW_AFTER: int = 75      # ... to this many days after it
 PITCHER_SEASON_MIN_SHARE: float = 0.9        # a season is complete with this share of the median season's games

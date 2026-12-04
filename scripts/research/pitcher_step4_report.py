@@ -32,7 +32,6 @@ from statsplusplus.evaluation import pitcher_runs as pr  # noqa: E402
 from statsplusplus.evaluation import service  # noqa: E402
 from statsplusplus.evaluation.facet_runs import composite_to_runs, runs_to_war, saturate_war  # noqa: E402
 from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET, fv_penalty  # noqa: E402
-from statsplusplus.evaluation.pitcher_role import arsenal_role  # noqa: E402
 from statsplusplus.evaluation.surplus import fv_from_peak_war  # noqa: E402
 from statsplusplus.models.outcome import OutcomeDist  # noqa: E402
 from statsplusplus.models.player_evaluation import Overrides  # noqa: E402
@@ -42,6 +41,12 @@ SPOT = {"vmlb": "TB", "ppl": "CHC", "emlb": "ANA"}
 TIERS = ("<=40", "45", "50", "55", "60+")
 PITCH = ("fst", "snk", "crv", "sld", "chg", "splt", "cutt", "cir_chg", "scr", "frk", "kncrv", "knbl")
 LEVEL_ORDER = ("MLB", "AAA", "AA", "A", "A-Short", "Rookie", "International", "College", "HS", "Draft")
+
+
+def arsenal_role(pots: Any) -> str:
+    """The former arsenal fallback (three pitches of potential 45+ = SP), set aside at the step 4 review; kept here so the
+    agreement table of the step 4 report can be regenerated."""
+    return "SP" if sum(1 for v in pots if v is not None and v >= 45.0) >= 3 else "RP"
 
 
 def _q(v: Sequence[float], f: float) -> float:
@@ -172,12 +177,12 @@ def t_anchors(Ls: dict[str, League]) -> None:
     print("|---|---|---|---|---|---|---|")
     surplus_lv: dict[str, dict[str, dict[str, float]]] = {}
     for lg, L in Ls.items():
-        orig = pdist.ANCHOR_DEFAULT
+        orig = pdist.anchor_of          # the evaluation always uses the shrunk anchor; read the league's for this table
         try:
-            pdist.ANCHOR_DEFAULT = "league"
+            pdist.anchor_of = lambda space, sp, bottom="shrunk": orig(space, sp, "league")   # type: ignore[assignment]
             lev = _evaluate(L)
         finally:
-            pdist.ANCHOR_DEFAULT = orig
+            pdist.anchor_of = orig
         shr = L.new
         for role in ("SP", "RP"):
             a = L.space.sat[role]

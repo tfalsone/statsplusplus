@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4 review)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -540,7 +540,7 @@ each function below delegates to the module named, so a model change swaps in on
 | Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `arb_salary(ctx, composite, bucket, arb_year, prior_salary)`, `arb_salary_perpetual(ctx, age, war, career_war, model)`, `payroll_adjusted_performance(ctx, war, salary, team_games)` |
 | Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (stored hitter distribution, else the legacy career-outcome engine for pitchers until step 8; the one place that swap happens), `hitter_outcome_probs(dist, bucket)` / `pitcher_outcome_probs(dist, bucket)` (the odds payload of a distribution; same definitions), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `war_from_score(score, bucket)` |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
-| Ratings analysis | `player_inputs(conn, role_map, ids, **kw)` (pitchers: bucket from `pitcher_role`, plus `usage_role`, `stamina`, `pbabip`, `hra`, `pot_hra`; pass `ratings_scale=` for the arsenal fallback), `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, ...)` |
+| Ratings analysis | `player_inputs(conn, role_map, ids, **kw)` (pitchers: bucket from `pitcher_role`: usage, else label, else listed position; plus `usage_role`, `role_source`, `stamina`, `pbabip`, `hra`, `pot_hra`), `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, ...)` |
 
 ### `scripts/research/page_golden.py`
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from statsplusplus.evaluation.pitcher_role import arsenal_role, pitcher_role, usage_role
+from statsplusplus.evaluation.pitcher_role import pitcher_role, pitcher_role_source, usage_role
 
 
 def test_usage_needs_the_innings_minimum_and_splits_at_half_starts() -> None:
@@ -11,24 +11,27 @@ def test_usage_needs_the_innings_minimum_and_splits_at_half_starts() -> None:
     assert usage_role(10, 10, 19.9) is None and usage_role(0, 0, 25.0) is None
 
 
-def test_usage_beats_the_label_and_the_label_beats_the_arsenal() -> None:
-    three = (60.0, 55.0, 45.0)
-    assert pitcher_role("starter", "RP", three) == "RP"
-    assert pitcher_role("reliever", "SP", ()) == "SP"
-    assert pitcher_role("reliever", None, three) == "RP" and pitcher_role("closer", None, three) == "RP"
-    assert pitcher_role("starter", None, ()) == "SP"
+def test_usage_beats_the_label_and_the_label_beats_the_position() -> None:
+    assert pitcher_role("starter", "RP", 1, 11) == "RP"
+    assert pitcher_role("reliever", "SP", 1, 12) == "SP"
+    assert pitcher_role("reliever", None, 1, 11) == "RP" and pitcher_role("closer", None, 1, 13) == "RP"
+    assert pitcher_role("starter", None, 1, 12) == "SP"
 
 
-def test_arsenal_fallback_counts_pitches_at_potential_45() -> None:
-    assert arsenal_role((45.0, 50.0, 70.0)) == "SP"
-    assert arsenal_role((44.9, 50.0, 70.0, None)) == "RP"
-    assert pitcher_role("position_player", None, (60.0, 60.0, 60.0)) == "SP"
-    assert pitcher_role(None, None, (60.0, 60.0)) == "RP"
+def test_without_usage_or_label_the_listed_position_decides_else_sp() -> None:
+    assert pitcher_role_source("position_player", None, 1, 11) == ("SP", "position")
+    assert pitcher_role_source(None, None, "P", 0) == ("RP", "position")
+    assert pitcher_role_source(None, None, 1, None) == ("RP", "position")
+    assert pitcher_role_source(None, None, 10, 0) == ("SP", "default")
+    assert pitcher_role_source("starter", None, 1, 11) == ("SP", "label")
+    assert pitcher_role_source("starter", "RP", 1, 11) == ("RP", "usage")
 
 
-def test_stamina_is_never_used() -> None:
-    # the shared assign_bucket sent low-stamina labelled starters to RP; pitcher_role ignores stamina entirely
-    assert pitcher_role("starter", None, ()) == "SP"
+def test_neither_stamina_nor_the_arsenal_is_an_input() -> None:
+    # the shared assign_bucket sent low-stamina labelled starters to RP; the step 4 review also dropped the arsenal rule
+    import inspect
+    params = inspect.signature(pitcher_role).parameters
+    assert set(params) == {"label", "usage", "position", "role_code"}
 
 
 def test_loader_usage_reads_the_latest_season_then_the_prior() -> None:

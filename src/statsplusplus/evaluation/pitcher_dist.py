@@ -20,7 +20,7 @@ from statsplusplus.models.development import PitcherToolRates
 from statsplusplus.models.outcome import EmpiricalOutcomeDist
 from statsplusplus.models.pitcher_runs import PitcherRunSpace
 
-ANCHOR_DEFAULT = "shrunk"          # bottom anchor of the saturation; "league" is the per-league alternative (step 4 compares)
+ANCHOR_DEFAULT = "shrunk"          # the evaluation's bottom anchor (step 4 decision); "league" stays for reports only
 MIN_START_AGE = 17
 TOOLS = ("stuff", "movement", "control")
 

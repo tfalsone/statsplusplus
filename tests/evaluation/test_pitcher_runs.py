@@ -72,7 +72,8 @@ def test_both_tails_saturate_and_the_centre_is_kept(space: pr.PitcherRunSpace) -
     lo = {"stuff": 20.0, "movement": 20.0, "control": 20.0, "pbabip": 20.0}
     hi = {"stuff": 80.0, "movement": 80.0, "control": 80.0, "pbabip": 80.0}
     assert pr.linear_war(space, lo, True, 55.0) < a.sat_bot
-    assert a.sat_bot <= pr.peak_war(space, lo, True, 55.0) < a.sat_mid
+    assert a.sat_bot <= pr.peak_war(space, lo, True, 55.0, "league") < a.sat_mid
+    assert a.sat_bot_shrunk <= pr.peak_war(space, lo, True, 55.0) < a.sat_mid        # the default is the shrunk bottom
     assert a.sat_mid < pr.peak_war(space, hi, True, 55.0) <= a.sat_top
     # slope one at the centre: a linear WAR equal to the anchor's centre is unchanged
     from statsplusplus.evaluation.facet_runs import saturate_war
@@ -129,12 +130,12 @@ def test_bottom_anchor_is_shrunk_toward_the_pooled_value_by_sample_size() -> Non
 
 def test_anchor_of_serves_both_bottom_versions(space: pr.PitcherRunSpace) -> None:
     a = space.sat["SP"]
-    assert pr.anchor_of(space, True)["sat_bot"] == a.sat_bot
-    assert pr.anchor_of(space, True, "shrunk")["sat_bot"] == a.sat_bot_shrunk
-    assert pr.anchor_of(space, True)["sat_top"] == pr.anchor_of(space, True, "shrunk")["sat_top"] == a.sat_top
+    assert pr.anchor_of(space, True, "league")["sat_bot"] == a.sat_bot
+    assert pr.anchor_of(space, True)["sat_bot"] == pr.anchor_of(space, True, "shrunk")["sat_bot"] == a.sat_bot_shrunk
+    assert pr.anchor_of(space, True, "league")["sat_top"] == pr.anchor_of(space, True)["sat_top"] == a.sat_top
     lo = {"stuff": 20.0, "movement": 20.0, "control": 20.0, "pbabip": 20.0}
     # a higher bottom anchor bends the bust end less far down, a lower one more
-    up = pr.peak_war(space, lo, True, 55.0, "shrunk") >= pr.peak_war(space, lo, True, 55.0)
+    up = pr.peak_war(space, lo, True, 55.0, "shrunk") >= pr.peak_war(space, lo, True, 55.0, "league")
     assert up == (a.sat_bot_shrunk >= a.sat_bot)
 
 

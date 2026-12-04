@@ -120,6 +120,11 @@ def evaluate_players(
                       or i.row["organization_id"] in tids
                       or i.row["team_id"] == 0
                       or (i.row["parent_team_id"] == 0 and str(i.row["level"] or "") != "1")]
+    if ids is None:
+        fallback = sum(1 for i in inputs if i.role_source in ("position", "default"))
+        if fallback:
+            logger.warning("pitcher role: %d pitchers without MLB usage or a role label took the listed-position "
+                           "fallback", fallback)
     fv_lookup, dists, adjusted_ceilings = _fv_pass(conn, ctx, env, inputs)
     return _value_pass(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, overrides)
 
@@ -219,7 +224,7 @@ def pitcher_dist_inputs(inp: PlayerInputs, movement_tool: str, scale: str) -> Op
             "pbabip": n(inp.pbabip)}
 
 
-def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, bottom: Optional[str] = None) -> Any:
+def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs) -> Any:
     """A pitcher prospect's peak-WAR distribution on the league's spine and path tables (built once per run), or None."""
     from statsplusplus.evaluation import pitcher_dist as pdist
     from statsplusplus.evaluation.service import pitcher_path_tables, pitcher_run_space
@@ -237,7 +242,7 @@ def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInpu
     if x is None:
         return None
     return pdist.pitcher_outcome(space, pdist.table_for(tables, x["age"]), sp=x["sp"], stamina=x["stamina"],
-                                 cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom=bottom or pdist.ANCHOR_DEFAULT)
+                                 cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk")
 
 
 def _apply_milb_context(

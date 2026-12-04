@@ -13,7 +13,8 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 - **Removed for pitchers:** the composite-gap FV branch, the reliever FV caps (55 in the grade, 50 in the value pass) and the
   85 % reliever potential discount. Relievers now grade on their own lower WAR and mostly land at FV 40-45.
 - **Pitcher role** (`evaluation/pitcher_role.py`): MLB usage in the current or prior season (20+ innings), else the game
-  label, else the arsenal (three pitches of potential 45+); stamina is no longer used. The inputs loader, the evaluation
+  label, else the listed position (review: the arsenal rule agreed with only 43-53 % of labelled starters and was set
+  aside); stamina is no longer used. The pitcher distribution always reads the shrunk bottom anchor. The inputs loader, the evaluation
   engine and calibrate use it; the shared `assign_bucket` is unchanged. The inputs loader also carries PBABIP, HRA, current
   stamina and the usage role.
 - **Draft board:** the reliever discount (−5, or −2 for a "tweener") and its slider are gone; a saved settings file with the

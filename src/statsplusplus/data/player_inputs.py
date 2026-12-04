@@ -91,8 +91,6 @@ PLAYER_INPUTS_SQL = """
 
 
 _PITCHER_ROLES = ("starter", "reliever", "closer")
-_PITCH_COLS = ("PotFst", "PotSnk", "PotCrv", "PotSld", "PotChg", "PotSplt", "PotCutt", "PotCirChg", "PotScr", "PotFrk",
-               "PotKncrv", "PotKnbl")
 
 
 def load_pitcher_usage(conn: sqlite3.Connection, player_ids: Optional[Iterable[int]] = None) -> dict[int, str]:
@@ -130,19 +128,6 @@ def load_pitcher_usage(conn: sqlite3.Connection, player_ids: Optional[Iterable[i
     return out
 
 
-def _norm(v: Any, scale: Optional[str]) -> Optional[float]:
-    if v is None:
-        return None
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    if scale is None:
-        return x
-    from statsplusplus.config.ratings import norm_continuous
-    return norm_continuous(x, scale)
-
-
 def classify_player(row: Mapping[str, Any], role_map: Mapping[str, str]) -> tuple[str, str, bool]:
     """``(role, pos, is_pitcher)`` for a row with ``role`` and ``pos`` columns."""
     role = role_map.get(str(row.get("role") or 0), "position_player")
@@ -172,7 +157,7 @@ def build_player_inputs(
     ``use_custom_scores`` is the league setting: True reads the app's composite / ceiling
     (primary and secondary combined, component extras); False reads the raw OOTP Ovr / Pot.
     ``usage`` is ``load_pitcher_usage``; a pitcher's bucket is ``pitcher_role`` (usage, else the game label, else the
-    arsenal, whose pitch potentials are read on ``ratings_scale``; None reads them as stored).
+    listed position). ``ratings_scale`` is accepted for the callers' convenience and not used by the role.
     """
     r = dict(row)
     extras: dict[str, Any] = {}
@@ -199,14 +184,15 @@ def build_player_inputs(
     role, pos, is_pitcher = classify_player(r, role_map)
     level_key = level_key_for(r.get("level"))
     usage_role = (usage or {}).get(r["ID"]) if is_pitcher else None
+    role_source: Optional[str] = None
     if is_pitcher:
-        from statsplusplus.evaluation.pitcher_role import pitcher_role
-        bucket = pitcher_role(role, usage_role, (_norm(r.get(c), ratings_scale) for c in _PITCH_COLS))
+        from statsplusplus.evaluation.pitcher_role import pitcher_role_source
+        bucket, role_source = pitcher_role_source(role, usage_role, r.get("pos"), r.get("role"))
     else:
         bucket = assign_bucket(dict(r, _role=role, Pos=pos, _is_pitcher=is_pitcher))
     return PlayerInputs(
         player_id=r["ID"], age=r["Age"], level=r.get("level"),  # type: ignore[arg-type]
-        role=role, pos=pos, is_pitcher=is_pitcher, bucket=bucket, usage_role=usage_role,
+        role=role, pos=pos, is_pitcher=is_pitcher, bucket=bucket, usage_role=usage_role, role_source=role_source,
         stamina=r.get("Stm"), pbabip=r.get("Pbabip"), hra=r.get("Hra"), pot_hra=r.get("PotHra"),
         level_key=level_key, norm_age=LEVEL_NORM_AGE.get(level_key) if level_key else None,
         composite=(r.get("composite_score") or r.get("Ovr") or 0) if use_custom_scores else (r.get("Ovr") or 0),
@@ -234,7 +220,7 @@ def load_player_inputs(
     ``where`` is an extra SQL condition (ANDed) and ``suffix`` an ORDER BY / LIMIT tail;
     both are built by the caller from constants, never from user input.
     ``with_history`` fills the MLB career totals (AB, PA, IP) and the contract.
-    ``ratings_scale`` reads the pitch potentials of the arsenal role fallback (pitchers without a label or usage).
+    ``ratings_scale`` is passed through to ``build_player_inputs`` (no effect on the role since the step 4 review).
     """
     sql = PLAYER_INPUTS_SQL
     if extra_select:

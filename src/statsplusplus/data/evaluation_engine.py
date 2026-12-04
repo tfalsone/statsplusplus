@@ -1361,8 +1361,6 @@ _PITCH_COLS = ["fst", "snk", "crv", "sld", "chg", "splt", "cutt",
 
 # Role ID → role string for assign_bucket
 _ROLE_MAP = {11: "starter", 12: "reliever", 13: "closer"}
-_POT_PITCH_KEYS = ("PotFst", "PotSnk", "PotCrv", "PotSld", "PotChg", "PotSplt", "PotCutt", "PotCirChg", "PotScr",
-                   "PotFrk", "PotKncrv", "PotKnbl")
 
 
 def _build_player_dict(row: dict) -> dict:
@@ -2005,11 +2003,10 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             or p.get("_role") in ("starter", "reliever", "closer")
         )
 
-        # Determine bucket: pitchers by pitcher_role (usage, else the game label, else the arsenal; never stamina),
+        # Determine bucket: pitchers by pitcher_role (usage, else the game label, else the listed position; never stamina),
         # position players by the shared assign_bucket.
         if is_pitcher:
-            bucket = _pitcher_role(p.get("_role"), _usage.get(player_id),
-                                   (_norm(p.get(k)) for k in _POT_PITCH_KEYS))
+            bucket = _pitcher_role(p.get("_role"), _usage.get(player_id), row_dict.get("pos"), row_dict.get("role"))
         else:
             try:
                 bucket = _assign_bucket(p, use_pot=False)

@@ -292,8 +292,10 @@ usage role) — written by `calibrate` into `tool_weights.json` under `pitcher_r
    stored shrunk toward the pooled value: `sat_bot_shrunk = w · league + (1 − w) · pooled`, `w = n_role / (n_role + k)`,
    **k = 200** (`PITCHER_SAT_SHRINK_K`; w .35–.65 at the observed role samples of 108–372). Same treatment for SP and RP.
    Both versions stay in `pitcher_run_space.sat` (`sat_bot`, `sat_bot_shrunk`, `sat_bot_w`, `sat_bot_pooled`) and
-   `anchor_of(space, sp, bottom)` serves either; step 4 reports FV and surplus with each side by side and the **final
-   choice is made at the step 4 gate** (the default until then is the league's own). The median and the top anchor stay
+   `anchor_of(space, sp, bottom)` serves either. **Decision (step 4 gate): the shrunk bottom anchor.** On the frozen
+   leagues the two differ only for PPL starters (FV 50+ 92 vs 88, surplus $27.5M vs $24.5M; PPL's own SP p02 is −1.25 on
+   a small sample against −0.69 shrunk). The evaluation always reads the shrunk anchor (`anchor_of`'s default); the
+   league's own stays in `pitcher_run_space.sat` for reports only. The median and the top anchor stay
    per league. Limit: the pooled value contains the league's own seasons; leaving the league out moves the pooled
    bottom by at most .07 (SP) / .14 (RP). The one absolute FV ladder keeps its FV-20 floor from the league's hitter
    `sat_bot` (`war_floor`); only value paths use the pitcher anchors.
@@ -436,11 +438,16 @@ absolute ladder.
 
 `bucket` = SP / RP from the game role label (11 = starter, 12 / 13 = reliever / closer) for prospects and, for pitchers
 with MLB IP in the current or prior season (≥ 20), from usage (GS ≥ 50 % of G). The stamina and viable-pitch rules
-(`stm < 30`, fewer than three pitches ≥ 45) are not used. A pitcher without a label or usage (draft pool, free agents)
-is SP iff he has at least three pitches with potential ≥ 45 (arsenal, not stamina); the build step checks that fallback
-against the labelled population (Phase A: SP n45 mean 3.0–3.8, RP 2.3–2.8) and reports agreement.
+(`stm < 30`, fewer than three pitches ≥ 45) are not used. A pitcher without a label or usage falls back to the game's
+listed position (a listed pitcher is SP with the starter role code, else RP), else SP; the batch logs how many took the
+fallback (none on the frozen leagues, where every pitcher has a label).
 
-**Scope: option (a) for this phase.** A new pure function `pitcher_role(label, usage, arsenal)` (in `evaluation/`,
+**Arsenal fallback set aside (step 4 review).** The designed fallback (SP iff three or more pitches with potential ≥ 45)
+was checked against the labelled prospects: it agrees with only 43–53 % of labelled starters (vMLB 780 of 1817, PPL 692
+of 1601, eMLB 1280 of 2431) and 69–88 % of labelled relievers, so it would send about half of unlabelled starters to the
+bullpen. Removed from `pitcher_role`.
+
+**Scope: option (a) for this phase.** A new pure function `pitcher_role(label, usage, position, role_code)` (in `evaluation/`,
 typed, no I/O) replaces the evaluation bucket for pitchers only. It is called by the batch that produces the stored
 evaluation: `data/player_inputs.py` (the one inputs loader), `data/evaluation_engine.py` (composite / ceiling role
 weights), `data/fv_calc.py` and the pitcher branch of `data/calibrate.py` (`_bucket_player`, which only feeds the legacy
@@ -479,7 +486,8 @@ value path, so they follow automatically; their diff is reported.
   decision (§11).
 - Retire `evaluation/outcomes.career_outcome_probs` and its pitcher consumers: the pitcher outcome panel, prospect comps,
   trade cards and `scripts/prospect_value.py`; the legacy 3-scenario engine, `_adjust_scenario_probs` and the risk-label
-  path for pitchers go. Stored columns (`bust_pct`, `star_pct`, `fv_if_works`), `player_value_path`, `prospect_fv` /
+  path for pitchers go. **Decision (step 4 review):** the pitcher outcome panel reads the stored odds and rows (step 8),
+  never a live distribution build (the rates reader and path tables cost seconds per league). Stored columns (`bust_pct`, `star_pct`, `fv_if_works`), `player_value_path`, `prospect_fv` /
   `player_surplus` views and every reader keep their shape.
 - `draft_value` stops re-applying risk and Acc=L to pitchers (already true for hitters after R7).
 - **Draft-board relief discount.** `draft/board.py` `draft_value` subtracts a fixed role discount from every RP (−5, or

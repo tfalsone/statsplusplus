@@ -46,6 +46,7 @@ class PlayerInputs:
     contract: Optional[ContractTerms] = None
     # Pitcher inputs (pitcher evaluation step 4), on the league's stored scale; None for a hitter or a missing rating.
     usage_role: Optional[str] = None    # "SP" / "RP" from MLB usage in the current or prior season (pitcher_role)
+    role_source: Optional[str] = None   # what decided a pitcher's bucket: usage / label / position / default
     stamina: Optional[float] = None     # current stamina
     pbabip: Optional[float] = None
     hra: Optional[float] = None

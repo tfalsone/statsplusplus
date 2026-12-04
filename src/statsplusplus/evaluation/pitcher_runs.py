@@ -307,15 +307,15 @@ def linear_form(space: PitcherRunSpace, sp: bool, stamina: Optional[float],
     return const, coef
 
 
-def anchor_of(space: PitcherRunSpace, sp: bool, bottom: str = "league") -> dict[str, float]:
-    """``saturate_war`` anchor of a role. ``bottom`` picks the bottom anchor: "league" (the league's own p02) or
-    "shrunk" (shrunk toward the pooled value); step 4 reports both, the gate decides which one is the default."""
+def anchor_of(space: PitcherRunSpace, sp: bool, bottom: str = "shrunk") -> dict[str, float]:
+    """``saturate_war`` anchor of a role. The bottom anchor is the one shrunk toward the pooled value (the evaluation's,
+    decided at the step 4 gate); ``bottom="league"`` reads the league's own p02, kept in the spine for reports."""
     a = space.sat["SP" if sp else "RP"]
     return {"sat_bot": a.sat_bot_shrunk if bottom == "shrunk" else a.sat_bot, "sat_mid": a.sat_mid, "sat_top": a.sat_top}
 
 
 def peak_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: bool, stamina: Optional[float],
-             bottom: str = "league") -> float:
+             bottom: str = "shrunk") -> float:
     """Season WAR with both value tails bent by the hitters' ``saturate_war`` (centre and slope preserved)."""
     return saturate_war(linear_war(space, tools, sp, stamina), anchor_of(space, sp, bottom))
 

@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 4)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 4 review)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -330,7 +330,7 @@ A pitcher prospect's FV is the ladder grade of the mean of his **peak-WAR distri
 `.kiro/specs/pitcher-evaluation/`). The distribution carries his current and potential stuff, movement tool and control along
 the league's development paths (`evaluation/development_paths.py`, per-age joint rows of the per-tool rates) to age 27, and
 prices each path's ratings with fixed PBABIP through the pitcher run spine (below), both tails bent
-(`evaluation/pitcher_dist.py`; shrunk bottom anchor). The ladder is the one absolute ladder of the hitters
+(`evaluation/pitcher_dist.py`; the shrunk bottom anchor, decided at the step 4 gate; the league's own stays in the spine for reports). The ladder is the one absolute ladder of the hitters
 (`FV_TO_PEAK_WAR_DEFAULT`, FV 50 = 2.0 WAR; sub-40 steps to FV 20 at the league's hitter `sat_bot`), for starters and
 relievers alike: there is no reliever FV cap and no reliever potential discount. A mean at or below the league floor is
 FV 20 (the sub-40 ladder runs backwards below the floor where the floor is above its FV-25 WAR). The documented penalties
@@ -341,7 +341,8 @@ surplus still runs on the legacy multiplier stack (read through the per-role FV 
 
 **Pitcher role.** The evaluation bucket of a pitcher is `evaluation/pitcher_role.pitcher_role`: MLB usage when he threw at
 least 20 MLB innings in the current or prior season (starter = starts at least half his games), else the game label
-(starter = SP, reliever or closer = RP), else the arsenal (SP with three or more pitches of potential 45+). Stamina is never
+(starter = SP, reliever or closer = RP), else the listed position (a listed pitcher is SP with the starter role code, else RP),
+else SP; the batch logs how many pitchers took that fallback. Neither stamina nor the arsenal is
 used. The inputs loader, the evaluation engine and calibrate use it; the shared `utils/positions.assign_bucket` is unchanged
 (its few direct callers move in finalization Phase 5).
 
@@ -581,7 +582,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
 | Development paths (generic engine) and the pitcher outcome distribution (pitcher FV and odds since step 4) | `evaluation/development_paths.py`, `evaluation/pitcher_dist.py`, `EmpiricalOutcomeDist` in `models/outcome.py`, `evaluation.service.pitcher_outcome` / `pitcher_outcome_probs`; graded in `data/evaluation_run._fv_pass` |
-| Pitcher evaluation role (usage, else label, else arsenal) | `evaluation/pitcher_role.py`; usage loaded by `data.player_inputs.load_pitcher_usage` |
+| Pitcher evaluation role (usage, else label, else listed position) | `evaluation/pitcher_role.py`; usage loaded by `data.player_inputs.load_pitcher_usage` |
 | Pitcher development by tool: joint (stuff, movement, control) player-year samples, the prior by tool with both movement definitions, the per-league reader (step 2 of the pitcher-evaluation spec; the pitcher distribution reads it) | `evaluation/development_tools.py`, `evaluation/development_prior_tools.py` (generated), `PitcherToolRates` in `models/development.py`, `evaluation.service.pitcher_tool_rates`; measurement in `data/development_rates.py` |
 | Development-rate measurement, common prior and per-league blend (Phases 1-2 of the model finalization; the FV / surplus path does not read them yet) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py`, `DEVELOPMENT_PRIOR` in `evaluation/constants.py`. Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the prior). Rates are per season; the prior pools vMLB and PPL seasons with equal weight per season; a league blends with it at `w = S / (S + 2)`; read through `evaluation.service.development_rates`. See `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |

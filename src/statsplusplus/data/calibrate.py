@@ -136,13 +136,10 @@ def _primary_lid(conn):
         return None
 
 
-_PITCH_DB_KEYS = ("fst", "snk", "crv", "sld", "chg", "splt", "cutt", "cir_chg", "scr", "frk", "kncrv", "knbl")
-
-
 def _bucket_player(row, role_map, usage=None):
     """Assign bucket to a player row from the calibration query.
 
-    Pitchers: ``pitcher_role`` (``usage`` = ``load_pitcher_usage``, else the game label, else the arsenal), as the
+    Pitchers: ``pitcher_role`` (``usage`` = ``load_pitcher_usage``, else the game label, else the listed position), as the
     batch's inputs loader and the evaluation engine; position players: the shared ``assign_bucket``.
     """
     p = dict(row)
@@ -152,8 +149,7 @@ def _bucket_player(row, role_map, usage=None):
     p["Age"] = p["age"]
     if p["_is_pitcher"]:
         from statsplusplus.evaluation.pitcher_role import pitcher_role
-        pots = (norm(p["pot_" + k]) if p.get("pot_" + k) is not None else None for k in _PITCH_DB_KEYS)
-        return pitcher_role(p["_role"], (usage or {}).get(p.get("player_id")), pots)
+        return pitcher_role(p["_role"], (usage or {}).get(p.get("player_id")), p.get("pos"), p.get("role"))
     for db_key, api_key in _KEY_MAP.items():
         if db_key in p:
             v = p[db_key]
