@@ -128,7 +128,8 @@ def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, 
     from statsplusplus.evaluation.player_value import compute_player_value
     return compute_player_value(
         fv_continuous=float(fv), bucket=bucket, age=age, level=level, composite=composite, ceiling=ceiling,
-        dpw=ctx.dollars_per_war, min_sal=ctx.league_minimum, weights=ctx.weights, neutralize_prospect_risk=True)
+        dpw=ctx.dollars_per_war, min_sal=ctx.league_minimum, weights=ctx.weights, neutralize_prospect_risk=True,
+        development_rates=development_ages(ctx, "pitcher" if bucket in ("SP", "RP") else "hitter"))
 
 
 def aging_multiplier(ctx: EvaluationContext, age: float, bucket: str) -> float:
@@ -190,6 +191,13 @@ def development_rates(ctx: EvaluationContext, kind: str) -> Any:
     from statsplusplus.evaluation.development import league_rates
     return league_rates(ctx.development_rates, kind, DEVELOPMENT_PRIOR, s0=DEVELOPMENT_BLEND_S0,
                         min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS)
+
+
+def development_ages(ctx: EvaluationContext, kind: str) -> Any:
+    """The league's blended per-age growth / revision (``{age: BlendedAge}``) for ``hitter`` / ``pitcher``:
+    the one development source for FV, player projection and the depth chart."""
+    from statsplusplus.evaluation.development import development_ages as _da
+    return _da(ctx.development_rates, kind)
 
 
 def carrying_tool_bonus(ctx: EvaluationContext, tools: dict[str, Any], bucket: str) -> tuple[float, list[dict[str, Any]]]:

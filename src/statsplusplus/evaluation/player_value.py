@@ -13,9 +13,12 @@ Public API:
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from statsplusplus.evaluation.arb import arb_salary, arb_salary_perpetual
+from statsplusplus.evaluation.development import (
+    GrowthRates, closure_between, development_ages, development_end_age,
+)
 from statsplusplus.evaluation.constants import (
     PROSPECT_DISCOUNT_RATE,
     STAT_CONFIDENCE_PA_FULL,
@@ -208,6 +211,7 @@ def compute_player_value(
     facet_runs: Optional[dict[str, float]] = None,
     dev_pace: float = 1.0,
     neutralize_prospect_risk: bool = False,
+    development_rates: Optional[Mapping[int, GrowthRates]] = None,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -231,6 +235,8 @@ def compute_player_value(
         stat_war: Peak WAR from stat history (None if no qualifying MLB stats).
         years_control: Estimated remaining years of team control.
         salaries: Known salary schedule (len >= years_control). If None, estimated.
+        development_rates: The league's per-age growth / revision (``development_ages``) for this
+            player's type: the one development source. None uses the common prior.
         pre_arb_years: Years of pre-arb control remaining (for salary estimation).
         dpw: Dollars per WAR for this league.
         min_sal: League minimum salary.
@@ -361,17 +367,19 @@ def compute_player_value(
     total_surplus = 0.0
     use_known_salaries = salaries is not None and len(salaries) >= years_control
 
-    # Development projection: for pre-peak players with room to grow,
-    # project composite growth toward ceiling over years-to-peak.
-    peak_age = 27.0 if bucket in ("SP", "RP") else 28.0
-    years_to_peak = max(1.0, peak_age - (age + years_out))
+    # Development projection: for players who have not reached the end of development (measured from the
+    # league rates, not a fixed age) and have room to grow, project composite growth toward the ceiling by the
+    # expected share of the gap the league's rates close. This is the same development model FV uses.
+    dev_ages = development_rates if development_rates is not None else development_ages(
+        None, "pitcher" if bucket in ("SP", "RP") else "hitter")
+    end_age = development_end_age(dev_ages)
     # Only apply development projection for players who are already
     # producing near their projection level (composite WAR >= 60% of peak WAR).
     # This prevents the projection from dragging down prospects whose composite
     # is still low but whose FV correctly encodes their expected outcome.
     has_development_room = (
         composite < ceiling
-        and (age + years_out) < peak_age
+        and (age + years_out) < end_age
         and sc > 0.1  # Need some stat evidence to justify growth projection
         and composite_war >= peak_war * 0.6  # Already producing meaningfully
     )
@@ -406,14 +414,9 @@ def compute_player_value(
         # modifier — a fast developer closes the gap sooner; TIMING only, the
         # ceiling is unchanged). Fades with stat_confidence.
         if has_development_room and sc < 0.9:
-            from statsplusplus.evaluation.facet_runs import _dev_progress, DEV_BAT
-            # Progress realized BY this control year's age (relative to now).
-            prog_now = _dev_progress(age + years_out, DEV_BAT)
-            prog_yr = _dev_progress(player_age, DEV_BAT)
-            # Fraction of the REMAINING gap closed from now to this year, paced.
-            remaining = max(0.0, 1.0 - prog_now)
-            gained = max(0.0, prog_yr - prog_now) * dev_pace
-            progress = min(1.0, (gained / remaining) if remaining > 0 else 0.0)
+            # Share of the gap the league's rates close between now and this control year's age;
+            # dev_pace shifts the timing (fast developers sooner), the ceiling is unchanged.
+            progress = min(1.0, closure_between(dev_ages, age + years_out, player_age) * dev_pace)
             projected_composite = composite + (ceiling - composite) * progress
             projected_war = peak_war_from_score(projected_composite, bucket, weights)
             # Blend development projection with base peak_war projection

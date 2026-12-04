@@ -1733,7 +1733,8 @@ def get_depth_chart(team_id):
 
             # Project ratings forward for pre-peak players
             if off > 0:
-                proj_r = project_ratings(p, off, p["age"], pit_bucket)
+                proj_r = project_ratings(p, off, p["age"], pit_bucket,
+                                         _svc.development_ages(_ectx, "pitcher" if bucket in ("SP", "RP") else "hitter"))
             else:
                 proj_r = None
 

@@ -7,9 +7,9 @@ Used by the depth chart (``web/team_queries.get_depth_chart``) and the spring pa
 """
 from __future__ import annotations
 
-from typing import Any, Optional, cast
+from typing import Any, Mapping, Optional, cast
 
-from statsplusplus.evaluation.constants import PEAK_AGE_PITCHER, PEAK_AGE_HITTER
+from statsplusplus.evaluation.development import GrowthRates, closure_between, development_ages
 
 # ---------------------------------------------------------------------------
 # OPS+ model — calibrated from 2,573 qualified hitter-seasons (PA >= 200)
@@ -89,18 +89,20 @@ def project_fip(war: float, bucket: str, lg_fip: float = 4.55) -> float:
     return repl - war * 81 / ip_full
 
 
-def project_ratings(ratings: dict[str, Any], year_offset: float, age: float, bucket: str) -> dict[str, float]:
-    """Interpolate ratings toward potential for pre-peak players.
+def project_ratings(ratings: dict[str, Any], year_offset: float, age: float, bucket: str,
+                    development: Optional[Mapping[int, GrowthRates]] = None) -> dict[str, float]:
+    """Interpolate ratings toward potential by the share of the gap the league's development rates close.
+
+    ``development`` is the league's per-age rates for the player's type (``evaluation.service.development_ages``);
+    None uses the common prior. The share is the same one FV and the surplus projection use, so the depth chart,
+    the player page and the farm agree on how much a young player is expected to grow.
 
     Returns a new dict with projected values for cntct, gap, pow, eye,
     stf, mov, ctrl (averaged from ctrl_r/ctrl_l).
     """
-    peak_age = PEAK_AGE_PITCHER if bucket in ("SP", "RP") else PEAK_AGE_HITTER
-    if year_offset == 0 or age >= peak_age:
-        progress = 0.0
-    else:
-        years_to_peak = max(1, peak_age - age)
-        progress = min(year_offset / years_to_peak, 1.0)
+    dev = development if development is not None else development_ages(
+        None, "pitcher" if bucket in ("SP", "RP") else "hitter")
+    progress = min(1.0, closure_between(dev, age, age + year_offset)) if year_offset > 0 else 0.0
 
     def _interp(cur: Any, pot: Any) -> float:
         if cur is None:

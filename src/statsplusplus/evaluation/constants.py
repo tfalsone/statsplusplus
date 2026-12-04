@@ -18,13 +18,6 @@ from typing import Any, Optional
 
 
 # ---------------------------------------------------------------------------
-# Peak ages
-# ---------------------------------------------------------------------------
-
-PEAK_AGE_PITCHER: int = 27
-PEAK_AGE_HITTER: int = 28
-
-# ---------------------------------------------------------------------------
 # wOBA (offensive tool-weight target)
 # ---------------------------------------------------------------------------
 # The offensive hitter tools (contact/gap/power/eye) are regressed against

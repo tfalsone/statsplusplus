@@ -418,11 +418,15 @@ class TestUnifiedSurplusCrossover:
         0→1) discount-fade evolve on different schedules, so a coarse 100-PA
         step straddling the ~300-400 PA discount-fade region can look like a
         cliff that finer sampling shows is a smooth climb."""
+        # FV 50 is the grade this player's tools imply (composite 50, ceiling 62, age 23: measured closure
+        # ~.16, FV ~52). The development projection switches on at stat_confidence 0.1 and replaces the
+        # FV-based projection by composite + the league's closure; an FV far above that (the old
+        # fixture's 55, set when growth ran to the full ceiling by 28) makes the switch a cliff by construction.
         surpluses = []
         for pa in range(0, 550, 50):
-            result = compute_player_value(**self._base_args(
-                career_pa=pa, stat_war=3.0))
-            surpluses.append(result["surplus"])
+            args = self._base_args(career_pa=pa, stat_war=3.0)
+            args["fv_continuous"] = 50.0
+            surpluses.append(compute_player_value(**args)["surplus"])
 
         # Check no wild jumps — since both WAR blend and discount fading
         # compound, allow up to 60% of range per step

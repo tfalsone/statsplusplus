@@ -260,6 +260,7 @@ def _value_pass(
     )
     from statsplusplus.evaluation.player_value import compute_player_value
     from statsplusplus.evaluation.surplus import fv_from_peak_war
+    from statsplusplus.evaluation.development import development_ages
     from statsplusplus.evaluation.war import stat_peak_war
 
     weights = ctx.weights
@@ -267,6 +268,7 @@ def _value_pass(
     min_sal = ctx.league_minimum
     perpetual_arb = ctx.perpetual_arb
     out_ctx = outcome_context(ctx)
+    dev_ages = {k: development_ages(ctx.development_rates, k) for k in ("hitter", "pitcher")}   # one development source
     war_floor = out_ctx.war_floor if out_ctx is not None else None
     base_year = env.cfg.year
     ov = overrides or Overrides()
@@ -471,6 +473,7 @@ def _value_pass(
                 weights=weights,
                 facet_runs=facet_runs,
                 dev_pace=dev_pace,
+                development_rates=dev_ages["pitcher" if bucket in ("SP", "RP") else "hitter"],
             )
             # Hitters with an outcome distribution (outcome-distribution Phase 4b):
             # surplus = expectation over the distribution's points, prospect
