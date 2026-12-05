@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5 review)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -465,6 +465,7 @@ penalty shift `pitcher_penalty_war(dist, penalty, war_floor)`.
 python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|means [--rates <snapshot>]   # step 3 gate tables on frozen data (report only; means = drawn means vs marginals and stored band rates)
 python3 scripts/research/pitcher_ceiling_lookback.py all   # MLB seasons at >= 2 WAR traced back to their earliest prospect snapshot (ceiling then, later potential raises, origin), prospect potentials vs MLB ratings, relievers' prospect usage (report only)
 python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing (with and without the row cache), draft board order
+python3 scripts/research/pitcher_rp_discount_report.py [--old <snapshot>] [--new <snapshot>] [--ctx <tag>]   # step 5 review: reliever prospect and established surplus before / after removing the RP surplus discount, surplus per peak WAR SP vs RP at equal WAR, scarcity's role shift
 python3 scripts/research/pitcher_step5_report.py all|tiers|ratio|rp|spot|points|trade|timing [--old <tag>] [--new <tag>]   # step 5 gate: pitcher prospect surplus by tier and role before / after, hitter : pitcher ratio at equal FV, surplus split vs MLB WAR split, RP discount on / off, spot checks, trade calculator and trade card vs stored, timing
 python3 scripts/research/pitcher_step4_report.py all [--old <tag>] [--new <tag>]   # step 4 gate: tiers, FV moves, bottom anchors, penalties, relievers, spot checks, role flips, draft board, tails, invariants, surplus attribution, timing
 python3 scripts/research/draft_boundary_revision.py   # potential change of draftees across the draft boundary vs professionals of the same age over the same snapshots

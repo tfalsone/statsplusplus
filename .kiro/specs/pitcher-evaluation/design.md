@@ -227,6 +227,12 @@ Same conclusion as hitters (D8): real, small, linear, symmetric.
     vMLB pitchers stuff −0.9 and control −0.6, hitters gap −1.4 and eye −1.0; the share cut by 5+ about doubles). At 20–22
     the difference is small and mixed; eMLB ratings barely move in either group. A level effect for both player types:
     for Phase 4 (league-season and level terms), not this spec.
+12. Pitcher share of prospect surplus (step 5 report, accepted as a measurement at the step 5 review): vMLB pitchers hold
+    17.0 % of prospect surplus against 43.4 % of MLB WAR (PPL 36.3 % vs 45.4 %, eMLB 40.8 % vs 42.7 %; with the RP
+    surplus discount, before its removal). It is the item 10 finding in dollars: vMLB's near-ready starters carry current
+    ratings below MLB pitchers', so few reach the FV 50+ tiers where most surplus sits, while the prospect pool feeds the
+    future good pitchers it shows. Not tuned. The share is re-reported after step 6 (performance modifier) and step 7
+    (established pitchers).
 
 ## 3. Decisions (approved by Thomas after Phase A)
 
@@ -432,7 +438,11 @@ discount, scarcity), weighted by the point weights. The prospect development, ce
 neutralized for pitchers exactly as for hitters (`expected_prospect_value`). Kept: scarcity, time discount,
 salary / arbitration, playing-time ramp, aging curves. **RP surplus discount** (`RP_DISCOUNT_*`, a market effect on
 reliever WAR) stays in this step and is reported as a decision (§11) because relievers now also carry lower WAR on the
-absolute ladder.
+absolute ladder. **Removed at the step 5 review (R2)** for every pitcher, prospect and established: on the absolute ladder
+and the reliever spine the multiplier counted the role twice. With it gone, at equal peak WAR a reliever carries more
+surplus than a starter, because the arbitration salary model projects reliever salaries at a third to a half of a
+starter's; scarcity's ceiling shift (SP +2, RP −2) is the other remaining role term (it binds only in PPL, RP : SP
+scarcity .78). Both are reported, not changed (`scripts/research/pitcher_rp_discount_report.py`).
 
 **As built (step 5).** A pitcher's distribution points are priced at their own WAR: `compute_player_value(point_war=...)`
 takes the point as the peak WAR and skips the FV ladder, the composite blend, the near-maxed blend, the RP tool-WAR cap and
@@ -440,7 +450,7 @@ the composite development projection (`compute_prospect_expected_value(price_poi
 FV ladder and back was rejected: the per-role ladders do not invert the absolute ladder, so the round trip would move
 every point. Per-year WAR is floored at 0, as for hitters. The FV penalty is a WAR shift of every point,
 `pitcher_penalty_war` on the absolute ladder with the distribution mean clamped at the grading floor (§5.2), never
-negative. The RP surplus discount is still applied inside `compute_player_value` (R2). A what-if that changes a pitcher
+negative. A what-if that changes a pitcher
 prospect's age or role (`Overrides(age=…)`, `Overrides(bucket=…)`; the depth chart re-prices a starter prospect as a
 reliever) rebuilds the distribution on that role's spine; pricing the starter's distribution under the RP bucket would
 value him as a starter.
@@ -567,9 +577,9 @@ changes the hitter adapter and the rates it reads, not the core.
 | # | Item | Recommendation |
 |---|---|---|
 | R1 | "If it works" with no stall mass (R-C3) | median of the outcomes at or above the FV-40 WAR (the typical good outcome); the same definition for hitters in Phase 4 |
-| R2 | RP surplus discount | keep at step 5, report the reliever surplus by tier; drop it only if the report shows double counting with the lower RP WAR. **Step 5 report:** the discount cuts reliever prospect surplus to 0.38–0.40 of its undiscounted value in every league (vMLB $517.7M vs $1,311.7M); decision pending at the step 5 review |
+| R2 | RP surplus discount | keep at step 5, report the reliever surplus by tier; drop it only if the report shows double counting with the lower RP WAR. **Step 5 report:** the discount cuts reliever prospect surplus to 0.38–0.40 of its undiscounted value in every league (vMLB $517.7M vs $1,311.7M); **Decided at the step 5 review: dropped** for all pitchers (double counting) |
 | R3 | Accuracy / platoon penalties for pitchers | unchanged (not measured for pitchers); measured in the Phase 4 diagnostics |
-| R4 | Draft-pool role | label if present, else arsenal rule (§7.2) |
+| R4 | Draft-pool role | label if present, else the listed position (§7.2; the arsenal rule was set aside at the step 4 review) |
 | R5 | Stat-WAR weight for established pitchers | decided by the per-league hold-out at step 7 |
 | R6 | League-season term | not in this spec; Phase 4 adds it to the shared core for both player types |
 | R7 | Vectorized (numpy) draws | not adopted (not a project dependency); the path tables `F` / `M` per age make the per-player cost 0.29 s per 3,000 prospects at N = 512 in pure Python (§5.2); the 2x `fv_calc` gate stays |

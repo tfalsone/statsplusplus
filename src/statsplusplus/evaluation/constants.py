@@ -608,11 +608,7 @@ OPTION_VALUE_YOUTH_PIVOT: int = 22       # Age at which youth factor starts fadi
 OPTION_VALUE_YOUTH_RANGE: float = 5.0    # Age range over which youth fades
 OPTION_VALUE_MULTIPLIER: float = 0.30    # Max upside premium (30%)
 
-# RP surplus discount: reliever production is volatile and replaceable
-RP_DISCOUNT_BASE: float = 0.35          # Discount for replacement-level RPs
-RP_DISCOUNT_RANGE: float = 0.30         # Additional discount for elite RPs
-RP_DISCOUNT_WAR_FLOOR: float = 0.5      # WAR below which base discount applies
-RP_DISCOUNT_WAR_CEILING: float = 2.5    # WAR above which max discount applies
+# No RP surplus discount (removed at the pitcher evaluation step 5 review): a reliever's WAR already carries the role.
 
 # ---------------------------------------------------------------------------
 # Calibrated model weights container

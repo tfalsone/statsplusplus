@@ -41,10 +41,6 @@ from statsplusplus.evaluation.constants import (
     OPTION_VALUE_YOUTH_PIVOT,
     OPTION_VALUE_YOUTH_RANGE,
     OPTION_VALUE_MULTIPLIER,
-    RP_DISCOUNT_BASE,
-    RP_DISCOUNT_RANGE,
-    RP_DISCOUNT_WAR_FLOOR,
-    RP_DISCOUNT_WAR_CEILING,
     ModelWeights,
 )
 from statsplusplus.evaluation.surplus import (
@@ -492,21 +488,9 @@ def compute_player_value(
         exact.append((war, mkt_val, salary, surplus, war_rate))
 
     # --- Step 6: Apply evaluation multipliers ---
+    # No reliever surplus discount (pitcher evaluation step 5 review, R2): a reliever's lower WAR on the reliever spine
+    # and the absolute ladder already carries the role, so a further 0.35-0.65 multiplier counted it twice.
     combined_mult = effective_dev_discount * effective_cert_mult * scar_mult * option_mult
-
-    # RP surplus discount: reliever production is volatile, replaceable, and
-    # has shorter peak windows than SP/hitter production. Real-baseball trade
-    # markets discount RP control relative to SP/hitter control.
-    # However, elite relievers (2+ WAR) retain significant value — Mason Miller
-    # types with pre-arb control trade for top-10 prospect packages.
-    # Scale: 0.35 for replacement-level RPs, rising to 0.65 for elite (2.5+ WAR).
-    if bucket == "RP":
-        _rp_base = weights.get_param("RP_DISCOUNT_BASE", RP_DISCOUNT_BASE) if weights else RP_DISCOUNT_BASE
-        _rp_range = weights.get_param("RP_DISCOUNT_RANGE", RP_DISCOUNT_RANGE) if weights else RP_DISCOUNT_RANGE
-        _rp_war_floor = weights.get_param("RP_DISCOUNT_WAR_FLOOR", RP_DISCOUNT_WAR_FLOOR) if weights else RP_DISCOUNT_WAR_FLOOR
-        _rp_war_ceil = weights.get_param("RP_DISCOUNT_WAR_CEILING", RP_DISCOUNT_WAR_CEILING) if weights else RP_DISCOUNT_WAR_CEILING
-        rp_discount = _rp_base + _rp_range * min(1.0, max(0.0, (peak_war - _rp_war_floor) / (_rp_war_ceil - _rp_war_floor)))
-        combined_mult *= rp_discount
 
     final_surplus = max(0, round(total_surplus * combined_mult))
 

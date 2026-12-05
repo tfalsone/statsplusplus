@@ -9,7 +9,10 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 - **Pitcher prospect surplus is the expectation over the pitcher distribution**, as for hitters: each point is priced at its
   own WAR (`compute_player_value(point_war=...)`, no FV ladder round trip), the development, certainty and option
   multipliers are off, and the FV penalty is a WAR shift of every point (`pitcher_penalty_war`). Scarcity, time discount,
-  salary / arbitration, ramp and aging stay. The reliever surplus discount stays pending the review.
+  salary / arbitration, ramp and aging stay.
+- **No reliever surplus discount** (review): the 0.35-0.65 multiplier on reliever surplus is gone for prospects and
+  established relievers, because a reliever's lower WAR already carries the role. Reliever surplus rises about 2.5×
+  (for example vMLB Lior Gaytan $3.1M to $7.7M).
 - **What-ifs:** an age or role override on a pitcher prospect rebuilds his distribution on that role's spine, so the depth
   chart's starter-as-reliever re-price values him as a reliever.
 - **Row cache:** the mapped development rows are stored in `development_rates.json` under `pitcher_rows` with a fingerprint

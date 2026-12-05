@@ -538,6 +538,22 @@ class TestPitcherPointPricing:
         point = compute_player_value(fv_continuous=70.0, point_war=2.4, neutralize_prospect_risk=True, **kw)
         assert point["tool_war"] == pytest.approx(2.4) and capped["tool_war"] < 2.4
 
+    def test_a_negative_point_prices_every_year_at_zero_war(self):
+        from statsplusplus.evaluation.player_value import compute_player_value
+        r = compute_player_value(fv_continuous=20.0, point_war=-0.8, neutralize_prospect_risk=True, **self._KW)
+        assert all(y["war"] == 0.0 for y in r["breakdown"]) and all(y["war_rate"] == 0.0 for y in r["path"])
+        assert r["surplus"] == 0
+
+    def test_no_reliever_surplus_discount(self):
+        # Step 5 review (R2): the role is in the reliever's WAR, not in a surplus multiplier. With the same salaries
+        # (pre-arb years only) and a ceiling where scarcity is 1 for both roles, a reliever point prices as a starter's.
+        from statsplusplus.evaluation.player_value import compute_player_value
+        kw = dict(self._KW, ceiling=70, years_control=3, pre_arb_years=3)
+        sp = compute_player_value(fv_continuous=45.0, point_war=1.2, neutralize_prospect_risk=True, **kw)
+        rp = compute_player_value(fv_continuous=45.0, point_war=1.2, neutralize_prospect_risk=True, **dict(kw, bucket="RP"))
+        assert sp["scarcity_mult"] == rp["scarcity_mult"] == 1.0
+        assert rp["surplus"] == sp["surplus"] > 0
+
     def test_expectation_rises_with_the_points_and_a_penalty_never_raises_it(self):
         from statsplusplus.data.prospect_valuation import pitcher_penalty_war
         from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L

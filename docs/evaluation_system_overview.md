@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 5)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 5 review)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -339,8 +339,9 @@ distribution. The legacy composite-anchored method stays only as the fallback fo
 calibration; a league without a calibrated pitcher spine grades no pitcher prospect until its next calibrate. Pitcher
 prospect surplus (step 5) is the expectation over the same distribution, as for hitters (`data/prospect_valuation.py`):
 each point is priced at its own WAR (`compute_player_value(point_war=...)`, no FV ladder round trip), the development,
-certainty and option multipliers are off, the FV penalties are a WAR shift of every point (`pitcher_penalty_war`), and the
-reliever surplus discount is still applied. An age or role what-if (the depth chart's starter-as-reliever re-price)
+certainty and option multipliers are off, and the FV penalties are a WAR shift of every point (`pitcher_penalty_war`).
+There is no reliever surplus discount (removed at the step 5 review for every pitcher, prospect or established: the
+reliever's lower WAR already carries the role). An age or role what-if (the depth chart's starter-as-reliever re-price)
 rebuilds the distribution on that role's spine. The mapped development rows are cached in `development_rates.json`
 (`pitcher_rows`, fingerprinted; a stale cache is rebuilt, never read).
 
@@ -503,11 +504,14 @@ The surplus is the dollar value of a player above the cost to employ him.
 For **hitter prospects** (Phase 4b) the system computes this total at each point of
 the outcome distribution and takes the weighted average. It sets the development
 discount, the certainty multiplier and the option value to 1.0 for these players,
-because the distribution holds that risk. Scarcity, the RP discount, the time
-discount, salary, ramp and aging stay. An FV penalty (Acc=L, weak platoon split) is
-converted to a WAR shift and subtracted from every point. `data/prospect_valuation.py`
-is the one function for the stored value, the player-page breakdown and the trade
-calculator. Pitchers and established players use the single-point formula above.
+because the distribution holds that risk. Scarcity, the time discount, salary, ramp
+and aging stay. An FV penalty (Acc=L, weak platoon split) is converted to a WAR shift
+and subtracted from every point. `data/prospect_valuation.py` is the one function for
+the stored value, the player-page breakdown and the trade calculator. Pitcher prospects
+(pitcher evaluation step 5) use the same expectation over their own distribution.
+Established players use the single-point formula above. No reliever surplus discount
+applies to anyone (step 5 review). The two terms that still differ by role are the
+scarcity ceiling shift (SP +2, RP −2) and the arbitration salary model.
 
 Key rules:
 
@@ -700,10 +704,10 @@ simplification, in order of likely value. All of these are tracked in
    grade-space for pitchers) are a split that adds complexity. Decide whether to
    build the pitcher run-spine or to accept the split and document it clearly.
 3. **Review the surplus multipliers.** Stage 4 applies several multipliers
-   (development discount, certainty, scarcity, option value, RP discount). Since
-   Session 115 hitter prospects price risk through the outcome distribution and skip
-   the development, certainty and option multipliers; pitchers still use all of them
-   until they join the distribution.
+   (development discount, certainty, scarcity, option value). Since Session 115
+   hitter prospects, and since pitcher evaluation step 5 pitcher prospects, price risk
+   through the outcome distribution and skip the development, certainty and option
+   multipliers. The RP discount was removed at the step 5 review.
 4. **Review the near-maxed blend in `player_value.py`.** The research trail shows it
    was once over-firing. Confirm the current guard is correct and still needed now
    that the hitter FV is a distribution mean.

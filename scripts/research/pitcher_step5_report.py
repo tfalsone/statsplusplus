@@ -93,6 +93,9 @@ def t_rp_discount(Ls: dict[str, League]) -> None:
           "'Off' re-runs the RP prospects with the multiplier at 1.\n")
     print("| league | " + " | ".join(f"FV {t} on / off" for t in TIERS) + " | total on / off | off : on |")
     print("|---|" + "---|" * (len(TIERS) + 2))
+    if not hasattr(pv, "RP_DISCOUNT_BASE"):
+        print("(the running code has no RP surplus discount: removed at the step 5 review; run from 029f511 for this table)\n")
+        return
     for lg, L in Ls.items():
         ids = [r["player_id"] for r in _pros(L, L.new, "RP")]
         orig_get = type(L.ctx.weights).get_param

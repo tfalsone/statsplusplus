@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5 review)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -122,9 +122,9 @@ discount, gap normality for age, and character traits (work ethic, intelligence)
 move only the risk label.
 
 **No reliever FV discount or cap** (since pitcher evaluation step 4): the former 85 % ceiling scale and the FV-55 cap
-counted the role a second time on top of the reliever's lower WAR. The reliever *surplus* discount (a market effect) is
-kept at step 5 (it cuts reliever prospect surplus to about 0.4 of its undiscounted value); whether it double counts is
-the step 5 review decision.
+counted the role a second time on top of the reliever's lower WAR. **No reliever surplus discount either** (since the
+step 5 review, for prospects and established relievers): the former 0.35-0.65 multiplier counted the role again on top
+of the reliever's lower WAR.
 
 **FV grades use 5-point increments** (40, 45, 50, etc.) with no "+" modifier.
 Bust % and *If it works* provide the granularity that "+" was capturing.
@@ -140,8 +140,8 @@ Surplus is the probability-weighted average of the surplus at each point of the
 player's outcome distribution (the bust point at the floor plus nine equal-weight
 non-bust quantiles). Each point is priced by the steps below with its own peak WAR,
 and the **development discount, certainty multiplier and option value are turned
-off** — the distribution already holds that risk and upside. Scarcity, the RP
-discount, the time discount, salary/arb, the ramp, aging and the near-maxed blend
+off** — the distribution already holds that risk and upside. Scarcity, the time
+discount, salary/arb, the ramp, aging and the near-maxed blend
 still apply per point, and each point keeps the $0 floor. **The documented FV
 penalties reach surplus too:** an Acc=L or weak-platoon penalty becomes a WAR shift
 `mean_WAR − peak_war_from_fv(fv_from_peak_war(mean_WAR) − penalty)`, subtracted from
@@ -154,9 +154,11 @@ distribution, with the same multipliers off. The points are equal-weight
 mid-quantiles (`EXPECTATION_POINTS`) of the 512 development paths, and each is priced at its own
 peak WAR directly (Step 1's ladder, the Step 2 blend and the reliever tool-WAR cap
 are skipped, because the point already is a WAR). The FV penalty is a WAR shift on
-the absolute ladder, never negative. Per-year WAR is floored at 0. The RP discount
-still applies. Established players keep the single-point model with all multipliers
-below.
+the absolute ladder, never negative. Per-year WAR is floored at 0. Established
+players keep the single-point model with the multipliers below. Two terms still
+differ by role: scarcity's ceiling shift (SP +2, RP −2) and the arbitration salary
+model, which projects a reliever's arbitration salaries at about a third to a half
+of a starter's, so at equal WAR a reliever now carries more surplus than a starter.
 
 **Step 1 — Peak WAR.** The FV grade maps to an expected peak WAR per season.
 Hitters use the documented ladder at every position (`FV_TO_PEAK_WAR_DEFAULT`:
