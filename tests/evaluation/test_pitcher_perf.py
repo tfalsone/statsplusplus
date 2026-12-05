@@ -1,12 +1,11 @@
-"""Pitcher performance modifier (pitcher-evaluation step 6): the pure pieces."""
+"""Pitcher performance modifier (pitcher-evaluation step 6; held at the review: measured and reported, not applied)."""
 from __future__ import annotations
 
 import sqlite3
 
 import pytest
 
-from statsplusplus.evaluation.constants import PERF_BETA_PRIOR, PERF_CLAMP, PERF_GRID, PERF_SHIFT_MAX
-from statsplusplus.evaluation.development_paths import build_path_table, shift_row
+from statsplusplus.evaluation.constants import PERF_BETA_PRIOR, PERF_CLAMP, PERF_SHIFT_MAX
 from statsplusplus.evaluation.pitcher_perf import PerfBeta, blend_beta, fip_core, perf_shift, residuals
 
 BETA = PerfBeta(0.04, 0.04, 0.0, 0, "prior")
@@ -46,40 +45,6 @@ def test_residuals_remove_what_the_ratings_explain():
     assert a == pytest.approx(1.0) and b == pytest.approx(2.0) and all(abs(r) < 1e-12 for r in res)
 
 
-def test_shift_row_moves_every_rating_and_keeps_growth_under_one_plus_revision():
-    row = (0.2, -0.1, 0.95, 0.0)
-    assert shift_row(row, 0.05, 0.01) == pytest.approx((0.25, -0.09, 1.0, 0.01))
-
-
-def _rows():
-    return {a: [(0.1 * (i % 5), -0.05 * (i % 3), 0.05 * (i % 4), 0.0, 0.2, -0.02) for i in range(16)] for a in range(17, 27)}
-
-
-def test_zero_shift_is_the_unshifted_table_and_paths_stay_aligned():
-    rows = _rows()
-    base = build_path_table(rows, 19, 26, k=3, n_paths=64)
-    assert build_path_table(rows, 19, 26, k=3, n_paths=64, shift=(0.0, 0.0)) == base
-    up = build_path_table(rows, 19, 26, k=3, n_paths=64, shift=(0.05, 0.0))
-    # path p draws the same rows: every path's raw progress rises with a growth shift
-    assert all(u >= b for pu, pb in zip(up.growth, base.growth) for u, b in zip(pu, pb))
-
-
-def test_grid_progress_is_exact_on_the_grid_nodes():
-    from statsplusplus.evaluation import pitcher_dist as pdist
-    from statsplusplus.models.development import PitcherToolRates
-
-    class R:   # the two members rows_for_age reads
-        joint_age = {a: tuple(tuple(r) for r in rs) for a, rs in _rows().items()}
-        joint: dict = {}
-    grid = pdist.perf_grid(R, last_age=26, n_paths=64)          # type: ignore[arg-type]
-    for dg, dr in ((0.0, 0.0), (PERF_GRID[1], PERF_GRID[5]), (PERF_GRID[-1], PERF_GRID[0])):
-        exact = build_path_table(_rows(), 20, 26, k=3, n_paths=64, shift=(dg, dr)).progress
-        got = pdist.grid_progress(grid, 20, dg, dr)
-        assert got is not None
-        assert all(g == pytest.approx(e) for pg, pe in zip(got, exact) for g, e in zip(pg, pe))
-    assert PitcherToolRates  # imported for the type the stub stands in for
-
-
 def test_perf_season_waits_for_a_complete_season():
     from statsplusplus.data.pitcher_perf_data import perf_season
     c = sqlite3.connect(":memory:")
@@ -114,3 +79,14 @@ def test_measurement_recovers_the_residual_coefficient(monkeypatch):
                                           space=SimpleNamespace(movement_tool="movement"), levels={1: 4})
     assert len(fits) == 1 and fits[0].n == 200
     assert fits[0].beta_growth == pytest.approx(0.05, abs=1e-4) and fits[0].beta_revision == pytest.approx(0.03, abs=1e-4)
+
+
+def test_the_modifier_is_held_no_evaluation_applies_the_shift():
+    # Step 6 review: the modifier failed V-D1 held out by league; the fit is measured and reported only. The batch and the
+    # service path must not reach the shift (re-enabling it is a decision, with an exact per-player rebuild).
+    from pathlib import Path
+    import statsplusplus.data.evaluation_run as er
+    import statsplusplus.evaluation.pitcher_dist as pdist
+    for mod in (er, pdist):
+        src = Path(mod.__file__).read_text()
+        assert "perf_shift" not in src and "pitcher_perf" not in src

@@ -41,7 +41,9 @@ Last updated: Session 117 (planning session), before compaction.
    (empirical triples). Per-pitch rates add nothing for runs; pitches stay display / arsenal inputs. Changeups develop
    markedly slower (growth +.007 at 17–19, +.070 at 20–22 vs fastball +.106 / +.186) — display item for outcome-presentation.
 4. Performance modifier (D8) for pitchers: linear, symmetric, ~+.04 growth / +.04 potential per run of FIP, shrunk,
-   IP-weighted; no age shaping.
+   IP-weighted; no age shaping. **Held at pitcher step 6 review:** built, measured each season (rates version 9), but
+   not applied. It failed V-D1 held out by league (pinball loss worse in both directions), and vMLB's own coefficient is
+   +.011 (se .011). PAC and the stat risk modifier are removed for pitchers. Pitcher spec design §5.3.
 5. IP volume: league role mean + stamina slope; no quality-dependent IP; current stamina only (no potential stamina stored).
 6. Evidence limits carried into the spec (velocity / platoon / hold in latest snapshot only; PPL MLB K slope differs
    from MiLB; eMLB lacks HRA / PBABIP and has no usable cycle; ~3 league-seasons of ratings).
@@ -76,6 +78,8 @@ stop, then Phase C step 1.
 | Pending contract extensions not valued | docs/task_list.md | Fold into the contract projection |
 | Changeup slow-development display | outcome-presentation tasks | From pitcher Phase A |
 | Sub-40 ladder non-monotone below the league floor (FV 20 at `sat_bot`, FV 25 at −1.2 WAR) | tasks.md Phase 4 | Fix `fv_from_peak_war` / `peak_war_from_fv` for both player types; remove the pitcher FV-20 clamp (pitcher-evaluation step 4) |
+| D8 for hitters must pass a held-out pinball test before it replaces PAC | tasks.md Phase 4 | The pitcher modifier failed it and is held (pitcher spec §5.3); the same V-D1 test (β fitted on the other league, pinball loss over P10 / P50 / P90, bias by residual group) gates the hitter modifier |
+| Selection growth: prospects with a qualifying MiLB line grow more than the rows' mean regardless of results | tasks.md Phase 4 | Pitchers +.07 to +.16 a year in vMLB (pitcher spec §2.6 item 14); check hitters, not modelled |
 
 ## 6. `main` state (released code)
 

@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 6)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 6 review)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -102,10 +102,9 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
 **Pitchers** are graded from their own peak-WAR distribution (pitcher evaluation step 4): current and potential
 stuff, movement tool and control carried along the league's development paths, priced through the pitcher run spine,
 on the same absolute ladder as hitters. A reliever's FV carries the role through his lower WAR, so relievers mostly grade
-40-45 (no FV 50 reliever on the frozen leagues), which matches how analysts grade relief prospects. Since step 6 a
-pitcher's prior-season minor-league FIP, measured against his level and against what his ratings predict, shifts his
-yearly development a little (about .03-.04 of the gap per run of FIP, faded by innings and by MLB experience); it
-replaces the performance-adjusted ceiling for pitchers. Pitcher prospect
+40-45 (no FV 50 reliever on the frozen leagues), which matches how analysts grade relief prospects. A pitcher's
+minor-league results do not move his FV: the performance-adjusted ceiling no longer applies to pitchers, and its
+measured replacement is held because it did not predict better out of sample. Pitcher prospect
 surplus (step 5) is the expectation over the same distribution, each point priced at its own WAR, with the development,
 certainty and option multipliers off (the hitters' rule). The legacy composite-gap FV path
 is now only the hitters' fallback when run-space calibration is unavailable.

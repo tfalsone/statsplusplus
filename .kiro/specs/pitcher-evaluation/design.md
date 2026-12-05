@@ -232,7 +232,16 @@ Same conclusion as hitters (D8): real, small, linear, symmetric.
     surplus discount, before its removal). It is the item 10 finding in dollars: vMLB's near-ready starters carry current
     ratings below MLB pitchers', so few reach the FV 50+ tiers where most surplus sits, while the prospect pool feeds the
     future good pitchers it shows. Not tuned. The share is re-reported after step 6 (performance modifier) and step 7
-    (established pitchers).
+    (established pitchers). After the RP surplus discount was removed it is 19.4 % (PPL 37.2 %, eMLB 42.0 %); step 6
+    left it unchanged (the modifier is held).
+13. Performance modifier held (step 6 review, §5.3): it failed V-D1 held out by league (pinball loss worse in both
+    directions), vMLB's own coefficient is +.011 (se .011), and its effect on FV is one-sided. Measured each season,
+    not applied. For hitters, D8 must pass the same held-out pinball test before it replaces PAC (finalization Phase 4).
+14. Selection growth (step 6 report, not modelled): pitchers with a qualifying minor-league line (≥ 40 IP at one level)
+    grow .07–.16 of the gap a year more than the drawn rows' mean in vMLB, whatever their residual (stuff +.067 to
+    +.086, movement +.116 to +.157, control +.131 to +.164; PPL smaller, −.01 to +.11). A pitcher who gets innings is a
+    pitcher his organization develops: a selection / playing-time effect, not a performance one. Phase 4 checks whether
+    hitters with a qualifying line show the same.
 
 ## 3. Decisions (approved by Thomas after Phase A)
 
@@ -394,7 +403,8 @@ and potential ratings (never stat-affected, Session 102; ranking and display use
 established players with MLB stat confidence use the player-value path (§7.3). Level / age context fades only what
 remains to be developed, as for hitters.
 
-**Performance modifier and the tables (step 6).** The modifier (§5.3) shifts a player's growth and revision shares by
+**Performance modifier and the tables (step 6; superseded: the modifier is held and the grid removed, §5.3).** The
+modifier (§5.3) shifts a player's growth and revision shares by
 `Δ_g`, `Δ_r` (each up to ±.15 a year), so one `F` / `M` table per age no longer serves every player. Step 6 builds
 `F` and `M` per age on a grid of `Δ_g × Δ_r` (about 7 × 7 from −.15 to +.15) and interpolates per player (bilinear).
 The step reports the interpolation error against an exact per-player rebuild on 200 sampled prospects per league: mean
@@ -426,14 +436,30 @@ else the year before. Measurement (rates version 9, `development_rates.measure_p
 cycle that follows it, prospects 17–25 with all three tools observed and a mean gap ≥ 3; growth and revision as the
 summed change over the summed gap, per year; least squares on age, gap, current, young-for-level and the residual.
 β = the league's seasons (each ≥ 60 prospects, inverse-variance pooled) blended with the prior by `s / (s + 2)`.
-The shift applies to every year of the path (the design's reading: yearly rates shifted). The batch interpolates the
-raw progress `F` bilinearly on the 7 × 7 grid and bounds it afterwards (interpolating the bounded progress blurred
-paths at the bound). Measured on the frozen leagues: vMLB 2033 n 642, growth +.011 (.011), revision +.004 (.012); PPL
+The shift was applied to every year of the path (the design's reading: yearly rates shifted), interpolated on a 7 × 7
+grid (since removed, see below). Measured on the frozen leagues: vMLB 2033 n 642, growth +.011 (.011), revision +.004 (.012); PPL
 1953 n 285, +.013 / +.058; PPL 1954 n 452, +.049 / +.046; eMLB has no usable cycle and runs on the prior. Blended: vMLB
 +.030 / +.028 (w .33), PPL +.038 / +.045 (w .50). The residualization does not change the fit (on the same sample, the
 residual on the spine and the residual on the mean current rating give identical coefficients, correlation 1.00); vMLB's
 coefficient is below Phase A's (+.039 / +.018, n 959) because the sample is the development rates' (every tool with its
 own minimum gap, noise-corrected shares), not Phase A's mean-gap sample.
+
+**HELD at the step 6 review (Thomas).** No evaluation applies the shift. The modifier failed the rule PAC and the
+carrying-tool bonus failed: it must predict better out of sample.
+
+| Check (frozen leagues) | Result |
+|---|---|
+| V-D1 held out by league (β fitted on the other league), pinball loss over P10 / P50 / P90 | worse in both directions: vMLB (PPL's β +.036 / +.050) −1.8 to −2.5 % growth, −2.8 to −4.9 % revision; PPL (vMLB's β +.011 / +.004) −0.6 to −1.1 % / −0.2 % |
+| Mean bias by residual group, vMLB | stuff improves; movement and control overshoot (underperformers: control revision +.034 → +.065) |
+| vMLB's own coefficient | +.011 (se .011), indistinguishable from 0 |
+| Effect on FV | one-sided: at abs(resid) ≥ 1.5, PPL outperformers +1.73 continuous FV, underperformers −0.94 (paths cannot end below current ratings, so the downside is cut off) |
+
+Kept: the measurement (rates version 9, `pitchers.performance` per season) and the report
+(`scripts/research/pitcher_step6_report.py beta|vd1`), so the fit is re-measured each season and re-checked. Removed: the
+7 × 7 grid and the per-player shift in the batch and the service path; pitcher FV and surplus are the step 5 review's.
+PAC and the stat risk modifier stay removed for pitchers. If the modifier is enabled later, it must pass the same held-out
+pinball test, and a shifted player's paths are an exact per-player rebuild of his path table (about 4 ms a player), not
+an interpolation grid (the grid missed the 0.5 pp gate on knife-edge players and added about 3 s to every live call).
 
 ## 6. FV on one absolute ladder (P7)
 

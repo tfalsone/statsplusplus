@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 6 review (performance modifier held; hitters unchanged)
+
+- **The pitcher performance modifier is held:** it is measured each season but no evaluation applies it. It failed the
+  held-out check: with the coefficient fitted on the other league, the pinball loss of the next-cycle development
+  predictions got worse in both directions. vMLB's own coefficient is indistinguishable from zero, and the effect on FV was
+  one-sided.
+- The shift grid and the per-player shift path are gone. Pitcher FV and surplus are what they were before step 6, and
+  PAC and the stat risk modifier stay off for pitchers.
+- `scripts/research/pitcher_step6_report.py beta|vd1` re-checks the fit on a league's evaluated copy.
+
 ## Session 121 — Pitcher evaluation, step 6 (performance modifier for pitcher prospects; hitters unchanged)
 
 - **Minor-league results move a pitcher prospect's development paths.** The modifier uses FIP at the level he pitched most

@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 6)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 6 review)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -345,17 +345,15 @@ reliever's lower WAR already carries the role). An age or role what-if (the dept
 rebuilds the distribution on that role's spine. The mapped development rows are cached in `development_rates.json`
 (`pitcher_rows`, fingerprinted; a stale cache is rebuilt, never read).
 
-**Performance modifier (step 6).** A pitcher prospect with at least 40 innings at one minor-league level in the prior
-season (the level he pitched most) gets his development paths shifted by his results. perf = −(FIP − that level's
-environment FIP), in runs per 9; the residual is perf minus its least-squares fit on the spine's FIP from his current
-ratings, over every pitcher of the league with such a line (`data/pitcher_perf_data.py`), clamped to ±2.5 runs. Every
-year's growth and revision share of every tool moves by β × residual × IP / (IP + 60) × (1 − MLB stat confidence), each
-bounded to ±.15 (`evaluation/pitcher_perf.py`). β per run: the league's own seasons, measured with the development rates
-(rates version 9, `development_rates.measure_pitcher_performance`), blended with the pooled prior +.04 / +.04 by
-w = seasons / (seasons + 2). The batch interpolates each shifted pitcher's raw path progress on a 7 × 7 grid of shifts
-(`pitcher_dist.perf_grid`, `grid_progress`). The prior season is the current year once its regular season is complete,
-else the year before. PAC and the stat risk modifier no longer apply to pitchers (hitters keep them until finalization
-Phase 4).
+**Performance modifier (step 6, held).** A pitcher's minor-league results do not change his FV or surplus. PAC and the
+stat risk modifier no longer apply to pitchers; hitters keep them until finalization Phase 4. Their replacement, the
+performance modifier, is measured but not applied, because it failed the held-out check (design §5.3 of the pitcher
+spec). The measurement: perf = −(FIP − the level's environment FIP) at the level the pitcher pitched most in the prior
+season (at least 40 innings). The residual is perf minus its least-squares fit on the spine's FIP from current ratings,
+over every pitcher of the league with such a line (`data/pitcher_perf_data.py`). Its coefficient on next-cycle growth
+and revision is fitted per season with the development rates (rates version 9, `pitchers.performance`,
+`development_rates.measure_pitcher_performance`). `evaluation/pitcher_perf.py` holds the pure pieces (residual, `blend_beta`,
+`perf_shift`). `scripts/research/pitcher_step6_report.py` re-checks the fit each season.
 
 **Pitcher role.** The evaluation bucket of a pitcher is `evaluation/pitcher_role.pitcher_role`: MLB usage when he threw at
 least 20 MLB innings in the current or prior season (starter = starts at least half his games), else the game label

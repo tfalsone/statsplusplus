@@ -199,8 +199,9 @@ PERF_SAMPLE_AGES: tuple[int, int] = (17, 25)
 PERF_SAMPLE_MIN_GAP: float = 3.0
 PERF_SAMPLE_MAX_MLB_IP: float = 50.0
 PERF_MIN_SEASON_N: int = 60            # a season's fit needs this many prospects to count as a league season
-# The path tables are built on this grid of (growth shift, revision shift); a player's shift interpolates bilinearly.
-PERF_GRID: tuple[float, ...] = (-0.15, -0.10, -0.05, 0.0, 0.05, 0.10, 0.15)
+# HELD (step 6 review): the modifier failed V-D1 held out by league, so no evaluation applies the shift; the fit is
+# measured each season and reported (scripts/research/pitcher_step6_report.py). If it is enabled later, a player's
+# shifted paths are an exact per-player rebuild of his path table, not an interpolation grid.
 # Experimental, hidden league settings (D2): the OOTP development settings a commissioner may know.
 # Regime markers only (a change restarts the learned history) and a divergence warning; never
 # applied as rate multipliers.

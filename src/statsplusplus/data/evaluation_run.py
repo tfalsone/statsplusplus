@@ -50,9 +50,6 @@ class EvalEnv:
     # (pitcher run spine, path tables per start age), built on the first pitcher prospect graded; None until then.
     pitcher_model: Optional[tuple[Any, Any]] = None
     pitcher_model_missing: bool = False        # the league has no calibrated pitcher_run_space: pitchers get no FV
-    pitcher_rates: Any = None                  # the rows the pitcher paths draw (cached copy or mapped now)
-    pitcher_grid: Any = None                   # the performance shift grid (step 6), built on the first shifted pitcher
-    pitcher_perf: Optional[tuple[dict[int, Any], Any]] = None   # (PerfObs by player, PerfBeta), built on first use
 
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
@@ -193,13 +190,14 @@ def _fv_pass(
             level_label = LEVEL_INT_LABEL.get(int(level), str(level))
 
         if inp.is_pitcher:
-            pdist = _pitcher_prospect_dist(ctx, env, inp, conn=conn)
+            pdist = _pitcher_prospect_dist(ctx, env, inp)
             if pdist is None:
                 continue                      # no calibrated pitcher spine, or ratings missing: no FV grade
             p["_pitcher_dist"] = pdist
         else:
-            # PAC and the stat risk modifier: hitters only (pitcher evaluation step 6; the pitchers' MiLB results enter
-            # through the performance modifier on their development paths). Hitters keep PAC until finalization Phase 4.
+            # PAC and the stat risk modifier: hitters only (pitcher evaluation step 6). The pitchers' replacement, the
+            # performance modifier, is measured but held (design 5.3): it failed the held-out check. Hitters keep PAC
+            # until finalization Phase 4.
             _apply_milb_context(p, conn, pid, env.milb_averages, milb_discounts, milb_norm_ages, load_milb_stat_seasons)
         adjusted_ceilings[pid] = int(p.get("Pot") or 0)
         p["_stat_confidence"] = stat_conf(inp.career_pa, inp.career_ip)
@@ -229,42 +227,13 @@ def pitcher_dist_inputs(inp: PlayerInputs, movement_tool: str, scale: str) -> Op
             "pbabip": n(inp.pbabip)}
 
 
-def pitcher_perf_inputs(conn: Any, ctx: EvaluationContext, env: EvalEnv) -> tuple[dict[int, Any], Any]:
-    """The league's performance-modifier inputs for this run, built once: every pitcher's prior-season ``PerfObs``
-    (``pitcher_perf_data.performance_population`` on current ratings; the residual is fitted over the whole league's
-    population, never the requested players) and the league's ``PerfBeta``. Empty without a calibrated spine."""
-    if env.pitcher_perf is None:
-        from statsplusplus.data.pitcher_perf_data import current_ratings, levels_of, perf_season, performance_population
-        from statsplusplus.evaluation.service import pitcher_perf_beta, pitcher_run_space
-        space = pitcher_run_space(ctx)
-        pop: dict[int, Any] = {}
-        if space is not None:
-            pop = performance_population(conn, perf_season(conn, int(env.cfg.year)), levels_of(env.cfg.settings), space,
-                                         current_ratings(conn, space.movement_tool, ctx.ratings_scale))
-        env.pitcher_perf = (pop, pitcher_perf_beta(ctx))
-    return env.pitcher_perf
-
-
-def pitcher_shift(conn: Any, ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs) -> tuple[float, float]:
-    """A pitcher prospect's ``(growth, revision)`` shift per year (``pitcher_perf.perf_shift``); (0, 0) without a line."""
-    from statsplusplus.evaluation.pitcher_perf import perf_shift
-    from statsplusplus.evaluation.player_value import stat_confidence
-    pop, beta = pitcher_perf_inputs(conn, ctx, env)
-    po = pop.get(int(inp.row["ID"]))
-    if po is None:
-        return 0.0, 0.0
-    return perf_shift(po.resid, po.ip, stat_confidence(inp.career_pa, inp.career_ip), beta)
-
-
 def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs,
-                           age: Optional[int] = None, bucket: Optional[str] = None, conn: Any = None) -> Any:
+                           age: Optional[int] = None, bucket: Optional[str] = None) -> Any:
     """A pitcher prospect's peak-WAR distribution on the league's spine and path tables (built once per run), or None.
 
-    ``age`` / ``bucket`` replace the stored age and role for a what-if (the value pass's overrides). With ``conn``, the
-    performance modifier (step 6) shifts his paths: the progress interpolates on the league's shift grid (built on the
-    first shifted pitcher); a pitcher without a qualifying line keeps the unshifted table."""
+    ``age`` / ``bucket`` replace the stored age and role for a what-if (the value pass's overrides)."""
     from statsplusplus.evaluation import pitcher_dist as pdist
-    from statsplusplus.evaluation.service import pitcher_drawn_rates, pitcher_run_space
+    from statsplusplus.evaluation.service import pitcher_path_tables, pitcher_run_space
     if env.pitcher_model is None:
         if env.pitcher_model_missing:
             return None
@@ -273,8 +242,7 @@ def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInpu
             env.pitcher_model_missing = True
             logger.warning("no calibrated pitcher_run_space: pitcher prospects get no FV until the next calibrate")
             return None
-        env.pitcher_rates = pitcher_drawn_rates(ctx)
-        env.pitcher_model = (space, pdist.path_tables(env.pitcher_rates))
+        env.pitcher_model = (space, pitcher_path_tables(ctx))
     space, tables = env.pitcher_model
     x = pitcher_dist_inputs(inp, space.movement_tool, ctx.ratings_scale)
     if x is None:
@@ -283,14 +251,8 @@ def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInpu
         x["age"] = int(age)
     if bucket is not None:
         x["sp"] = bucket == "SP"
-    dg, dr = pitcher_shift(conn, ctx, env, inp) if conn is not None else (0.0, 0.0)
-    progress = None
-    if (dg, dr) != (0.0, 0.0):
-        if env.pitcher_grid is None:
-            env.pitcher_grid = pdist.perf_grid(env.pitcher_rates)
-        progress = pdist.grid_progress(env.pitcher_grid, x["age"], dg, dr)
     return pdist.pitcher_outcome(space, pdist.table_for(tables, x["age"]), sp=x["sp"], stamina=x["stamina"],
-                                 cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk", progress=progress)
+                                 cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk")
 
 
 def _apply_milb_context(
@@ -544,7 +506,7 @@ def _value_pass(
                 ov.age is not None or ov.bucket is not None):
             # A pitcher's distribution follows an age / role what-if (the depth chart re-prices a starter as a
             # reliever): rebuilt on the role's path table, so a reliever is priced at reliever WAR.
-            dist = _pitcher_prospect_dist(ctx, env, inp, age=age, bucket=bucket, conn=conn) or dist
+            dist = _pitcher_prospect_dist(ctx, env, inp, age=age, bucket=bucket) or dist
 
         try:
             cpv_kw: dict[str, Any] = dict(

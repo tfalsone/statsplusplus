@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Mapping, Sequence
 
 Row = tuple[float, ...]
@@ -80,33 +79,15 @@ def _balanced_slots(m: int, n: int, seed: int) -> list[int]:
     return slots
 
 
-@lru_cache(maxsize=4096)
-def _slots(m: int, n: int, seed: int) -> tuple[int, ...]:
-    return tuple(_balanced_slots(m, n, seed))
-
-
-def shift_row(row: Row, dg: float, dr: float) -> Row:
-    """A row with every rating's growth share moved by ``dg`` and revision share by ``dr`` (``g <= 1 + r`` kept)."""
-    out: list[float] = []
-    for t in range(len(row) // 2):
-        r = row[2 * t + 1] + dr
-        out += [min(row[2 * t] + dg, 1.0 + r), r]
-    return tuple(out)
-
-
 def build_path_table(rows_by_age: Mapping[int, Sequence[Row]], start_age: int, last_age: int, *, k: int,
-                     n_paths: int = N_PATHS, shift: tuple[float, float] = (0.0, 0.0)) -> PathTable:
+                     n_paths: int = N_PATHS) -> PathTable:
     """``n_paths`` deterministic paths from ``start_age`` through ``last_age`` (inclusive; no years when start > last).
 
     ``rows_by_age[a]`` are the equal-weight rows drawn in the year the player is ``a`` (an age without rows contributes
-    no development that year). Rows must have ``2 * k`` coordinates with ``g <= 1 + r``. ``shift = (dg, dr)`` moves every
-    drawn row's growth and revision shares (``shift_row``) in every year: the performance modifier's grid. Path ``p``
-    draws the same rows whatever the shift, so tables of one start age are aligned path by path.
+    no development that year). Rows must have ``2 * k`` coordinates with ``g <= 1 + r``.
     """
     ages = [a for a in range(start_age, last_age + 1) if rows_by_age.get(a)]
-    slots = [_slots(len(rows_by_age[a]), n_paths, _seed(a, y)) for y, a in enumerate(ages)]
-    dg, dr = shift
-    moved = shift != (0.0, 0.0)
+    slots = [_balanced_slots(len(rows_by_age[a]), n_paths, _seed(a, y)) for y, a in enumerate(ages)]
     draws: list[list[Row]] = [[] for _ in ages]
     growth: list[tuple[float, ...]] = []
     revision: list[tuple[float, ...]] = []
@@ -117,8 +98,6 @@ def build_path_table(rows_by_age: Mapping[int, Sequence[Row]], start_age: int, l
         r_tot = [0.0] * k
         for y, a in enumerate(ages):
             row = rows_by_age[a][slots[y][p]]
-            if moved:
-                row = shift_row(row, dg, dr)
             draws[y].append(row)
             for t in range(k):
                 g, r = row[2 * t], row[2 * t + 1]

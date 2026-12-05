@@ -1,19 +1,14 @@
-"""Pitcher evaluation step 6 gate report: the performance modifier (research only; reads evaluated frozen copies).
+"""Pitcher performance modifier report (step 6; HELD at the step 6 review). Research only: reads an evaluated frozen copy.
 
-``--old`` / ``--new`` are evaluated copies made by ``pitcher_step4_prepare.py`` with the step 5 review code (3181aff)
-and with this tree (performance modifier on, PAC and the stat risk modifier off for pitchers).
+The modifier is measured each season with the development rates (``development_rates.json``, rates version 9) but no
+evaluation applies it: it failed V-D1 held out by league (design 5.3). This report re-checks it on a league's copy.
 
-    beta     fitted coefficients per league and season next to the prior and the Phase A table
-    vd1      V-D1 coverage of the realized next-cycle shares with and without the modifier, beta held out by league
-    interp   interpolation error vs an exact per-player rebuild (200 shifted prospects per league)
-    moves    pitcher FV and surplus moves: distribution, largest 10 up / down, split by the sign of the residual
-    spot     young outperformers, old underperformers, TB / CHC / ANA pitcher prospects with MiLB lines
-    sym      symmetry: mean FV / peak-WAR shift of outperformers vs underperformers at equal |resid|
-    ratio    hitter : SP surplus at equal FV and the pitcher share of prospect surplus (step 5 report's table)
-    pac      what removing PAC and the stat risk modifier changed for pitchers (stored ceiling, risk label)
-    timing   fv_calc wall time per league (both copies' timing.json)
+    beta     fitted coefficients per league and season next to the prior and the Phase A table, and the population
+    vd1      V-D1 of the realized next-cycle shares with and without the shift, beta held out by league (coverage,
+             pinball loss, mean bias by residual group)
+    timing   fv_calc wall time per league (``--old`` / ``--new`` copies' timing.json)
 
-    python3 scripts/research/pitcher_step6_report.py all [--old golden-pe6rp] [--new golden-pe7n]
+    python3 scripts/research/pitcher_step6_report.py all [--old golden-pe6rp] [--new golden-pe8n]
 """
 from __future__ import annotations
 
@@ -22,21 +17,18 @@ import json
 import sqlite3
 import statistics as st
 import sys
-from collections import Counter
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import eval_baseline as eb  # noqa: E402
-from pitcher_step4_report import LEAGUES, SPOT, League, _m, _tier  # noqa: E402
-from pitcher_step5_report import t_ratio  # noqa: E402
+from pitcher_step4_report import LEAGUES  # noqa: E402
+from statsplusplus.config.evaluation_context import load_evaluation_context  # noqa: E402
+from statsplusplus.config.league_config import LeagueConfig  # noqa: E402
 from statsplusplus.data import development_rates as dr  # noqa: E402
-from statsplusplus.data import evaluation_run as er  # noqa: E402
 from statsplusplus.data import pitcher_perf_data as ppd  # noqa: E402
 from statsplusplus.evaluation import pitcher_dist as pdist  # noqa: E402
 from statsplusplus.evaluation import service  # noqa: E402
-from statsplusplus.evaluation.constants import DEVELOPMENT_BLEND_S0, DEVELOPMENT_LAST_AGE, FV_TO_PEAK_WAR_DEFAULT  # noqa: E402
-from statsplusplus.evaluation.development_paths import build_path_table  # noqa: E402
 from statsplusplus.evaluation.pitcher_perf import PerfBeta, blend_beta, perf_shift  # noqa: E402
 from statsplusplus.evaluation.player_value import stat_confidence  # noqa: E402
 
@@ -45,34 +37,25 @@ SLOTS = (("stuff", 0), ("movement", 1), ("control", 2))
 QS = (0.10, 0.50, 0.90)
 
 
-class Step6(League):
-    """``League`` plus the step 6 inputs of the new copy: perf population, beta, env, the grid."""
+class Step6:
+    """One evaluated copy's inputs: context, spine, drawn rows, the prior-season population and the blended beta."""
 
-    def __init__(self, lg: str, old: str, new: str) -> None:
-        super().__init__(lg, old, new)
-        self.raw_conn = sqlite3.connect(self.dir_new / "league.db")
-        self.env = er.build_env(self.c_new, self.ctx)
-        self.pop, self.beta = er.pitcher_perf_inputs(self.c_new, self.ctx, self.env)
+    def __init__(self, lg: str, tag: str) -> None:
+        d = eb.BASE / tag / lg
+        self.ctx = load_evaluation_context(d)
+        self.cfg = LeagueConfig(base_dir=d)
+        self.scale = self.ctx.ratings_scale
+        self.space = service.pitcher_run_space(self.ctx)
+        self.raw_conn = sqlite3.connect(f"file:{d / 'league.db'}?mode=ro", uri=True)
         self.rates = service.pitcher_drawn_rates(self.ctx)
-        self._grid: Any = None
-
-    def shift(self, pid: int) -> tuple[float, float]:
-        i = self.inputs.get(pid)
-        return er.pitcher_shift(self.c_new, self.ctx, self.env, i) if i is not None else (0.0, 0.0)
-
-    @property
-    def grid(self) -> Any:
-        if self._grid is None:
-            self._grid = pdist.perf_grid(self.rates)
-        return self._grid
+        self.beta = service.pitcher_perf_beta(self.ctx)
+        season = ppd.perf_season(self.raw_conn, int(self.cfg.year))
+        self.pop = ppd.performance_population(self.raw_conn, season, ppd.levels_of(self.cfg.settings), self.space,
+                                              ppd.current_ratings(self.raw_conn, self.space.movement_tool, self.scale))
 
     def fits(self) -> list[dict[str, Any]]:
         node = (self.ctx.development_rates or {}).get("pitchers") or {}
         return list(node.get("performance") or [])
-
-
-def _f(v: Optional[float], d: int = 2, sign: bool = True) -> str:
-    return "-" if v is None else (f"{v:+.{d}f}" if sign else f"{v:.{d}f}")
 
 
 def t_beta(Ls: dict[str, Step6]) -> None:
@@ -194,154 +177,12 @@ def t_vd1(Ls: dict[str, Step6]) -> None:
     print()
 
 
-def t_interp(Ls: dict[str, Step6]) -> None:
-    print("## Interpolation error vs an exact per-player rebuild (200 shifted pitcher prospects per league)\n")
-    print("| league | sampled | mean |mean WAR diff| | largest | mean |P(>= FV-50 WAR) diff| pp | largest pp | pass (0.02 WAR, 0.5 pp) |")
-    print("|---|---|---|---|---|---|---|")
-    w50 = FV_TO_PEAK_WAR_DEFAULT[50]
-    for lg, L in Ls.items():
-        rows_by_age = {a: r for a in range(17, DEVELOPMENT_LAST_AGE + 1) if (r := pdist.rows_for_age(L.rates, a))}
-        cands = sorted(p for p in L.prospects(L.new, True) if p in L.pop and L.shift(p) != (0.0, 0.0))
-        step = max(1, len(cands) // 200)
-        sample = cands[::step][:200]
-        dm, dp = [], []
-        for pid in sample:
-            inp = L.inputs[pid]
-            x = er.pitcher_dist_inputs(inp, L.space.movement_tool, L.scale)
-            if x is None:
-                continue
-            dg, drv = L.shift(pid)
-            prog = pdist.grid_progress(L.grid, x["age"], dg, drv)
-            kw = dict(sp=x["sp"], stamina=x["stamina"], cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"])
-            a = pdist.pitcher_outcome(L.space, None, progress=prog, **kw) if prog is not None else None
-            start = max(17, x["age"])
-            exact_t = build_path_table(rows_by_age, start, DEVELOPMENT_LAST_AGE, k=3, shift=(dg, drv))
-            b = pdist.pitcher_outcome(L.space, exact_t, **kw)
-            if a is None:
-                continue
-            dm.append(abs(a.mean_war - b.mean_war))
-            dp.append(100 * abs(a.p_at_least(w50) - b.p_at_least(w50)))
-        ok = max(dm) <= 0.02 and max(dp) <= 0.5
-        over = sum(1 for v in dp if v > 0.5)
-        print(f"| {lg} | {len(dm)} | {st.mean(dm):.4f} | {max(dm):.4f} | {st.mean(dp):.3f} | {max(dp):.3f} | "
-              f"{'yes' if ok else f'NO ({over} over 0.5 pp)'} |")
-    print("\nOne path is 0.195 pp of P(>= FV-50 WAR) (512 paths).\n")
-
-
-def _sign(L: Step6, pid: int) -> str:
-    po = L.pop.get(pid)
-    if po is None or L.shift(pid) == (0.0, 0.0):
-        return "no line"
-    return "resid > 0" if po.resid > 0 else "resid < 0"
-
-
-def t_moves(Ls: dict[str, Step6]) -> None:
-    print("## Pitcher prospect FV and surplus moves (old = step 5 review, new = performance modifier)\n")
-    print("| league | group | n | FV -10 or less | -5 | same | +5 | +10 or more | mean peak WAR change | surplus before -> after $M |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
-    for lg, L in Ls.items():
-        both = [p for p in L.prospects(L.new, True) if p in L.old and L.old[p]["fv"] is not None]
-        for g in ("resid > 0", "resid < 0", "no line"):
-            sel = [p for p in both if _sign(L, p) == g]
-            if not sel:
-                continue
-            c = Counter(max(-10, min(10, L.new[p]["fv"] - L.old[p]["fv"])) for p in sel)
-            dw = st.mean((L.new[p]["peak_war"] or 0) - (L.old[p]["peak_war"] or 0) for p in sel)
-            sa = sum(L.old[p]["surplus"] or 0 for p in sel)
-            sb = sum(L.new[p]["surplus"] or 0 for p in sel)
-            print(f"| {lg} | {g} | {len(sel)} | {c[-10]} | {c[-5]} | {c[0]} | {c[5]} | {c[10]} | {dw:+.3f} | {_m(sa)} -> {_m(sb)} |")
-    print()
-    for lg, L in Ls.items():
-        both = [p for p in L.prospects(L.new, True) if p in L.old and L.old[p]["fv"] is not None]
-        key = lambda p: (L.new[p]["fv_continuous"] or 0) - (L.old[p]["fv_continuous"] or 0)   # noqa: E731
-        for title, sel in (("up", sorted(both, key=key, reverse=True)[:10]), ("down", sorted(both, key=key)[:10])):
-            print(f"### {lg}: largest 10 {title} (by continuous FV)\n")
-            print("| player | age | level | bucket | IP | perf | resid | shift growth / revision | FV | peak WAR | surplus $M |")
-            print("|---|---|---|---|---|---|---|---|---|---|---|")
-            for p in sel:
-                o, n, po = L.old[p], L.new[p], L.pop.get(p)
-                dg, drv = L.shift(p)
-                print(f"| {L.name(p)} | {n['age']} | {n['level']} | {n['bucket']} | {po.ip if po else 0:.0f} | {_f(po.perf if po else None)} | "
-                      f"{_f(po.resid if po else None)} | {dg:+.3f} / {drv:+.3f} | {o['fv']} -> {n['fv']} ({key(p):+.1f}) | "
-                      f"{o['peak_war']:+.2f} -> {n['peak_war']:+.2f} | {_m(o['surplus'] or 0)} -> {_m(n['surplus'] or 0)} |")
-            print()
-
-
-def _row(L: Step6, p: int) -> str:
-    o, n, po = L.old.get(p) or {}, L.new[p], L.pop.get(p)
-    dg, drv = L.shift(p)
-    return (f"| {L.name(p)} | {n['age']} | {n['level']} | {n['bucket']} | {po.ip if po else 0:.0f} | {_f(po.perf if po else None)} | "
-            f"{_f(po.resid if po else None)} | {dg:+.3f} / {drv:+.3f} | {o.get('fv')} -> {n['fv']} | "
-            f"{(o.get('peak_war') or 0):+.2f} -> {n['peak_war']:+.2f} | {_m(o.get('surplus') or 0)} -> {_m(n['surplus'] or 0)} |")
-
-
-HEAD = ("| player | age | level | bucket | IP | perf | resid | shift growth / revision | FV | peak WAR | surplus $M |\n"
-        "|---|---|---|---|---|---|---|---|---|---|---|")
-
-
-def t_spot(Ls: dict[str, Step6]) -> None:
-    print("## Spot checks\n")
-    for lg, L in Ls.items():
-        pros = [p for p in L.prospects(L.new, True) if p in L.pop and L.shift(p) != (0.0, 0.0)]
-        young = sorted((p for p in pros if L.new[p]["age"] <= 21 and L.pop[p].resid >= 1.0), key=lambda p: -L.pop[p].resid)[:6]
-        old = sorted((p for p in pros if L.new[p]["age"] >= 24 and L.pop[p].resid <= -1.0), key=lambda p: L.pop[p].resid)[:6]
-        for title, sel in ((f"{lg}: young outperformers (21 or younger, resid >= +1)", young),
-                           (f"{lg}: old underperformers (24 or older, resid <= -1)", old)):
-            print(f"### {title}\n\n{HEAD}")
-            for p in sel:
-                print(_row(L, p))
-            print()
-        tid = next((t for t, ab in L.cfg.team_abbr_map.items() if ab == SPOT[lg]), None)
-        org = [p for p in L.prospects(L.new, True) if p in L.pop and tid in (
-            (L.players.get(p) or {}).get("parent_team_id"), (L.players.get(p) or {}).get("organization_id"),
-            (L.players.get(p) or {}).get("team_id"))]
-        org.sort(key=lambda p: -(L.new[p]["fv_continuous"] or 0))
-        print(f"### {lg} {SPOT[lg]}: pitcher prospects with a qualifying MiLB line (top 8 by FV)\n\n{HEAD}")
-        for p in org[:8]:
-            print(_row(L, p))
-        print()
-
-
-def t_sym(Ls: dict[str, Step6]) -> None:
-    print("## Symmetry: mean shift of outperformers vs underperformers at equal |resid| (pitcher prospects with a line)\n")
-    print("| league | abs(resid) | outperformers n: FV / peak WAR change | underperformers n: FV / peak WAR change |")
-    print("|---|---|---|---|")
-    bins = ((0.0, 0.5), (0.5, 1.0), (1.0, 1.5), (1.5, 9.0))
-    for lg, L in Ls.items():
-        both = [p for p in L.prospects(L.new, True) if p in L.old and L.old[p]["fv"] is not None and p in L.pop]
-        for lo, hi in bins:
-            cells = []
-            for sgn in (1, -1):
-                sel = [p for p in both if lo <= abs(L.pop[p].resid) < hi and (L.pop[p].resid > 0) == (sgn > 0)]
-                if not sel:
-                    cells.append("-")
-                    continue
-                dfv = st.mean((L.new[p]["fv_continuous"] or 0) - (L.old[p]["fv_continuous"] or 0) for p in sel)
-                dw = st.mean((L.new[p]["peak_war"] or 0) - (L.old[p]["peak_war"] or 0) for p in sel)
-                cells.append(f"{len(sel)}: {dfv:+.2f} / {dw:+.3f}")
-            print(f"| {lg} | {lo:g}-{hi:g} | {cells[0]} | {cells[1]} |")
-    print()
-
-
-def t_pac(Ls: dict[str, Step6]) -> None:
-    print("## PAC and the stat risk modifier removed for pitchers: stored ceiling and risk label\n")
-    print("| league | pitcher prospects | ceiling changed | risk label changed | label moves |")
-    print("|---|---|---|---|---|")
-    for lg, L in Ls.items():
-        both = [p for p in L.prospects(L.new, True) if p in L.old and L.old[p]["fv"] is not None]
-        ceil = sum(1 for p in both if L.old[p]["ceiling"] != L.new[p]["ceiling"])
-        risk = [(L.old[p]["risk"], L.new[p]["risk"]) for p in both if L.old[p]["risk"] != L.new[p]["risk"]]
-        moves = ", ".join(f"{a}->{b} {n}" for (a, b), n in Counter(risk).most_common(4))
-        print(f"| {lg} | {len(both)} | {ceil} | {len(risk)} | {moves or '-'} |")
-    print()
-
-
 def t_timing(args: argparse.Namespace) -> None:
     print("## fv_calc wall time per league (second run on each evaluated copy, this machine)\n")
     old = json.loads((eb.BASE / args.old / "timing.json").read_text())
     new = json.loads((eb.BASE / args.new / "timing.json").read_text())
     base = {"vmlb": 34.2, "ppl": 24.4, "emlb": 20.6}
-    print("| league | before pitcher work (step 3 era) | step 5 review | step 6 | step 6 : before | step 6 without the row cache |")
+    print(f"| league | before pitcher work (step 3 era) | {args.old} | {args.new} | {args.new} : before | {args.new} without the row cache |")
     print("|---|---|---|---|---|---|")
     for lg in LEAGUES:
         print(f"| {lg} | {base[lg]:.1f}s | {old[lg]:.1f}s | {new[lg]:.1f}s | {new[lg] / base[lg]:.2f}x | {new.get(lg + '_no_cache', 0):.1f}s |")
@@ -350,16 +191,15 @@ def t_timing(args: argparse.Namespace) -> None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("cmd", choices=["all", "beta", "vd1", "interp", "moves", "spot", "sym", "ratio", "pac", "timing"])
+    p.add_argument("cmd", choices=["all", "beta", "vd1", "timing"])
     p.add_argument("--old", default="golden-pe6rp")
-    p.add_argument("--new", default="golden-pe7n")
+    p.add_argument("--new", default="golden-pe8n")
     args = p.parse_args()
-    Ls = {lg: Step6(lg, args.old, args.new) for lg in LEAGUES}
-    table = {"beta": t_beta, "vd1": t_vd1, "interp": t_interp, "moves": t_moves, "spot": t_spot, "sym": t_sym,
-             "ratio": t_ratio, "pac": t_pac}
-    for name, fn in table.items():
-        if args.cmd in ("all", name):
-            fn(Ls)          # type: ignore[arg-type]
+    if args.cmd in ("all", "beta", "vd1"):
+        Ls = {lg: Step6(lg, args.new) for lg in LEAGUES}
+        for name, fn in (("beta", t_beta), ("vd1", t_vd1)):
+            if args.cmd in ("all", name):
+                fn(Ls)
     if args.cmd in ("all", "timing"):
         t_timing(args)
     return 0

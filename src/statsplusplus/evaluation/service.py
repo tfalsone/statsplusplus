@@ -271,15 +271,10 @@ def pitcher_drawn_rates(ctx: EvaluationContext) -> Any:
     return pitcher_tool_rates(ctx)
 
 
-def pitcher_perf_grid(ctx: EvaluationContext, rates: Any = None) -> Any:
-    """The league's performance grid (``pitcher_dist.PerfGrid``: path progress per start age on the shift grid)."""
-    from statsplusplus.evaluation.pitcher_dist import perf_grid
-    return perf_grid(rates if rates is not None else pitcher_drawn_rates(ctx))
-
-
 def pitcher_perf_beta(ctx: EvaluationContext) -> Any:
     """The league's performance-modifier coefficients (``pitcher_perf.PerfBeta``): its measured seasons
-    (``development_rates.json``, rates version 9) blended with the pooled prior; the prior alone without them."""
+    (``development_rates.json``, rates version 9) blended with the pooled prior; the prior alone without them.
+    Report only while the modifier is held (pitcher evaluation step 6 review): no evaluation reads it."""
     from statsplusplus.evaluation.constants import DEVELOPMENT_BLEND_S0
     from statsplusplus.evaluation.pitcher_perf import blend_beta
     node = (ctx.development_rates or {}).get("pitchers") or {}
