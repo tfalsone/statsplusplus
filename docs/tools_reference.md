@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -453,10 +453,19 @@ per start age (every row drawn equally often each year, years paired by a seeded
 progress `F` (bounded to [0, 1]). `pitcher_dist.pitcher_outcome` takes a pitcher's current and potential stuff / movement /
 control and fixed PBABIP through the spine to an `EmpiricalOutcomeDist` (`models/outcome.py`, the `OutcomeDist` members).
 Service: `pitcher_run_space`, `pitcher_path_tables`, `pitcher_outcome` (shrunk bottom anchor by default, `bottom="league"`).
+
+**Row cache (step 5).** `evaluation/development_tools.py`: `rows_fingerprint(pitchers_node, prior, movement_tool, params)` (sha1 over
+the inputs of the mapped rows), `rows_cache(rates, fingerprint)` (the rows as JSON-ready lists) and `rates_from_cache(cache)` (the reverse).
+`evaluation.service.pitcher_rows_fingerprint(ctx)` / `pitcher_rows_cache(ctx)` give the league's; `outcome_validation`
+writes the cache to `development_rates.json` under `pitcher_rows`, and `pitcher_path_tables` reads it when the fingerprint
+matches (else rebuilds the rows). Pitcher prospect surplus: `data.prospect_valuation.expected_prospect_value` prices the
+points at their own WAR (`compute_prospect_expected_value(price_point_war=True)`, `compute_player_value(point_war=...)`),
+penalty shift `pitcher_penalty_war(dist, penalty, war_floor)`.
 ```bash
 python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|means [--rates <snapshot>]   # step 3 gate tables on frozen data (report only; means = drawn means vs marginals and stored band rates)
 python3 scripts/research/pitcher_ceiling_lookback.py all   # MLB seasons at >= 2 WAR traced back to their earliest prospect snapshot (ceiling then, later potential raises, origin), prospect potentials vs MLB ratings, relievers' prospect usage (report only)
-python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing, draft board order
+python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing (with and without the row cache), draft board order
+python3 scripts/research/pitcher_step5_report.py all|tiers|ratio|rp|spot|points|trade|timing [--old <tag>] [--new <tag>]   # step 5 gate: pitcher prospect surplus by tier and role before / after, hitter : pitcher ratio at equal FV, surplus split vs MLB WAR split, RP discount on / off, spot checks, trade calculator and trade card vs stored, timing
 python3 scripts/research/pitcher_step4_report.py all [--old <tag>] [--new <tag>]   # step 4 gate: tiers, FV moves, bottom anchors, penalties, relievers, spot checks, role flips, draft board, tails, invariants, surplus attribution, timing
 python3 scripts/research/draft_boundary_revision.py   # potential change of draftees across the draft boundary vs professionals of the same age over the same snapshots
 python3 scripts/research/pitcher_level_check.py all [--rates <snapshot>] [--hitters <snapshot>]   # FV >= 50 / 45 by level (hitters, SP, RP), prospect potentials vs MLB ratings by level, near-ready floor WAR vs established MLB, near-ready FV with spine parts pooled or swapped (report only)

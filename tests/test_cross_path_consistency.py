@@ -8,7 +8,8 @@ Two runs of the same checks:
 
 - the page harness's frozen copies (``data/baselines/<tag>/<league>``, tag from ``STATSPP_GOLDEN``,
   default ``golden-data``; prepared by ``scripts/research/page_golden.py prepare``), copied to
-  ``data/_xp_<league>`` for the run; marker ``frozen_data``, skips when the copies are absent;
+  ``data/_xp_<league>`` for the run; marker ``frozen_data``, skips when the copies are absent; the pitcher sample's
+  service-path check runs only when ``STATSPP_GOLDEN`` names copies evaluated by the current code;
 - the synthetic fixture league (``tests/_fixture_league.py`` plus one player per sample type, then
   the batch), which runs everywhere including CI.
 """
@@ -43,7 +44,11 @@ def _sample(db: Path, league_dir: Path, *, odds: bool = True) -> dict[str, list[
     ph = ",".join(str(int(p)) for p in pool) or "NULL"
     out = {
         "hitter prospect": q(f"SELECT player_id FROM {ep} WHERE {'bust_pct IS NOT NULL AND fv >= 45' if odds else 'bucket NOT IN (' + chr(39) + 'SP' + chr(39) + ',' + chr(39) + 'RP' + chr(39) + ') AND fv IS NOT NULL'} AND level != 'MLB'", 3),
-        "pitcher prospect": q(f"SELECT player_id FROM {ep} WHERE bucket IN ('SP','RP') AND fv IS NOT NULL AND level != 'MLB'", 3),
+        "pitcher prospect SP": q(f"SELECT player_id FROM {ep} WHERE bucket = 'SP' AND fv IS NOT NULL AND level != 'MLB'", 2),
+        "pitcher prospect RP": q(f"SELECT player_id FROM {ep} WHERE bucket = 'RP' AND fv IS NOT NULL AND level != 'MLB'", 2),
+        "young established SP": q(f"SELECT player_id FROM {ep} WHERE bucket = 'SP' AND fv IS NULL AND level = 'MLB' AND age <= 25", 1),
+        "established RP": q(f"SELECT player_id FROM {ep} WHERE bucket = 'RP' AND fv IS NULL AND level = 'MLB'", 1),
+        "draft-pool arm": q(f"SELECT player_id FROM {ep} WHERE player_id IN ({ph}) AND bucket IN ('SP','RP') AND fv IS NOT NULL", 1),
         "young MLB": q(f"SELECT player_id FROM {ep} WHERE level = 'MLB' AND age <= 25 AND fv IS NULL", 2),
         "minor-league veteran": q(f"SELECT player_id FROM {ep} WHERE fv IS NULL AND level != 'MLB' AND ctrl_type != 'fa'", 2),
         "draft pool": q(f"SELECT player_id FROM {ep} WHERE player_id IN ({ph}) AND fv IS NOT NULL", 3),
@@ -81,7 +86,7 @@ def leagues():
             shutil.rmtree(d, ignore_errors=True)
 
 
-def _check_paths(lg: str, league_dir: Path, *, odds: bool) -> None:
+def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool = True) -> None:
     os.environ["STATSPP_LEAGUE"] = league_dir.name
     sample = _sample(league_dir / "league.db", league_dir, odds=odds)
     # Minor-league veterans without a graded row may legitimately not exist (the batch grades them).
@@ -98,6 +103,14 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool) -> None:
 
     conn = get_connection(league_dir)
     stored = {p: store.get_evaluation(conn, p) for p in pids}
+    # The pitcher sample through the service path (``evaluation.service.evaluate``, as the what-if pages and the
+    # trade calculator call it): it must reproduce the stored FV, Bust % and surplus (pitcher evaluation step 5).
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    from statsplusplus.evaluation import service
+    ectx = load_evaluation_context(league_dir)
+    pitcher_ids = [p for k in ("pitcher prospect SP", "pitcher prospect RP", "young established SP", "established RP",
+                               "draft-pool arm") for p in sample[k]]
+    via_service = service.evaluate(conn, pitcher_ids, ectx)
     conn.close()
     assert all(stored.values())
 
@@ -106,6 +119,11 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool) -> None:
     def check(path: str, pid: int, field: str, got, want) -> None:
         if got != want:
             bad.append(f"{lg} {pid} {path} {field}: {got!r} != stored {want!r}")
+
+    for pid in pitcher_ids if service_check else ():
+        ev, sv = stored[pid], via_service.get(pid)
+        for field in ("fv", "bust_pct", "surplus", "bucket"):
+            check("service", pid, field, getattr(sv, field, None), getattr(ev, field))
 
     with flask_app.test_request_context("/league"):
         flask_app.preprocess_request()
@@ -150,7 +168,10 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool) -> None:
 @pytest.mark.frozen_data
 @pytest.mark.parametrize("lg", LEAGUES)
 def test_every_path_shows_the_stored_fv_bust_and_surplus(leagues, lg):
-    _check_paths(lg, leagues[lg], odds=True)
+    # The service-path check needs copies evaluated by the current code's pipeline (calibrate -> engine -> fv_calc),
+    # e.g. ``pitcher_step4_prepare.py prepare``; name them with STATSPP_GOLDEN. The default golden-data copies hold
+    # evaluations from older code, which the pages show as stored but the service path no longer reproduces.
+    _check_paths(lg, leagues[lg], odds=True, service_check="STATSPP_GOLDEN" in os.environ)
 
 
 SYNTH = "xp_synthetic"
@@ -190,6 +211,7 @@ def _add_sample_players(league_dir: Path) -> None:
     own = (1, 1)
     add(300, "Hitter Prospect", 19, "4", 8, 0, *own, 47, 63)
     add(301, "Pitcher Prospect", 20, "3", 1, 11, *own, 45, 62, pitcher=True)
+    add(304, "Relief Prospect", 21, "3", 1, 13, *own, 44, 58, pitcher=True)
     add(302, "Young Regular", 24, "1", 6, 0, *own, 52, 60, stats=(350, 320, 90, 12, 30, 70, 90, .281, .340, .450, 1.8))
     add(303, "Minor Veteran", 29, "2", 7, 0, *own, 44, 46)
     for i, (age, comp, ceil) in enumerate([(18, 40, 66), (19, 42, 60), (21, 46, 58)]):
@@ -229,3 +251,31 @@ def synthetic_league():
 
 def test_every_path_agrees_on_the_synthetic_league(synthetic_league):
     _check_paths("synthetic", synthetic_league, odds=False)
+
+
+def test_a_starter_prospect_re_priced_as_a_reliever_uses_the_reliever_distribution(synthetic_league):
+    # The depth chart re-prices a starting-pitcher prospect as a reliever (service.evaluate, bucket override RP). Since
+    # step 5 prices pitcher prospects at their distribution's WAR, the what-if must rebuild the distribution on the
+    # reliever spine; pricing the starter's distribution under the RP bucket would value him as a starter.
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    from statsplusplus.data.db import get_connection
+    from statsplusplus.data.evaluation_run import _pitcher_prospect_dist, build_env, load_player_inputs
+    from statsplusplus.evaluation import service
+
+    pid = _sample(synthetic_league / "league.db", synthetic_league, odds=False)["pitcher prospect SP"][0]
+    ectx = load_evaluation_context(synthetic_league)
+    conn = get_connection(synthetic_league)
+    try:
+        as_sp = service.evaluate(conn, [pid], ectx)[pid]
+        as_rp = service.evaluate(conn, [pid], ectx, service.Overrides(bucket="RP"))[pid]
+        env = build_env(conn, ectx)
+        inp = load_player_inputs(conn, env.role_map, [pid], with_history=True, use_custom_scores=env.use_custom_scores,
+                                 ratings_scale=ectx.ratings_scale)[0]
+        sp_dist = _pitcher_prospect_dist(ectx, env, inp)
+        rp_dist = _pitcher_prospect_dist(ectx, env, inp, bucket="RP")
+    finally:
+        conn.close()
+    assert as_sp.bucket == "SP" and as_rp.bucket == "RP"
+    assert rp_dist.mean_war < sp_dist.mean_war
+    assert abs(as_sp.peak_war - sp_dist.mean_war) < 0.05
+    assert abs(as_rp.peak_war - rp_dist.mean_war) < 0.05

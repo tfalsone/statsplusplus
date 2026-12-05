@@ -55,6 +55,15 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             fv_calc.run(dst)
             timing[lg] = round(time.time() - t0, 2)
         print(f"[{lg}] fv_calc {timing[lg]}s", flush=True)
+        from statsplusplus.evaluation import service
+        if hasattr(service, "pitcher_rows_fingerprint"):   # this code caches the mapped rows: time a run without them
+            from unittest import mock
+            with mock.patch.object(service, "pitcher_rows_fingerprint", lambda _ctx: "timing-without-cache"), \
+                    eb._pinned_league(dst), contextlib.redirect_stdout(io.StringIO()):
+                t0 = time.time()
+                fv_calc.run(dst)          # the run's results are identical; only the rows are rebuilt (no file write)
+                timing[f"{lg}_no_cache"] = round(time.time() - t0, 2)
+            print(f"[{lg}] fv_calc without the row cache {timing[f'{lg}_no_cache']}s", flush=True)
     (out / "timing.json").write_text(json.dumps(timing, indent=1))
     return 0
 

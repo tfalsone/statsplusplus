@@ -212,6 +212,7 @@ def compute_player_value(
     dev_pace: float = 1.0,
     neutralize_prospect_risk: bool = False,
     development_rates: Optional[Mapping[int, GrowthRates]] = None,
+    point_war: Optional[float] = None,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -249,6 +250,10 @@ def compute_player_value(
             certainty multiplier and option premium (set to 1.0). Used when the
             risk is carried by an outcome distribution instead
             (``compute_prospect_expected_value``).
+        point_war: Price this peak WAR directly (one point of a pitcher prospect's development-path distribution,
+            pitcher evaluation step 5). It replaces the tool projection: no FV ladder, no composite blend, no
+            near-maxed blend, no reliever tool-WAR cap and no composite development projection (the distribution
+            already holds development). None (every other caller) keeps the FV-based projection.
 
     Returns:
         Dict with stat_confidence, tool_war, stat_war, peak_war, surplus,
@@ -268,12 +273,14 @@ def compute_player_value(
     # No FV (fv_continuous <= 0, established player): the ladder floor is not a
     # projection, so use composite WAR alone rather than blending it in.
     tool_war = _lerp(fv_war, composite_war, sc) if fv_continuous > 0 else composite_war
+    if point_war is not None:
+        tool_war = float(point_war)
 
     # Near-maxed prospect blend: when a player has nearly reached their ceiling
     # (realization > 70%), blend FV-based peak WAR toward composite-based WAR.
     # This prevents near-maxed average players from projecting as if they have
     # elite upside remaining.
-    if ceiling > 0 and sc < 0.5:
+    if ceiling > 0 and sc < 0.5 and point_war is None:
         _nm_threshold = weights.get_param("NEAR_MAXED_REALIZATION_THRESHOLD", NEAR_MAXED_REALIZATION_THRESHOLD) if weights else NEAR_MAXED_REALIZATION_THRESHOLD
         _nm_denom = weights.get_param("NEAR_MAXED_DENOMINATOR", NEAR_MAXED_DENOMINATOR) if weights else NEAR_MAXED_DENOMINATOR
         realization = composite / ceiling
@@ -287,7 +294,7 @@ def compute_player_value(
     # "driven by stat_war" so the cap wasn't needed. That premise is gone: the
     # capped stat-WAR blend (below) now leaves even established RPs leaning
     # ~85% on tool_war, so the cap must apply at ALL stat_confidence.
-    if bucket == "RP" and fv_continuous > 0:
+    if bucket == "RP" and fv_continuous > 0 and point_war is None:
         tool_war = min(tool_war, peak_war_from_fv(min(fv_continuous, 50.0), bucket, weights))
 
     # --- Step 2: Blend WAR projections ---
@@ -382,6 +389,7 @@ def compute_player_value(
         and (age + years_out) < end_age
         and sc > 0.1  # Need some stat evidence to justify growth projection
         and composite_war >= peak_war * 0.6  # Already producing meaningfully
+        and point_war is None  # a distribution point is already a peak outcome
     )
 
     for yr in range(years_control):
@@ -549,9 +557,11 @@ def compute_prospect_expected_value(
     war_floor: Optional[float] = None,
     n_points: int = EXPECTATION_POINTS,
     war_shift: float = 0.0,
+    price_point_war: bool = False,
+    ladder_bucket: Optional[str] = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
-    """Surplus of a hitter prospect as an expectation over its outcome distribution.
+    """Surplus of a prospect as an expectation over its outcome distribution.
 
     Each distribution point is priced by ``compute_player_value`` with
     ``fv_continuous`` set to the point's ladder FV and the prospect development /
@@ -566,6 +576,9 @@ def compute_prospect_expected_value(
         n_points: Equal-weight non-bust Beta quantiles.
         war_shift: WAR subtracted from every point before pricing (the WAR
             equivalent of the documented FV penalties; 0 = none).
+        price_point_war: Price each point at its own WAR (``compute_player_value(point_war=...)``) instead of through
+            the FV ladder; pitchers (step 5). Hitters keep the FV round trip (unchanged).
+        ladder_bucket: The ladder of the point's FV (pitchers: the one absolute ladder); None = ``bucket``.
     """
     kwargs.pop("fv_continuous", None)
     bucket = kwargs["bucket"]
@@ -575,8 +588,14 @@ def compute_prospect_expected_value(
     path: list[dict[str, Any]] = []
     base: dict[str, Any] = {}
     for wgt, war in dist.points(n_points):
-        fv_q = fv_from_peak_war(war - war_shift, bucket, weights, war_floor=war_floor)
-        r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, **kwargs)
+        if price_point_war:
+            lw = war - war_shift
+            fv_q = fv_from_peak_war(lw if war_floor is None else max(lw, war_floor), ladder_bucket or bucket, None,
+                                    war_floor=war_floor)
+            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, point_war=lw, **kwargs)
+        else:
+            fv_q = fv_from_peak_war(war - war_shift, bucket, weights, war_floor=war_floor)
+            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, **kwargs)
         if not base:
             base = r
         for k in acc:

@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 4 review)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 5)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -337,7 +337,12 @@ FV 20 (the sub-40 ladder runs backwards below the floor where the floor is above
 (Acc=L −5, weak stuff split −5) come off the grade as for hitters. Bust %, Star % and *If it works* come from the same
 distribution. The legacy composite-anchored method stays only as the fallback for hitters in a league without run-space
 calibration; a league without a calibrated pitcher spine grades no pitcher prospect until its next calibrate. Pitcher
-surplus still runs on the legacy multiplier stack (read through the per-role FV ladder) until step 5.
+prospect surplus (step 5) is the expectation over the same distribution, as for hitters (`data/prospect_valuation.py`):
+each point is priced at its own WAR (`compute_player_value(point_war=...)`, no FV ladder round trip), the development,
+certainty and option multipliers are off, the FV penalties are a WAR shift of every point (`pitcher_penalty_war`), and the
+reliever surplus discount is still applied. An age or role what-if (the depth chart's starter-as-reliever re-price)
+rebuilds the distribution on that role's spine. The mapped development rows are cached in `development_rates.json`
+(`pitcher_rows`, fingerprinted; a stale cache is rebuilt, never read).
 
 **Pitcher role.** The evaluation bucket of a pitcher is `evaluation/pitcher_role.pitcher_role`: MLB usage when he threw at
 least 20 MLB innings in the current or prior season (starter = starts at least half his games), else the game label

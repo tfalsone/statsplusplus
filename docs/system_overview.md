@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5)
 
 ## Purpose
 
@@ -398,7 +398,7 @@ recomputed from summed counting stats — `_bat_row`/`_pit_row` store raw counts
 `_hra`, `_bf`, etc.) alongside computed rates for this purpose. Percentile queries use `GROUP BY
 player_id` with `SUM` to aggregate stints before computing rankings.
 
-**FV calculation** — `calc_fv()` / `calc_fv_with_dist()` / `calc_fv_from_dict()` in `evaluation/fv.py`. Hitters (Session 115, outcome-distribution Phase 4a): FV = the documented FV→WAR ladder (`FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, same at every position) read at the MEAN peak WAR of the outcome distribution (`evaluation/outcome_dist.py`: floor = tool grade, ceiling = PAC-adjusted true ceiling, provisional `OUTCOME_PRIOR` bust mass + Beta gap closure), then the accuracy / platoon −5 penalties. `fv_calc` stores `fv_if_works` (ladder grade of the non-bust median), `bust_pct` and `star_pct` from the same distribution. Risk label still written. Pitchers keep the legacy composite-gap path (also the no-run-space fallback). Hitter-prospect surplus (Phase 4b) = expectation over the same distribution via `data/prospect_valuation.py` (dev / certainty / option multipliers off, FV penalties as a WAR shift); one function for `fv_calc`, the player-page breakdown and `trade_calculator.py`. Gap closure for ages 23+ is capped by the measured `OUTCOME_PRIOR['closure_cap_by_age']`. Surplus keeps its $0 floor (talent may be negative; trade value cannot).
+**FV calculation** — `calc_fv()` / `calc_fv_with_dist()` / `calc_fv_from_dict()` in `evaluation/fv.py`. Hitters (Session 115, outcome-distribution Phase 4a): FV = the documented FV→WAR ladder (`FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, same at every position) read at the MEAN peak WAR of the outcome distribution (`evaluation/outcome_dist.py`: floor = tool grade, ceiling = PAC-adjusted true ceiling, provisional `OUTCOME_PRIOR` bust mass + Beta gap closure), then the accuracy / platoon −5 penalties. `fv_calc` stores `fv_if_works` (ladder grade of the non-bust median), `bust_pct` and `star_pct` from the same distribution. Risk label still written. Pitcher prospects (pitcher evaluation step 4) are graded from their own distribution (`evaluation/pitcher_dist.py`) on the same ladder; the legacy composite-gap path is only the hitters' no-run-space fallback. Prospect surplus (hitters Phase 4b, pitchers step 5) = expectation over the distribution via `data/prospect_valuation.py` (dev / certainty / option multipliers off, FV penalties as a WAR shift; pitcher points priced at their own WAR through `compute_player_value(point_war=...)`); one function for `fv_calc`, the player-page breakdown and `trade_calculator.py`. The pitchers' mapped development rows are cached in `development_rates.json` (`pitcher_rows`, fingerprinted). Gap closure for ages 23+ is capped by the measured `OUTCOME_PRIOR['closure_cap_by_age']`. Surplus keeps its $0 floor (talent may be negative; trade value cannot).
 
 Pitcher FV path (also the fallback for hitters in a league without run-space calibration). Three-score model inputs from evaluation engine:
 - **Composite** (composite_score): current tool value, continuous 20-80 scale

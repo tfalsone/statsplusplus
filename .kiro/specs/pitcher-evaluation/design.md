@@ -434,6 +434,23 @@ salary / arbitration, playing-time ramp, aging curves. **RP surplus discount** (
 reliever WAR) stays in this step and is reported as a decision (§11) because relievers now also carry lower WAR on the
 absolute ladder.
 
+**As built (step 5).** A pitcher's distribution points are priced at their own WAR: `compute_player_value(point_war=...)`
+takes the point as the peak WAR and skips the FV ladder, the composite blend, the near-maxed blend, the RP tool-WAR cap and
+the composite development projection (`compute_prospect_expected_value(price_point_war=True)`). Routing points through the
+FV ladder and back was rejected: the per-role ladders do not invert the absolute ladder, so the round trip would move
+every point. Per-year WAR is floored at 0, as for hitters. The FV penalty is a WAR shift of every point,
+`pitcher_penalty_war` on the absolute ladder with the distribution mean clamped at the grading floor (§5.2), never
+negative. The RP surplus discount is still applied inside `compute_player_value` (R2). A what-if that changes a pitcher
+prospect's age or role (`Overrides(age=…)`, `Overrides(bucket=…)`; the depth chart re-prices a starter prospect as a
+reliever) rebuilds the distribution on that role's spine; pricing the starter's distribution under the RP bucket would
+value him as a starter.
+
+**Row cache.** The mapped joint rows (§5.2) cost about 4–5 s per league to rebuild. Measurement stores them in
+`development_rates.json` under `pitcher_rows` with a fingerprint (sha1 over the pitchers node, the prior, the movement
+tool, the reader parameters and `MARGINAL_N` / `REPAIR_MISS` / rounding); `service.pitcher_path_tables` reads them when the
+fingerprint matches the league's current inputs and rebuilds them otherwise (a stale cache is ignored, never read).
+`outcome_validation` writes the cache, also when the rates themselves are current.
+
 ### 7.2 Role assignment
 
 `bucket` = SP / RP from the game role label (11 = starter, 12 / 13 = reliever / closer) for prospects and, for pitchers
@@ -550,7 +567,7 @@ changes the hitter adapter and the rates it reads, not the core.
 | # | Item | Recommendation |
 |---|---|---|
 | R1 | "If it works" with no stall mass (R-C3) | median of the outcomes at or above the FV-40 WAR (the typical good outcome); the same definition for hitters in Phase 4 |
-| R2 | RP surplus discount | keep at step 5, report the reliever surplus by tier; drop it only if the report shows double counting with the lower RP WAR |
+| R2 | RP surplus discount | keep at step 5, report the reliever surplus by tier; drop it only if the report shows double counting with the lower RP WAR. **Step 5 report:** the discount cuts reliever prospect surplus to 0.38–0.40 of its undiscounted value in every league (vMLB $517.7M vs $1,311.7M); decision pending at the step 5 review |
 | R3 | Accuracy / platoon penalties for pitchers | unchanged (not measured for pitchers); measured in the Phase 4 diagnostics |
 | R4 | Draft-pool role | label if present, else arsenal rule (§7.2) |
 | R5 | Stat-WAR weight for established pitchers | decided by the per-league hold-out at step 7 |

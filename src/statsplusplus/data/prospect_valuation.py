@@ -106,8 +106,28 @@ def expected_prospect_value(dist: OutcomeDist, ctx: OutcomeContext, penalty: flo
     ``penalty`` (documented FV penalty points) shifts every point down by its WAR
     equivalent so the surplus reflects the same penalty as the FV grade.
     """
+    if kwargs["bucket"] in ("SP", "RP"):
+        # Pitchers (step 5): every point priced at its own WAR, on the one absolute ladder.
+        from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET
+        return compute_prospect_expected_value(
+            dist, war_floor=ctx.war_floor, war_shift=pitcher_penalty_war(dist, penalty, ctx.war_floor),
+            price_point_war=True, ladder_bucket=ABSOLUTE_LADDER_BUCKET, **kwargs)
     shift = penalty_war(dist, penalty, kwargs["bucket"], ctx.war_floor)
     return compute_prospect_expected_value(dist, war_floor=ctx.war_floor, war_shift=shift, **kwargs)
+
+
+def pitcher_penalty_war(dist: Any, penalty: float, war_floor: Optional[float]) -> float:
+    """WAR equivalent of a pitcher's FV penalty at the distribution mean, on the absolute ladder.
+
+    As ``penalty_war`` with the pitcher grade's floor clamp (a mean at or below the floor is FV 20) and never negative
+    (a penalty never raises a point).
+    """
+    if penalty <= 0:
+        return 0.0
+    from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET
+    mean = float(dist.mean_war) if war_floor is None else max(float(dist.mean_war), float(war_floor))
+    base = fv_from_peak_war(mean, ABSOLUTE_LADDER_BUCKET, None, war_floor=war_floor)
+    return max(0.0, mean - peak_war_from_fv(base - penalty, ABSOLUTE_LADDER_BUCKET, None, war_floor=war_floor))
 
 
 def ratings_penalty(acc: Any, contact_l: Any, contact_r: Any, scale: str) -> float:

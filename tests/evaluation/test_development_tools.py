@@ -231,3 +231,45 @@ def test_the_shipped_prior_has_per_age_marginals() -> None:
         node = m[str(a)]
         assert len(node["growth"]) == len(node["revision"]) == 128 and node["n_age_seasons"] >= 1
     assert "17" in PITCHER_TOOL_PRIOR["leave_one_out"]["vMLB"]["marginals"]["stuff"]
+
+
+# ---------------------------------------------------------------------------
+# cached mapped rows (pitcher evaluation step 5)
+# ---------------------------------------------------------------------------
+
+def test_the_cached_rows_rebuild_the_same_path_tables() -> None:
+    import json
+    from statsplusplus.evaluation import development_tools as dt
+    from statsplusplus.evaluation import pitcher_dist as pd
+    r = _read(_raw(("stuff", "movement", "control"), [{"start": "x", "end": "y"}]), "movement")
+    cache = json.loads(json.dumps(dt.rows_cache(r, "fp")))           # through JSON, as stored
+    back = dt.rates_from_cache(cache)
+    assert back.joint == r.joint and back.joint_age == r.joint_age
+    a, b = pd.path_tables(r), pd.path_tables(back)
+    assert all(a[k].progress == b[k].progress for k in a)
+
+
+def test_fingerprint_moves_with_any_input() -> None:
+    from statsplusplus.evaluation.development_tools import rows_fingerprint
+    node, prior, params = {"status": "learned"}, {"version": 1}, {"s0": 2.0}
+    base = rows_fingerprint(node, prior, "hra", params)
+    assert base == rows_fingerprint({"status": "learned"}, {"version": 1}, "hra", {"s0": 2.0})
+    assert len({base, rows_fingerprint({"status": "x"}, prior, "hra", params), rows_fingerprint(node, {"version": 2}, "hra", params),
+                rows_fingerprint(node, prior, "movement", params), rows_fingerprint(node, prior, "hra", {"s0": 3.0})}) == 5
+
+
+def test_path_tables_read_a_matching_cache_and_ignore_a_stale_one() -> None:
+    from statsplusplus.evaluation import development_tools as dt
+    raw = _raw(("stuff", "movement", "control"), [{"start": "x", "end": "y"}])
+    ctx = SimpleNamespace(development_rates=raw, tool_weights={"pitcher_run_space": {"movement_tool": "movement"}})
+    from statsplusplus.evaluation import service
+    live = service.pitcher_path_tables(ctx)
+    good = dict(raw, pitcher_rows=service.pitcher_rows_cache(ctx))
+    ctx_good = SimpleNamespace(development_rates=good, tool_weights=ctx.tool_weights)
+    assert all(service.pitcher_path_tables(ctx_good)[k].progress == live[k].progress for k in live)
+    # a stale cache (rows from other rates) is ignored: the tables are built from the stored rates
+    stale = dict(good, pitcher_rows=dict(good["pitcher_rows"], fingerprint="old",
+                                         joint_age={a: [[0.9] * 6 for _ in rows] for a, rows in good["pitcher_rows"]["joint_age"].items()}))
+    ctx_stale = SimpleNamespace(development_rates=stale, tool_weights=ctx.tool_weights)
+    assert all(service.pitcher_path_tables(ctx_stale)[k].progress == live[k].progress for k in live)
+    assert dt.rates_from_cache(stale["pitcher_rows"]).joint_age != dt.rates_from_cache(good["pitcher_rows"]).joint_age

@@ -11,7 +11,7 @@ Two passes, as the batch has always run them:
    spine), apply the MiLB stat context (PAC ceiling and stat-risk modifier).
 2. Value pass: per player, control years and salary schedule, then
    ``compute_player_value`` (or the expectation over the outcome distribution for
-   hitter prospects) into surplus and a per-year value path.
+   hitter and pitcher prospects) into surplus and a per-year value path.
 """
 
 from __future__ import annotations
@@ -224,8 +224,11 @@ def pitcher_dist_inputs(inp: PlayerInputs, movement_tool: str, scale: str) -> Op
             "pbabip": n(inp.pbabip)}
 
 
-def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs) -> Any:
-    """A pitcher prospect's peak-WAR distribution on the league's spine and path tables (built once per run), or None."""
+def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs,
+                           age: Optional[int] = None, bucket: Optional[str] = None) -> Any:
+    """A pitcher prospect's peak-WAR distribution on the league's spine and path tables (built once per run), or None.
+
+    ``age`` / ``bucket`` replace the stored age and role for a what-if (the value pass's overrides)."""
     from statsplusplus.evaluation import pitcher_dist as pdist
     from statsplusplus.evaluation.service import pitcher_path_tables, pitcher_run_space
     if env.pitcher_model is None:
@@ -241,6 +244,10 @@ def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInpu
     x = pitcher_dist_inputs(inp, space.movement_tool, ctx.ratings_scale)
     if x is None:
         return None
+    if age is not None:
+        x["age"] = int(age)
+    if bucket is not None:
+        x["sp"] = bucket == "SP"
     return pdist.pitcher_outcome(space, pdist.table_for(tables, x["age"]), sp=x["sp"], stamina=x["stamina"],
                                  cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk")
 
@@ -492,6 +499,11 @@ def _value_pass(
             tool_only = p.get("ToolOnly")
             if tool_only is not None:
                 dist = prospect_dist(out_ctx, tool_only, ceiling, age, level_str, bucket, pa, ip)
+        elif dist is not None and inp.is_pitcher and bucket in ("SP", "RP") and (
+                ov.age is not None or ov.bucket is not None):
+            # A pitcher's distribution follows an age / role what-if (the depth chart re-prices a starter as a
+            # reliever): rebuilt on the role's path table, so a reliever is priced at reliever WAR.
+            dist = _pitcher_prospect_dist(ctx, env, inp, age=age, bucket=bucket) or dist
 
         try:
             cpv_kw: dict[str, Any] = dict(
@@ -514,11 +526,10 @@ def _value_pass(
                 dev_pace=dev_pace,
                 development_rates=dev_ages["pitcher" if bucket in ("SP", "RP") else "hitter"],
             )
-            # Hitters with an outcome distribution (outcome-distribution Phase 4b):
-            # surplus = expectation over the distribution's points, prospect
-            # dev / certainty / option multipliers neutralized. Everyone else
-            # (pitchers, established players) keeps the legacy stack.
-            if dist is not None and bucket not in ("SP", "RP") and out_ctx is not None:
+            # Prospects with an outcome distribution (hitters: outcome-distribution Phase 4b; pitchers: pitcher
+            # evaluation step 5): surplus = expectation over the distribution's points, prospect dev / certainty /
+            # option multipliers neutralized. Established players keep the legacy stack.
+            if dist is not None and out_ctx is not None and (bucket in ("SP", "RP")) == inp.is_pitcher:
                 result = expected_prospect_value(dist, out_ctx, penalty=fv_pen, **cpv_kw)
             else:
                 result = compute_player_value(**cpv_kw)

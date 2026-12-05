@@ -519,3 +519,39 @@ class TestUnifiedSurplusEdgeCases:
             dpw=7_000_000, min_sal=840_000,
         )
         assert result["surplus_yr1"] == result["breakdown"][0]["surplus"]
+
+
+class TestPitcherPointPricing:
+    """Pitcher evaluation step 5: a pitcher prospect's points are priced at their own WAR."""
+
+    _KW = dict(bucket="SP", age=21, level="AA", composite=45, ceiling=60, dpw=8_000_000, min_sal=700_000)
+
+    def test_point_war_replaces_the_tool_projection(self):
+        from statsplusplus.evaluation.player_value import compute_player_value
+        r = compute_player_value(fv_continuous=50.0, point_war=3.3, neutralize_prospect_risk=True, **self._KW)
+        assert r["tool_war"] == pytest.approx(3.3) and r["peak_war"] == pytest.approx(3.3)
+
+    def test_no_reliever_tool_war_cap_on_a_priced_point(self):
+        from statsplusplus.evaluation.player_value import compute_player_value
+        kw = dict(self._KW, bucket="RP")
+        capped = compute_player_value(fv_continuous=70.0, neutralize_prospect_risk=True, **kw)
+        point = compute_player_value(fv_continuous=70.0, point_war=2.4, neutralize_prospect_risk=True, **kw)
+        assert point["tool_war"] == pytest.approx(2.4) and capped["tool_war"] < 2.4
+
+    def test_expectation_rises_with_the_points_and_a_penalty_never_raises_it(self):
+        from statsplusplus.data.prospect_valuation import pitcher_penalty_war
+        from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L
+        from statsplusplus.evaluation.player_value import compute_prospect_expected_value
+        from statsplusplus.models.outcome import EmpiricalOutcomeDist
+
+        def dist(vals):
+            v = tuple(sorted(vals))
+            return EmpiricalOutcomeDist(v[0], v[-1], v, tuple([1.0 / len(v)] * len(v)), L[40], L[50], L[60])
+        lo, hi = dist([0.0, 1.0, 2.0]), dist([1.0, 2.0, 3.0])
+        val = lambda d, s=0.0: compute_prospect_expected_value(                      # noqa: E731
+            d, war_floor=-1.0, war_shift=s, price_point_war=True, ladder_bucket="SP", **self._KW)["surplus"]
+        assert val(hi) > val(lo) > 0
+        shift = pitcher_penalty_war(hi, 5.0, -1.0)
+        assert shift > 0 and val(hi, shift) < val(hi)
+        assert pitcher_penalty_war(hi, 0.0, -1.0) == 0.0
+        assert pitcher_penalty_war(dist([-1.4, -1.3, -1.2]), 5.0, -1.0) >= 0.0      # below the floor: never negative

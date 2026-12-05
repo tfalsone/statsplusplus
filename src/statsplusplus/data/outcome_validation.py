@@ -319,6 +319,22 @@ def run(league_dir: Path) -> Optional[Path]:
 DEVELOPMENT_RATES_NAME = DEVELOPMENT_RATES
 
 
+def _ensure_pitcher_rows(league_dir: Path, ctx: Any, raw: dict[str, Any]) -> Path:
+    """Store the league's mapped pitcher rows (``pitcher_rows``) in ``development_rates.json`` when they are missing or
+    stale, so ``fv_calc`` reads them instead of mapping them (pitcher evaluation step 5). ``raw`` is the stored file."""
+    from dataclasses import replace
+    from statsplusplus.evaluation.service import pitcher_rows_cache, pitcher_rows_fingerprint
+    path = league_dir / "config" / DEVELOPMENT_RATES_NAME
+    ctx = replace(ctx, development_rates=raw)
+    cache = raw.get("pitcher_rows")
+    if isinstance(cache, dict) and cache.get("fingerprint") == pitcher_rows_fingerprint(ctx):
+        return path
+    raw["pitcher_rows"] = pitcher_rows_cache(ctx)
+    path = save_development_rates(league_dir, raw)
+    logger.info("pitcher development rows cached: %s", path)
+    return path
+
+
 def write_development_rates(league_dir: Path) -> Optional[Path]:
     """Update ``config/development_rates.json`` once per completed season (not on every refresh).
 
@@ -337,16 +353,17 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
         try:
             if development_rates.is_current(conn, ctx.development_rates, regime):
                 logger.info("development rates current (no new whole cycle): kept")
-                return league_dir / "config" / DEVELOPMENT_RATES_NAME
+                return _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates or {}))
             rates = development_rates.measure_league(
                 conn, scale=ctx.ratings_scale,
                 woba_fit=fit if isinstance(fit, list) and len(fit) == 5 else None,
                 game_date=game_date, regime=regime)
         finally:
             conn.close()
-        path = save_development_rates(league_dir, development_rates.to_json(rates))
+        raw = development_rates.to_json(rates)
+        path = save_development_rates(league_dir, raw)
         logger.info("development rates written: %s", path)
-        return path
+        return _ensure_pitcher_rows(league_dir, ctx, json.loads(path.read_text()))
     except Exception as e:  # noqa: BLE001 - never fail a refresh for a report-only file
         logger.warning("development rates failed (ignored): %s", e)
         return None

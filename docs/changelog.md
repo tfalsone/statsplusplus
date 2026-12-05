@@ -4,6 +4,21 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 5 (pitcher prospect surplus from the distribution; hitters unchanged)
+
+- **Pitcher prospect surplus is the expectation over the pitcher distribution**, as for hitters: each point is priced at its
+  own WAR (`compute_player_value(point_war=...)`, no FV ladder round trip), the development, certainty and option
+  multipliers are off, and the FV penalty is a WAR shift of every point (`pitcher_penalty_war`). Scarcity, time discount,
+  salary / arbitration, ramp and aging stay. The reliever surplus discount stays pending the review.
+- **What-ifs:** an age or role override on a pitcher prospect rebuilds his distribution on that role's spine, so the depth
+  chart's starter-as-reliever re-price values him as a reliever.
+- **Row cache:** the mapped development rows are stored in `development_rates.json` under `pitcher_rows` with a fingerprint
+  of their inputs; `fv_calc` saves about 4-5 s per league, and a stale cache is rebuilt, never read.
+- **Tests:** the cross-path consistency test checks the pitcher sample through the service path, and a synthetic reliever
+  prospect was added. Report: `scripts/research/pitcher_step5_report.py`.
+- **Migration:** surplus moves on a league's next `fv_calc`; the cache appears after its next `outcome_validation` run and
+  until then the rows are built per run.
+
 ## Session 121 — Pitcher evaluation, step 4 (pitcher FV and odds from the distribution; hitters unchanged)
 
 - **Pitcher prospects are graded from their peak-WAR distribution** on the same absolute ladder as hitters: current and

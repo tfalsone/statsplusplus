@@ -207,14 +207,43 @@ def pitcher_tool_rates(ctx: EvaluationContext) -> Any:
     )
     from statsplusplus.evaluation.development_prior_tools import PITCHER_TOOL_PRIOR
     from statsplusplus.evaluation.development_tools import pitcher_tool_rates as _rates
+    p = _pitcher_reader_params()
+    return _rates(ctx.development_rates, PITCHER_TOOL_PRIOR, _pitcher_movement_tool(ctx), bands=PITCHER_JOINT_BANDS,
+                  s0=p["s0"], min_players=p["min_players"], break_sds=p["break_sds"], joint_n=p["joint_n"],
+                  joint_min_obs=p["joint_min_obs"])
+
+
+def _pitcher_movement_tool(ctx: EvaluationContext) -> str:
     space = (ctx.tool_weights or {}).get("pitcher_run_space") or {}
     tool = space.get("movement_tool")
     if tool not in ("hra", "movement"):
         hra = (((ctx.development_rates or {}).get("pitchers") or {}).get("tools") or {}).get("hra") or {}
         tool = "hra" if hra.get("status") == "learned" else "movement"
-    return _rates(ctx.development_rates, PITCHER_TOOL_PRIOR, str(tool), bands=PITCHER_JOINT_BANDS, s0=DEVELOPMENT_BLEND_S0,
-                  min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS, joint_n=PITCHER_JOINT_N,
-                  joint_min_obs=PITCHER_JOINT_MIN_OBS)
+    return str(tool)
+
+
+def _pitcher_reader_params() -> dict[str, Any]:
+    from statsplusplus.evaluation.constants import (
+        DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, PITCHER_JOINT_BANDS, PITCHER_JOINT_MIN_OBS,
+        PITCHER_JOINT_N,
+    )
+    return {"s0": DEVELOPMENT_BLEND_S0, "min_players": DEVELOPMENT_MIN_PLAYERS, "break_sds": DEVELOPMENT_BREAK_SDS,
+            "joint_n": PITCHER_JOINT_N, "joint_min_obs": PITCHER_JOINT_MIN_OBS, "bands": PITCHER_JOINT_BANDS}
+
+
+def pitcher_rows_fingerprint(ctx: EvaluationContext) -> str:
+    """Fingerprint of the league's mapped pitcher rows (``development_tools.rows_fingerprint``)."""
+    from statsplusplus.evaluation.development_prior_tools import PITCHER_TOOL_PRIOR
+    from statsplusplus.evaluation.development_tools import rows_fingerprint
+    return rows_fingerprint((ctx.development_rates or {}).get("pitchers"), PITCHER_TOOL_PRIOR, _pitcher_movement_tool(ctx),
+                            _pitcher_reader_params())
+
+
+def pitcher_rows_cache(ctx: EvaluationContext) -> dict[str, Any]:
+    """The JSON-ready cached copy of the league's mapped pitcher rows (written into ``development_rates.json`` by the
+    validation step, so ``fv_calc`` does not rebuild them)."""
+    from statsplusplus.evaluation.development_tools import rows_cache
+    return rows_cache(pitcher_tool_rates(ctx), pitcher_rows_fingerprint(ctx))
 
 
 def pitcher_run_space(ctx: EvaluationContext) -> Any:
@@ -224,8 +253,16 @@ def pitcher_run_space(ctx: EvaluationContext) -> Any:
 
 
 def pitcher_path_tables(ctx: EvaluationContext) -> Any:
-    """The development path table of every start age (``{age: PathTable}``) for the league's pitchers (build once per league)."""
+    """The development path table of every start age (``{age: PathTable}``) for the league's pitchers (build once per league).
+
+    Reads the cached mapped rows of ``development_rates.json`` when their fingerprint matches the league's current
+    inputs (the rows change only when the rates file, the prior or the movement tool change); otherwise maps them now.
+    """
+    from statsplusplus.evaluation.development_tools import rates_from_cache
     from statsplusplus.evaluation.pitcher_dist import path_tables
+    cache = (ctx.development_rates or {}).get("pitcher_rows")
+    if isinstance(cache, dict) and cache.get("fingerprint") == pitcher_rows_fingerprint(ctx):
+        return path_tables(rates_from_cache(cache))
     return path_tables(pitcher_tool_rates(ctx))
 
 

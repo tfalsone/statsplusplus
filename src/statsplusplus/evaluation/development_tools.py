@@ -563,3 +563,34 @@ def _blended_marginal_age(node: Mapping[str, Any], prior: Mapping[str, Any], too
         used = used or bool(pa)
         parts.append((1.0 - w if own and w > 0 else 1.0, pv))
     return (mix_marginals(parts, n) if parts else None), used
+
+
+# ---------------------------------------------------------------------------
+# Cache of the mapped rows (pitcher evaluation step 5)
+# ---------------------------------------------------------------------------
+
+def rows_fingerprint(pitchers_node: Optional[Mapping[str, Any]], prior: Mapping[str, Any], movement_tool: str,
+                     params: Mapping[str, Any]) -> str:
+    """Identity of everything the mapped joint rows depend on: the stored pitcher rates, the prior, the movement tool,
+    the reader settings and the mapping constants. A cached copy of the rows is valid only under the same fingerprint."""
+    import hashlib
+    h = hashlib.sha1()
+    for part in (pitchers_node or {}, prior, movement_tool, sorted(params.items()), (MARGINAL_N, REPAIR_MISS, ROUND)):
+        h.update(repr(part).encode())
+        h.update(b"|")
+    return h.hexdigest()
+
+
+def rows_cache(rates: PitcherToolRates, fingerprint: str) -> dict[str, Any]:
+    """JSON-ready copy of the rows paths draw (``joint`` per band, ``joint_age`` per age) with their fingerprint."""
+    return {"fingerprint": fingerprint, "movement_tool": rates.movement_tool, "status": rates.status,
+            "joint": {b: [list(r) for r in rows] for b, rows in rates.joint.items()},
+            "joint_age": {str(a): [list(r) for r in rows] for a, rows in rates.joint_age.items()}}
+
+
+def rates_from_cache(cache: Mapping[str, Any]) -> PitcherToolRates:
+    """The rows-only ``PitcherToolRates`` of a cached copy (what ``pitcher_dist.path_tables`` reads; no per-tool rates)."""
+    joint = {str(b): tuple(tuple(float(v) for v in r) for r in rows) for b, rows in (cache.get("joint") or {}).items()}
+    joint_age = {int(a): tuple(tuple(float(v) for v in r) for r in rows) for a, rows in (cache.get("joint_age") or {}).items()}
+    return PitcherToolRates(str(cache.get("movement_tool")), str(cache.get("status")), {}, joint, {}, (),
+                            joint_age=joint_age)

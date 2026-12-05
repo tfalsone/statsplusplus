@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 4 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -102,8 +102,9 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
 **Pitchers** are graded from their own peak-WAR distribution (pitcher evaluation step 4): current and potential
 stuff, movement tool and control carried along the league's development paths, priced through the pitcher run spine,
 on the same absolute ladder as hitters. A reliever's FV carries the role through his lower WAR, so relievers mostly grade
-40-45 (no FV 50 reliever on the frozen leagues), which matches how analysts grade relief prospects. Pitcher surplus still
-uses the legacy stack (it reads the FV through the per-role SP / RP ladder) until step 5. The legacy composite-gap FV path
+40-45 (no FV 50 reliever on the frozen leagues), which matches how analysts grade relief prospects. Pitcher prospect
+surplus (step 5) is the expectation over the same distribution, each point priced at its own WAR, with the development,
+certainty and option multipliers off (the hitters' rule). The legacy composite-gap FV path
 is now only the hitters' fallback when run-space calibration is unavailable.
 
 **Risk label** (variance of the outcome; pitchers and the pre-refresh fallback only,
@@ -122,7 +123,8 @@ move only the risk label.
 
 **No reliever FV discount or cap** (since pitcher evaluation step 4): the former 85 % ceiling scale and the FV-55 cap
 counted the role a second time on top of the reliever's lower WAR. The reliever *surplus* discount (a market effect) is
-kept and is reviewed at step 5.
+kept at step 5 (it cuts reliever prospect surplus to about 0.4 of its undiscounted value); whether it double counts is
+the step 5 review decision.
 
 **FV grades use 5-point increments** (40, 45, 50, etc.) with no "+" modifier.
 Bust % and *If it works* provide the granularity that "+" was capturing.
@@ -145,8 +147,16 @@ penalties reach surplus too:** an Acc=L or weak-platoon penalty becomes a WAR sh
 `mean_WAR − peak_war_from_fv(fv_from_peak_war(mean_WAR) − penalty)`, subtracted from
 every point before pricing, so FV and surplus tell the same story. One function
 (`data/prospect_valuation.py`) prices the stored surplus, the player-page breakdown
-and `trade_calculator.py`, so they agree exactly. Pitchers and established players
-keep the single-point model with all multipliers below.
+and `trade_calculator.py`, so they agree exactly.
+
+**Pitcher prospects (pitcher evaluation step 5): expected value** over the pitcher
+distribution, with the same multipliers off. The points are equal-weight
+mid-quantiles (`EXPECTATION_POINTS`) of the 512 development paths, and each is priced at its own
+peak WAR directly (Step 1's ladder, the Step 2 blend and the reliever tool-WAR cap
+are skipped, because the point already is a WAR). The FV penalty is a WAR shift on
+the absolute ladder, never negative. Per-year WAR is floored at 0. The RP discount
+still applies. Established players keep the single-point model with all multipliers
+below.
 
 **Step 1 — Peak WAR.** The FV grade maps to an expected peak WAR per season.
 Hitters use the documented ladder at every position (`FV_TO_PEAK_WAR_DEFAULT`:
@@ -172,7 +182,7 @@ get called up to MLB.
 - Salary = league minimum for pre-arb years, then arb percentages (21%/18%/34% of market value)
 - Surplus = market value minus salary
 
-**Step 4 — Adjustments** (pitcher prospects; hitter prospects keep only scarcity).
+**Step 4 — Adjustments** (single-point model only; distribution-priced prospects keep only scarcity).
 The raw surplus total is multiplied by three factors:
 
 - **Development discount** (0.15 to 0.95): probability the player actually reaches
@@ -194,7 +204,7 @@ The raw surplus total is multiplied by three factors:
   positions (CF/SS/C/2B/3B), the shift scales with defensive potential rating
   (full at 70+, linear 50-70, zero below 50).
 
-**Step 5 — Option value** (pitcher prospects only). The model computes upside scenarios: what if the player
+**Step 5 — Option value** (single-point model only; no prospect in a league evaluated on the distribution model uses it). The model computes upside scenarios: what if the player
 develops beyond their current FV? It blends base, mid-ceiling, and full-ceiling
 outcomes weighted by probability. Probabilities scale with two factors: youth
 (+5%/yr under 20) and the Pot-FV gap (wider gap = more development runway). A
