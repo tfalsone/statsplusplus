@@ -4,6 +4,19 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 6 (performance modifier for pitcher prospects; hitters unchanged)
+
+- **Minor-league results move a pitcher prospect's development paths.** The modifier uses FIP at the level he pitched most
+  in the prior season (40+ innings), relative to that level's environment. It then removes what his current ratings
+  predict through the pitcher spine. Every year's growth and potential-revision share shifts by the league's coefficient ×
+  residual × IP / (IP + 60) × (1 − MLB stat confidence), bounded to ±.15.
+- **Coefficients are measured per league** with the development rates (rates version 9) and blended with the pooled prior
+  (+.04 / +.04 per run) by the rates' own shrinkage. A league without a usable development cycle runs on the prior.
+- **PAC and the stat risk modifier no longer apply to pitchers**; hitters keep them until finalization Phase 4.
+- The batch interpolates each shifted pitcher's paths on a 7 × 7 grid of shifts (about 3 s per league).
+- **Migration:** the coefficients appear after a league's next development-rate measurement (the version bump triggers it
+  on the next refresh); until then the prior applies.
+
 ## Session 121 — Pitcher evaluation, step 5 (pitcher prospect surplus from the distribution; hitters unchanged)
 
 - **Pitcher prospect surplus is the expectation over the pitcher distribution**, as for hitters: each point is priced at its

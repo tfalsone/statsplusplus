@@ -258,12 +258,32 @@ def pitcher_path_tables(ctx: EvaluationContext) -> Any:
     Reads the cached mapped rows of ``development_rates.json`` when their fingerprint matches the league's current
     inputs (the rows change only when the rates file, the prior or the movement tool change); otherwise maps them now.
     """
-    from statsplusplus.evaluation.development_tools import rates_from_cache
     from statsplusplus.evaluation.pitcher_dist import path_tables
+    return path_tables(pitcher_drawn_rates(ctx))
+
+
+def pitcher_drawn_rates(ctx: EvaluationContext) -> Any:
+    """The rows the league's pitcher paths draw (``PitcherToolRates``): the cached copy when its fingerprint matches."""
+    from statsplusplus.evaluation.development_tools import rates_from_cache
     cache = (ctx.development_rates or {}).get("pitcher_rows")
     if isinstance(cache, dict) and cache.get("fingerprint") == pitcher_rows_fingerprint(ctx):
-        return path_tables(rates_from_cache(cache))
-    return path_tables(pitcher_tool_rates(ctx))
+        return rates_from_cache(cache)
+    return pitcher_tool_rates(ctx)
+
+
+def pitcher_perf_grid(ctx: EvaluationContext, rates: Any = None) -> Any:
+    """The league's performance grid (``pitcher_dist.PerfGrid``: path progress per start age on the shift grid)."""
+    from statsplusplus.evaluation.pitcher_dist import perf_grid
+    return perf_grid(rates if rates is not None else pitcher_drawn_rates(ctx))
+
+
+def pitcher_perf_beta(ctx: EvaluationContext) -> Any:
+    """The league's performance-modifier coefficients (``pitcher_perf.PerfBeta``): its measured seasons
+    (``development_rates.json``, rates version 9) blended with the pooled prior; the prior alone without them."""
+    from statsplusplus.evaluation.constants import DEVELOPMENT_BLEND_S0
+    from statsplusplus.evaluation.pitcher_perf import blend_beta
+    node = (ctx.development_rates or {}).get("pitchers") or {}
+    return blend_beta(list(node.get("performance") or []), DEVELOPMENT_BLEND_S0)
 
 
 def pitcher_outcome(ctx: EvaluationContext, tables: Any, *, age: int, sp: bool, stamina: Optional[float], cur: Any, pot: Any,

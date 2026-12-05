@@ -54,8 +54,10 @@ statsplusplus/
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
 │   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior); pitchers also per tool with joint player-year samples
 │   │   ├── pitcher_spine_data.py       # MLB pitcher-seasons joined to the end-of-season ratings snapshot (input of the pitcher run spine)
-│   │   # evaluation/development_paths.py (generic path engine), evaluation/pitcher_dist.py (pitcher outcome distribution),
-│   │   # evaluation/development_tools.py + development_prior_tools.py (per-tool rates, joint rows, generated prior), evaluation/pitcher_runs.py (spine), evaluation/pitcher_role.py (pitcher evaluation bucket)
+│   │   ├── pitcher_perf_data.py        # Pitcher performance-modifier inputs: prior-season MiLB lines, environment FIP, residual on the spine
+│   │   # evaluation/development_paths.py (generic path engine), evaluation/pitcher_dist.py (pitcher outcome distribution, performance grid),
+│   │   # evaluation/development_tools.py + development_prior_tools.py (per-tool rates, joint rows, generated prior), evaluation/pitcher_runs.py (spine), evaluation/pitcher_role.py (pitcher evaluation bucket),
+│   │   # evaluation/pitcher_perf.py (performance modifier: residual, coefficients, per-year shift)
 │   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
 │   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
 │   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
@@ -99,6 +101,7 @@ statsplusplus/
 │       ├── pitcher_tool_rates_report.py # Pitcher development by tool: prior generation (development_prior_tools.py), V-D1 coverage per tool, V-D2 correlations
 │       ├── pitcher_spine_report.py     # Pitcher run spine: calibrated terms, V-S1 held-out check, V-S2 no-clamp bands, tails (read-only)
 │       ├── pitcher_dist_report.py      # Pitcher distribution (step 3 gate): row mapping, V-D1 / V-D2 on the drawn rows, prototype FV, timing
+│       ├── pitcher_step{4,5,6}_report.py, pitcher_rp_discount_report.py, pitcher_step4_prepare.py # Pitcher evaluation gate reports and evaluated frozen copies
 │       ├── pitch_mix_test.py           # Does the pitch mix change stuff development beyond the stuff rate (research check)
 │       ├── pitcher_{common,spine,development,performance}.py # Pitcher evaluation research (spine, development by tool and pitch, performance modifier)
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare

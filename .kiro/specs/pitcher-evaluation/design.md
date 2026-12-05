@@ -416,6 +416,25 @@ Linear, symmetric, same for all ages. `compute_performance_adjusted_ceiling` (PA
 not used for pitchers. Built as its own gated step (§10 step 6) after the base distribution, so its effect is reported on
 its own.
 
+**As built (step 6).** `evaluation/pitcher_perf.py` (pure: FIP core, residual fit, `perf_shift`, `blend_beta`) and
+`data/pitcher_perf_data.py` (the population: every pitcher with a ≥ 40 IP line at his most-pitched MiLB level, under 50
+MLB IP through that season; environment FIP = the IP-weighted FIP of all of that league's pitchers). The residual is
+perf minus its least-squares fit on the spine's FIP core from the ratings (`expected_fip_core`: the spine's K / BB / HR
+rate fits), fitted over that whole population, so the service path and the batch get the same residual for a player.
+The prior season is the current year once it holds at least 90 % of the median earlier season's regular-season games,
+else the year before. Measurement (rates version 9, `development_rates.measure_pitcher_performance`): per season, the
+cycle that follows it, prospects 17–25 with all three tools observed and a mean gap ≥ 3; growth and revision as the
+summed change over the summed gap, per year; least squares on age, gap, current, young-for-level and the residual.
+β = the league's seasons (each ≥ 60 prospects, inverse-variance pooled) blended with the prior by `s / (s + 2)`.
+The shift applies to every year of the path (the design's reading: yearly rates shifted). The batch interpolates the
+raw progress `F` bilinearly on the 7 × 7 grid and bounds it afterwards (interpolating the bounded progress blurred
+paths at the bound). Measured on the frozen leagues: vMLB 2033 n 642, growth +.011 (.011), revision +.004 (.012); PPL
+1953 n 285, +.013 / +.058; PPL 1954 n 452, +.049 / +.046; eMLB has no usable cycle and runs on the prior. Blended: vMLB
++.030 / +.028 (w .33), PPL +.038 / +.045 (w .50). The residualization does not change the fit (on the same sample, the
+residual on the spine and the residual on the mean current rating give identical coefficients, correlation 1.00); vMLB's
+coefficient is below Phase A's (+.039 / +.018, n 959) because the sample is the development rates' (every tool with its
+own minimum gap, noise-corrected shares), not Phase A's mean-gap sample.
+
 ## 6. FV on one absolute ladder (P7)
 
 FV for a pitcher prospect = ladder grade of the mean peak WAR of the distribution on `FV_TO_PEAK_WAR_DEFAULT` (50 = 2.0,

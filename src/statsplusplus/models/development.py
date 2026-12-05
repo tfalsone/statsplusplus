@@ -267,6 +267,24 @@ class TypeRates:
     seasons: tuple[SeasonRates, ...] = field(default_factory=tuple)   # Phase 2: per-season rates (S = len)
     tools: dict[str, ToolRates] = field(default_factory=dict)         # pitchers only: per-tool rates (rates version 6)
     joint: tuple[JointBand, ...] = field(default_factory=tuple)       # pitchers only: joint player-year samples
+    performance: tuple["PerfSeason", ...] = field(default_factory=tuple)  # pitchers only: modifier fits (rates version 9)
+
+
+@dataclass(frozen=True)
+class PerfSeason:
+    """One season's fit of the pitcher performance modifier (pitcher-evaluation step 6): next-cycle growth and revision
+    (shares of the mean gap of the three tools, per year) on the FIP residual, with age, gap, current rating and
+    young-for-level as controls. ``season`` is the stats season; the cycle is the one that follows it."""
+
+    season: int
+    start: str
+    end: str
+    n: int
+    beta_growth: float
+    se_growth: float
+    beta_revision: float
+    se_revision: float
+    resid_sd: float
 
 
 @dataclass(frozen=True)

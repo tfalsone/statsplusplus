@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 5 review)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 6)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -344,6 +344,18 @@ There is no reliever surplus discount (removed at the step 5 review for every pi
 reliever's lower WAR already carries the role). An age or role what-if (the depth chart's starter-as-reliever re-price)
 rebuilds the distribution on that role's spine. The mapped development rows are cached in `development_rates.json`
 (`pitcher_rows`, fingerprinted; a stale cache is rebuilt, never read).
+
+**Performance modifier (step 6).** A pitcher prospect with at least 40 innings at one minor-league level in the prior
+season (the level he pitched most) gets his development paths shifted by his results. perf = −(FIP − that level's
+environment FIP), in runs per 9; the residual is perf minus its least-squares fit on the spine's FIP from his current
+ratings, over every pitcher of the league with such a line (`data/pitcher_perf_data.py`), clamped to ±2.5 runs. Every
+year's growth and revision share of every tool moves by β × residual × IP / (IP + 60) × (1 − MLB stat confidence), each
+bounded to ±.15 (`evaluation/pitcher_perf.py`). β per run: the league's own seasons, measured with the development rates
+(rates version 9, `development_rates.measure_pitcher_performance`), blended with the pooled prior +.04 / +.04 by
+w = seasons / (seasons + 2). The batch interpolates each shifted pitcher's raw path progress on a 7 × 7 grid of shifts
+(`pitcher_dist.perf_grid`, `grid_progress`). The prior season is the current year once its regular season is complete,
+else the year before. PAC and the stat risk modifier no longer apply to pitchers (hitters keep them until finalization
+Phase 4).
 
 **Pitcher role.** The evaluation bucket of a pitcher is `evaluation/pitcher_role.pitcher_role`: MLB usage when he threw at
 least 20 MLB innings in the current or prior season (starter = starts at least half his games), else the game label

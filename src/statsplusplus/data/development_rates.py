@@ -31,6 +31,7 @@ All inputs arrive as arguments (rating scale, tool-wOBA fit); this module reads 
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 import statistics as st
 from dataclasses import asdict, dataclass, replace
@@ -49,13 +50,14 @@ from statsplusplus.evaluation.development import (
     league_rates, rates_by_age, reversal_table, season_age_rates, settings_warnings, with_ranges,
 )
 from statsplusplus.models.development import (
-    CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, JointBand, JointSeason, MeasureSpec, NoiseModel, Regime,
+    CycleInfo, DevelopmentRates, DevObs, ExcludedCycle, JointBand, JointSeason, MeasureSpec, NoiseModel, PerfSeason, Regime,
     SeasonRates, SwitchInfo, ToolMarginal, ToolRates, TypeRates,
 )
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 8                # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals; 8: per-age marginals
+RATES_VERSION = 9                # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals; 8: per-age marginals;
+                                 # 9: pitcher performance-modifier fits
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start
@@ -724,6 +726,80 @@ def tool_rates_from_obs(obs: Mapping[str, Sequence[DevObs]], noises: Mapping[str
     return tools, tuple(joint)
 
 
+def _history_ratings(conn: sqlite3.Connection, d: str, movement_tool: str, scale: str) -> dict[int, dict[str, Any]]:
+    """20-80 current stuff / movement tool / control of every pitcher in snapshot ``d`` (``ratings_history``)."""
+    mcol = TOOL_COLUMNS[movement_tool]
+    out: dict[int, dict[str, Any]] = {}
+    try:
+        rows = conn.execute(f"SELECT player_id, stf, {mcol}, ctrl FROM ratings_history WHERE snapshot_date = ?", (d,))
+    except sqlite3.OperationalError:
+        return out
+    for pid, s, m, c in rows:
+        v = [norm_continuous(x, scale) if x is not None else None for x in (s, m, c)]
+        if None not in v:
+            out[int(pid)] = {"stuff": v[0], "movement": v[1], "control": v[2]}
+    return out
+
+
+def measure_pitcher_performance(conn: sqlite3.Connection, *, scale: str, cycles: Sequence[tuple[str, str]],
+                                obs: Mapping[str, Sequence[DevObs]], space: Any, levels: Mapping[int, int]
+                                ) -> tuple[PerfSeason, ...]:
+    """Fits of the performance modifier, one per season (design 5.3; Phase A's ``pitcher_performance.py`` method).
+
+    For each season with a usable cycle (the cycle with the most pitchers when two hold the same season), the prior
+    season's lines (``pitcher_perf_data.performance_population`` on the ratings at the cycle start) are joined to the
+    cycle's observations of all three tools. Sample: ages ``PERF_SAMPLE_AGES``, mean gap at least
+    ``PERF_SAMPLE_MIN_GAP``. Outcomes: the cycle's growth and potential change over the summed gap, per year. Least
+    squares on (age, gap / 10, current / 10, young-for-level, resid); the resid coefficient and its standard error.
+    """
+    from statsplusplus.data.pitcher_perf_data import performance_population
+    from statsplusplus.evaluation.constants import PERF_SAMPLE_AGES, PERF_SAMPLE_MIN_GAP
+    from statsplusplus.evaluation.pitcher_perf import wls
+    from statsplusplus.utils.positions import LEVEL_KEY_MAP, LEVEL_NORM_AGE
+
+    mt = space.movement_tool
+    if not (obs.get("stuff") and obs.get(mt) and obs.get("control")):
+        return ()
+    by_season: dict[int, list[int]] = {}
+    for i, c in enumerate(cycles):
+        by_season.setdefault(cycle_season(conn, *c), []).append(i)
+    out: list[PerfSeason] = []
+    for season, idx in sorted(by_season.items()):
+        per_cycle = {i: [{(x.pid): x for x in obs[t] if x.cycle == i} for t in ("stuff", mt, "control")] for i in idx}
+        i = max(idx, key=lambda j: len(per_cycle[j][0]))
+        d0, d1 = cycles[i]
+        ratings = _history_ratings(conn, d0, mt, scale)
+        pop = performance_population(conn, season - 1, levels, space, ratings)
+        x: list[list[float]] = []
+        yg: list[float] = []
+        yr: list[float] = []
+        for pid, po in pop.items():
+            ob = [m.get(pid) for m in per_cycle[i]]
+            if any(o is None for o in ob) or pid not in ratings:
+                continue
+            gap = sum(o.gap for o in ob if o is not None)
+            age = ob[0].age if ob[0] is not None else 0
+            yrs = ob[0].years if ob[0] is not None else 1.0
+            if gap / 3 < PERF_SAMPLE_MIN_GAP or not PERF_SAMPLE_AGES[0] <= age <= PERF_SAMPLE_AGES[1] or yrs <= 0:
+                continue
+            key = LEVEL_KEY_MAP.get(po.level)
+            if key not in LEVEL_NORM_AGE:
+                continue
+            cur = sum(ratings[pid].values()) / 3
+            x.append([age, gap / 30, cur / 10, LEVEL_NORM_AGE[key] - age, po.resid])
+            yg.append(sum(o.grow for o in ob if o is not None) / gap / yrs)
+            yr.append(sum(o.cut for o in ob if o is not None) / gap / yrs)
+        if len(x) < 10:
+            continue
+        bg, sg = wls(x, yg)
+        br, sr = wls(x, yr)
+        rs = [r[4] for r in x]
+        m = sum(rs) / len(rs)
+        out.append(PerfSeason(season - 1, d0, d1, len(x), round(bg[5], 5), round(sg[5], 5), round(br[5], 5),
+                              round(sr[5], 5), round(math.sqrt(sum((v - m) ** 2 for v in rs) / len(rs)), 4)))
+    return tuple(out)
+
+
 def league_switch_pairs(conn: sqlite3.Connection, *, scale: str,
                         woba_fit: Optional[Sequence[float]]) -> frozenset[tuple[str, str]]:
     """Pairs that are a rescale for either player type: the engine switches the whole league shares."""
@@ -737,11 +813,14 @@ def league_switch_pairs(conn: sqlite3.Connection, *, scale: str,
 
 def measure_league(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[Sequence[float]],
                    game_date: Optional[str] = None, n_boot: int = DEFAULT_BOOT,
-                   regime: Optional[Regime] = None) -> DevelopmentRates:
+                   regime: Optional[Regime] = None, pitcher_space: Any = None,
+                   milb_levels: Optional[Mapping[int, int]] = None) -> DevelopmentRates:
     """Hitter and pitcher development rates of one league (hitters need the run-space tool-wOBA fit).
 
     ``regime`` carries the experimental settings and the date the learned history restarts at. The
     result also holds the league's blended rates (common prior + own seasons) as of this measurement.
+    With the league's pitcher run spine and MiLB levels, the pitchers also carry the performance-modifier fits
+    (``measure_pitcher_performance``, rates version 9).
     """
     regime = regime or Regime({})
     pairs = league_switch_pairs(conn, scale=scale, woba_fit=woba_fit)
@@ -749,9 +828,18 @@ def measure_league(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[S
                        min_start=regime.since) if woba_fit else None
     pit = measure_type(conn, PITCHER, scale=scale, switch_pairs=pairs, n_boot=n_boot, min_start=regime.since)
     if pit.status == "learned":
-        tools, joint = measure_pitcher_tools(conn, scale=scale, cycles=[(c.start, c.end) for c in pit.cycles],
-                                             switch_pairs=pairs)
-        pit = replace(pit, tools=tools, joint=joint)
+        cycles = [(c.start, c.end) for c in pit.cycles]
+        spec = MeasureSpec()
+        obs: dict[str, list[DevObs]] = {}
+        noises: dict[str, NoiseModel] = {}
+        for tool in PITCHER_TOOLS:
+            obs[tool], noises[tool] = collect_tool(conn, tool, scale=scale, cycles=cycles, switch_pairs=pairs, spec=spec)
+        tools, joint = tool_rates_from_obs(obs, noises, cycles, [cycle_season(conn, *c) for c in cycles], spec)
+        perf: tuple[PerfSeason, ...] = ()
+        if pitcher_space is not None and milb_levels:
+            perf = measure_pitcher_performance(conn, scale=scale, cycles=cycles, obs=obs, space=pitcher_space,
+                                               levels=milb_levels)
+        pit = replace(pit, tools=tools, joint=joint, performance=perf)
     raw = {"hitters": asdict(hit) if hit else None, "pitchers": asdict(pit)}
     blend = {kind: league_rates(raw, kind, DEVELOPMENT_PRIOR, s0=DEVELOPMENT_BLEND_S0,
                                 min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS)

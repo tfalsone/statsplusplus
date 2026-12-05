@@ -354,10 +354,13 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
             if development_rates.is_current(conn, ctx.development_rates, regime):
                 logger.info("development rates current (no new whole cycle): kept")
                 return _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates or {}))
+            from statsplusplus.data.pitcher_perf_data import levels_of
+            from statsplusplus.evaluation.service import pitcher_run_space
             rates = development_rates.measure_league(
                 conn, scale=ctx.ratings_scale,
                 woba_fit=fit if isinstance(fit, list) and len(fit) == 5 else None,
-                game_date=game_date, regime=regime)
+                game_date=game_date, regime=regime, pitcher_space=pitcher_run_space(ctx),
+                milb_levels=levels_of(_load_json(league_dir / "config" / "league_settings.json")))
         finally:
             conn.close()
         raw = development_rates.to_json(rates)

@@ -183,6 +183,24 @@ PITCHER_JOINT_N: int = 128             # rows kept per season and band (evenly s
 PITCHER_JOINT_MIN_OBS: int = 40        # a band needs this many player-years of the league to use its own sample
 PITCHER_TOOLS: tuple[str, ...] = ("stuff", "movement", "hra", "control")
 PITCHER_MOVEMENT_TOOLS: tuple[str, ...] = ("hra", "movement")
+# Pitcher performance modifier (pitcher-evaluation step 6, design 5.3, decision P4 / D8). perf = -(FIP - the level's
+# environment FIP) in runs per 9 at the level pitched most in the prior season (at least PERF_MIN_IP), residualized on the
+# spine's FIP from the current ratings and clamped to +-PERF_CLAMP. Each year's growth and revision shares of every tool
+# shift by beta * resid * IP / (IP + PERF_IP0) * (1 - MLB stat confidence), bounded to +-PERF_SHIFT_MAX.
+PERF_MIN_IP: float = 40.0
+PERF_CLAMP: float = 2.5
+PERF_IP0: float = 60.0
+PERF_SHIFT_MAX: float = 0.15
+# Pooled prior per run of FIP (Phase A, design 2.5: vMLB 2033, PPL 1953 / 1954); a league's own seasons blend in with the
+# development rates' shrinkage, w = seasons / (seasons + DEVELOPMENT_BLEND_S0).
+PERF_BETA_PRIOR: dict[str, float] = {"growth": 0.04, "revision": 0.04}
+# Measurement sample (Phase A): prospects 17-25 at the cycle start, mean gap of the three tools >= 3, under 50 MLB IP.
+PERF_SAMPLE_AGES: tuple[int, int] = (17, 25)
+PERF_SAMPLE_MIN_GAP: float = 3.0
+PERF_SAMPLE_MAX_MLB_IP: float = 50.0
+PERF_MIN_SEASON_N: int = 60            # a season's fit needs this many prospects to count as a league season
+# The path tables are built on this grid of (growth shift, revision shift); a player's shift interpolates bilinearly.
+PERF_GRID: tuple[float, ...] = (-0.15, -0.10, -0.05, 0.0, 0.05, 0.10, 0.15)
 # Experimental, hidden league settings (D2): the OOTP development settings a commissioner may know.
 # Regime markers only (a change restarts the learned history) and a divergence warning; never
 # applied as rate multipliers.

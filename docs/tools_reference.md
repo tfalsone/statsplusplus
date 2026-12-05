@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 5 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 6)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -461,10 +461,21 @@ writes the cache to `development_rates.json` under `pitcher_rows`, and `pitcher_
 matches (else rebuilds the rows). Pitcher prospect surplus: `data.prospect_valuation.expected_prospect_value` prices the
 points at their own WAR (`compute_prospect_expected_value(price_point_war=True)`, `compute_player_value(point_war=...)`),
 penalty shift `pitcher_penalty_war(dist, penalty, war_floor)`.
+
+**Performance modifier (step 6).** `evaluation/pitcher_perf.py` (pure): `fip_core`, `expected_fip_core(space, tools)`,
+`residuals(perf, xperf)`, `wls`, `PerfBeta` / `blend_beta(seasons, s0)`, `perf_shift(resid, ip, stat_confidence, beta)`.
+`data/pitcher_perf_data.py`: `levels_of(settings)`, `perf_season(conn, year)`, `performance_population(conn, season, levels,
+space, ratings)` (`PerfObs` per pitcher), `current_ratings(conn, movement_tool, scale)`. Measurement:
+`development_rates.measure_pitcher_performance(...)` (`PerfSeason` rows; `measure_league(..., pitcher_space=, milb_levels=)`).
+Paths: `development_paths.build_path_table(..., shift=(dg, dr))`, `shift_row`; `pitcher_dist.perf_grid(rates)` /
+`grid_progress(grid, age, dg, dr)`, `pitcher_outcome(..., progress=)`. Service: `pitcher_drawn_rates(ctx)`,
+`pitcher_perf_grid(ctx)`, `pitcher_perf_beta(ctx)`. Batch: `evaluation_run.pitcher_perf_inputs(conn, ctx, env)`,
+`pitcher_shift(conn, ctx, env, inp)`.
 ```bash
 python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|means [--rates <snapshot>]   # step 3 gate tables on frozen data (report only; means = drawn means vs marginals and stored band rates)
 python3 scripts/research/pitcher_ceiling_lookback.py all   # MLB seasons at >= 2 WAR traced back to their earliest prospect snapshot (ceiling then, later potential raises, origin), prospect potentials vs MLB ratings, relievers' prospect usage (report only)
 python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing (with and without the row cache), draft board order
+python3 scripts/research/pitcher_step6_report.py all|beta|vd1|interp|moves|spot|sym|ratio|pac|timing [--old <tag>] [--new <tag>]   # step 6 gate: fitted performance coefficients, V-D1 with / without the modifier (held out by league; coverage, pinball loss, bias by residual group), grid interpolation vs exact rebuild, FV / surplus moves by residual sign, spot checks, symmetry, hitter : pitcher ratio, PAC removal, timing
 python3 scripts/research/pitcher_rp_discount_report.py [--old <snapshot>] [--new <snapshot>] [--ctx <tag>]   # step 5 review: reliever prospect and established surplus before / after removing the RP surplus discount, surplus per peak WAR SP vs RP at equal WAR, scarcity's role shift
 python3 scripts/research/pitcher_step5_report.py all|tiers|ratio|rp|spot|points|trade|timing [--old <tag>] [--new <tag>]   # step 5 gate: pitcher prospect surplus by tier and role before / after, hitter : pitcher ratio at equal FV, surplus split vs MLB WAR split, RP discount on / off, spot checks, trade calculator and trade card vs stored, timing
 python3 scripts/research/pitcher_step4_report.py all [--old <tag>] [--new <tag>]   # step 4 gate: tiers, FV moves, bottom anchors, penalties, relievers, spot checks, role flips, draft board, tails, invariants, surplus attribution, timing
