@@ -212,6 +212,42 @@ Because a floored mean cannot fall below the ladder grade of 0 WAR (FV 35), the 
 FV 35. A floor at -0.6 WAR (the FV-30 role) keeps a 30 and is in the report as a sensitivity. The sub-40 ladder is non-monotone today in vMLB (hitter `sat_bot` -1.0) and PPL (-1.06);
 eMLB (-1.44) is monotone. Decision (Thomas): the floor level (0 WAR drops grades 20-30; -0.6 keeps 30), then build with the ladder fix.
 
+## 3f. Step 2b built: FV counts a bust as replacement (Session 122; commit `503f956`; reports `data/baselines/golden-2b/saturation_gate.md`, `scorecard/gate2b_after.md`)
+
+FV = ladder grade of the mean of max(peak point, 0) (`REPLACEMENT_WAR`, `OutcomeDist.mean_war_floored`, exact for the Beta; `EmpiricalOutcomeDist` for pitchers); surplus and the odds are
+unchanged. The sub-40 ladder is monotone at any floor (`surplus.sub40_rungs`: rungs pushed up in order, step 0.05 WAR; floors under -1.2 keep the documented rungs); the pitcher FV-20 clamp
+is gone. 2a gate on the amended commit (`a1324f4`): top-only, byte-identical to the top-only decomposition (0 differences in every league).
+
+**FV tiers (prospects, stat confidence < 0.5), before -> after (<= 30 | 35 | 40 | 45 | 50+ | 60+):**
+
+| league | type | <= 30 | 35 | 40 | 45 | 50+ | 60+ |
+|---|---|---|---|---|---|---|---|
+| vMLB | hitters | 5,073 -> 1,422 | 839 -> 4,355 | 562 -> 663 | 236 -> 264 | 83 -> 89 | 1 -> 1 |
+| vMLB | pitchers | 4,578 -> 1,072 | 1,345 -> 4,829 | 206 -> 228 | 66 -> 66 | 11 -> 11 | 0 -> 0 |
+| eMLB | hitters | 3,923 -> 1,309 | 723 -> 3,115 | 353 -> 535 | 130 -> 164 | 16 -> 22 | 1 -> 1 |
+| eMLB | pitchers | 2,371 -> 1,213 | 1,745 -> 2,867 | 510 -> 546 | 126 -> 126 | 25 -> 25 | 0 -> 0 |
+| PPL | hitters | 2,846 -> 1,171 | 875 -> 2,282 | 594 -> 759 | 332 -> 404 | 94 -> 125 | 0 -> 0 |
+| PPL | pitchers | 1,634 -> 728 | 793 -> 1,597 | 336 -> 429 | 194 -> 198 | 87 -> 92 | 2 -> 2 |
+
+Mean FV move by Bust % band (< 10 | 10-30 | 30-50 | >= 50): vMLB hitters +0.00 / +0.24 / +1.05 / +7.82, pitchers +0.00 / +0.00 / +0.07 / +8.94; eMLB hitters +0.00 / +0.40 / +1.70 / +6.49, pitchers +0.00 / +0.00 / +0.02 /
++2.71; PPL hitters +0.00 / +0.77 / +1.44 / +5.17, pitchers +0.00 / +0.02 / +0.21 / +3.97. High-ceiling cohort FV (hitters / pitchers): vMLB 49.9 -> 50.3 / 43.0 -> 43.8, eMLB 48.9 -> 49.5 /
+46.3 -> 46.5, PPL 44.9 -> 45.7 / 43.3 -> 44.1. Named: Curry 56.9 -> 56.9, Nance 55.5 -> 55.5, Sampayo 52.7 -> 52.7, Griffin 52.9 -> 53.3. Established players: FV moves by 0.0-0.1 on average (5 rows or fewer per
+league). Surplus: unchanged except 1 vMLB, 0 eMLB and 119 PPL prospect rows, by at most $1.7k (a negative-WAR point re-priced through the new rungs). Hitter : pitcher surplus ratio at FV 40 / 45 / 50 / 55:
+vMLB .80 / 1.03 / 1.01 / 1.05 (before .92 / 1.03 / 1.01 / 1.05), eMLB .46 / .62 / .75 / .84 (.59 / .65 / .73 / .84), PPL .95 / 1.05 / .90 / .74 (1.20 / 1.06 / .91 / .73); only the FV 40 cell moves (hitters now
+enter it from below with little surplus).
+
+**Scorecard.** Established players: R^2 and bias identical in all nine league-role cells (largest move eMLB SP .395 -> .392). Prospect rank correlation of FV (before -> after):
+vMLB hitters gap closed .116 -> .075, arrival .231 -> .230; eMLB hitters .195 -> .151, .208 -> .186; PPL hitters arrival .212 -> .207; pitchers vMLB .091 -> .110, .245 -> .251; eMLB -.043 -> -.021, .101 -> .098;
+PPL .188 -> .177. **The hitter gap-closed rows drop by more than .04: the "must not drop" gate fails as built.** Cause: 1,343 of 3,399 vMLB hitter prospects (1,759 of 3,675 eMLB) now sit at exactly FV 35.0, so the rank among
+them is lost. The stored `peak_war` (the plain mean, negative for scrubs) separates them; FV with `peak_war` as the tie-break gives vMLB hitters gap closed .104 / arrival .225 and eMLB .185 / .194
+(within .015 of before), pitchers about equal to the floored FV. Decision (Thomas): rank prospects by `(fv_continuous, peak_war)` in the consumers below, or accept the ties.
+
+**Consumers that rank prospects now sort on `fv_continuous`** (the rounded grade ties many prospects below 35 and, after the floor, `fv_continuous` still ties the ones at exactly 35): draft board SQL and `draft_value`
+(`src/statsplusplus/draft/board.py`; the draft-board page, the auto-draft upload list and the draft sim read these), the web draft board page (`web/queries.py`, three sorts) and the top-prospects lists (two queries), team
+org prospects (`web/team_queries.py`, three queries), offseason farm and rising lists and the Rule 5 protect and target lists plus `_rule5_target_score` (`web/offseason_queries.py`), `scripts/farm_analysis.py` top-15 ranking.
+Already on `fv_continuous`: `scripts/prospect_query.py`. Sorts on surplus, not FV: `scripts/trade_assets.py`. page_golden (same code, before / after data): 24 of 946 responses differ (api 10, team 6, league 3, offseason 5),
+all prospect lists and draft pages.
+
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
 - D1 per-league learning once per season, `w = S/(S+2)`, S = distinct seasons; D2 no OOTP settings by default
