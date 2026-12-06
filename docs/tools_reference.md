@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 9)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (scorecard scripts)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -354,6 +354,20 @@ python3 scripts/research/eval_baseline.py snapshot --tag before
 python3 scripts/research/eval_baseline.py snapshot --tag after --data-from before
 python3 scripts/research/eval_baseline.py compare before after [--leagues emlb]
 ```
+
+### `scripts/research/scorecard_build.py` and `scorecard_score.py`
+
+The old-engine vs new-engine scorecard (finalization Phase 4 checkpoint and Phase 5 release gate). `scorecard_build.py`
+runs ONE engine's calibrate → evaluation engine → fv_calc on copies of the as-of frozen leagues
+(`data/baselines/asof/frozen`), from that engine's own code root (`git archive` of `main` for the old engine, of the branch
+for the new one; `PYTHONPATH=<root>/src`, and it refuses to run if `statsplusplus` resolves outside the root). For vMLB and
+PPL it swaps the development prior for its leave-one-out prior, so the as-of run is out of sample; it records the first
+three projected years' WAR per player of the old engine (which stores no value path). `scorecard_score.py` is read-only: it
+scores both runs against the following season (`data/baselines/baseline-s112/frozen`) and writes
+`data/baselines/scorecard/report.md`: established players (next-season WAR R², bias, by stat-confidence band), prospects
+(Spearman of FV, surplus and the floor-only composite with share of gap closed and MLB arrival), calibration of the new
+engine's development distribution, hitter : pitcher consistency, the pitcher role / age split, the top-end cohort and
+relievers. Reports only; nothing is tuned toward it.
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
