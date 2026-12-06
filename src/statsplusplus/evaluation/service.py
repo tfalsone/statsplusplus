@@ -213,6 +213,17 @@ def pitcher_tool_rates(ctx: EvaluationContext) -> Any:
                   joint_min_obs=p["joint_min_obs"])
 
 
+def pitcher_tool_ages(ctx: EvaluationContext) -> dict[str, Any]:
+    """The league's blended per-age rates of each pitcher tool (``{"stuff" | "movement" | "control": {age: BlendedAge}}``,
+    movement = the league's movement tool); cheap, no joint rows. Established pitchers' development reads it (step 7)."""
+    from statsplusplus.evaluation.development_prior_tools import PITCHER_TOOL_PRIOR
+    from statsplusplus.evaluation.development_tools import pitcher_tool_ages as _ages
+    p = _pitcher_reader_params()
+    tools = _ages(ctx.development_rates, PITCHER_TOOL_PRIOR, _pitcher_movement_tool(ctx), s0=p["s0"],
+                  min_players=p["min_players"], break_sds=p["break_sds"])
+    return {slot: r.ages for slot, r in tools.items()}
+
+
 def _pitcher_movement_tool(ctx: EvaluationContext) -> str:
     space = (ctx.tool_weights or {}).get("pitcher_run_space") or {}
     tool = space.get("movement_tool")

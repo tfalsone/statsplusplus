@@ -390,6 +390,31 @@ def _prior_joint(prior: Mapping[str, Any], movement_tool: str, band: str, exclud
     return out if isinstance(out, Mapping) else None
 
 
+def pitcher_tool_ages(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any], movement_tool: str, *, s0: float,
+                      min_players: int, break_sds: float, leave_out: Optional[str] = None) -> dict[str, LeagueRates]:
+    """The league's blended per-age rates of each tool (``stuff``, ``movement`` = the league's movement tool,
+    ``control``): the per-tool part of ``pitcher_tool_rates`` without the joint rows (cheap; established pitchers'
+    development reads it, pitcher evaluation step 7)."""
+    node = (raw or {}).get("pitchers") or {}
+    learned = node.get("status") == "learned"
+    src = leave_out if leave_out is not None else (source_league(node, prior) if learned else None)
+    ver = int(prior["version"])
+    tools: dict[str, LeagueRates] = {}
+    for slot, tool in (("stuff", "stuff"), ("movement", movement_tool), ("control", "control")):
+        tnode = (node.get("tools") or {}).get(tool) or {}
+        seasons = season_rates_from_json(tnode) if learned and tnode.get("status") == "learned" else []
+        pages, spread = _prior_tool(prior, tool, src)
+        if not seasons:
+            ages, w = blend_league(pages, [], s0, min_players)
+            why = "the league has no learned pitcher seasons" if not learned else f"no measured {tool} seasons"
+            tools[slot] = LeagueRates("pitcher", "prior_only", 0, w, ver, ages, spread, (), (f"{why}; runs on the prior",))
+            continue
+        ages, w = blend_league(pages, [r for _, r in seasons], s0, min_players)
+        flags = season_break_flags(seasons, pages, spread, break_sds)
+        tools[slot] = LeagueRates("pitcher", "blended", len(seasons), w, ver, ages, spread, flags, ())
+    return tools
+
+
 def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any], movement_tool: str, *,
                        bands: Sequence[tuple[int, int]], s0: float, min_players: int, break_sds: float,
                        joint_n: int, joint_min_obs: int, leave_out: Optional[str] = None) -> PitcherToolRates:
@@ -414,20 +439,8 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
     notes: list[str] = []
     if src:
         notes.append(f"source league of the prior: blended against the prior built without its own seasons ({src})")
-    ver = int(prior["version"])
-    tools: dict[str, LeagueRates] = {}
-    for slot, tool in (("stuff", "stuff"), ("movement", movement_tool), ("control", "control")):
-        tnode = (node.get("tools") or {}).get(tool) or {}
-        seasons = season_rates_from_json(tnode) if learned and tnode.get("status") == "learned" else []
-        pages, spread = _prior_tool(prior, tool, src)
-        if not seasons:
-            ages, w = blend_league(pages, [], s0, min_players)
-            why = "the league has no learned pitcher seasons" if not learned else f"no measured {tool} seasons"
-            tools[slot] = LeagueRates("pitcher", "prior_only", 0, w, ver, ages, spread, (), (f"{why}; runs on the prior",))
-            continue
-        ages, w = blend_league(pages, [r for _, r in seasons], s0, min_players)
-        flags = season_break_flags(seasons, pages, spread, break_sds)
-        tools[slot] = LeagueRates("pitcher", "blended", len(seasons), w, ver, ages, spread, flags, ())
+    tools = pitcher_tool_ages(raw, prior, movement_tool, s0=s0, min_players=min_players, break_sds=break_sds,
+                              leave_out=leave_out)
 
     joint: dict[str, tuple[Row, ...]] = {}
     joint_raw: dict[str, tuple[Row, ...]] = {}

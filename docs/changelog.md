@@ -4,6 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 7 (established pitchers on the run spine; hitters unchanged)
+
+- **Established pitchers' WAR projection comes from the pitcher run spine** at their current ratings, in their role, with
+  fixed PBABIP. It replaces the composite → WAR table. Young established pitchers develop tool by tool at the league's
+  measured per-tool rates. The capped stat-WAR blend is unchanged.
+- Projections fall on average, most for relievers. The depth chart's bullpen totals move closer to the leagues' actual
+  relief WAR in vMLB and eMLB.
+- Reports: `scripts/research/pitcher_step7_holdout.py` (next-season WAR hold-out) and `pitcher_step7_report.py`.
+- **Migration:** values move on a league's next `fv_calc`; a league without a calibrated pitcher spine keeps the composite
+  projection until its next calibrate.
+
 ## Session 121 — Pitcher evaluation, step 6 review (performance modifier held; hitters unchanged)
 
 - **The pitcher performance modifier is held:** it is measured each season but no evaluation applies it. It failed the

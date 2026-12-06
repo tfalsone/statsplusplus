@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 6 review)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 7)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -483,6 +483,15 @@ weight ~0.02-0.05), so it overrides the tool projection even less than a
 starter's. (Because the WAR blend no longer lets stats dominate an established
 RP, the RP tool-WAR cap — which keeps the composite blend from inflating RP
 projections — now applies at all sample sizes, not just for prospects.)
+
+**Established pitchers on the run spine (pitcher evaluation step 7).** For a pitcher without a prospect distribution
+(MLB veterans, minor-league veterans), the tool projection is the pitcher run spine at his current ratings:
+`pitcher_runs.war_path`, the saturated spine WAR in his role with fixed PBABIP, and no clamp. It replaces the composite
+→ WAR table. His development years read the same path: each tool closes its own gap at the league's per-tool rates
+(`service.pitcher_tool_ages`), instead of the composite growing toward the ceiling. The stat-WAR blend keeps its caps
+(0.30 starters, 0.15 relievers). The step 7 hold-out of next-season WAR does not settle them: the best cap differs by
+league and rests on one target season each (`scripts/research/pitcher_step7_holdout.py`). A composite what-if keeps the
+composite projection, and a pitcher with a spine rating missing keeps it too.
 
 This design removes the hard border between a "prospect" model and an "MLB"
 model: a player moves smoothly from one to the other as the sample grows (via

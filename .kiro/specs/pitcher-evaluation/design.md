@@ -551,6 +551,43 @@ not assumed equal to the hitters' cap: a next-season-WAR hold-out per league (as
 weight; until that step runs, pitchers keep the current weight. Depth chart and spring read `war_rate` from the stored
 value path, so they follow automatically; their diff is reported.
 
+**As built (step 7).** `pitcher_runs.war_path` gives an established pitcher (no prospect distribution) his saturated spine
+WAR at current ratings in his role (`now`), and at each later age with every tool's gap closed by
+`closure_between(per-tool blended rates)` (`development_tools.pitcher_tool_ages`, no joint rows). `compute_player_value
+(pitcher_war=...)` uses `now` in place of the composite → WAR table and `at(age)` in place of the composite growth, under
+the same development gate and weight (gap = the mean tool gap). A composite what-if, or a missing spine rating, keeps the
+composite projection.
+
+Measured on the frozen leagues (eval_baseline vs the step 6 review; hitters byte-identical):
+
+| | vMLB | PPL | eMLB |
+|---|---|---|---|
+| Mean tool WAR, established SP (composite → spine) | 2.24 → 1.97 | 3.19 → 2.63 | 2.26 → 2.13 |
+| Mean tool WAR, established RP | 0.64 → 0.42 | 0.43 → 0.30 | 0.43 → 0.19 |
+| Veterans (stat confidence ≥ .9): mean stat WAR SP / RP | 2.33 / 0.61 | 3.26 / 0.40 | 2.33 / 0.39 |
+| Veterans: spine tool WAR SP / RP | 2.09 / 0.45 | 2.78 / 0.36 | 2.17 / 0.21 |
+
+The spine runs below the veterans' own WAR, by 0.1–0.5 for starters and 0.04–0.18 for relievers. Innings do not
+explain it (veterans throw about the role mean). The pitcher composite blended MLB stats into the old tool WAR, which
+the spine does not, and veterans are a survivor sample. Not tuned.
+
+**R5 hold-out** (`scripts/research/pitcher_step7_holdout.py`): next-season WAR, spine fitted without the target season,
+pitchers with ≥ 30 IP in the target season. One target season per league (vMLB 2034, PPL 1955; eMLB has no consecutive
+snapshot seasons).
+
+| League, role | n | tool R² | stat R² | blend at current cap | best cap |
+|---|---|---|---|---|---|
+| vMLB SP | 123 | .247 | .054 | .261 (0.30) | 0.25 (.262) |
+| vMLB RP | 162 | .082 | −.018 | .105 (0.15) | 0.45 (.122) |
+| PPL SP | 74 | .413 | .560 | .521 (0.30) | 0.75 (.582) |
+| PPL RP | 51 | .304 | .020 | .318 (0.15) | 0.20 (.319) |
+| pooled SP | 197 | .378 | .404 | .450 (0.30) | 0.60 (.471) |
+| pooled RP | 213 | .154 | .023 | .175 (0.15) | 0.35 (.185) |
+
+The caps stay at 0.30 / 0.15 pending the review. The best cap differs by league (vMLB SP 0.25, PPL SP 0.75), and each
+rests on one target season. The old composite projection cannot be run on the hold-out, because composites are not
+stored historically.
+
 ## 8. Odds and consumers
 
 - `evaluation.service` exposes the pitcher distribution and odds (`pitcher_outcome_probs` beside `hitter_outcome_probs`):

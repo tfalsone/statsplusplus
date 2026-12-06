@@ -127,3 +127,22 @@ class PitcherRunSpace:
     ip: dict[str, RoleIP]
     sat: dict[str, Saturation]
     notes: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class PitcherWarPath:
+    """An established pitcher's spine WAR by age (pitcher evaluation step 7): ``now`` at his current ratings, ``by_age``
+    with each tool's gap closed by the league's per-tool rates up to that age, ``gap`` the mean potential - current gap
+    of the three tools (20-80 points). Read by ``compute_player_value(pitcher_war=...)``."""
+
+    start_age: int
+    now: float
+    gap: float
+    by_age: dict[int, float]
+
+    def at(self, age: float) -> float:
+        """WAR at ``age`` (integer part; before the start age ``now``, past the table its last value)."""
+        a = int(age)
+        if a <= self.start_age or not self.by_age:
+            return self.now
+        return self.by_age.get(a, self.by_age[max(self.by_age)])

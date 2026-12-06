@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 6 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -458,7 +458,11 @@ Service: `pitcher_run_space`, `pitcher_path_tables`, `pitcher_outcome` (shrunk b
 the inputs of the mapped rows), `rows_cache(rates, fingerprint)` (the rows as JSON-ready lists) and `rates_from_cache(cache)` (the reverse).
 `evaluation.service.pitcher_rows_fingerprint(ctx)` / `pitcher_rows_cache(ctx)` give the league's; `outcome_validation`
 writes the cache to `development_rates.json` under `pitcher_rows`, and `pitcher_path_tables` reads it when the fingerprint
-matches (else rebuilds the rows). Pitcher prospect surplus: `data.prospect_valuation.expected_prospect_value` prices the
+matches (else rebuilds the rows). Established pitchers (step 7): `pitcher_runs.war_path(space, cur=, pot=, pbabip=, sp=,
+stamina=, age=, tool_ages=)` gives a `models.pitcher_runs.PitcherWarPath` (`now`, `gap`, `at(age)`), which
+`compute_player_value(pitcher_war=...)` reads in place of the composite → WAR table. `development_tools.pitcher_tool_ages`
+/ `service.pitcher_tool_ages(ctx)` return the per-tool blended rates without the joint rows, and
+`evaluation_run.established_war_path` builds the path for the batch and the service path. Pitcher prospect surplus: `data.prospect_valuation.expected_prospect_value` prices the
 points at their own WAR (`compute_prospect_expected_value(price_point_war=True)`, `compute_player_value(point_war=...)`),
 penalty shift `pitcher_penalty_war(dist, penalty, war_floor)`.
 
@@ -472,6 +476,8 @@ pitcher_space=, milb_levels=)`). Service: `pitcher_drawn_rates(ctx)` (the rows t
 python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|means [--rates <snapshot>]   # step 3 gate tables on frozen data (report only; means = drawn means vs marginals and stored band rates)
 python3 scripts/research/pitcher_ceiling_lookback.py all   # MLB seasons at >= 2 WAR traced back to their earliest prospect snapshot (ceiling then, later potential raises, origin), prospect potentials vs MLB ratings, relievers' prospect usage (report only)
 python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing (with and without the row cache), draft board order
+python3 scripts/research/pitcher_step7_holdout.py [--data <tag>] [--min-ip N]   # step 7: next-season WAR hold-out of established pitchers (spine fitted without the target season), R^2 of tool / stat / blend and the best stat-WAR cap per league, role and career-IP band
+python3 scripts/research/pitcher_step7_report.py all|established|perwar|arb|bullpen|share [--old <snapshot>] [--new <snapshot>] [--data <tag>] [--data-old <tag>]   # step 7 gate: established pitcher tool / peak WAR and surplus before / after, surplus per WAR SP vs RP by band, arbitration curve vs league salaries, depth-chart bullpen WAR vs actual relief WAR, pitcher share
 python3 scripts/research/pitcher_step6_report.py all|beta|vd1|timing [--old <tag>] [--new <tag>]   # held performance modifier: fitted coefficients per league and season, V-D1 with / without the shift (held out by league; coverage, pinball loss, bias by residual group), fv_calc timing
 python3 scripts/research/pitcher_rp_discount_report.py [--old <snapshot>] [--new <snapshot>] [--ctx <tag>]   # step 5 review: reliever prospect and established surplus before / after removing the RP surplus discount, surplus per peak WAR SP vs RP at equal WAR, scarcity's role shift
 python3 scripts/research/pitcher_step5_report.py all|tiers|ratio|rp|spot|points|trade|timing [--old <tag>] [--new <tag>]   # step 5 gate: pitcher prospect surplus by tier and role before / after, hitter : pitcher ratio at equal FV, surplus split vs MLB WAR split, RP discount on / off, spot checks, trade calculator and trade card vs stored, timing

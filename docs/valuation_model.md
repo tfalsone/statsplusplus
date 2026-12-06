@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 6 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -234,7 +234,10 @@ actual contract cost over remaining team control.
   table. Each position bucket (C, SS, 2B, 3B, CF, COF, 1B, SP, RP) has its own
   regression-derived curve. For example, an Ovr 60 SS produces ~4.4 WAR while an
   Ovr 60 C produces ~3.7 WAR. These tables are calibrated from the league's own
-  data via `calibrate.py`.
+  data via `calibrate.py`. **Pitchers** (since pitcher evaluation step 7) use the
+  pitcher run spine instead: their current stuff, movement and control go through the
+  league's rate fits to runs and WAR in their role. A young pitcher's later years grow
+  each tool toward its potential at the league's measured per-tool rates.
 
 **For hitters, the ratings-based projection leads; the MLB stat sample is a
 capped adjustment.** A next-season hold-out showed ratings predict future WAR

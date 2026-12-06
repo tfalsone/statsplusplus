@@ -32,7 +32,9 @@ from statsplusplus.evaluation.constants import (
     PITCHER_SNAPSHOT_WINDOW_BEFORE, PITCHER_SP_MIN_GS, PITCHER_SPINE_VERSION,
 )
 from statsplusplus.evaluation.facet_runs import saturate_war
-from statsplusplus.models.pitcher_runs import PitcherRunSpace, PitcherSeason, RateFit, RoleIP, Saturation, TermFit
+from statsplusplus.models.pitcher_runs import (
+    PitcherRunSpace, PitcherSeason, PitcherWarPath, RateFit, RoleIP, Saturation, TermFit,
+)
 
 T_MIN = 2.0                       # a term needs a pooled |t| above this
 MIN_SEASON_N = 30                 # a season needs this many rows to vote on a term's sign
@@ -318,6 +320,30 @@ def peak_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: b
              bottom: str = "shrunk") -> float:
     """Season WAR with both value tails bent by the hitters' ``saturate_war`` (centre and slope preserved)."""
     return saturate_war(linear_war(space, tools, sp, stamina), anchor_of(space, sp, bottom))
+
+
+DEV_TOOLS = ("stuff", "movement", "control")
+
+
+def war_path(space: PitcherRunSpace, *, cur: Mapping[str, float], pot: Mapping[str, float], pbabip: Optional[float],
+             sp: bool, stamina: Optional[float], age: int, tool_ages: Mapping[str, Mapping[int, Any]],
+             years: int = 15, bottom: str = "shrunk") -> PitcherWarPath:
+    """An established pitcher's spine WAR now and at each later age (step 7: spine ``tool_war`` plus per-tool young
+    development). At age ``a`` each tool is ``cur + max(0, pot - cur) * closure_between(tool_ages[tool], age, a)``
+    (bounded to 80), with PBABIP fixed; the WAR is ``peak_war`` in the role (no clamp; both tails bent). ``tool_ages`` are
+    the league's blended per-age rates of each tool (``development_tools.pitcher_tool_ages``)."""
+    from statsplusplus.evaluation.development import closure_between
+
+    def war(tools: Mapping[str, float]) -> float:
+        return peak_war(space, {**tools, "pbabip": pbabip}, sp, stamina, bottom)
+
+    gaps = {t: max(0.0, float(pot[t]) - float(cur[t])) for t in DEV_TOOLS}
+    by_age: dict[int, float] = {}
+    for a in range(age + 1, age + years + 1):
+        tools = {t: min(80.0, float(cur[t]) + gaps[t] * closure_between(tool_ages[t], age, a)) if t in tool_ages
+                 else float(cur[t]) for t in DEV_TOOLS}
+        by_age[a] = war(tools)
+    return PitcherWarPath(age, war({t: float(cur[t]) for t in DEV_TOOLS}), sum(gaps.values()) / 3.0, by_age)
 
 
 # ---------------------------------------------------------------------------

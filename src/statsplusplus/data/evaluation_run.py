@@ -50,6 +50,8 @@ class EvalEnv:
     # (pitcher run spine, path tables per start age), built on the first pitcher prospect graded; None until then.
     pitcher_model: Optional[tuple[Any, Any]] = None
     pitcher_model_missing: bool = False        # the league has no calibrated pitcher_run_space: pitchers get no FV
+    # (pitcher run spine or None, per-tool blended rates) for established pitchers (step 7), loaded on first use.
+    pitcher_established: Optional[tuple[Any, Any]] = None
 
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
@@ -225,6 +227,25 @@ def pitcher_dist_inputs(inp: PlayerInputs, movement_tool: str, scale: str) -> Op
         return None
     return {"age": int(inp.age), "sp": inp.bucket == "SP", "stamina": n(inp.stamina), "cur": cur, "pot": pot,
             "pbabip": n(inp.pbabip)}
+
+
+def established_war_path(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, age: int, bucket: str) -> Any:
+    """An established pitcher's spine WAR path (``pitcher_runs.war_path``: current ratings, role ``bucket``, per-tool
+    development from ``age``), or None without a calibrated spine or with a spine rating missing (he then keeps the
+    composite projection). The spine and the per-tool rates are loaded once per run (no path tables)."""
+    from statsplusplus.evaluation.pitcher_runs import war_path
+    from statsplusplus.evaluation.service import pitcher_run_space, pitcher_tool_ages
+    if env.pitcher_established is None:
+        space = pitcher_run_space(ctx)
+        env.pitcher_established = (space, pitcher_tool_ages(ctx) if space is not None else {})
+    space, tool_ages = env.pitcher_established
+    if space is None:
+        return None
+    x = pitcher_dist_inputs(inp, space.movement_tool, ctx.ratings_scale)
+    if x is None:
+        return None
+    return war_path(space, cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], sp=bucket == "SP", stamina=x["stamina"],
+                    age=age, tool_ages=tool_ages)
 
 
 def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs,
@@ -508,6 +529,12 @@ def _value_pass(
             # reliever): rebuilt on the role's path table, so a reliever is priced at reliever WAR.
             dist = _pitcher_prospect_dist(ctx, env, inp, age=age, bucket=bucket) or dist
 
+        # Established pitchers (pitcher evaluation step 7): spine WAR at the current ratings and per-tool development
+        # instead of the composite -> WAR table. A composite what-if keeps the composite projection it asks for.
+        pitcher_war = None
+        if inp.is_pitcher and dist is None and bucket in ("SP", "RP") and ov.composite is None:
+            pitcher_war = established_war_path(ctx, env, inp, int(age), bucket)
+
         try:
             cpv_kw: dict[str, Any] = dict(
                 fv_continuous=fv_continuous,
@@ -535,7 +562,7 @@ def _value_pass(
             if dist is not None and out_ctx is not None and (bucket in ("SP", "RP")) == inp.is_pitcher:
                 result = expected_prospect_value(dist, out_ctx, penalty=fv_pen, **cpv_kw)
             else:
-                result = compute_player_value(**cpv_kw)
+                result = compute_player_value(pitcher_war=pitcher_war, **cpv_kw)
         except Exception:
             errors += 1
             continue

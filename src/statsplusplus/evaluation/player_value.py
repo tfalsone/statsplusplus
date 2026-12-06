@@ -52,6 +52,7 @@ from statsplusplus.evaluation.surplus import (
     scarcity_multiplier,
 )
 from statsplusplus.models.outcome import OutcomeDist
+from statsplusplus.models.pitcher_runs import PitcherWarPath
 from statsplusplus.evaluation.war import aging_mult, peak_war_from_score
 from statsplusplus.utils.positions import (
     POSITIONAL_WAR_ADJUSTMENTS,
@@ -209,6 +210,7 @@ def compute_player_value(
     neutralize_prospect_risk: bool = False,
     development_rates: Optional[Mapping[int, GrowthRates]] = None,
     point_war: Optional[float] = None,
+    pitcher_war: Optional[PitcherWarPath] = None,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -250,6 +252,9 @@ def compute_player_value(
             pitcher evaluation step 5). It replaces the tool projection: no FV ladder, no composite blend, no
             near-maxed blend, no reliever tool-WAR cap and no composite development projection (the distribution
             already holds development). None (every other caller) keeps the FV-based projection.
+        pitcher_war: An established pitcher's spine WAR path (pitcher evaluation step 7): ``now`` replaces the
+            composite -> WAR table as the tool projection, and the development projection reads ``at(age)`` (each
+            tool closing its own gap) instead of growing the composite. None keeps the composite projection.
 
     Returns:
         Dict with stat_confidence, tool_war, stat_war, peak_war, surplus,
@@ -268,6 +273,10 @@ def compute_player_value(
     composite_war = peak_war_from_score(composite, bucket, weights)
     # No FV (fv_continuous <= 0, established player): the ladder floor is not a
     # projection, so use composite WAR alone rather than blending it in.
+    # Established pitchers (pitcher evaluation step 7): the run spine at the current ratings replaces the composite ->
+    # WAR table (no clamp; PBABIP and role included).
+    if pitcher_war is not None and point_war is None:
+        composite_war = pitcher_war.now
     tool_war = _lerp(fv_war, composite_war, sc) if fv_continuous > 0 else composite_war
     if point_war is not None:
         tool_war = float(point_war)
@@ -380,8 +389,9 @@ def compute_player_value(
     # producing near their projection level (composite WAR >= 60% of peak WAR).
     # This prevents the projection from dragging down prospects whose composite
     # is still low but whose FV correctly encodes their expected outcome.
+    dev_gap = pitcher_war.gap if pitcher_war is not None else float(ceiling - composite)
     has_development_room = (
-        composite < ceiling
+        dev_gap > 0
         and (age + years_out) < end_age
         and sc > 0.1  # Need some stat evidence to justify growth projection
         and composite_war >= peak_war * 0.6  # Already producing meaningfully
@@ -420,11 +430,15 @@ def compute_player_value(
         if has_development_room and sc < 0.9:
             # Share of the gap the league's rates close between now and this control year's age;
             # dev_pace shifts the timing (fast developers sooner), the ceiling is unchanged.
-            progress = min(1.0, closure_between(dev_ages, age + years_out, player_age) * dev_pace)
-            projected_composite = composite + (ceiling - composite) * progress
-            projected_war = peak_war_from_score(projected_composite, bucket, weights)
+            if pitcher_war is not None:
+                # Per-tool development (step 7): each tool closes its own gap at the league's per-tool rates.
+                projected_war = pitcher_war.at(player_age)
+            else:
+                progress = min(1.0, closure_between(dev_ages, age + years_out, player_age) * dev_pace)
+                projected_composite = composite + (ceiling - composite) * progress
+                projected_war = peak_war_from_score(projected_composite, bucket, weights)
             # Blend development projection with base peak_war projection
-            dev_weight = (1.0 - sc) * min(1.0, (ceiling - composite) / 20.0)
+            dev_weight = (1.0 - sc) * min(1.0, dev_gap / 20.0)
             year_war = _lerp(peak_war, projected_war, dev_weight)
         else:
             year_war = peak_war
