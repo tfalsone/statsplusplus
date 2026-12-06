@@ -256,6 +256,14 @@ prospects, roster list), `web/offseason_queries.py` (farm, rising, Rule 5 protec
 outcome, before -> after (rule: not below before - .02): vMLB hitters gap closed .116 -> .104, arrival .231 -> .225; vMLB pitchers .097 -> .119, .244 -> .241; eMLB hitters .195 -> .185, .208 -> .194; eMLB pitchers -.043 -> -.022,
 .101 -> .102; PPL hitters arrival .213 -> .208, pitchers .188 -> .179; all pass. Release checklist item added in tasks.md Phase 5 (fold `681c959` into `a1324f4`).
 
+## 3h. Hitter arbitration fit (Session 122; commit `f641e27`; report `data/baselines/golden-hfit/arb_gate.md`, `scorecard/gate_hfit.md`)
+
+Hitters use the pitcher form: ln(salary / minimum) on record WAR and arbitration year, shrunk `n/(n+40)` toward a pooled prior (vMLB + eMLB, n 202, R2 .588), Duan smearing prior 1.109. No position term (pooled |t| 1.4 and 1.6 fail the rule). PPL perpetual keeps `arb_salary_perpetual`.
+Model : actual awarded salary, hitters, old curve -> fit at record WAR -> fit at projected WAR: vMLB 1.44 -> 1.03 -> 1.00; eMLB 2.31 -> 1.06 -> 1.23 (eMLB low-WAR bands run 1.2-1.7x at projected WAR).
+Hitter : pitcher prospect surplus at equal FV, vMLB (before -> after): FV 45 1.03 -> 1.27, FV 50 1.01 -> 1.14, FV 55 1.05 -> 1.13; eMLB: FV 45 .62 -> 1.09, FV 50 .75 -> 1.02, FV 55 .84 -> 1.00. Pitcher share of prospect surplus vs MLB WAR share: vMLB 23.0 % -> 19.3 % (42.8 %); eMLB 63.2 % -> 46.9 % (42.1 %).
+V-5 scaled to $8M/WAR, hitters / pitchers (FanGraphs 14.5 / 9.5, 45 / ?, 55 / 45): vMLB FV 45 22.6 / 17.8, FV 55 77.9 / 68.8; eMLB FV 45 22.1 / 20.4, FV 55 80.3 / 80.2. Scorecard FV columns unchanged; established R2 unchanged; page_golden 161 of 946 responses differ (surplus values only).
+Follow-ups not done: arbitration board (`web/offseason_queries.py`), payroll (`projections.py`, `web/team_queries.py`) still use the old `arb_salary` curve.
+
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
 - D1 per-league learning once per season, `w = S/(S+2)`, S = distinct seasons; D2 no OOTP settings by default
