@@ -17,6 +17,7 @@ then build; render checks only on frozen / snapshot copies, never live league da
 - [ ] Mockups on TB / CHC / ANA prospects: outcome strip, profile labels with legend, one-sentence outlook.
 - [ ] Profile thresholds set from the population (P2), documented in one place.
 - [ ] Build on the prospect list and player page; then farm page, draft board, trade cards, player card.
+- [ ] **No two prospects look identical when they aren't** (Thomas, Griffin vs French case: both shown as "FV 50 / Medium risk" although FV is 52.5 vs 50.0, Star 22 % vs 0 %, Bust 24 % vs 0 %). Everywhere FV appears (prospect lists, farm page, draft board, trade cards and calculator, player card), show beside it the If it works grade and Bust % / Star %, and mark an FV within one point of the next grade (e.g. "50+", or the unrounded value on hover). Mockups on the Griffin / French pair and TB / CHC / ANA prospects first. The risk label is not shown where the odds are (it retires in model Phase 5).
 
 ## Step 3 — Tier 2 (E4–E7)
 - [ ] E4 risk-appetite ranking toggle (lists, draft board); retire the draft board's hand-tuned risk / ceiling terms. It is the replacement for the Risk Tolerance slider (removed in Phase R step R8; the saved `risk_tolerance` setting is still read, validated and kept in `draft_settings.json`).
