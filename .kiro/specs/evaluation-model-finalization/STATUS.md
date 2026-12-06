@@ -2,7 +2,7 @@
 
 Living handoff for the planning session and every dev session. Read this first, then `design.md`
 (model, decisions D1–D9), `architecture.md` (software design, A1–A5, rules 1–7) and `tasks.md`.
-Last updated: Session 121 (pitcher evaluation complete). **Next phase: Phase 4 (shape fix).**
+Last updated: Session 121 (pitcher evaluation complete; live-data preview reviewed). **Next: the Phase 4 checkpoint scorecard, then the top-end value check, then the hitter arbitration fit, then the rest of Phase 4** (order and reasons at the top of tasks.md Phase 4).
 
 ## 1. Where the work lives
 
@@ -114,7 +114,10 @@ and removal of the pitcher FV-20 clamp; selection growth check for hitters; leve
 - v1.25.1 released (Phase 1 sub-40 fix). `main` has **4 unpushed fix commits** after it, intended for the next release
   (Thomas chose "patch on main, ship with the next release"): `408bf2e` player card NameError + fallback surplus,
   `5f4557c` docs, `12a8d76` trade-calculator what-if crash + draft-detail bucket (`utils.positions.bucket_for_ratings_row`),
-  `58031ea` docs. Optional: ship as v1.25.2 before the model release.
+  `58031ea` docs, and **`f38bd0c` fv_calc named-column insert** (the live DBs hold a 25-column `player_evaluation`
+  from pre-rebase branch code, so `main`'s next refresh failed at fv_calc; verified on a copy of live vMLB). The
+  live apps therefore still show pre-rebase branch values until the next refresh. Optional: ship as v1.25.2 before
+  the model release; `f38bd0c` makes that worthwhile for anyone who ran a pre-release build.
 - **Spring caches keyed by `id(conn)` on main** (`web/offseason_queries.py`: calibration, staff innings, league-mean
   WAR): Thomas patches them on `main` separately. The branch keys them by league and evaluation date (`a250ee6`).
 - **The MiLB panel is blank in every league on main** (its season weights read `MILB_LEVEL_DISCOUNTS`, never written).

@@ -75,6 +75,14 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 - [ ] Research -> spec (`.kiro/specs/pitcher-evaluation/`, supersedes `pitcher-outcome-distribution`) -> build: pitcher run spine, development by component and pitch, distribution, FV per D9, surplus as an expectation, consumers via `evaluation.service`. Hitters byte-identical throughout.
 
 ## Phase 4 — Shape fix: outcome distribution from the rates
+
+**Order (Thomas, after the live-data preview of the finished pitcher work).** The preview, `main` code vs this branch on copies of the live leagues (`data/<lg>/tmp/eval_before_after.md`), showed three open questions. The rest of Phase 4 changes the top of the distribution again, so they are answered first, one gated step each:
+1. **Checkpoint scorecard:** run the Phase 5 head-to-head scorecard now (`main` vs this branch on as-of data, scored on the next season), with three questions added. Do the high-ceiling young prospects (ceiling ≥ 65, age ≤ 21) progress more than the new FV implies? Are established relievers under-projected (mean peak WAR fell 1.17 → 0.54 vMLB, 0.89 → 0.25 eMLB)? Does the middle-tier deflation rank prospects better than `main`, with the floor-only baseline beside both? Report only. If relievers are confirmed under-projected, a reliever fix goes before item 2.
+2. **Top-end value check** (the item below) decides the FV definition (mean, or busts counted at replacement level) before hitters move onto paths.
+3. **Hitter arbitration fit** (the release-blocking item below).
+4. The remaining items. The team page is 6.3 s on this branch against 1.0 s on `main` (the depth chart re-prices each pitcher in its chart role); bring it back under the performance budget (R-E2) without dropping the re-pricing.
+
+Kept as they are: the measured development rates, the pitcher spine and the middle-tier deflation (`main` graded 14 % of PPL hitter prospects FV 50+).
 - [ ] Decide the If it works definition before coding (R-C3).
 - [ ] Replace stall mass + Beta with the convolved growth × revision distribution (`design.md` §4.3), exposed through the same `OutcomeDist` interface (`mean_war`, `p_at_least`, `quantile`, `points`).
 - [ ] Bust % / If it works / Star % from the new object; Star % possible below a 60 ceiling via potential raises.
@@ -119,7 +127,8 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 - [ ] Cross-path consistency test (§7.3): stored row, player page, trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league.
 - [ ] Update `.kiro/steering/draft-agent.md`, `.kiro/steering/trade-analyst.md` and user docs in the same release.
 - [ ] Docs: `evaluation_system_overview.md`, `valuation_model.md`, `system_overview.md`, `tools_reference.md`, changelog; validation report sections renamed (flow = context).
-- [ ] **Head-to-head scorecard, old engine vs new (release gate).** Run the pre-program engine (the commit before `evaluation-model-finalization` Phase 1) and the final branch on the same as-of frozen data (ratings and stats through the end of 2033 for vMLB and eMLB, 1954 for PPL; `data/baselines/asof` or a rebuilt as-of copy) and score both against the following season. Scripts in `scripts/research/`; report only, nothing tuned toward it; the floor-only baseline beside every prospect row.
+- [ ] Carry `main`'s `f38bd0c` onto the branch's writers: `player_evaluation` (and every table the batch writes) is inserted with named columns, so a DB written by a newer or older version stays writable. The live DBs already hold 25 columns from pre-rebase branch code (written 2026-12-03, when local `main` pointed at `feba5fe`), and `main`'s positional 22-value insert failed on them.
+- [ ] **Head-to-head scorecard, old engine vs new (release gate; also run as the Phase 4 checkpoint).** Run the pre-program engine (the commit before `evaluation-model-finalization` Phase 1) and the final branch on the same as-of frozen data (ratings and stats through the end of 2033 for vMLB and eMLB, 1954 for PPL; `data/baselines/asof` or a rebuilt as-of copy) and score both against the following season. Scripts in `scripts/research/`; report only, nothing tuned toward it; the floor-only baseline beside every prospect row.
   - Established players (hitters, SP, RP separately): next-season WAR R², mean bias (actual − projected) and bias by stat-confidence band.
   - Prospects: rank correlation of FV and of surplus with the following season's rating change (current → potential progress) and with MLB arrival, old vs new vs floor-only.
   - Calibration (new engine only; the old one has no ranges): share of realized next-season outcomes inside the predicted P10–P90 and below P50, per tool for pitchers and per rating group for hitters.
