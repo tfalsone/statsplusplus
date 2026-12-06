@@ -561,6 +561,21 @@ def _mid(iv: tuple[float, float]) -> float:
     return (iv[0] + iv[1]) / 2
 
 
+def cov_cells(c: dict[str, Any]) -> tuple[list[str], float]:
+    """Coverage of the predicted P10 / P50 / P90 as ``lo-hi`` intervals (growth, then revision) and the largest miss.
+
+    Realized shares tie at "no change", so a quantile inside that mass has a coverage RANGE, not a point; the nominal level is
+    met when it lies inside the range (``development.interval_miss``). A midpoint of the range is not a coverage."""
+    from statsplusplus.evaluation import development as dev
+    cells, worst = [], 0.0
+    for metric in ("growth", "revision"):
+        for name, nominal in dev.COVERAGE_LEVELS:
+            lo, hi = c[f"{metric}_{name}"]
+            cells.append(f"{lo:.0%}-{hi:.0%}")
+            worst = max(worst, dev.interval_miss(lo, hi, nominal))
+    return cells, worst
+
+
 def _pitcher_groups(L: League, ctx: Any, scale: str, pairs: Any, cyc: list[tuple[str, str]], spec: Any, suffix: str
                     ) -> list[tuple[str, list[Any], dict[int, Any]]]:
     """Per pitcher tool: the window's observations and the predicted per-age quantiles of the rates ``ctx`` runs on."""
@@ -602,11 +617,12 @@ def section_calibration(Ls: dict[str, League], w: list[str]) -> None:
     w.append("\n## 3. Calibration of the new engine's development distribution\n")
     w.append("Predicted P10 / P50 / P90 of each player's annual share of the gap (growth of the current rating, revision of the potential) "
              "from the rates the as-of engine runs on (leave-one-out prior for vMLB / PPL, as in the build), against the realized shares "
-             "over the window. 'inside P10-P90' should be 80 %, 'below P50' 50 % (pass: within 10 points). Ties at 'no change' make a "
-             "coverage range; the midpoint is shown. Hitters: one rating group (the four batting tools). Pitchers: per tool. "
+             "over the window. Cells are the share of realized values at or below the predicted quantile, as a range (realized shares tie at 'no "
+             "change', so a quantile inside that mass has a range, not a point): the level (10 / 50 / 90 %) is met when it lies inside the range; "
+             "'largest miss' is the distance of the worst level from its range (pass: within 10 points). Hitters: one rating group (the four batting tools). Pitchers: per tool. "
              "PPL has no usable window (snapshot gap), so it is absent.\n")
-    w.append("| league | group | n | growth inside P10-P90 | growth below P50 | revision inside P10-P90 | revision below P50 | pass |")
-    w.append("|---|---|---|---|---|---|---|---|")
+    w.append("| league | group | n | growth P10 | growth P50 | growth P90 | revision P10 | revision P50 | revision P90 | largest miss | pass (<= 10) |")
+    w.append("|---|---|---|---|---|---|---|---|---|---|---|")
     spec = MeasureSpec(noise=False, trim_top=0.0, annualize_quantiles=False)
     for lg, L in Ls.items():
         cfg = L.cfg
@@ -639,11 +655,8 @@ def section_calibration(Ls: dict[str, League], w: list[str]) -> None:
                 cov = dev.quantile_coverage(obs, rates, [(17, 26)], spec).get("all")
                 if not cov:
                     continue
-                gi = _mid(cov["growth_p90"]) - _mid(cov["growth_p10"])
-                ri = _mid(cov["revision_p90"]) - _mid(cov["revision_p10"])
-                gb, rb = _mid(cov["growth_p50"]), _mid(cov["revision_p50"])
-                ok = all(abs(a - b) <= 0.10 for a, b in ((gi, .8), (gb, .5), (ri, .8), (rb, .5)))
-                w.append(f"| {lg} | {lab} | {cov['n']} | {gi:.1%} | {gb:.1%} | {ri:.1%} | {rb:.1%} | {'yes' if ok else 'NO'} |")
+                cells, worst = cov_cells(cov)
+                w.append(f"| {lg} | {lab} | {cov['n']} | " + " | ".join(cells) + f" | {worst:.1%} | {'yes' if worst <= 0.10 else 'NO'} |")
         finally:
             if saved is not None:
                 sb._restore(saved)

@@ -109,7 +109,25 @@ window is excluded (280-day gap), so PPL prospects are scored on MLB arrival onl
   .081 vs .108, RP .093 vs .135), and the floor is not above them there (SP .030, RP .101), because in eMLB the share of gap closed rises with gap
   size (rank correlation of gap with gap closed +.15 SP, +.06 RP) while in vMLB it falls (-.08, -.06); the old FV leaned more on the ceiling
   (ceiling .118 / .107 vs new .081 / .093). eMLB has CCP boosts and re-rates (reference only for development), so the miss is eMLB-specific
-  development behaviour, not a model-wide pitcher failure. Pitcher growth calibration is a separate matter (§3b).
+  development behaviour, not a model-wide pitcher failure. Calibration is §3b.
+
+## 3b. Scorecard calibration check (Session 122, `scripts/research/scorecard_insample.py`, report `data/baselines/scorecard/insample.md`)
+
+The first calibration table scored "share below the predicted P50" as the midpoint of the coverage range. Realized shares tie at "no
+change", so a quantile inside that mass has a RANGE of coverages (vMLB stuff growth P50: 4 %-68 %), and the midpoint (36 %) read as under-prediction.
+The in-sample check shows it: the per-age quantiles measured from the very observations scored ("pure") have a range that contains the level at every
+quantile (largest miss 0.0 %). Scored as ranges (level inside the range, miss within 10 points):
+
+| league | hitters | pitcher stuff | pitcher movement | pitcher control |
+|---|---|---|---|---|
+| vMLB, leave-one-out prior (PPL only) | 5.5 % ok | 3.5 % ok | 4.2 % ok | 0.8 % ok |
+| vMLB, own rates blended in (weight 1/3, one learned season) | - | 3.4 % ok | 2.3 % ok | 0.4 % ok |
+| eMLB (full prior) | 6.9 % ok | 6.3 % ok | 18.0 % **miss** | 19.6 % **miss** |
+
+The eMLB misses are the upper tail of the potential revision (realized P90 coverage 60-72 % against 90 %): potentials rise more than the vMLB + PPL
+prior predicts, which fits eMLB's re-rates and CCP boosts (reference league). Of the differences between the scorecard's outcome and the rates' measurement, noise correction on or off and released players kept or dropped
+move a coverage by 0.5 points or less; adding the second 2034 cycle or starting the window at the as-of date (09-16 instead of 10-04) moves a pitcher
+revision coverage by up to 7 points, and every league / tool stays inside the 10-point rule except eMLB's. The "pitcher growth under-predicted" reading in the first scorecard report was the midpoint artifact, not a miscalibration.
 
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 

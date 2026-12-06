@@ -367,7 +367,9 @@ scores both runs against the following season (`data/baselines/baseline-s112/fro
 `data/baselines/scorecard/report.md`: established players (next-season WAR R², bias, by stat-confidence band), prospects
 (Spearman of FV, surplus and the floor-only composite with share of gap closed and MLB arrival), calibration of the new
 engine's development distribution, hitter : pitcher consistency, the pitcher role / age split, the top-end cohort and
-relievers. Reports only; nothing is tuned toward it.
+relievers. Reports only; nothing is tuned toward it. Calibration cells are coverage RANGES (realized shares tie at "no change"); the level
+is met when it lies inside the range. `scorecard_insample.py` re-scores vMLB's calibration with the outcome rebuilt as the rates measure it, one
+difference at a time, plus the per-age quantiles of the scored observations themselves (calibrated by construction) as the metric's own check.
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
