@@ -662,12 +662,12 @@ def get_farm(team_id=None):
         LEFT JOIN latest_ratings r ON pf.player_id=r.player_id
         LEFT JOIN dev_speed ds ON pf.player_id=ds.player_id AND ds.eval_date=pf.eval_date
         WHERE pf.eval_date=? AND {ORG_ID_SQL}=?
-        ORDER BY pf.fv DESC, p.age ASC
+        ORDER BY pf.fv_continuous DESC, p.age ASC
     """, (ed, tid)).fetchall()
 
     def sort_key(r):
-        # FV tier, then continuous FV, then surplus
-        return (-r[3], -(r[17] if r[17] is not None else 0), -(r[6] or 0))
+        # Continuous FV (the rounded grade ties many prospects below 35), then surplus
+        return (-(r[17] if r[17] is not None else r[3]), -(r[6] or 0))
 
     rows = sorted(rows, key=sort_key)[:15]
     return [{"rank": i + 1, "name": r[0], "age": r[1],
@@ -2063,7 +2063,7 @@ def get_org_overview(team_id):
         FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
         WHERE pf.eval_date = ? AND {ORG_ID_SQL} = ? AND p.level != '1'
-        ORDER BY pf.fv DESC, pf.prospect_surplus DESC, p.age ASC
+        ORDER BY pf.fv_continuous DESC, pf.prospect_surplus DESC, p.age ASC
     """, (ed_f, team_id)).fetchall()
     for r in prosp_rows:
         bucket = _display_pos(r["bucket"], r["pos"])
@@ -2593,7 +2593,7 @@ def get_minor_league_notables(team_id):
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
         LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
         WHERE p.team_id = ?
-        ORDER BY COALESCE(pf.fv, 0) DESC, COALESCE(r.composite_score, r.ovr, 0) DESC
+        ORDER BY COALESCE(pf.fv_continuous, 0) DESC, COALESCE(r.composite_score, r.ovr, 0) DESC
     """, (team_id,)).fetchall()
 
     # 40-man roster lookup

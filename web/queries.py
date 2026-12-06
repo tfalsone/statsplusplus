@@ -1203,12 +1203,14 @@ def get_draft_pool():
         pf_row = store.get_graded_evaluation(conn, p["ID"])
         if pf_row:
             fv_base = pf_row.fv
+            fv_cont = pf_row.fv_continuous if pf_row.fv_continuous is not None else float(pf_row.fv)
             fv_str_display = pf_row.fv_str
             pf_risk = pf_row.risk
             pf_surplus = pf_row.surplus or 0
             pf_bust, pf_iiw = pf_row.bust_pct, pf_row.fv_if_works
         else:   # not graded (no ratings snapshot yet): shown last, no grade
             fv_base, fv_str_display, pf_risk, pf_surplus, pf_bust, pf_iiw = 0, "–", None, 0, None, None
+            fv_cont = 0.0
         pos_str = ROLE_MAP.get(p.get("role"), _POS_LABEL.get(p.get("pos"), "?"))
         college_hs = "College" if level == '10' else "HS" if level == '11' else ("HS" if (p.get("Age") or 0) <= 18 else "College")
         entry = {
@@ -1216,7 +1218,7 @@ def get_draft_pool():
             "pos": pos_str, "bucket": bucket, "type": college_hs,
             "ovr": n(p["Ovr"]) or p.get("composite_score") or 0,
             "pot": n(p["Pot"]) or p.get("true_ceiling") or p.get("ceiling_score") or 0,
-            "fv": fv_base, "fv_str": fv_str_display,
+            "fv": fv_base, "fv_cont": fv_cont, "fv_str": fv_str_display,
             "risk": pf_risk,
             "bats": p.get("Bats", ""), "throws": p.get("Throws", ""),
             "acc": p.get("Acc", ""), "we": p.get("WrkEthic", ""),
@@ -1400,7 +1402,7 @@ def get_draft_pool():
     if state == "uploaded":
         # Use exact uploaded pool. Discard API picks — they're from the prior draft.
         results = [_build_prospect(i) for i in _load_pool(player_ids=uploaded_pids)]
-        results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
+        results.sort(key=lambda x: (x['surplus'], x['fv_cont']), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
@@ -1412,7 +1414,7 @@ def get_draft_pool():
         if not pick_pids:
             return {"state": state, "players": [], "picks": picks, "year": draft_year}
         results = [_build_prospect(i) for i in _load_pool(player_ids=pick_pids)]
-        results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
+        results.sort(key=lambda x: (x['surplus'], x['fv_cont']), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
@@ -1426,7 +1428,7 @@ def get_draft_pool():
             clauses.append(f"(p.level = '{lvl}' AND p.age >= {min_age})")
         where = " OR ".join(clauses)
         results = [_build_prospect(i) for i in _load_pool(where=where, suffix="ORDER BY r.pot DESC LIMIT 800")]
-        results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
+        results.sort(key=lambda x: (x['surplus'], x['fv_cont']), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
@@ -1549,7 +1551,7 @@ def get_positional_rankings():
             JOIN latest_ratings r ON r.player_id = p.player_id
             LEFT JOIN dev_speed ds ON pf.player_id = ds.player_id AND ds.eval_date = pf.eval_date
             WHERE pf.fv >= 40
-            ORDER BY pf.fv DESC, pf.fv_continuous DESC, pf.prospect_surplus DESC
+            ORDER BY pf.fv_continuous DESC, pf.prospect_surplus DESC
         """).fetchall()
     else:
         prospect_rows = conn.execute("""
@@ -1561,7 +1563,7 @@ def get_positional_rankings():
             JOIN players p ON pf.player_id = p.player_id
             JOIN latest_ratings r ON r.player_id = p.player_id
             WHERE pf.fv >= 40
-            ORDER BY pf.fv DESC, pf.fv_continuous DESC, pf.prospect_surplus DESC
+            ORDER BY pf.fv_continuous DESC, pf.prospect_surplus DESC
         """).fetchall()
 
     result = []

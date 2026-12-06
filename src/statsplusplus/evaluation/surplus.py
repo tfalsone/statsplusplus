@@ -44,6 +44,35 @@ def _interp_dict(tbl: dict[int, float], value: float) -> float:
     return tbl[pts[0]]
 
 
+LADDER_MIN_STEP: float = 0.05    # smallest WAR gap between two rungs of the sub-40 ladder
+
+
+def sub40_rungs(war_floor: Optional[float] = None) -> dict[int, float]:
+    """WAR of the FV 20 / 25 / 30 / 35 rungs, strictly increasing at any league floor.
+
+    The documented rungs are 35 = 0.0, 30 = -0.6, 25 = -1.2 WAR and FV 20 = the league's floor (``war_floor``, default
+    -2.0). A floor above the FV-25 rung (vMLB -1.0, PPL -1.06) used to run the ladder backwards; the rungs are now pushed up
+    in order so each stays at least ``LADDER_MIN_STEP`` above the one below, and a floor too close to the FV-40 rung is
+    capped so FV 35 stays under it. Floors under -1.2 leave the documented rungs untouched.
+    """
+    top = _peak_war_ladder(40.0, "")
+    rungs = {20: float(FV_SUB40_WAR_LADDER[20] if war_floor is None else war_floor), 25: FV_SUB40_WAR_LADDER[25],
+             30: FV_SUB40_WAR_LADDER[30], 35: FV_SUB40_WAR_LADDER[35]}
+    rungs[20] = min(rungs[20], top - 4 * LADDER_MIN_STEP - 1e-9)
+    prev = rungs[20]
+    for fv in (25, 30, 35):
+        rungs[fv] = max(rungs[fv], prev + LADDER_MIN_STEP)
+        prev = rungs[fv]
+    return rungs
+
+
+def _ladder_points(bucket: str, weights: Optional[ModelWeights], war_floor: Optional[float]) -> list[tuple[float, float]]:
+    """(FV, WAR) of the whole ladder, ascending in both."""
+    pts = [(float(fv), w) for fv, w in sub40_rungs(war_floor).items()]
+    pts += [(float(fv), _peak_war_ladder(float(fv), bucket, weights)) for fv in (40, 45, 50, 55, 60, 65, 70, 80)]
+    return sorted(pts)
+
+
 def peak_war_from_fv(
     fv: float,
     bucket: str,
@@ -54,8 +83,9 @@ def peak_war_from_fv(
 
     One documented ladder (FV_TO_PEAK_WAR_DEFAULT) for every bucket, hitters and
     pitchers (pitcher evaluation step 8 retired the per-league SP / RP tables).
-    Below FV 40 the ladder is extended with FV_SUB40_WAR_LADDER
-    (35 AAAA, 30 org, 25/20 fringe), the exact inverse of fv_from_peak_war.
+    Below FV 40 the ladder is extended with the sub-40 rungs (``sub40_rungs``:
+    35 AAAA, 30 org, 25 / 20 fringe, FV 20 at the league floor), the exact inverse of
+    fv_from_peak_war and monotone at any floor.
 
     Args:
         fv: FV grade (continuous, supports interpolation).
@@ -67,13 +97,13 @@ def peak_war_from_fv(
     Returns:
         Expected peak WAR per season at this FV.
     """
-    if fv < 40:
-        tbl = dict(FV_SUB40_WAR_LADDER)
-        if war_floor is not None:
-            tbl[20] = war_floor
-        tbl[40] = _peak_war_ladder(40.0, bucket, weights)
-        return _interp_dict(tbl, fv)
-    return _peak_war_ladder(fv, bucket, weights)
+    pts = _ladder_points(bucket, weights, war_floor)
+    if fv <= pts[0][0]:
+        return pts[0][1]
+    for (f0, w0), (f1, w1) in zip(pts, pts[1:]):
+        if f0 <= fv <= f1:
+            return w0 + (fv - f0) / (f1 - f0) * (w1 - w0)
+    return pts[-1][1]
 
 
 def _peak_war_ladder(
@@ -97,44 +127,29 @@ def fv_from_peak_war(
     """Invert the FV→peak-WAR ladder: map a projected peak WAR to a continuous FV.
 
     The inverse of peak_war_from_fv, used by the ceiling-anchored FV grade (which
-    projects a WAR from potential ratings and reads off the grade). Builds the
-    per-position FV→WAR ladder (40..70/80) and extends it below 40 with the
-    industry role ladder (FV_SUB40_WAR_LADDER: 35 AAAA, 30 org, 25/20 fringe) so
-    below-replacement talent grades 35/30/25/20 instead of flooring at 40.
+    projects a WAR from potential ratings and reads off the grade). The ladder is the
+    upper table (40..80) plus the sub-40 rungs (``sub40_rungs``: 35 AAAA, 30 org,
+    25 / 20 fringe), strictly increasing at any floor, so a WAR at or below the
+    FV-20 rung grades 20 and the grade never runs backwards.
 
     Args:
         peak_war: Projected (already risk-discounted + saturated) peak WAR.
         bucket: Positional bucket.
         weights: Calibrated model weights (per-position FV→WAR tables).
-        war_floor: Optional WAR corresponding to the FV-20 floor (per-league
-            run-space saturation bottom cap). Overrides the default 20-anchor.
+        war_floor: Optional WAR corresponding to the FV-20 floor (per-league run-space
+            saturation bottom cap). Overrides the default 20-anchor.
 
     Returns:
         Continuous FV grade (interpolated), clamped to [20, 80].
     """
-    # Upper ladder (40+) from the calibrated per-position table.
-    pts: list[tuple[float, float]] = []
-    for fv in (40, 45, 50, 55, 60, 65, 70, 80):
-        pts.append((float(fv), _peak_war_ladder(float(fv), bucket, weights)))
-    # Sub-40 role ladder (industry role scale), with an optional per-league floor.
-    for fv, war in FV_SUB40_WAR_LADDER.items():
-        w = war
-        if fv == 20 and war_floor is not None:
-            w = war_floor
-        pts.append((float(fv), float(w)))
-    # Sort ascending by WAR and interpolate FV from the WAR axis.
-    pts.sort(key=lambda t: t[1])
-    war = max(pts[0][1], min(pts[-1][1], peak_war))
-    if war <= pts[0][1]:
+    pts = _ladder_points(bucket, weights, war_floor)
+    if peak_war <= pts[0][1]:
         return pts[0][0]
-    if war >= pts[-1][1]:
+    if peak_war >= pts[-1][1]:
         return pts[-1][0]
-    for i in range(len(pts) - 1):
-        f0, w0 = pts[i]
-        f1, w1 = pts[i + 1]
-        if w0 <= war <= w1:
-            t = (war - w0) / (w1 - w0) if w1 > w0 else 0.0
-            return max(20.0, min(80.0, f0 + t * (f1 - f0)))
+    for (f0, w0), (f1, w1) in zip(pts, pts[1:]):
+        if w0 <= peak_war <= w1:
+            return max(20.0, min(80.0, f0 + (peak_war - w0) / (w1 - w0) * (f1 - f0)))
     return pts[0][0]
 
 

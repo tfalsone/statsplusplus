@@ -53,6 +53,25 @@ class OutcomeDist:
             return self.floor_war
         return self.floor_war + self._span * (1.0 - self.bust_mass) * self.closure_mean
 
+    def mean_war_floored(self, floor: float = 0.0) -> float:
+        """Expected value of max(peak WAR, ``floor``): the mean the FV grades (a bust below replacement counts as replacement).
+
+        Exact: with W = floor_war + span * F and F ~ Beta(a, b), E[(W - c)+] = span * E[(F - t)+] for t = (c - floor_war) / span,
+        and E[(F - t)+] = E[F] * (1 - I_t(a + 1, b)) - t * (1 - I_t(a, b)). The bust atom sits at the floor WAR.
+        """
+        if self.is_point_mass:
+            return max(self.floor_war, floor)
+        if self.floor_war >= floor:
+            return self.mean_war
+        bust = self.bust_mass * max(self.floor_war, floor)
+        if self.ceiling_war <= floor:
+            return bust + (1.0 - self.bust_mass) * floor
+        a, b = self._ab
+        t = (floor - self.floor_war) / self._span
+        mf = a / (a + b)
+        e_pos = mf * (1.0 - beta_cdf(t, a + 1.0, b)) - t * (1.0 - beta_cdf(t, a, b))
+        return bust + (1.0 - self.bust_mass) * (floor + self._span * e_pos)
+
     def p_at_least(self, war: float) -> float:
         """P(peak WAR >= ``war``). Monotone non-increasing in ``war``."""
         if war <= self.floor_war:
@@ -156,6 +175,10 @@ class EmpiricalOutcomeDist:
     @property
     def mean_war(self) -> float:
         return sum(w * v for w, v in zip(self.weights, self.values))
+
+    def mean_war_floored(self, floor: float = 0.0) -> float:
+        """Expected value of max(peak WAR, ``floor``): the mean the FV grades."""
+        return sum(w * max(v, floor) for w, v in zip(self.weights, self.values))
 
     def p_at_least(self, war: float) -> float:
         """P(peak WAR >= ``war``). Monotone non-increasing in ``war``."""

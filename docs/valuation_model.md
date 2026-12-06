@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (saturation anchor, top only)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (FV floored at replacement)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -73,7 +73,7 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
 
 - **One ladder for every hitter position** — `FV_TO_PEAK_WAR_DEFAULT` (40 = 0.5,
   45 = 1.2, 50 = 2.0, 55 = 2.9, 60 = 4.2, 65 = 5.5, 70 = 7.0 WAR) plus the sub-40
-  ladder. The run-space WAR already includes positional value, so the old
+  ladder (monotone at any league floor). FV grades the mean of max(peak WAR, 0): a bust counts as replacement, as surplus already floors it. The run-space WAR already includes positional value, so the old
   per-league, per-position OVR-derived ladders (`FV_TO_PEAK_WAR_BY_POS`, which let
   some FVs exceed the ceiling) are retired for hitters. `calibrate` no longer writes
   hitter FV tables, and since pitcher evaluation step 8 no SP / RP tables either (one ladder for pitchers too).

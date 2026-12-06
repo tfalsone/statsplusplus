@@ -25,9 +25,21 @@ def _fv(floor, ceil, age, level, **kw):
 def test_fv_is_ladder_grade_of_mean(floor, ceil, age, level):
     fv_grade, _, fv_cont, dist = _fv(floor, ceil, age, level)
     assert dist is not None
-    assert fv_cont == pytest.approx(fv_from_peak_war(dist.mean_war, "SS", None, war_floor=ANCHOR["sat_bot"]))
-    assert fv_cont <= fv_from_peak_war(dist.ceiling_war, "SS", None, war_floor=ANCHOR["sat_bot"]) + 1e-9
+    # FV is the ladder grade of the mean of max(point, 0): a bust below replacement counts as replacement
+    assert dist.mean_war_floored(0.0) >= dist.mean_war - 1e-12
+    assert fv_cont == pytest.approx(fv_from_peak_war(dist.mean_war_floored(0.0), "SS", None, war_floor=ANCHOR["sat_bot"]))
+    assert fv_cont <= fv_from_peak_war(max(dist.ceiling_war, 0.0), "SS", None, war_floor=ANCHOR["sat_bot"]) + 1e-9
     assert fv_grade == round(fv_cont / 5) * 5
+
+
+def test_floored_mean_matches_a_numeric_integral_of_the_distribution():
+    from statsplusplus.models.outcome import OutcomeDist
+    for floor_war, ceil_war, bust, mean in ((-1.2, 3.0, 0.3, 0.45), (-0.4, 1.5, 0.0, 0.6), (0.3, 2.0, 0.2, 0.5), (-2.0, -0.5, 0.1, 0.5)):
+        d = OutcomeDist(floor_war, ceil_war, bust, mean, 4.0, 0.5, 2.0, 4.2)
+        pts = d.points(4000)
+        numeric = sum(w * max(v, 0.0) for w, v in pts)
+        assert d.mean_war_floored(0.0) == pytest.approx(numeric, abs=2e-3)
+        assert d.mean_war_floored(-9.0) == pytest.approx(d.mean_war)
 
 
 @pytest.mark.parametrize("kw,pen", [({"accuracy": "L"}, 5), ({"contact_l": 20, "contact_r": 60}, 5),

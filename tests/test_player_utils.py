@@ -88,16 +88,32 @@ def test_calc_fv_sp_is_the_ladder_grade_of_the_distribution_mean():
     assert fv == 50 and risk in ("Low", "Medium", "High", "Extreme")
 
 
-def test_calc_fv_pitcher_below_the_league_floor_is_fv_20_and_monotone():
-    """Where the league floor (-1.0) sits above the sub-40 ladder's FV-25 WAR (-1.2), the ladder runs backwards below
-    the floor; a pitcher mean at or below the floor is FV 20, and FV never falls as the mean rises."""
+def test_the_sub40_ladder_is_monotone_at_any_floor_and_round_trips():
+    """A floor above the FV-25 rung (-1.2) used to run the ladder backwards; the rungs are pushed up in order, so the ladder
+    rises with WAR at any floor and the two functions are inverses above the FV-20 rung."""
+    from statsplusplus.evaluation.surplus import fv_from_peak_war, peak_war_from_fv
+    for floor in (None, -2.4, -1.44, -1.06, -1.0, -0.3, 0.2, 0.9):
+        wars = [peak_war_from_fv(float(fv), "SP", None, war_floor=floor) for fv in range(20, 81, 5)]
+        assert wars == sorted(wars) and len(set(wars)) == len(wars), floor
+        for fv in range(20, 81, 5):
+            w = peak_war_from_fv(float(fv), "SP", None, war_floor=floor)
+            assert fv_from_peak_war(w, "SP", None, war_floor=floor) == pytest.approx(fv)
+        assert fv_from_peak_war(-9.0, "SP", None, war_floor=floor) == 20.0
+
+
+def test_calc_fv_pitcher_counts_a_bust_as_replacement_and_penalties_move_below_35():
+    """FV is the grade of the mean of max(point, 0): a pitcher whose points all sit below replacement grades 35, and the
+    documented penalty moves him below 35 through the ladder. No clamp at the league floor."""
     from statsplusplus.evaluation.fv import calc_fv_with_dist
     grades = []
-    for mean in (-1.3, -1.18, -1.05, -1.0, -0.8, 0.0):
+    for mean in (-1.3, -1.05, -0.8, 0.0):
         _, _, fvc, _ = calc_fv_with_dist(48, 55, 21, "RP", 26, is_pitcher=True, run_anchor={"sat_bot": -1.0},
                                          pitcher_dist=_pitcher_dist([mean - 0.01, mean, mean + 0.01]))
         grades.append(fvc)
-    assert grades[:4] == [20.0, 20.0, 20.0, 20.0] and grades == sorted(grades) and grades[-1] > 30
+    assert grades[:3] == [35.0, 35.0, 35.0] and grades == sorted(grades)
+    _, _, pen, _ = calc_fv_with_dist(48, 55, 21, "RP", 26, is_pitcher=True, run_anchor={"sat_bot": -1.0}, accuracy="L",
+                                     pitcher_dist=_pitcher_dist([-1.1, -1.0, -0.9]))
+    assert pen == pytest.approx(30.0)
 
 
 def test_calc_fv_pitcher_without_a_distribution_is_refused():

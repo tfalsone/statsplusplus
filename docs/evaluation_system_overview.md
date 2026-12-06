@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (saturation anchors)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (FV floored at replacement)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -312,7 +312,15 @@ point down by their WAR equivalent, so a penalized FV also lowers surplus.
   20. Marginal players spread into these grades instead of piling up at 40.
   `surplus.peak_war_from_fv` reads the same ladder, so the grade-to-WAR and
   WAR-to-grade directions are exact inverses (sub-40 prospects no longer value as
-  FV 40).
+  FV 40). The ladder is monotone at any league floor: FV 20 sits at the floor, and the
+  FV 25 / 30 / 35 rungs (-1.2 / -0.6 / 0.0 WAR) are pushed up in order where the floor is
+  above them (`surplus.sub40_rungs`), so it never runs backwards.
+- **FV counts a bust as replacement.** FV is the ladder grade of the mean of max(peak WAR,
+  0) over the outcomes (`REPLACEMENT_WAR`; `OutcomeDist.mean_war_floored`), as surplus
+  already floors each point at $0. A prospect whose outcomes all sit at or below replacement
+  grades 35; the documented penalties then move him below 35 through the ladder. Odds
+  (Bust %, Star %, If it works) are unchanged. Rankings below the 35 grade use
+  `fv_continuous`, not the rounded grade.
 
 ### 5.2 How The Pitcher FV Works
 
@@ -322,8 +330,7 @@ the league's development paths (`evaluation/development_paths.py`, per-age joint
 prices each path's ratings with fixed PBABIP through the pitcher run spine (below), both tails bent
 (`evaluation/pitcher_dist.py`; the shrunk bottom anchor, decided at the step 4 gate; the league's own stays in the spine for reports). The ladder is the one absolute ladder of the hitters
 (`FV_TO_PEAK_WAR_DEFAULT`, FV 50 = 2.0 WAR; sub-40 steps to FV 20 at the league's hitter `sat_bot`), for starters and
-relievers alike: there is no reliever FV cap and no reliever potential discount. A mean at or below the league floor is
-FV 20 (the sub-40 ladder runs backwards below the floor where the floor is above its FV-25 WAR). The documented penalties
+relievers alike: there is no reliever FV cap and no reliever potential discount. FV counts each path as max(peak WAR, 0) as for hitters and the ladder needs no clamp at the league floor (the pitcher FV-20 clamp is retired). The documented penalties
 (Acc=L −5, weak stuff split −5) come off the grade as for hitters. Bust %, Star % and *If it works* come from the same
 distribution. The legacy composite-anchored method stays only as the fallback for hitters in a league without run-space
 calibration; a league with no pitcher in a season with enough pitchers has no spine and grades no pitcher prospect until its next calibrate (a league with one ratings snapshot gets the pooled spine: pooled slopes, rho, beta, delta_sp and saturation anchors, with each role's innings and the league's level taken from its own stats and current ratings). Pitcher

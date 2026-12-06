@@ -110,6 +110,10 @@ FV_TO_PEAK_WAR_DEFAULT: dict[int, float] = {
 # The 20-floor WAR is overridden per-league by the run-space saturation bottom cap
 # (anchor.sat_bot) when available. These are TALENT grades; surplus keeps its $0
 # floor separately (you never pay negative dollars).
+# FV is the ladder grade of the mean of max(peak WAR, REPLACEMENT_WAR) over a prospect's outcomes: a bust below replacement
+# counts as replacement, as surplus already prices it (Session 122, finalization step 2b).
+REPLACEMENT_WAR: float = 0.0
+
 FV_SUB40_WAR_LADDER: dict[int, float] = {
     35: 0.0, 30: -0.6, 25: -1.2, 20: -2.0,
 }

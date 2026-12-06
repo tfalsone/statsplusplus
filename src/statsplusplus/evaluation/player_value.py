@@ -597,8 +597,7 @@ def compute_prospect_expected_value(
     for wgt, war in dist.points(n_points):
         if price_point_war:
             lw = war - war_shift
-            fv_q = fv_from_peak_war(lw if war_floor is None else max(lw, war_floor), ladder_bucket or bucket, None,
-                                    war_floor=war_floor)
+            fv_q = fv_from_peak_war(lw, ladder_bucket or bucket, None, war_floor=war_floor)
             r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, point_war=lw, **kwargs)
         else:
             fv_q = fv_from_peak_war(war - war_shift, bucket, weights, war_floor=war_floor)

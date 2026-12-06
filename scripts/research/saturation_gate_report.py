@@ -72,6 +72,22 @@ def main() -> None:
             sm = [((A[i]["surplus"] or 0) - (B[i]["surplus"] or 0)) / 1e6 for i in ids]
             w.append(f"| {gname} | {len(ids)} | " + " | ".join(str(ch[c]) for c in ("fv", "peak_war", "surplus", "composite", "ceiling")) +
                      f" | {m(fvm):+.2f} | {m(sm):+.2f} |")
+        # FV tier counts and moves by stored tier and Bust % band (prospects, by type)
+        def tier(x: float) -> int:
+            return int((x + 2.5) // 5 * 5)
+        w.append("\nProspect tier counts before -> after (<= 30 | 35 | 40 | 45 | 50+ | 60+), and mean FV move by Bust % band (stored; < 10 | 10-30 | 30-50 | >= 50):\n")
+        w.append("| type | <= 30 | 35 | 40 | 45 | 50+ | 60+ | Bust < 10 % | 10-30 | 30-50 | >= 50 % |")
+        w.append("|---|---|---|---|---|---|---|---|---|---|")
+        for typ, hit in (("hitters", True), ("pitchers", False)):
+            ids = [i for i in common if B[i]["level"] in PROSPECT and (B[i]["bucket"] not in ("SP", "RP")) == hit
+                   and B[i]["fv_continuous"] is not None and A[i]["fv_continuous"] is not None and (B[i]["stat_confidence"] or 0) < 0.5]
+            tb = [tier(B[i]["fv_continuous"]) for i in ids]
+            ta = [tier(A[i]["fv_continuous"]) for i in ids]
+            cells = [f"{sum(1 for t in tb if lo <= t <= hi)} -> {sum(1 for t in ta if lo <= t <= hi)}" for lo, hi in ((0, 30), (35, 35), (40, 40), (45, 45), (50, 99), (60, 99))]
+            for lo, hi in ((0, 10), (10, 30), (30, 50), (50, 101)):
+                d = [A[i]["fv_continuous"] - B[i]["fv_continuous"] for i in ids if lo <= (B[i]["bust_pct"] or 0) < hi]
+                cells.append(f"{m(d):+.2f} (n {len(d)})" if d else "-")
+            w.append(f"| {typ} | " + " | ".join(cells) + " |")
         # size of the peak-WAR moves: the tanh bend moves every value a little, so "unchanged" needs a size
         w.append("\nSize of the peak-WAR move, rows (all groups): " + ", ".join(
             f"{lab} {sum(1 for i in common if lo <= abs((A[i]['peak_war'] or 0) - (B[i]['peak_war'] or 0)) < hi)}"

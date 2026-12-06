@@ -122,13 +122,14 @@ def expected_prospect_value(dist: OutcomeDist, ctx: Optional[OutcomeContext], pe
 def pitcher_penalty_war(dist: Any, penalty: float, war_floor: Optional[float]) -> float:
     """WAR equivalent of a pitcher's FV penalty at the distribution mean, on the absolute ladder.
 
-    As ``penalty_war`` with the pitcher grade's floor clamp (a mean at or below the floor is FV 20) and never negative
-    (a penalty never raises a point).
+    As ``penalty_war`` and never negative (a penalty never raises a point). The sub-40 ladder is monotone at any floor, so
+    no clamp is needed (the pitcher FV-20 clamp is retired). Priced at the plain mean, so surplus does not move with the
+    floored-mean FV definition.
     """
     if penalty <= 0:
         return 0.0
     from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET
-    mean = float(dist.mean_war) if war_floor is None else max(float(dist.mean_war), float(war_floor))
+    mean = float(dist.mean_war)
     base = fv_from_peak_war(mean, ABSOLUTE_LADDER_BUCKET, None, war_floor=war_floor)
     return max(0.0, mean - peak_war_from_fv(base - penalty, ABSOLUTE_LADDER_BUCKET, None, war_floor=war_floor))
 

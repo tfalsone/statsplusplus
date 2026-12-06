@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from statsplusplus.models.evaluation import EvaluationContext
     from statsplusplus.models.outcome import OutcomeDist
 
-from statsplusplus.evaluation.constants import RISK_CLOSURE_SCALE
+from statsplusplus.evaluation.constants import REPLACEMENT_WAR, RISK_CLOSURE_SCALE
 from statsplusplus.evaluation.development import closure_at, development_closure
 
 # fv_from_peak_war reads the documented (absolute) ladder for any bucket except RP when no calibrated weights are given;
@@ -145,12 +145,10 @@ def calc_fv_with_dist(
             raise ValueError("pitchers are graded from their outcome distribution (pitcher_dist)")
         from statsplusplus.evaluation.surplus import fv_from_peak_war
         dist = pitcher_dist
+        # FV 20 sits at the league's WAR floor (``sat_bot``). The sub-40 ladder is monotone at any floor, so the grade needs
+        # no clamp. A bust below replacement counts as replacement (REPLACEMENT_WAR), as surplus already prices it.
         floor = (run_anchor or {}).get("sat_bot")
-        # FV 20 sits at the league's (hitter) WAR floor. Where that floor is above the sub-40 ladder's FV-25 WAR
-        # (vMLB, PPL), the ladder runs backwards below it; hitters never get there (their saturated WAR stays above
-        # sat_bot), relievers can (their own bottom anchor is lower). A mean at or below the floor is FV 20.
-        mean = dist.mean_war if floor is None else max(dist.mean_war, float(floor))
-        fv = fv_from_peak_war(mean, ABSOLUTE_LADDER_BUCKET, None, war_floor=floor)
+        fv = fv_from_peak_war(dist.mean_war_floored(REPLACEMENT_WAR), ABSOLUTE_LADDER_BUCKET, None, war_floor=floor)
     elif ceiling_anchored:
         from statsplusplus.evaluation.outcome_dist import outcome_distribution
         from statsplusplus.evaluation.surplus import fv_from_peak_war
@@ -169,7 +167,7 @@ def calc_fv_with_dist(
             params, comp_mapping, run_anchor, closure_table,
         )
         fv = fv_from_peak_war(
-            dist.mean_war, bucket, None, war_floor=run_anchor.get("sat_bot"))
+            dist.mean_war_floored(REPLACEMENT_WAR), bucket, None, war_floor=run_anchor.get("sat_bot"))
     else:
         # --- Legacy composite-anchored path (hitters without run-space calibration) ---
         # Compute expected peak composite

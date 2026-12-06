@@ -23,6 +23,13 @@ def test_hitter_with_and_without_distribution_treated_alike():
     assert _v(**h, risk="Extreme", acc="L") == _v(**h) == _v(**h, bust_pct=70.0, risk="Extreme", acc="L")
 
 
+def test_the_continuous_fv_orders_prospects_the_rounded_grade_ties():
+    """Below the 35 grade many prospects share one rounded FV; the value reads the continuous FV when the row has it."""
+    assert _v(fv=35, fv_continuous=34.0) < _v(fv=35, fv_continuous=36.5)
+    assert _v(fv=35, fv_continuous=36.5) - _v(fv=35, fv_continuous=34.0) == 2.5
+    assert _v(fv=35) == _v(fv=35, fv_continuous=None)      # a row without it falls back to the grade
+
+
 def test_acc_vl_keeps_its_penalty():
     assert _v(acc="VL") == _v() - 4
 
