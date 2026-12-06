@@ -264,6 +264,18 @@ Hitter : pitcher prospect surplus at equal FV, vMLB (before -> after): FV 45 1.0
 V-5 scaled to $8M/WAR, hitters / pitchers (FanGraphs 14.5 / 9.5, 45 / ?, 55 / 45): vMLB FV 45 22.6 / 17.8, FV 55 77.9 / 68.8; eMLB FV 45 22.1 / 20.4, FV 55 80.3 / 80.2. Scorecard FV columns unchanged; established R2 unchanged; page_golden 161 of 946 responses differ (surplus values only).
 Follow-ups not done: arbitration board (`web/offseason_queries.py`), payroll (`projections.py`, `web/team_queries.py`) still use the old `arb_salary` curve.
 
+Decisions (Thomas): the eMLB projected-WAR overshoot (1.23x) is accepted (exact at record WAR; the projected-vs-record gap belongs to the playing-time item, as does vMLB SP 1.25x); the vMLB hitter : pitcher ratio of 1.13-1.27 at equal FV is accepted (FanGraphs values pitcher prospects at .66-.82 of hitters).
+Page golden, `golden-2b` vs `golden-hfit` (`scripts/research/page_golden_fields.py`, both runs sequential on one code root): 161 hashes differ, 154 paired. JSON: only surplus fields, plus order changes where a list sorts by surplus (`/api/org-players`, draft upload preview: 3 of 30 moved in vMLB, 6 in eMLB, max shift 2, same members, FV strings and positions unchanged, `/api/draft-sim` picks' surplus). HTML: dollar amounts only (league, team, player pages), plus one Rule 5 cut-candidate dropping off the offseason page (a surplus-ranked list). No FV, odds or other hitter field moved. The 7 unpaired responses are sampled players that differ between the data sets.
+
+## 3i. Arbitration consumers on the fit (Session 122)
+
+One reader, `evaluation.service.projected_arb_salary` (stored evaluation + stored `arb_fit` table, floor at the prior salary, perpetual unchanged, composite curve without a stored fit). Callers: `web/offseason_queries.get_arbitration`, `web/team_queries.get_payroll_summary`, `projections.roster_availability` (through `arb_salary_fn`, supplied by the team page). Architecture rule 8 forbids every other module outside `evaluation` and the evaluation data modules from importing or calling `arb_salary`, `arb_salary_perpetual` or `ArbFit`. Extension candidates and the FA recommended contract price no arbitration year (surplus only; a free agent has no arbitration schedule); the CLI tools label ARB status and price nothing. Report: `data/baselines/golden-arbc/arb_consumers.md` (`scripts/research/arb_consumer_report.py`).
+Board, total projected salary of players on both boards, old curve -> fit (hitters / SP / RP, $M): vMLB 900 -> 803 / 297 -> 349 / 142 -> 278 (current salaries 713 / 232 / 223); eMLB 605 -> 518 / 384 -> 315 / 165 -> 223 (388 / 259 / 195); PPL unchanged. Tender calls: 0 changes in all three leagues (the call reads surplus, which moved with the hitter fit but not across a tier boundary). Team page payroll (my team): vMLB 2036-2040 109.99 / 126.77 / 148.21 / 175.64 / 152.35 -> 118.57 / 144.57 / 165.85 / 182.05 / 162.33; eMLB 2035-2039 246.60 / 248.53 / 228.96 / 256.71 / 269.93 -> 241.13 / 245.96 / 215.31 / 228.26 / 236.99; PPL unchanged.
+
+## 3j. Playing time over all rostered player-seasons (Session 122, report only; `scripts/research/playing_time_report.py`, `golden-arbc/playing_time.md`)
+
+See the table in the Phase 4 playing-time item of tasks.md for the measured shares and the proposal.
+
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
 - D1 per-league learning once per season, `w = S/(S+2)`, S = distinct seasons; D2 no OOTP settings by default

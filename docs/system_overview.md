@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (hitter arbitration fit)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (arbitration consumers)
 
 ## Purpose
 
@@ -332,6 +332,7 @@ All other analysis scripts are read-only against the DB.
 | `games` | `refresh.py` | Game results (23K+ games, 2024-2033). runs0=away, runs1=home |
 | `fielding_stats` | `refresh.py` | Player fielding stats by position (G, IP, TC, E, ZR, framing, arm). `league_id` column for MiLB. |
 | `player_value_path` | `fv_calc.py` | Per-year value path (Phase R step R3, decision A2): `player_id, eval_date, year_index, season, age, war, salary, value, surplus, war_rate`, written from the same `evaluate()` call as `player_evaluation`. `surplus` is each year's share of `player_evaluation.surplus`: for hitter prospects the expectation over the distribution points whose total is above the release floor (0), so the years sum to the total to within $1 of rounding; a floored player is 0 in every year. `war` is the expected realized WAR (with the playing-time ramp; surplus and the player page use it); `war_rate` is the full-season talent WAR (development + aging, no ramp; the depth chart and spring use it, since they allocate playing time). `season` = evaluation year + years to MLB + `year_index`. Cleared and rewritten each run. |
+| `arb_fit` | `fv_calc.py` | The league's arbitration fits (`kind` `pitcher` / `hitter`; `a, b, c, n, w, smear_sp, smear_rp`; none in a perpetual-arbitration league), written with `player_evaluation` and read through `evaluation_store.get_arb_fit` by `service.projected_arb_salary`. Cleared and rewritten each run. |
 | `player_outcome_points` | `fv_calc.py` | Pitcher prospects' outcome distribution (pitcher evaluation step 8): `player_id, eval_date, floor_war, ceiling_war, points` (JSON list of `OUTCOME_POINTS_N` = 64 equal-weight mid-quantiles of peak WAR), from the same `evaluate()` call as `player_evaluation`. The outcome panel reads it. Cleared and rewritten each run. |
 | `prospect_fv` | `fv_calc.py` | FV grades for prospects and rookie-eligible MLB players (<130 AB, <50 IP, age ≤ 24). Includes `fv_continuous` (pre-rounding FV for interpolated surplus) and, for hitter prospects, `fv_if_works` / `bust_pct` / `star_pct` (Session 115; view on `player_evaluation`). Cleared and rewritten each run. |
 | `player_surplus` | `fv_calc.py` | Surplus value for all MLB players. Cleared and rewritten each run. |
@@ -456,12 +457,13 @@ the CLI-only handling of pending `contract_extensions`; see task list).
 
 **$/WAR** — FA market rate. Calibrated from multi-year contracts to players aged 28+ (past arbitration, salary ≥$5M). Represents the true open-market price for WAR. Falls back to all contracts if <30 FA deals available. Stored in `config/league_averages.json`, recalculated each league refresh.
 
-**Arb salary projection** — Uses raise-based model from `arb_model.arb_salary()`:
+**Arb salary projection** — Every page and tool that prices an arbitration year (the arbitration board, the team page payroll, the roster-availability gate of the next-season projection) calls one reader, `evaluation.service.projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)`; an architecture test (rule 8) stops any other module from computing arbitration. It reads the stored evaluation (peak WAR, bucket) and the stored fit (`arb_fit` table), and floors the result at the prior salary. A league database without a stored fit (an evaluation from before the fit) keeps the composite curve below until its next refresh. Perpetual leagues use `arb_salary_perpetual` on WAR, age and career WAR.
+The composite curve, `arb_model.arb_salary()`:
 - Arb 1: exponential base from player quality (`ARB_HITTER_BASE × exp(ARB_HITTER_EXP × composite)`)
 - Arb 2-3: prior salary + raise (raise scales with composite)
 - Properly escalates year over year (not flat percentage of market value)
 - Salary discounted to present value same as market value for surplus calculation
-- **Pitchers** in standard-arbitration leagues (pitcher evaluation step 7 review) use the league's contract fit instead (`data/arb_fit.py`): `salary = minimum × smear × exp(a + b × WAR + c × (arb year − 1))` on the projected peak WAR (smear: Duan's retransformation factor, the mean of exp(residual) of the league's contracts on its fit; one per league unless the roles' residual variances differ, step 8 review), one curve for starters and relievers, never below the prior year. The fit is from the league's one-year arbitration contracts of pitchers on their weighted MLB WAR record, shrunk toward the pooled `PITCHER_ARB_PRIOR` by n / (n + 40). Hitters keep the curve above, and perpetual-arbitration leagues keep `arb_salary_perpetual`
+- **Pitchers** in standard-arbitration leagues (pitcher evaluation step 7 review) use the league's contract fit instead (`data/arb_fit.py`): `salary = minimum × smear × exp(a + b × WAR + c × (arb year − 1))` on the projected peak WAR (smear: Duan's retransformation factor, the mean of exp(residual) of the league's contracts on its fit; one per league unless the roles' residual variances differ, step 8 review), one curve for starters and relievers, never below the prior year. The fit is from the league's one-year arbitration contracts of pitchers on their weighted MLB WAR record, shrunk toward the pooled `PITCHER_ARB_PRIOR` by n / (n + 40). Hitters are priced the same way with their own prior (`HITTER_ARB_PRIOR`, `arb_fit.hitter_arb_fit`); perpetual-arbitration leagues keep `arb_salary_perpetual`
 
 **IP storage** — the API returns `ip` as a truncated integer; `outs` is precise. All IP
 values in the DB are stored as true decimal innings (`outs / 3`). ERA computed from outs

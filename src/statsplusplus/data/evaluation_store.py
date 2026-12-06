@@ -197,6 +197,18 @@ def get_outcome_points(conn: Any, player_id: int) -> Optional[tuple[float, float
     return float(row[0]), float(row[1]), [float(v) for v in json.loads(row[2])]
 
 
+def get_arb_fit(conn: Any, kind: str) -> Optional[Any]:
+    """The league's stored arbitration fit (``kind`` "pitcher" or "hitter"; ``models.arb.ArbFit``), or None (a
+    perpetual-arbitration league, or a league DB from before the table)."""
+    from statsplusplus.models.arb import ArbFit
+    try:
+        row = conn.execute("SELECT a, b, c, n, w, smear_sp, smear_rp FROM arb_fit WHERE kind = ?", (kind,)).fetchone()
+    except Exception:
+        return None
+    return None if row is None else ArbFit(float(row[0]), float(row[1]), float(row[2]), int(row[3]), float(row[4]),
+                                           float(row[5]), float(row[6]))
+
+
 def stored_bucket(conn: Any, player_id: int) -> Optional[str]:
     """Bucket of the player's stored evaluation (MLB view first, then the prospect view), or None."""
     row = conn.execute(

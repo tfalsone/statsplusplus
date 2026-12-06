@@ -529,33 +529,12 @@ def get_season_review(team_id):
 # Arbitration
 # ---------------------------------------------------------------------------
 
-def _load_perp_model(ctx):
-    """The league's calibrated perpetual-arb salary model, or None.
-
-    Without this, arb_salary_perpetual falls back to million-dollar-scaled
-    defaults that floor to the minimum in low-salary-scale leagues.
-    """
-    return ctx.weights.get("ARB_SALARY_MODEL")
-
-
-def _career_war(conn, pid):
-    """Cumulative career MLB WAR (batting + blended pitching) for the salary model."""
-    bat = conn.execute(
-        "SELECT COALESCE(SUM(war), 0) FROM mlb_batting_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0] or 0
-    pit = conn.execute(
-        "SELECT COALESCE(SUM((war + COALESCE(ra9war, war)) / 2.0), 0) "
-        "FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0] or 0
-    return bat + pit
-
-
 def get_arbitration(team_id):
     """Arb-eligible players on this team, with projected salary and a
     tender / non-tender recommendation.
 
-    Reuses arb.service_time (eligibility) + arb.arb_salary(_perpetual) using the
-    league's calibrated model. All dollar thresholds scale with the league's
+    Reuses service.service_time (eligibility) + service.projected_arb_salary (the league's
+    fitted arbitration salary; the calibrated perpetual model in PPL). All dollar thresholds scale with the league's
     $/WAR so this works at any salary scale (MLB millions or a retro league's
     thousands).
     """
@@ -569,7 +548,6 @@ def get_arbitration(team_id):
 
     from statsplusplus.evaluation import service as _svc
     dpw = ectx.dollars_per_war
-    perp_model = _load_perp_model(ectx) if perp else None
 
     # Tender tiers scaled to the league: a clear tender has surplus worth roughly
     # a win or more; anything positive is at least a marginal tender.
@@ -613,20 +591,11 @@ def get_arbitration(team_id):
             if st.completed_years < 3:
                 continue                       # not yet arb-eligible
 
-        # Projected next-year salary
+        # Projected next-year salary. The arbitration year derives from service (first arb at 3 completed
+        # years), not a hardcoded 1: a 4th/5th-year player hits the raise path. (Super Two, which can grant
+        # an early 4th arb year, is not yet modeled.) Perpetual arbitration has no arbitration year.
         try:
-            if perp:
-                war = r[11] if r[11] is not None else (r[10] or 0)
-                proj_sal = _svc.arb_salary_perpetual(
-                    ectx, age, war or 0,
-                    career_war=_career_war(conn, pid), model=perp_model)
-            else:
-                # Derive the arb year from service (first arb at 3 completed
-                # years) rather than hardcoding 1 — a 4th/5th-year player hits
-                # the raise path, not the first-arb curve. (Super Two, which can
-                # grant an early 4th arb year, is not yet modeled — see below.)
-                arb_year = max(1, st.completed_years - 2)
-                proj_sal = _svc.arb_salary(ectx, r[7] or 50, bucket, arb_year, sal)
+            proj_sal = _svc.projected_arb_salary(conn, ectx, pid, max(1, st.completed_years - 2), sal)
         except Exception:
             proj_sal = sal
 

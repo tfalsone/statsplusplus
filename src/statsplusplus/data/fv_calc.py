@@ -44,6 +44,7 @@ def run(league_dir: Path | None = None) -> None:
     evaluations = evaluate(conn, None, ctx, env=env)
 
     _store_evaluations(conn, evaluations, env.game_date)
+    _store_arb_fits(conn, ctx, env)
     _create_legacy_views(conn, env.game_date)
 
     conn.commit()
@@ -51,6 +52,19 @@ def run(league_dir: Path | None = None) -> None:
 
     n_prospects = sum(1 for e in evaluations.values() if e.fv is not None)
     print(f"fv_calc: {n_prospects} prospects evaluated — eval_date {env.game_date}")
+
+
+def _store_arb_fits(conn, ctx, env) -> None:
+    """Replace ``arb_fit`` with the run's pitcher and hitter arbitration fits (none in a perpetual-arbitration league)."""
+    from statsplusplus.data.evaluation_run import hitter_arb_fit_for, pitcher_arb_fit_for
+    conn.execute("""CREATE TABLE IF NOT EXISTS arb_fit (
+        kind TEXT PRIMARY KEY, eval_date TEXT, a REAL, b REAL, c REAL, n INTEGER, w REAL, smear_sp REAL, smear_rp REAL)""")
+    conn.execute("DELETE FROM arb_fit")
+    for kind, fit in (("pitcher", pitcher_arb_fit_for(conn, ctx, env)), ("hitter", hitter_arb_fit_for(conn, ctx, env))):
+        if fit is not None:
+            conn.execute("INSERT INTO arb_fit VALUES (?,?,?,?,?,?,?,?,?)",
+                         (kind, env.game_date, fit.a, fit.b, fit.c, fit.n, fit.w, fit.smear_sp, fit.smear_rp))
+    conn.commit()
 
 
 def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:

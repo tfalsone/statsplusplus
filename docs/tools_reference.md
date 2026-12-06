@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (hitter arbitration fit)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (arbitration consumers)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -382,6 +382,14 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/playing_time_report.py` and `page_golden_fields.py`
+
+`playing_time_report.py --data <tag>` measures plate appearances and innings over all rostered player-seasons (tier by the prior season, age band, zero seasons bridged, against the pricing basis) and the projected-vs-record WAR gap of the arbitration sample. `page_golden_fields.py A.json B.json dirA dirB` lists which fields differ between two `page_golden.py run --bodies-dir` dumps (JSON by field path with list members matched by id, HTML as masked line text), to show that a change moved surplus and nothing else.
+
+### `scripts/research/arb_consumer_report.py`
+
+`python3 scripts/research/arb_consumer_report.py --tags A B C --out F` compares the arbitration board (every club) and the team page payroll across frozen baseline copies, through the real query functions with the database patched to each copy.
+
 ### `scripts/research/hitter_arb_fit.py`, `arb_award_check.py` and `arb_gate_report.py`
 
 `hitter_arb_fit.py` fits hitter arbitration salaries per standard league and pooled, tests position terms by the sign / |t| rule and prints the
@@ -613,7 +621,7 @@ each function below delegates to the module named, so a model change swaps in on
 | Group | Functions |
 |---|---|
 | Batch | `run_batch(league_dir)` (`fv_calc.run`; the settings page's re-evaluation after a ratings-scale change) |
-| Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `arb_salary(ctx, composite, bucket, arb_year, prior_salary)`, `arb_salary_perpetual(ctx, age, war, career_war, model)`, `payroll_adjusted_performance(ctx, war, salary, team_games)` |
+| Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)` (the one arbitration salary reader: the stored league fit on stored peak WAR, never below the prior salary; the composite curve without a stored fit; the perpetual model in perpetual leagues), `payroll_adjusted_performance(ctx, war, salary, team_games)` |
 | Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (the stored distribution: hitters rebuilt from stored inputs, pitcher prospects read from `player_outcome_points`; None without one, since the legacy career-outcome engine is retired; the other arguments are ignored), `hitter_outcome_probs(dist, bucket)` / `pitcher_outcome_probs(dist, bucket)` (the odds payload of a distribution; same definitions), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `war_from_score(score, bucket)` |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
 | Ratings analysis | `player_inputs(conn, role_map, ids, **kw)` (pitchers: bucket from `pitcher_role`: usage, else label, else listed position; plus `usage_role`, `role_source`, `stamina`, `pbabip`, `hra`, `pot_hra`), `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, *, is_pitcher)` (the player page's MiLB panel: prior-season line at the level played most vs what the ratings predict, `{metric FIP|OPS, resid, sample, sample_unit, level, level_name, season}`; no level discount table; None without a qualifying line), `pitcher_performance(conn, ctx, pid)` (prior-season `PerfObs`: FIP vs his level and the residual on the spine's prediction from his ratings), `hitter_performance(conn, ctx, pid)` (prior-season `HitterPerfObs`: OPS above his level, residualized on the ratings' projected wOBA), `odds_refresh_note(conn, pid)` ("Run a refresh to compute odds" for a graded pitcher prospect without a stored distribution, else None) |
@@ -645,7 +653,8 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 - Single and batch: `get_evaluation(conn, pid, eval_date=None) -> PlayerEvaluation | None`, `get_evaluations(conn, ids, eval_date=None) -> dict`,
   `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `season_war_rates(conn, season, eval_date=None) -> {pid: war_rate}` (nearest path season), `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
   `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`,
-  `get_outcome_points(conn, pid) -> (floor, ceiling, [mid-quantiles]) | None` (a pitcher prospect's stored distribution, `player_outcome_points`).
+  `get_outcome_points(conn, pid) -> (floor, ceiling, [mid-quantiles]) | None` (a pitcher prospect's stored distribution, `player_outcome_points`),
+  `get_arb_fit(conn, kind) -> ArbFit | None` (`kind` `pitcher` or `hitter`; the stored arbitration fit, `arb_fit`).
 - Lists and aggregates: `rookie_eligible_ids`, `evaluation_records` (column-name dicts for research scripts), `team_surplus_total`,
   `org_prospect_surplus_total`, `org_prospect_count`, `surplus_by_team`, `prospect_surplus_by_org`, `positive_surplus_by_bucket`,
   `positive_prospect_surplus_by_bucket`.

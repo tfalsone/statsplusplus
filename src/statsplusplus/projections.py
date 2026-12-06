@@ -7,7 +7,7 @@ Used by the depth chart (``web/team_queries.get_depth_chart``) and the spring pa
 """
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional, cast
+from typing import Any, Callable, Mapping, Optional, cast
 
 from statsplusplus.evaluation.development import GrowthRates, closure_between, development_ages
 
@@ -563,10 +563,13 @@ def _war_at(p: dict[str, Any], off: int) -> float:
 
 
 def roster_availability(players: list[dict[str, Any]], ctx: Any,
-                        year_offsets: tuple[int, ...] = (0, 1, 2)) -> dict[int, list[dict[str, Any]]]:
+                        year_offsets: tuple[int, ...] = (0, 1, 2),
+                        arb_salary_fn: Optional[Callable[[int, int, int], int]] = None) -> dict[int, list[dict[str, Any]]]:
     """Determine which players are available in each projected year.
 
-    ``ctx`` is the league ``EvaluationContext`` ($/WAR, minimum salary).
+    ``ctx`` is the league ``EvaluationContext`` ($/WAR, minimum salary). ``arb_salary_fn(player_id, arbitration year,
+    current salary)`` projects an arbitration salary for the non-tender gate (the caller supplies
+    ``evaluation.service.projected_arb_salary``); without it a one-year player is never non-tendered.
     Each player dict must include:
         player_id, name, age, level,
         contract: {years, current_year, salaries: [sal0..sal14],
@@ -590,8 +593,6 @@ def roster_availability(players: list[dict[str, Any]], ctx: Any,
         c = p.get("contract")
         ctrl = p.get("control")
         age = p["age"]
-        ovr = p.get("ovr", 40)
-        bucket = p.get("bucket", "CF")
         level = p.get("level", "MLB")
 
         # Prospects without contracts are always available
@@ -639,11 +640,10 @@ def roster_availability(players: list[dict[str, Any]], ctx: Any,
             if ctrl and ctrl.get("ctrl_years", 0) > off:
                 # Check non-tender gate for arb-eligible years
                 pre_arb = ctrl.get("pre_arb_left", 0)
-                if off >= pre_arb:
-                    from statsplusplus.evaluation.arb import arb_salary as _arb_salary
+                if off >= pre_arb and arb_salary_fn is not None:
                     arb_yr = off - pre_arb + 1  # 1-indexed
                     base_sal = c["salaries"][0] if c["salaries"] else min_sal
-                    arb_sal = _arb_salary(ovr, bucket, arb_yr, base_sal, min_sal)
+                    arb_sal = arb_salary_fn(p["player_id"], arb_yr, base_sal)
                     future_war = _war_at(p, off)
                     if arb_sal > max(future_war * dpw, min_sal):
                         continue  # non-tendered

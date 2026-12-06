@@ -816,7 +816,7 @@ def get_payroll_summary(team_id):
                     s = lmin
                 else:
                     arb_yr = i - pre_arb + 1  # 1-indexed
-                    s = _svc.arb_salary(_ectx_pay, ovr, bucket, arb_yr, prev_sal)
+                    s = _svc.projected_arb_salary(cv_conn, _ectx_pay, pid, arb_yr, prev_sal)
                 proj.append((i, s))
                 prev_sal = s
             projections[pid] = proj
@@ -1765,7 +1765,9 @@ def get_depth_chart(team_id):
         _c = war_curves.get(p["player_id"])
         if _c:
             p["war_by_offset"] = {off: _c[state["year"] + off] for off in (0, 1, 2) if state["year"] + off in _c}
-    avail = roster_availability(all_players, _ectx, (0, 1, 2))
+    avail = roster_availability(
+        all_players, _ectx, (0, 1, 2),
+        arb_salary_fn=lambda pid, arb_yr, sal: _svc.projected_arb_salary(conn, _ectx, pid, arb_yr, sal))
 
     LEVEL_ORDER = ["Intl", "Rookie", "A", "A-Short", "AA", "AAA", "MLB"]
 

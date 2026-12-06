@@ -15,6 +15,10 @@ Rules (imports found with ``ast``, including in-function imports):
      definition of each population); (c) evaluation dates come only from the store's date helpers (no
      hand-written ``MAX(eval_date)``); (d) nothing but the batch writes any of the four tables.
      Entries carry the number of string constants matching (``name:count``); counts only go down.
+  8. Arbitration salaries are projected in one place (finalization Phase 4): nothing outside
+     ``statsplusplus.evaluation``, the evaluation data modules and ``scripts/research/`` imports or calls
+     ``arb_salary``, ``arb_salary_perpetual`` or ``ArbFit``; pages, payroll, projections and production CLIs call
+     ``evaluation.service.projected_arb_salary``. Also covers ``arb_fit`` as a stored table (rule 6).
   5. Nothing under ``src/statsplusplus/evaluation/`` except ``service.py`` (the package's one I/O edge)
      imports ``statsplusplus.data``.
   4. Only ``config.evaluation_context`` names ``model_weights.json``, ``tool_weights.json``
@@ -72,8 +76,9 @@ RULE_EVAL, RULE_SCRIPTS, RULE_FLASK, RULE_FILES = "eval-import", "web-imports-sc
 RULE_PURE = "evaluation-imports-data"
 RULE_RESEARCH = "imports-research"
 RESEARCH_DIR = "scripts/research/"
+RULE_ARB = "arb-salary-outside-service"
 RULE_TABLES, RULE_DATES, RULE_WRITES = "store-table-read", "store-date-read", "store-write"
-BASE_TABLES = ("player_evaluation", "player_value_path", "player_outcome_points")   # read only through the store
+BASE_TABLES = ("player_evaluation", "player_value_path", "player_outcome_points", "arb_fit")   # read only through the store
 STORED_TABLES = BASE_TABLES + ("prospect_fv", "player_surplus")           # written only by the batch
 _TABLE_RE = re.compile(r"\b(" + "|".join(BASE_TABLES) + r")\b(?!\.py)")
 _DATE_RE = re.compile(r"MAX\s*\(\s*(?:\w+\.)?eval_date\s*\)", re.I)
@@ -199,6 +204,42 @@ def scan() -> set[tuple[str, str, str]]:
                     if node.value == f or node.value.endswith("/" + f):
                         found.add((RULE_FILES, rel, f))
     return found
+
+
+ARB_NAMES = {"arb_salary", "arb_salary_perpetual", "ArbFit"}
+
+
+def _arb_consumers() -> list[Path]:
+    """Every production module that must reach arbitration salaries through ``evaluation.service``."""
+    skip = {m.replace(".", "/") + ".py" for m in EVAL_DATA_MODULES} | {"statsplusplus/data/evaluation_store.py"}   # the store builds the fit it reads
+    return [p for p in _py_files("web", "scripts", "src")
+            if not _rel(p).startswith((RESEARCH_DIR, "src/statsplusplus/evaluation/", "src/statsplusplus/models/"))
+            and _rel(p).removeprefix("src/") not in skip]
+
+
+def scan_arb() -> set[tuple[str, str, str]]:
+    found: set[tuple[str, str, str]] = set()
+    for path in _arb_consumers():
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                found |= {(RULE_ARB, _rel(path), a.name) for a in node.names if a.name in ARB_NAMES}
+            elif isinstance(node, ast.Attribute) and node.attr in ARB_NAMES:
+                found.add((RULE_ARB, _rel(path), node.attr))
+            elif isinstance(node, ast.Name) and node.id in ARB_NAMES:
+                found.add((RULE_ARB, _rel(path), node.id))
+    return found
+
+
+def test_arbitration_salaries_come_from_the_service() -> None:
+    assert not scan_arb(), "price arbitration through evaluation.service.projected_arb_salary:\n" + "\n".join(
+        map(str, sorted(scan_arb())))
+
+
+def test_arbitration_consumers_use_the_service() -> None:
+    """The rule is not vacuous: the three pricing consumers call the service reader."""
+    for rel in ("web/offseason_queries.py", "web/team_queries.py"):
+        assert "projected_arb_salary" in (ROOT / rel).read_text(), rel
 
 
 def test_no_new_violations() -> None:

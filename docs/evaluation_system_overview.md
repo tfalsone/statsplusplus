@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (hitter arbitration fit)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (arbitration consumers)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -497,7 +497,7 @@ adoption rule. A composite what-if keeps the
 composite projection, and a pitcher with a spine rating missing keeps it too. A pitcher's arbitration years (standard
 arbitration) are priced with the league's contract fit (`data/arb_fit.py`, `compute_player_value(arb_fit=...)`). It is one
 curve on WAR for starters and relievers, times Duan's smearing factor (the log fit's retransformation to the mean award;
-per role only if the roles' residual variances differ). Hitters' arbitration years are priced the same way (`arb_fit.hitter_arb_fit`): `ln(salary / minimum) = a + b * record WAR + c * (arbitration year - 1)` fitted on the league's one-year contracts of hitters with 3-5 service years, shrunk toward the pooled `HITTER_ARB_PRIOR` by `n / (n + 40)`, times one Duan smearing factor, never a cut year over year. No position term (it fails the sign / |t| rule). Perpetual-arbitration leagues keep `arb_salary_perpetual`.
+per role only if the roles' residual variances differ). Hitters' arbitration years are priced the same way (`arb_fit.hitter_arb_fit`): `ln(salary / minimum) = a + b * record WAR + c * (arbitration year - 1)` fitted on the league's one-year contracts of hitters with 3-5 service years, shrunk toward the pooled `HITTER_ARB_PRIOR` by `n / (n + 40)`, times one Duan smearing factor, never a cut year over year. No position term (it fails the sign / |t| rule). Perpetual-arbitration leagues keep `arb_salary_perpetual`. The batch stores both fits (`arb_fit` table); the arbitration board, the payroll projection and the roster-availability gate read them through `service.projected_arb_salary`, so no page prices an arbitration year itself.
 
 This design removes the hard border between a "prospect" model and an "MLB"
 model: a player moves smoothly from one to the other as the sample grows (via

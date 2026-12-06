@@ -159,3 +159,12 @@ def hitter_arb_fit(conn: sqlite3.Connection, bat_hist: dict[int, list[dict[str, 
     fa, fb, fc = w * a + (1 - w) * pa, w * b + (1 - w) * pb, w * c + (1 - w) * pc
     smear = sum(math.exp(s[2] - (fa + fb * s[0] + fc * (s[1] - 1))) for s in sample) / n
     return ArbFit(fa, fb, fc, n, w, smear, smear)
+
+
+def career_war(conn: sqlite3.Connection, player_id: int) -> float:
+    """Cumulative career MLB WAR (batting plus blended pitching) for the perpetual-arbitration model."""
+    bat = conn.execute("SELECT COALESCE(SUM(war), 0) FROM mlb_batting_stats WHERE player_id=? AND split_id=1",
+                       (player_id,)).fetchone()[0] or 0
+    pit = conn.execute("SELECT COALESCE(SUM((war + COALESCE(ra9war, war)) / 2.0), 0) "
+                       "FROM mlb_pitching_stats WHERE player_id=? AND split_id=1", (player_id,)).fetchone()[0] or 0
+    return float(bat + pit)

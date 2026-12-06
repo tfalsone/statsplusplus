@@ -416,6 +416,14 @@ CREATE TABLE IF NOT EXISTS player_outcome_points (
     PRIMARY KEY (player_id, eval_date)
 );
 
+-- The league's arbitration salary fits (finalization Phase 4; data/arb_fit.py), written by the batch with
+-- player_evaluation; ``evaluation.service.projected_arb_salary`` is the one reader. None for a perpetual league.
+CREATE TABLE IF NOT EXISTS arb_fit (
+    kind      TEXT PRIMARY KEY,   -- 'pitcher' | 'hitter'
+    eval_date TEXT,
+    a REAL, b REAL, c REAL, n INTEGER, w REAL, smear_sp REAL, smear_rp REAL
+);
+
 CREATE TABLE IF NOT EXISTS league_meta (
     id                INTEGER PRIMARY KEY CHECK (id = 1),
     primary_league_id INTEGER

@@ -79,17 +79,31 @@ def team_control(conn: Any, ctx: EvaluationContext, player_id: int, age: int, sa
                             perpetual_arb=ctx.perpetual_arb, bucket=bucket)
 
 
-def arb_salary(ctx: EvaluationContext, composite: Any, bucket: str, arb_year: int, prior_salary: int) -> int:
-    """Projected arbitration salary (standard arbitration)."""
-    from statsplusplus.evaluation.arb import arb_salary as _arb
-    return _arb(composite, bucket, arb_year, prior_salary, ctx.league_minimum)
+def projected_arb_salary(conn: Any, ctx: EvaluationContext, player_id: int, arb_year: int, prior_salary: int) -> int:
+    """The one projection of a player's arbitration salary, for every page and tool that prices an arbitration year
+    (arbitration board, payroll, roster availability).
 
-
-def arb_salary_perpetual(ctx: EvaluationContext, age: int, war: float, career_war: float = 0.0,
-                         model: Optional[dict[str, Any]] = None) -> int:
-    """Projected salary under perpetual arbitration."""
-    from statsplusplus.evaluation.arb import arb_salary_perpetual as _perp
-    return _perp(age, war, ctx.dollars_per_war, ctx.league_minimum, career_war=career_war, model=model)
+    Standard arbitration: the league's fitted salary (``arb_fit`` table: ``ln(salary / minimum)`` on the stored peak
+    WAR and the arbitration year, hitters and pitchers fitted separately), never below ``prior_salary``. A league
+    without a stored fit (an evaluation from before the fit) keeps the composite curve (``arb.arb_salary``).
+    Perpetual arbitration (``ctx.perpetual_arb``): the calibrated perpetual model on WAR, age and career WAR.
+    A player without a stored evaluation keeps ``prior_salary``.
+    """
+    from statsplusplus.data import evaluation_store as store
+    from statsplusplus.evaluation.arb import arb_salary as _arb, arb_salary_perpetual as _perp
+    ev = store.get_evaluation(conn, player_id)
+    if ev is None:
+        return int(prior_salary)
+    min_sal = ctx.league_minimum
+    if ctx.perpetual_arb:
+        from statsplusplus.data.arb_fit import career_war
+        war = ev.stat_war if ev.stat_war is not None else ev.peak_war
+        return _perp(ev.age, war or 0, ctx.dollars_per_war, min_sal, career_war=career_war(conn, player_id),
+                     model=cast("Optional[dict[str, Any]]", ctx.weights.get("ARB_SALARY_MODEL")))
+    fit = store.get_arb_fit(conn, "pitcher" if ev.bucket in ("SP", "RP") else "hitter")
+    if fit is None:
+        return int(_arb(ev.composite or 50, ev.bucket, arb_year, prior_salary, min_sal))
+    return int(max(fit.salary(ev.peak_war, arb_year, min_sal, ev.bucket), int(prior_salary), int(min_sal)))
 
 
 def payroll_adjusted_performance(ctx: EvaluationContext, war: Optional[float], salary: float,
