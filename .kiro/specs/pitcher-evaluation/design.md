@@ -697,6 +697,25 @@ RP 524 → 514, prospect SP 6,901 → 6,671, RP 287 → 268; PPL (perpetual) and
 prospect surplus: vMLB 22.2 → 20.2 %, eMLB 59.4 → 58.5 %, PPL 37.2 %. Hitter : SP at FV 50 / 55: vMLB 0.91 / 0.99 →
 0.98 / 1.08, eMLB 0.78 / 0.84 → 0.80 / 0.85, PPL 0.95 / 0.85.
 
+**Step 9 review: the same check by usage role** (`arb_award_check.py --role usage`, golden-pe14n; SP when GS ≥ 50 % of G
+in the award season's MLB line, else the season before). Rule, set before running: change pricing only if a usage-role
+group is off by more than 15 % in total with n ≥ 20.
+
+| League, usage role | n | Actual $M | Fit at record WAR ($M, ÷ actual) | Fit at projected WAR ($M, ÷ actual) |
+|---|---|---|---|---|
+| vMLB SP | 33 | 241.4 | 194.8 (0.81) | 301.0 (1.25) |
+| vMLB RP | 62 | 213.8 | 246.8 (1.15) | 242.6 (1.13) |
+| eMLB SP | 43 | 254.0 | 251.3 (0.99) | 254.4 (1.00) |
+| eMLB RP | 74 | 183.0 | 180.5 (0.99) | 173.5 (0.95) |
+
+vMLB starters exceed 15 % in both columns, in opposite directions: the curve under-pays them at their record (0.81, the
+vMLB reliever term of §2.6 item 15, league-specific and not modelled) and over-pays them at the projected WAR (1.25),
+because their projected WAR is above their record. A salary-curve change moves both columns the same way, so one that
+closes the record gap widens the projected one, and the reverse; none fixes both. The rule allows a change, it does not
+require one; pricing is unchanged. The projected-side gap is a projection-versus-record question for finalization
+Phase 4 (expected innings over all rostered seasons, tasks.md). vMLB relievers are at 1.15 / 1.13, within 15 %. Band-by-
+year tables: `arb_award_check.py --role usage`.
+
 **Step 7 review, D: the depth chart's bullpen** (`scripts/research/pitcher_bullpen_ip.py`; display layer). The chart gave
 every league 1,450 IP with 38 % to the pen over 8 arms (69 IP each), and scaled each arm's full-season WAR by IP / 70.
 PPL's 1950s staffs throw 1,380 IP, 26 % in relief, and the top 8 relievers 340 IP (42 an arm). vMLB and eMLB fit the
@@ -828,7 +847,9 @@ golden-pe14n).**
   $20.8M / $44.1M / $77.2M (PPL), $21.3M / $42.4M / $78.1M (eMLB) against FanGraphs' $9.5M / $33.5M / $45M. Pitcher :
   hitter surplus at equal FV is 0.89–0.94 in vMLB, 0.82–1.30 in PPL and 1.17–1.41 in eMLB, against FanGraphs' 0.66–0.82.
   So against FanGraphs our pitcher prospects are valued high relative to hitters, most in eMLB; in vMLB and eMLB the gap
-  is larger at FV 45 than at 55 (PPL the reverse). No parameter is tuned toward it.
+  is larger at FV 45 than at 55 (PPL the reverse). **Recorded as a measurement (step 9 review); no parameter is tuned
+  toward it.** Re-measured in finalization Phase 4 once hitters are on the contract arbitration fit, with expected
+  innings / PA over all rostered seasons and hitter V-5 beside pitcher V-5 (finalization tasks.md Phase 4).
 
 ## 10. Build plan (Phase C, small gated steps)
 

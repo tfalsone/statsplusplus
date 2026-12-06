@@ -2,7 +2,7 @@
 
 Living handoff for the planning session and every dev session. Read this first, then `design.md`
 (model, decisions D1–D9), `architecture.md` (software design, A1–A5, rules 1–7) and `tasks.md`.
-Last updated: Session 117 (planning session), before compaction.
+Last updated: Session 121 (pitcher evaluation complete). **Next phase: Phase 4 (shape fix).**
 
 ## 1. Where the work lives
 
@@ -25,34 +25,59 @@ Last updated: Session 117 (planning session), before compaction.
 | R Unification refactor | Done | One `EvaluationContext`, one `PlayerInputs` loader, `evaluation.service.evaluate`, `player_value_path` (+ `war_rate`), `evaluation_store`, store-every-displayed-player, research tier, allow-list 0, cross-path consistency test (CI fixture + frozen copies) |
 | 2 Prior + blend | Done | `DEVELOPMENT_PRIOR` (vMLB + PPL, per season), leave-one-out for source leagues, `w = S/(S+2)`, eMLB prior-only (no usable cycle) |
 | 3 Mean fix | Done | Closure from league rates (hitters + pitcher legacy FV); one development source; carrying-tool bonus tested and removed; hitter FV fell (eMLB FV 60+ 13 → 1); eMLB hitter / pitcher prospect surplus ratio 1.67 → 0.60 |
-| **Pitcher evaluation** | **In progress** (own session) — Phase A done; spec `45cd825` reviewed, 8 amendments sent (bottom-tail saturation, draft-board RP double count, eMLB movement prior, `assign_bucket` scope, `xruns9` spelled out + direct-fit cross-check, runtime budget, RP Bust % report, one distribution engine before release) | Release blocker (G7): pitchers must use the same evaluation and surplus model as hitters before Phase 4 |
-| 4 Shape fix | Not started (after pitchers) | Distribution from yearly growth × revision for hitters AND pitchers; league-season term; performance modifier (D8); outcome-presentation storage. **Release blocker:** hitters move onto the pitcher session's `development_paths.py` here, so the release ships one distribution engine (the Beta hitter model and the path model must not both ship) |
+| Pitcher evaluation | **Done** (Session 121, steps 1–9 and reviews; §3) | Pitchers on the same evaluation and surplus model as hitters: run spine, per-tool joint development paths, FV on the one absolute ladder, surplus as the expectation over the distribution, established pitchers on the spine, contract-fit arbitration. Hitters byte-identical over the whole program |
+| 4 Shape fix | **Next** | Distribution from yearly growth × revision for hitters AND pitchers; league-season term; performance modifier (D8); outcome-presentation storage. **Release blocker:** hitters move onto the pitcher session's `development_paths.py` here, so the release ships one distribution engine (the Beta hitter model and the path model must not both ship) |
 | 5 Displays, audit, docs, release | Not started | One minor release with everything on the branch. **Release gate:** head-to-head scorecard, old engine vs new on as-of frozen data scored against the next season (tasks.md Phase 5) |
 | outcome-presentation spec | Drafted (`.kiro/specs/outcome-presentation/`) | Build after Phase 4; its storage step is inside Phase 4 |
 
-## 3. Pitcher session: Phase A decisions (approved by Thomas; the pitcher spec must record them)
+## 3. Pitcher evaluation (done, Session 121)
 
-1. Spine: stuff, movement (HRA where the league has it), control, PBABIP. PBABIP treated as fixed (no development).
-   Leagues without HRA / PBABIP drop those terms per league. Linear spine is valid below 40 (MiLB slopes match MLB).
-2. Role: assigned bucket from role label / usage (GS ≥ 50% of G, never a stamina threshold); one rate spine for SP
-   and RP; role sets IP volume and the +0.055 WAR/9 starter offset; no relief stuff boost (none measured);
-   SP→RP conversion deferred.
-3. Development: per-tool rates (stuff develops faster than movement / control), drawn JOINTLY per player-year
-   (empirical triples). Per-pitch rates add nothing for runs; pitches stay display / arsenal inputs. Changeups develop
-   markedly slower (growth +.007 at 17–19, +.070 at 20–22 vs fastball +.106 / +.186) — display item for outcome-presentation.
-4. Performance modifier (D8) for pitchers: linear, symmetric, ~+.04 growth / +.04 potential per run of FIP, shrunk,
-   IP-weighted; no age shaping. **Held at pitcher step 6 review:** built, measured each season (rates version 9), but
-   not applied. It failed V-D1 held out by league (pinball loss worse in both directions), and vMLB's own coefficient is
-   +.011 (se .011). PAC and the stat risk modifier are removed for pitchers. Pitcher spec design §5.3.
-5. IP volume: league role mean + stamina slope; no quality-dependent IP; current stamina only (no potential stamina stored).
-6. Evidence limits carried into the spec (velocity / platoon / hold in latest snapshot only; PPL MLB K slope differs
-   from MiLB; eMLB lacks HRA / PBABIP and has no usable cycle; ~3 league-seasons of ratings).
-7. One absolute FV ladder for hitters and pitchers (D9), replacing per-role SP/RP FV tables and the RP cap of 55;
-   relievers grade lower naturally; value grades for relievers stay position-relative (Session 95).
+Spec and full record: `.kiro/specs/pitcher-evaluation/design.md` (decisions §3, evidence limits §2.6, step results in
+§4–§9) and `tasks.md`. Final report: `scripts/research/pitcher_step9_report.py all` (V-P, V-5).
 
-Spec written and committed (`45cd825`, `.kiro/specs/pitcher-evaluation/`). Planning review: approved with 8
-amendments (see the pitcher-evaluation row in §2); next in that session: apply them to design.md / tasks.md, commit,
-stop, then Phase C step 1.
+**Commits** (branch `model/outcome-distribution`): spec `45cd825`, `82496fb`, `dcc6001`; step 1 `331b6b6`, `b00f82e`,
+`a008a39`; step 2 `1522aed`; step 3 `c66db28`, `7809598`, `90f2c56` (research `6413f03`, `343281d`, `42d5f84`, `44c25e6`);
+step 4 `6db1fee`, review `be29b2d`, `7728ba4`; step 5 `7a2242e`, review `b5cabfd`; step 6 `b3b261d`, review `2840693`;
+step 7 `a606ee5`, review `d04faf7`, `df28add`, `a0faf42`, `754bfa2`; step 8 `455f5f4`, review `276e7d8`, `a250ee6`,
+`b82fe58`; step 9 `b681ac5`; this record.
+
+**Decisions P1–P7** (Phase A, approved; design §3):
+1. P1 Spine inputs: stuff, movement (HRA where the league has it), control, PBABIP (fixed, no development); a league
+   without HRA / PBABIP drops those terms.
+2. P2 Role: bucket from usage (GS ≥ 50 % of G), else the game label, else the listed position; never stamina. One rate
+   spine for SP and RP; the role sets innings and the starter offset δ_SP.
+3. P3 Development: per-tool rates drawn jointly per player-year (empirical rows on 512 balanced paths,
+   `evaluation/development_paths.py`, generic in the rating vector so hitters can move onto it in Phase 4).
+4. P4 Performance modifier (D8 for pitchers): built and measured each season, **held** (failed V-D1 held out by league).
+5. P5 Innings: league role mean + stamina slope; no quality-dependent innings (the step 7 review test failed, the vMLB
+   starter gap widened).
+6. P6 Evidence limits carried in design §2.6 (items 1–17).
+7. P7 One absolute FV ladder for hitters and pitchers (D9); per-league SP / RP FV tables, the RP cap 55 and the RP
+   potential discount retired.
+
+**Review decisions** (short index; design sections in brackets):
+- Step 1: V-S2 tolerance 0.10 runs / 9; the bottom saturation anchor shrunk toward the pooled value (§4).
+- Step 4: shrunk bottom anchor only; listed-position role fallback; draft-board relief discount removed (§8).
+- Step 5: prospect surplus = expectation over the distribution; RP surplus discount dropped for all pitchers (§7.1).
+- Step 6: performance modifier held, PAC and stat risk removed for pitchers (§5.3).
+- Step 7: established pitchers on the spine; reliever stat-WAR cap 0.15 → 0.35, starters 0.30 (R5 hold-out);
+  arbitration from each league's contracts, one curve for both roles, the vMLB reliever term recorded not modelled;
+  depth chart staff innings from the last two complete seasons, role re-price by evaluation bucket; PPL bullpen at
+  2.36× actual accepted (§7.3, §2.6 items 15–16).
+- Step 8: pitcher prospects' distribution stored (`player_outcome_points`), legacy outcome engine and pitcher FV / clamp
+  tables retired; spring pitcher re-price onto the spine, both roles scaled to the slot's innings (§8).
+- Step 8 review: spring staff innings from the depth chart's source; MiLB discounts never written, so PAC / stat risk
+  are inert on main too and are not written now (§2.6 item 17); MiLB panel rebuilt on the performance-vs-ratings line;
+  "Run a refresh to compute odds" where a pitcher has no stored distribution; spring caches keyed by league and
+  evaluation date; arbitration smearing (Duan) per league, kept (§7.3).
+- Step 9 review: arbitration re-cut by usage role, no pricing change (vMLB starters off in opposite directions at the
+  record and the projected WAR; §7.3); V-5 recorded as a measurement, not tuned (§9).
+
+**Carried to Phase 4** (finalization tasks.md): hitters onto `development_paths.py` (release-blocking, one distribution
+engine); hitter arbitration fit (release-blocking); V-5 / hitter : pitcher ratio / expected playing time over all
+rostered seasons (release-blocking, after the hitter fit); remove the inert PAC / stat-risk path (an `eval_baseline`
+no-op check) and D8 as "add a performance modifier or not", gated by the held-out pinball test; shared sub-40 ladder fix
+and removal of the pitcher FV-20 clamp; selection growth check for hitters; level term for draftees; the league-season term.
 
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
@@ -81,6 +106,8 @@ stop, then Phase C step 1.
 | Hitter arbitration fit (release-blocking): the hitter curve pays 1.44× (vMLB) / 2.31× (eMLB) the awarded salaries | tasks.md Phase 4 | Pitchers use the per-league contract fit since pitcher step 7 review C; hitters must move before release (one surplus model) |
 | D8 for hitters must pass a held-out pinball test before it replaces PAC | tasks.md Phase 4 | The pitcher modifier failed it and is held (pitcher spec §5.3); the same V-D1 test (β fitted on the other league, pinball loss over P10 / P50 / P90, bias by residual group) gates the hitter modifier |
 | Selection growth: prospects with a qualifying MiLB line grow more than the rows' mean regardless of results | tasks.md Phase 4 | Pitchers +.07 to +.16 a year in vMLB (pitcher spec §2.6 item 14); check hitters, not modelled |
+| PAC and the stat risk modifier are inert (no code writes `MILB_LEVEL_DISCOUNTS`) | tasks.md Phase 4 | Remove the path after an `eval_baseline` no-op check; D8 becomes "add a performance modifier or not" (pitcher spec §2.6 item 17) |
+| V-5 and expected playing time | tasks.md Phase 4 (release-blocking, after the hitter arbitration fit) | Pitcher prospects run high vs FanGraphs relative to hitters; re-measure, include zero / injured seasons, hitter V-5 beside pitcher V-5; do not tune |
 
 ## 6. `main` state (released code)
 
@@ -88,6 +115,11 @@ stop, then Phase C step 1.
   (Thomas chose "patch on main, ship with the next release"): `408bf2e` player card NameError + fallback surplus,
   `5f4557c` docs, `12a8d76` trade-calculator what-if crash + draft-detail bucket (`utils.positions.bucket_for_ratings_row`),
   `58031ea` docs. Optional: ship as v1.25.2 before the model release.
+- **Spring caches keyed by `id(conn)` on main** (`web/offseason_queries.py`: calibration, staff innings, league-mean
+  WAR): Thomas patches them on `main` separately. The branch keys them by league and evaluation date (`a250ee6`).
+- **The MiLB panel is blank in every league on main** (its season weights read `MILB_LEVEL_DISCOUNTS`, never written).
+  Left as is on `main`; the branch's rebuilt panel (performance vs ratings, no discount table, `276e7d8`) ships with the
+  release.
 - At release the branch is rebased on `main`; conflicts in the paths Phase R rewrote resolve in favor of the branch,
   which already keeps the fixed behavior (consistency and regression tests cover it).
 

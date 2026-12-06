@@ -4,6 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation complete: step 9 review records
+
+- Pitcher arbitration salaries checked again by usage role (starter = 50 % or more of games started in the award
+  season). vMLB starters are off by more than 15 %, but in opposite directions at their record (0.81× the awards) and at
+  their projected WAR (1.25×), so no change to the salary curve fixes both; pricing is unchanged and the projection
+  side goes to finalization Phase 4. Other groups are within 15 %.
+- The FanGraphs comparison (V-5) is recorded as a measurement. A release-blocking finalization item re-measures it with
+  hitters on the contract arbitration fit, measures expected playing time over every rostered season, and reports hitter
+  and pitcher V-5 side by side.
+- The finalization status file records the pitcher evaluation as done; the next phase is Phase 4.
+
 ## Session 121 — Pitcher evaluation, step 9 (docs, architecture tests, final report)
 
 - Architecture tests now cover the pitcher model. The batch's value pass, the spine's inputs, the performance

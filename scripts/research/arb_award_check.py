@@ -10,7 +10,11 @@ salary, and the mean model salary:
     hitters    the current curve, ``arb.arb_salary`` chained by year from the rating ``player_value`` derives from the
                projected peak WAR (``WAR / 0.19 + 50``), as surplus pricing does
 
-    python3 scripts/research/arb_award_check.py [--data golden-pe11n]
+With ``--role usage`` (step 8 review follow-up) pitchers are grouped by usage in the award season instead of the
+evaluation bucket: SP when GS >= 50 % of G (``pitcher_role.usage_role``'s share, no innings minimum) in the contract
+season's MLB line, else in the season before when the award season has no MLB games; ``none`` without either.
+
+    python3 scripts/research/arb_award_check.py [--data golden-pe11n] [--role bucket|usage]
 """
 from __future__ import annotations
 
@@ -49,7 +53,18 @@ def _chain(war: float, bucket: str, year: int, min_sal: float) -> float:
     return sal
 
 
-def rows_for(lg: str, data: str) -> list[dict[str, Any]]:
+def _usage(conn: sqlite3.Connection, season: int) -> dict[int, str]:
+    from statsplusplus.evaluation.constants import PITCHER_USAGE_SP_SHARE
+    out: dict[int, str] = {}
+    for yr in (season - 1, season):           # the award season overrides the season before
+        for pid, g, gs in conn.execute("SELECT player_id, SUM(g), SUM(gs) FROM mlb_pitching_stats WHERE split_id = 1 "
+                                       "AND year = ? GROUP BY player_id", (yr,)):
+            if g:
+                out[int(pid)] = "SP" if (gs or 0) >= PITCHER_USAGE_SP_SHARE * g else "RP"
+    return out
+
+
+def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
     d = eb.BASE / data / lg
     ctx = load_evaluation_context(d)
     conn = sqlite3.connect(f"file:{d / 'league.db'}?mode=ro", uri=True)
@@ -59,6 +74,7 @@ def rows_for(lg: str, data: str) -> list[dict[str, Any]]:
     mn = float(ctx.league_minimum)
     season = contract_season(conn)
     ev = {int(r["player_id"]): r for r in conn.execute("SELECT player_id, bucket, peak_war FROM evaluated_player")}
+    usage = _usage(conn, int(season)) if role == "usage" and season is not None else {}
     out = []
     for c in conn.execute("SELECT player_id, salary_0 FROM contracts WHERE is_major = 1 AND years = 1 AND season_year = ?",
                           (season,)):
@@ -82,7 +98,7 @@ def rows_for(lg: str, data: str) -> list[dict[str, Any]]:
             for y in range(1, yr + 1):              # never a cut year over year, as compute_player_value applies it
                 prior_rec = max(fit.salary(rec, y, mn, e["bucket"]), prior_rec if y > 1 else mn)
                 prior_proj = max(fit.salary(proj, y, mn, e["bucket"]), prior_proj if y > 1 else mn)
-            out.append({"g": e["bucket"], "rec": rec, "yr": yr, "act": sal, "fit_rec": prior_rec, "fit_proj": prior_proj,
+            out.append({"g": (usage.get(pid, "none") + " (usage)") if role == "usage" else e["bucket"], "rec": rec, "yr": yr, "act": sal, "fit_rec": prior_rec, "fit_proj": prior_proj,
                         "old": _chain(proj, e["bucket"], yr, mn)})
         else:
             rec = stat_peak_war(pid, e["bucket"], env.bat_hist, {}, two_way=env.two_way)
@@ -96,8 +112,10 @@ def rows_for(lg: str, data: str) -> list[dict[str, Any]]:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--data", default="golden-pe11n")
+    p.add_argument("--role", choices=["bucket", "usage"], default="bucket")
     a = p.parse_args()
-    for title, groups in (("Pitchers", ("SP", "RP")), ("Hitters", ("hitters",))):
+    pit = ("SP (usage)", "RP (usage)", "none (usage)") if a.role == "usage" else ("SP", "RP")
+    for title, groups in (("Pitchers", pit), ("Hitters", ("hitters",))):
         print(f"## {title}: actual vs model arbitration salary ($M, means), by record-WAR band and arbitration year\n")
         if title == "Pitchers":
             print("| league | role | WAR band | arb year | n | actual | fit at record WAR | fit at projected WAR | old curve (projected) |")
@@ -107,7 +125,7 @@ def main() -> int:
             print("|---|---|---|---|---|---|---|")
         tot: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         for lg in LEAGUES:
-            rows = [r for r in rows_for(lg, a.data) if r["g"] in groups]
+            rows = [r for r in rows_for(lg, a.data, a.role) if r["g"] in groups]
             cells: dict[tuple[str, str, int], list[dict[str, Any]]] = defaultdict(list)
             for r in rows:
                 cells[(r["g"], _band(r["rec"]), r["yr"])].append(r)
