@@ -747,8 +747,13 @@ def _compute_and_store_player_values(
 
     if eval_rows:
         conn.executemany(
-            "INSERT OR REPLACE INTO player_evaluation VALUES "
-            "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            # Named columns: a DB that later versions extended with extra columns stays writable.
+            "INSERT OR REPLACE INTO player_evaluation ("
+            "player_id, eval_date, name, bucket, age, level, team_id, parent_team_id, "
+            "composite, ceiling, fv, fv_str, fv_continuous, risk, "
+            "tool_war, stat_war, stat_confidence, peak_war, surplus, surplus_yr1, "
+            "years_control, ctrl_type"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             eval_rows,
         )
 
