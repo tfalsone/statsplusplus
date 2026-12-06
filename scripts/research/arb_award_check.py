@@ -73,6 +73,8 @@ def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
     fit = er.pitcher_arb_fit_for(conn, ctx, env)
     hfit = er.hitter_arb_fit_for(conn, ctx, env)
     mn = float(ctx.league_minimum)
+    uf = ctx.weights.get("USAGE_FACTOR") or {}
+    u_of = lambda b: float((uf.get("SP" if b == "SP" else "RP" if b == "RP" else "H") or {}).get("u") or 1.0)  # noqa: E731
     season = contract_season(conn)
     ev = {int(r["player_id"]): r for r in conn.execute("SELECT player_id, bucket, peak_war FROM evaluated_player")}
     usage = _usage(conn, int(season)) if role == "usage" and season is not None else {}
@@ -95,11 +97,12 @@ def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
             rec = stat_peak_war(pid, "SP" if hist[0].get("is_sp") else "RP", {}, env.pit_hist, two_way=env.two_way)
             if rec is None or fit is None:
                 continue
-            prior_rec = prior_proj = mn
+            prior_rec = prior_proj = prior_u = mn
             for y in range(1, yr + 1):              # never a cut year over year, as compute_player_value applies it
                 prior_rec = max(fit.salary(rec, y, mn, e["bucket"]), prior_rec if y > 1 else mn)
                 prior_proj = max(fit.salary(proj, y, mn, e["bucket"]), prior_proj if y > 1 else mn)
-            out.append({"g": (usage.get(pid, "none") + " (usage)") if role == "usage" else e["bucket"], "rec": rec, "proj": proj, "bkt": e["bucket"], "yr": yr, "act": sal, "fit_rec": prior_rec, "fit_proj": prior_proj,
+                prior_u = max(fit.salary(proj * u_of(e["bucket"]), y, mn, e["bucket"]), prior_u if y > 1 else mn)
+            out.append({"g": (usage.get(pid, "none") + " (usage)") if role == "usage" else e["bucket"], "rec": rec, "proj": proj, "bkt": e["bucket"], "yr": yr, "act": sal, "fit_rec": prior_rec, "fit_proj": prior_proj, "fit_proj_u": prior_u,
                         "old": _chain(proj, e["bucket"], yr, mn)})
         else:
             rec = stat_peak_war(pid, e["bucket"], env.bat_hist, {}, two_way=env.two_way)
@@ -107,11 +110,12 @@ def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
                 continue
             row = {"g": "hitters", "rec": rec, "proj": proj, "yr": yr, "act": sal, "old": _chain(proj, e["bucket"], yr, mn)}
             if hfit is not None:
-                prior_rec = prior_proj = mn
+                prior_rec = prior_proj = prior_u = mn
                 for y in range(1, yr + 1):          # never a cut year over year, as compute_player_value applies it
                     prior_rec = max(hfit.salary(rec, y, mn), prior_rec if y > 1 else mn)
                     prior_proj = max(hfit.salary(proj, y, mn), prior_proj if y > 1 else mn)
-                row.update(fit_rec=prior_rec, fit_proj=prior_proj)
+                    prior_u = max(hfit.salary(proj * u_of(e["bucket"]), y, mn), prior_u if y > 1 else mn)
+                row.update(fit_rec=prior_rec, fit_proj=prior_proj, fit_proj_u=prior_u)
             out.append(row)
     conn.close()
     return out

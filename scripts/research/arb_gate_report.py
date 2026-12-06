@@ -24,7 +24,7 @@ from statsplusplus.data.outcome_validation import FG_HITTER  # noqa: E402
 LEAGUES = ("vmlb", "emlb", "ppl")
 ORG = ("Rookie", "A-Short", "A", "AA", "AAA")
 NAMES = ("Konnor Griffin", "Mike French", "Bryce Curry", "Chad Nance")
-TB_LAST = ("Read", "Rosner", "Dunn")        # Tampa Bay (vMLB team 57)
+TB_LAST = ("Read", "Rosner", "Dunn", "Wimberly", "Cardenas")        # Tampa Bay (vMLB team 57)
 FG_PITCHER = {45: 9.5, 55: 45.0}            # pitcher spec step 9: FanGraphs pitcher surplus $M at FV 45 / 55
 BANDS = ((-9, 1.0), (1.0, 2.0), (2.0, 3.5), (3.5, 99))
 DPW_REF = 8_000_000
