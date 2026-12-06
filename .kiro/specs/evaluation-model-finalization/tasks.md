@@ -96,7 +96,19 @@ Kept as they are: the measured development rates, the pitcher spine and the midd
 - [ ] eMLB runs low at every FV tier while it is prior-only (D9 test): re-check after its first clean quiet-period season; do not tune.
 - [ ] League-season term (Phase 2 decision): add a shared league-season shift to growth and potential revision, sized from the between-season spread of `DEVELOPMENT_PRIOR` (per age band), so a whole league-season moves together; re-run V1 (PPL 1955 -> 1954 hitters ages 17-22 is the case it must cover).
 - [ ] If V1 shows independent years mispredict (D4), add the measured cross-year reversal to the convolution.
-- [ ] Diagnostics (R-I2): work ethic, MiLB playing time, injuries (pitchers), age-for-level as rate modifiers; keep only if V1 supports.
+- [ ] Diagnostics (R-I2): work ethic, MiLB playing time, injuries (pitchers), age-for-level as rate modifiers; keep only if V1 supports. **Planning-session screen** (frozen baseline-s112, clean cycles vMLB 2033-10 → 2034-10 and PPL 1954 / 1955; players 17–24 with a tool gap ≥ 3, released players left out; each candidate added alone to age; out-of-league test transfers the slope only; script `data/vmlb/tmp/dev_drivers.py` in the main checkout, to move into `scripts/research/`). Per-cycle share of the gap, vMLB / PPL:
+
+  | Candidate | Hitters, growth | Pitchers, growth | Potential revision | Screen |
+  |---|---|---|---|---|
+  | Gap size | −.004 / −.002 per point (t −5.1 / −3.4) | none | hitters +.007 / +.001 | Larger gaps do **not** close faster (the gap-share rate already gives more points to bigger gaps; hitters close slightly less). No speed-up for high ceilings |
+  | Potential level | +.0015 / +.0003 | inconsistent | **hitters −.007 / −.003 (t −10 / −7); pitchers −.004 / −.004 (t −6 / −8)**, held out better both ways for pitchers | Higher potentials are cut more than the flat revision rates assume. Candidate rate modifier on revision; feed into the top-end value check |
+  | MiLB playing time (log PA / BF) | +.022 / +.012 (t 16 / 12), held out better both ways | +.018 / +.010 (t 14 / 8), better both ways | none | Strongest, but measured in the same season as the growth (partly consequence). Re-test with the **prior** season's playing time before use |
+  | Young for level (years under the level's median age) | +.019 / +.010 (t 5 / 5), better both ways | +.022 / +.010 (t 6 / 4), better one way | none | Passes for hitters; pitchers borderline |
+  | Work ethic (H / N / L) | +.013 / +.010 per step (t 2.4 / 2.5), better both ways | vMLB +.026 (t 5), PPL ≈ 0 | none | Passes for hitters (high vs low ≈ +.025 a year, about a sixth of mean growth); pitchers fail |
+  | Intelligence, scouting accuracy | signs flip | signs flip | small | Fail |
+  | Injury proneness | — | — | — | Not testable (not rated in PPL); injury history not stored |
+
+  Build step: for each passing candidate (prior-season playing time, young for level, work ethic for hitters, potential level on revision), run the held-out V1 pinball test used for the performance modifier (fit on one league, score the other, both directions) and keep it only if it improves in both. Modifiers act on the growth / revision shares as an exact per-player path rebuild, not a grid.
 - [ ] Performance within budget (R-E2); invariant tests (R-E5).
 - [ ] Spot checks reconfirm FV = mean with the wider distribution (R-I6).
 - [ ] **Top-end value check (report only, before any change).** Thomas's case: eMLB Konnor Griffin (18, draft SS, 41 / 71, FV 52.5, If it works 56.6, Star 22 %, Bust 24 %, $46.6M) vs Mike French (23, MLB SS, 52 / 52, FV 50.0, $38.0M); no GM would trade Griffin for French, yet the model puts them 23 % apart. Measure, per league, for prospects with Star % ≥ 20 or ceiling ≥ 65 (hitters and pitchers):
