@@ -30,6 +30,8 @@ def test_the_pooled_spine_uses_pooled_slopes_and_the_league_level() -> None:
     assert {t.feature: t.coef for t in space.rates["K"].terms} == PITCHER_POOLED_SLOPES["K"]
     assert {t.feature: t.coef for t in space.rates["HR"].terms} == PITCHER_POOLED_SLOPES["HR_hra"]
     assert space.beta == PITCHER_BETA_PRIOR
+    # innings volume comes from the league's own stats (the synthetic starters pitch about 150, the prior says 165)
+    assert space.ip["SP"].n > 20 and abs(space.ip["SP"].mean_ip - 150.0) < 3.0
     assert space.sat["SP"].source == "prior" and space.sat["SP"].sat_top == PITCHER_SAT_POOLED["SP"]["sat_top"]
     # the level is the league's own: the mean predicted K rate equals the observed one
     bf = sum(s.bf for s in rows)

@@ -6,7 +6,8 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ## Session 122 — Pooled pitcher spine for single-snapshot leagues
 
-- A league with no complete season matched to a ratings snapshot (every new user's first refresh) graded no pitcher: calibrate wrote no `pitcher_run_space`. It now writes a pooled spine (`pooled: true`): pooled slopes, rho, beta, delta_sp, innings volume and saturation anchors, re-centred on the league's own current ratings and latest stats, with a calibrate warning and a log warning. Replaced by the fitted spine at the first calibrate with a season-end snapshot. Tests: `tests/test_pooled_pitcher_spine.py` (a synthetic single-snapshot league grades hitters and pitchers).
+- The pooled spine takes each role's mean innings and stamina slope from the league's own stats (the pooled innings prior only where a role has under 20 pitchers): on a league whose starters pitch more than the prior's 165 innings, the fixed prior had under-projected every starter.
+- A league with no complete season matched to a ratings snapshot (every new user's first refresh) graded no pitcher: calibrate wrote no `pitcher_run_space`. It now writes a pooled spine (`pooled: true`): pooled slopes, rho, beta, delta_sp and saturation anchors, with the league's own innings and level from its current ratings and latest stats, with a calibrate warning and a log warning. Replaced by the fitted spine at the first calibrate with a season-end snapshot. Tests: `tests/test_pooled_pitcher_spine.py` (a synthetic single-snapshot league grades hitters and pitchers).
 
 ---
 

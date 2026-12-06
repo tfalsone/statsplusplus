@@ -975,8 +975,8 @@ def _calibrate_pitcher_run_space(conn):
     ``pitcher_run_space`` dict for ``tool_weights.json``.
 
     A league with no complete season matched to a ratings snapshot (every new user's first refresh holds one snapshot)
-    gets the pooled spine instead (``pooled`` true): pooled slopes and constants, the league's level from its current
-    ratings and latest stats. None only when the league has no season with enough pitchers either."""
+    gets the pooled spine instead (``pooled`` true): pooled slopes and constants, the league's innings and level from its
+    own stats and current ratings. None only when the league has no season with enough pitchers either."""
     from statsplusplus.data.pitcher_spine_data import load_current_pitcher_seasons, load_pitcher_seasons
     from statsplusplus.evaluation.pitcher_runs import fit_pitcher_run_space, space_to_json
     data = load_pitcher_seasons(conn, _ratings_scale())

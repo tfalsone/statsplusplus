@@ -450,10 +450,6 @@ def _fit_ip(by_season: Mapping[int, Sequence[PitcherSeason]]) -> dict[str, RoleI
     return out
 
 
-def _pooled_ip() -> dict[str, RoleIP]:
-    return {r: RoleIP(PITCHER_IP_PRIOR[r]["mean_ip"], PITCHER_IP_PRIOR[r]["slope"], 0.0, 50.0, 0) for r in ("SP", "RP")}
-
-
 def _pooled_sat() -> dict[str, Saturation]:
     return {r: Saturation(v["sat_bot"], v["sat_mid"], v["sat_top"], 0, "prior", v["sat_bot"], 0.0, v["sat_bot"])
             for r, v in PITCHER_SAT_POOLED.items()}
@@ -475,8 +471,8 @@ def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: st
     notes: list[str] = []
     if pooled:
         rates = {t: pooled_rate(by, t, movement_tool=movement_tool, has_pbabip=has_pbabip) for t in CANDIDATES}
-        notes.append("pooled spine: no complete season matched to a ratings snapshot; slopes, rho, beta, delta_sp, innings "
-                     "volume and saturation anchors are pooled values, the league's level comes from its current ratings and stats")
+        notes.append("pooled spine: no complete season matched to a ratings snapshot; slopes, rho, beta, delta_sp and saturation "
+                     "anchors are pooled values, innings volume and the league's level come from its own stats and current ratings")
     else:
         rates = {t: fit_rate(by, t, has_pbabip=has_pbabip) for t in CANDIDATES}
     for t, f in rates.items():
@@ -549,7 +545,7 @@ def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: st
         version=PITCHER_SPINE_VERSION, movement_tool=movement_tool, has_pbabip=has_pbabip, seasons=tuple(by),
         n_seasons_pitchers=len(rows), rates=rates, hbp_rate=hbp_rate, bf_per_ip=bf_per_ip, bip_per_ip=bip_per_ip,
         babip_lg=babip_lg, rho=rho, rho_se=rho_se, xruns_mean=xruns_mean, beta=beta, beta_se=beta_se, delta_sp=delta,
-        delta_sp_se=delta_se, intercept=intercept, ip=_pooled_ip() if pooled else _fit_ip(by),
+        delta_sp_se=delta_se, intercept=intercept, ip=_fit_ip(by),
         sat=_pooled_sat() if pooled else fit_saturation(rows), notes=tuple(notes), pooled=pooled)
 
 
