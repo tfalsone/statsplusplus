@@ -850,6 +850,8 @@ def get_prospect_comps(pid):
     from statsplusplus.evaluation.service import outcome_display
     outcome = outcome_display(conn, get_eval_ctx(), pid, fv=fv, age=age, level=level, bucket=bucket,
                               ovr=pf[21], pot=pf[22])
+    if not outcome:            # no stored distribution (league not yet refreshed on the current model)
+        return None
     # Extract p75/p50/p25 WAR from the tier distribution
     total_area = sum(t["prob"] for t in outcome["tiers"])
     cum = 0
@@ -1292,15 +1294,15 @@ def get_draft_pool():
             elif _ovr >= 35: _oc_level = 'aa'
             elif _ovr >= 28: _oc_level = 'a'
             else: _oc_level = 'a-short'
-            # Hitters read the shared distribution (FV-ladder thresholds); pitchers and
-            # leagues not yet refreshed keep the legacy engine.
+            # The stored outcome distribution (hitters and pitchers); a league not yet
+            # refreshed on it shows no odds.
             oc = _svc.outcome_display(conn, get_eval_ctx(), p["ID"], fv=fv_base, age=p["Age"],
                                       level=_oc_level, bucket=bucket, ovr=_ovr, pot=_pot)
             if oc:
                 entry["outcome"] = {
                     "thresholds": oc.get("thresholds", {}),
                     "likely": oc.get("likely_range", [0, 0]),
-                    "dist": "bust" in oc,   # True = shared hitter distribution (FV-ladder thresholds)
+                    "dist": "bust" in oc,   # True = the stored outcome distribution (FV-ladder thresholds)
                     "star_capped": bool(oc.get("star_capped")),   # show "--" for Star%
                 }
             surplus_val = pf_surplus or 0
@@ -1309,7 +1311,7 @@ def get_draft_pool():
             entry["bust_pct"] = pf_bust
             entry["fv_if_works"] = pf_iiw
             # "If it works" value: the point price of the non-bust median outcome, with the
-            # prospect development/certainty/option multipliers off. Hitters only.
+            # prospect development/certainty/option multipliers off. Hitter and pitcher prospects (one ladder).
             if pf_iiw is not None:
                 _raw_result = _svc.price_fv_point(
                     get_eval_ctx(), float(pf_iiw), bucket=bucket, age=p["Age"],

@@ -102,7 +102,7 @@ statsplusplus/
 │       ├── pitcher_tool_rates_report.py # Pitcher development by tool: prior generation (development_prior_tools.py), V-D1 coverage per tool, V-D2 correlations
 │       ├── pitcher_spine_report.py     # Pitcher run spine: calibrated terms, V-S1 held-out check, V-S2 no-clamp bands, tails (read-only)
 │       ├── pitcher_dist_report.py      # Pitcher distribution (step 3 gate): row mapping, V-D1 / V-D2 on the drawn rows, prototype FV, timing
-│       ├── pitcher_step{4,5,6,7}_report.py, pitcher_step7_holdout.py, pitcher_level_gap.py, pitcher_arb_fit.py, arb_award_check.py, pitcher_bullpen_ip.py, pitcher_rp_discount_report.py, pitcher_step4_prepare.py # Pitcher evaluation gate reports, hold-out and evaluated frozen copies
+│       ├── pitcher_step{4,5,6,7}_report.py, pitcher_step7_holdout.py, pitcher_step8_spring.py, pitcher_level_gap.py, pitcher_arb_fit.py, arb_award_check.py, pitcher_bullpen_ip.py, pitcher_rp_discount_report.py, pitcher_step4_prepare.py # Pitcher evaluation gate reports, hold-out and evaluated frozen copies
 │       ├── pitch_mix_test.py           # Does the pitch mix change stuff development beyond the stuff rate (research check)
 │       ├── pitcher_{common,spine,development,performance}.py # Pitcher evaluation research (spine, development by tool and pitch, performance modifier)
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
@@ -220,6 +220,7 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `trade_block` | refresh | Players confirmed available |
 | `player_evaluation` | fv_calc | Unified player value (surplus, WAR projection, FV) |
 | `player_value_path` | fv_calc | Per-year value path of every evaluated player (WAR, talent WAR without the playing-time ramp, salary, value, surplus); years sum to `player_evaluation.surplus` |
+| `player_outcome_points` | fv_calc | Pitcher prospects' stored outcome distribution (floor, ceiling, 64 mid-quantiles of peak WAR); the outcome panel reads it |
 | `prospect_fv` | fv_calc | View on player_evaluation (prospects only) |
 | `player_surplus` | fv_calc | View on player_evaluation (MLB only) |
 | `dev_speed` | fv_calc | Development-speed metric per player (separate axis; not blended into FV/surplus) |

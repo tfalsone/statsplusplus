@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review records)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8)
 
 ## Purpose
 
@@ -211,11 +211,14 @@ explicit `config.bench` reserves), so no rostered body goes unaccounted. The
 contribution is ~0) plus his projected pie contribution + a "plays {pos}" tag when
 he's actually filling a platoon/backup pie. An "+ add reserve" control adds bench
 depth (hitters not already rostered). **Staff (rotation/bullpen) rows** are valued
-by the ROLE each arm fills (not a bundled native-role projection): a pitcher's
-`war_proj` is converted to a per-IP rate over his native-role full-season
-workload, then re-applied to the IP he'll throw in his assigned role — so a
-starter considered for the bullpen is valued on relief innings (~65), not a
-starter's ~190 (`_spring_contributions._war_per_ip`). Each row shows a per-full-
+by the ROLE each arm fills, with one pitcher-role valuation (pitcher evaluation
+step 8, `_spring_role_war`): his native role is his own `war_proj`; the other role
+is his evaluation re-priced in that role (`service.evaluate` with a bucket
+override, the run spine's role-specific WAR per 9 and role innings, as the depth
+chart does), so a starter in the pen carries no starter offset. Each role's WAR is
+scaled from the spine's role-mean innings to a full spring slot (`sp_war` /
+`rp_war`), and `_spring_contributions._war_per_ip(pid, role)` applies it per
+inning to the IP he'll throw in that role. Each row shows a per-full-
 slot WAR RATE (role-valued talent) plus his calibrated role-IP CONTRIBUTION and
 projected innings. **Staff IP is calibrated per league** (`_spring_staff_ip` —
 the top-5 starter + top-8 reliever IP averaged across MLB teams in
@@ -328,6 +331,7 @@ All other analysis scripts are read-only against the DB.
 | `games` | `refresh.py` | Game results (23K+ games, 2024-2033). runs0=away, runs1=home |
 | `fielding_stats` | `refresh.py` | Player fielding stats by position (G, IP, TC, E, ZR, framing, arm). `league_id` column for MiLB. |
 | `player_value_path` | `fv_calc.py` | Per-year value path (Phase R step R3, decision A2): `player_id, eval_date, year_index, season, age, war, salary, value, surplus, war_rate`, written from the same `evaluate()` call as `player_evaluation`. `surplus` is each year's share of `player_evaluation.surplus`: for hitter prospects the expectation over the distribution points whose total is above the release floor (0), so the years sum to the total to within $1 of rounding; a floored player is 0 in every year. `war` is the expected realized WAR (with the playing-time ramp; surplus and the player page use it); `war_rate` is the full-season talent WAR (development + aging, no ramp; the depth chart and spring use it, since they allocate playing time). `season` = evaluation year + years to MLB + `year_index`. Cleared and rewritten each run. |
+| `player_outcome_points` | `fv_calc.py` | Pitcher prospects' outcome distribution (pitcher evaluation step 8): `player_id, eval_date, floor_war, ceiling_war, points` (JSON list of `OUTCOME_POINTS_N` = 64 equal-weight mid-quantiles of peak WAR), from the same `evaluate()` call as `player_evaluation`. The outcome panel reads it. Cleared and rewritten each run. |
 | `prospect_fv` | `fv_calc.py` | FV grades for prospects and rookie-eligible MLB players (<130 AB, <50 IP, age ≤ 24). Includes `fv_continuous` (pre-rounding FV for interpolated surplus) and, for hitter prospects, `fv_if_works` / `bust_pct` / `star_pct` (Session 115; view on `player_evaluation`). Cleared and rewritten each run. |
 | `player_surplus` | `fv_calc.py` | Surplus value for all MLB players. Cleared and rewritten each run. |
 | `dev_speed` | `fv_calc.py` | Development-speed metric per player — how fast the developmentally-relevant component (offensive grade for hitters, composite for pitchers) is moving vs same-group/age/league peers, from longitudinal `ratings_history`, as a z-score + POT-gap context + confidence tier. A **separate axis, not blended into FV/surplus** (avoids double-counting). Pure logic in `evaluation/dev_speed.py`; spec at `.kiro/specs/development-speed-metric/design.md`. Cleared and rewritten each run. |
@@ -434,7 +438,7 @@ Risk labels (Low/Medium/High/Extreme) from development confidence (pitchers; hit
 
 **League-calibrated model** — `calibrate.py` derives valuation tables from the league's own data:
 - Position-specific `OVR_TO_WAR` regression (9 buckets: C, SS, 2B, 3B, CF, COF, 1B, SP, RP). All positions target mean WAR.
-- `FV_TO_PEAK_WAR_SP`, `FV_TO_PEAK_WAR_RP` (derived from OVR_TO_WAR via FV→peak Ovr mapping). Hitter FV tables are no longer written (Session 115): hitters use the documented `FV_TO_PEAK_WAR_DEFAULT` ladder at every position.
+- No FV → WAR tables: hitters and pitchers use the documented `FV_TO_PEAK_WAR_DEFAULT` ladder at every position (hitter tables stopped in Session 115; the `FV_TO_PEAK_WAR_SP` / `_RP` tables, their composite variants and the SP / RP `COMPOSITE_TO_WAR` tables at pitcher evaluation step 8: pitchers price on the run spine). An older `model_weights.json` that still carries them is ignored.
 - `ARB_PCT` from actual arb salary outcomes
 - `SCARCITY_MULT` from mid-season FA availability by Pot (sigmoid mapping, monotonic)
 - Stored in `config/model_weights.json`. `constants.py` loads calibrated values when present, falls back to hardcoded defaults. Runs automatically during refresh (before fv_calc).
@@ -445,7 +449,7 @@ evaluated player and stored in `player_evaluation` / `player_value_path` (see `e
 what-ifs through `evaluate(..., Overrides)` (Phase R step R8 removed their own contract and prospect surplus engines, including
 the CLI-only handling of pending `contract_extensions`; see task list).
 
-**Career outcome probabilities** — hitters read the shared outcome distribution through `hitter_outcome_probs()` (`evaluation/outcomes.py`; FV-ladder thresholds, `prospect_valuation.stored_outcome_display`); every rated player in the league's organizations has a stored evaluation, so no display computes odds on the fly for hitters; Star % shows `--` when the ceiling WAR is below the FV-60 WAR). The text below describes the legacy engine, still used for pitchers and leagues not yet refreshed: `career_outcome_probs()` in `evaluation/outcomes.py`. Three-scenario model (base/mid/ceiling) with logistic CDF for WAR variance within each scenario. Component scores adjust both scenario weights and development probability. Displayed as cumulative P(WAR ≥ threshold) bars on the player page.
+**Career outcome probabilities** — read from the stored evaluation by `service.outcome_display` (`prospect_valuation.stored_outcome_display`): hitters rebuild their outcome distribution from the stored inputs (`hitter_outcome_probs()`), pitcher prospects read the distribution the batch stored in `player_outcome_points` (`pitcher_outcome_probs()`; never a live build), with Bust % and Star % equal to the stored grade's percentages. FV-ladder thresholds; Star % shows `--` when the ceiling WAR is below the FV-60 WAR. Displayed as cumulative P(WAR ≥ threshold) bars on the player page. The legacy three-scenario engine (`career_outcome_probs`) was retired at pitcher evaluation step 8: a player without a stored distribution (an established player, or a league not yet refreshed on the new code) shows no odds.
 
 **$/WAR** — FA market rate. Calibrated from multi-year contracts to players aged 28+ (past arbitration, salary ≥$5M). Represents the true open-market price for WAR. Falls back to all contracts if <30 FA deals available. Stored in `config/league_averages.json`, recalculated each league refresh.
 

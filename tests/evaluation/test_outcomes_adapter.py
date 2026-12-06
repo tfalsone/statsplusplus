@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from statsplusplus.evaluation.outcome_dist import outcome_distribution
-from statsplusplus.evaluation.outcomes import career_outcome_probs, hitter_outcome_probs
+from statsplusplus.evaluation.outcomes import hitter_outcome_probs
 
 MAPPING = {
     "slope": 0.434, "pts_per_war": 4.0, "target_center": 50.0,
@@ -30,10 +30,9 @@ def test_thresholds_are_the_distribution_probabilities():
     assert set(oc["thresholds"]) == {"Contributor", "Regular", "Star"}
 
 
-def test_same_shape_as_legacy_engine():
+def test_payload_shape():
     oc = hitter_outcome_probs(_dist(), "SS")
-    legacy = career_outcome_probs(50, 20, "A", "SS", ovr=40, pot=60)
-    assert set(legacy) <= set(oc)
+    assert {"tiers", "thresholds", "bust", "star_capped", "confidence", "likely_range", "pos_avg_war", "bucket"} <= set(oc)
     for t in oc["tiers"]:
         assert set(t) == {"war", "prob", "label", "zone"}
 
@@ -52,11 +51,6 @@ def test_point_mass_reads_full_confidence():
     oc = hitter_outcome_probs(_dist(floor=60.0, ceil=60.0), "SS")
     assert oc["confidence"] == 1.0
     assert oc["thresholds"]["Star"] in (0.0, 1.0)
-
-
-def test_legacy_pitcher_engine_uses_star_key():
-    oc = career_outcome_probs(50, 20, "A", "SP", ovr=40, pot=60)
-    assert "Star" in oc["thresholds"] and "All-Star" not in oc["thresholds"]
 
 
 def test_star_capped_when_ceiling_below_star_line():

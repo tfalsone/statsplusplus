@@ -29,7 +29,7 @@ from statsplusplus.data.player_inputs import load_pitcher_usage
 from statsplusplus.config.ratings import norm as _norm_pkg
 from statsplusplus.evaluation.composite import defensive_score as _def_score_pkg
 from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS, OVR_TO_WAR_DEFAULT as OVR_TO_WAR, \
-    FV_TO_PEAK_WAR_DEFAULT as FV_TO_PEAK_WAR, FV_TO_PEAK_WAR_RP_DEFAULT as FV_TO_PEAK_WAR_RP, \
+    FV_TO_PEAK_WAR_DEFAULT as FV_TO_PEAK_WAR, \
     ARB_PCT_DEFAULT as ARB_PCT, SCARCITY_MULT_DEFAULT as SCARCITY_MULT, \
     MIN_REGRESSION_N, CALIBRATION_YEARS, DEFAULT_DOLLARS_PER_WAR, DEFAULT_MINIMUM_SALARY
 
@@ -1405,25 +1405,7 @@ def _derive_fv_to_peak_war(ovr_table):
                 for b in HITTER_BUCKETS if b in ovr_table]
         hitter_fv_avg[fv] = round(sum(wars) / len(wars), 1) if wars else FV_TO_PEAK_WAR.get(fv, 2.0)
 
-    # SP FV→WAR
-    sp_fv = {}
-    if "SP" in ovr_table:
-        for fv in fv_points:
-            peak_ovr = min(fv + 5, 80)
-            sp_fv[fv] = round(_interp_table(ovr_table["SP"], peak_ovr), 1)
-    else:
-        sp_fv = dict(FV_TO_PEAK_WAR)
-
-    # RP FV→WAR
-    rp_fv = {}
-    if "RP" in ovr_table:
-        for fv in fv_points:
-            peak_ovr = min(fv + 5, 80)
-            rp_fv[fv] = round(_interp_table(ovr_table["RP"], peak_ovr), 1)
-    else:
-        rp_fv = dict(FV_TO_PEAK_WAR_RP)
-
-    return hitter_fv_avg, hitter_fv_tables, sp_fv, rp_fv
+    return hitter_fv_avg, hitter_fv_tables
 
 
 # ---------------------------------------------------------------------------
@@ -2120,8 +2102,8 @@ def calibrate(dry_run=False):
 
     # Step 2: FV_TO_PEAK_WAR
     print("\n=== FV_TO_PEAK_WAR (derived) ===")
-    hitter_fv, hitter_fv_tables, sp_fv, rp_fv = _derive_fv_to_peak_war(ovr_table)
-    print(f"  {'FV':<4} {'HitAvg':>7} {'COF':>5} {'SS':>5} {'C':>5} {'CF':>5} {'SP':>7} {'RP':>7}")
+    hitter_fv, hitter_fv_tables = _derive_fv_to_peak_war(ovr_table)
+    print(f"  {'FV':<4} {'HitAvg':>7} {'COF':>5} {'SS':>5} {'C':>5} {'CF':>5}")
     for fv in sorted(hitter_fv.keys(), reverse=True):
         cof = hitter_fv_tables.get("COF", {}).get(fv, "?")
         ss  = hitter_fv_tables.get("SS", {}).get(fv, "?")
@@ -2131,7 +2113,7 @@ def calibrate(dry_run=False):
         ss_s  = f"{ss:>5.1f}" if isinstance(ss, float) else f"{ss:>5}"
         c_s   = f"{c:>5.1f}" if isinstance(c, float) else f"{c:>5}"
         cf_s  = f"{cf:>5.1f}" if isinstance(cf, float) else f"{cf:>5}"
-        print(f"  {fv:<4} {hitter_fv[fv]:>7.1f} {cof_s} {ss_s} {c_s} {cf_s} {sp_fv[fv]:>7.1f} {rp_fv[fv]:>7.1f}")
+        print(f"  {fv:<4} {hitter_fv[fv]:>7.1f} {cof_s} {ss_s} {c_s} {cf_s}")
 
     # Step 3: ARB_PCT
     print("\n=== ARB_PCT ===")
@@ -2198,8 +2180,6 @@ def calibrate(dry_run=False):
     composite_ovr_table = None
     comp_hitter_fv = None
     comp_hitter_fv_tables = None
-    comp_sp_fv = None
-    comp_rp_fv = None
 
     if comp_regressions is not None:
         composite_ovr_table = _build_ovr_to_war_table(comp_regressions)
@@ -2214,7 +2194,7 @@ def calibrate(dry_run=False):
                 print(f"  {bucket:<4} (using OVR_TO_WAR fallback)")
 
         # Derive FV_TO_PEAK_WAR_COMPOSITE tables
-        comp_hitter_fv, comp_hitter_fv_tables, comp_sp_fv, comp_rp_fv = _derive_fv_to_peak_war(composite_ovr_table)
+        comp_hitter_fv, comp_hitter_fv_tables = _derive_fv_to_peak_war(composite_ovr_table)
     else:
         print("  Skipped — composite_score data insufficient (first run)")
 
@@ -2255,10 +2235,8 @@ def calibrate(dry_run=False):
         "calibration_years": f"{game_year - CALIBRATION_YEARS}-{game_year - 1}",
         "OVR_TO_WAR": {bucket: {str(k): v for k, v in tbl.items()}
                        for bucket, tbl in ovr_table.items()},
-        # Hitter FV<->WAR uses the documented ladder (FV_TO_PEAK_WAR_DEFAULT), so
-        # no hitter tables are written; only SP / RP are calibrated.
-        "FV_TO_PEAK_WAR_SP": {str(k): v for k, v in sp_fv.items()},
-        "FV_TO_PEAK_WAR_RP": {str(k): v for k, v in rp_fv.items()},
+        # FV<->WAR uses the one documented ladder (FV_TO_PEAK_WAR_DEFAULT) for hitters and pitchers; no per-league
+        # FV tables are written (the SP / RP tables were retired at pitcher evaluation step 8).
         "ARB_PCT": {str(k): v for k, v in arb_pct.items()},
         "SCARCITY_MULT": {str(k): v for k, v in
                           (scarcity if scarcity else SCARCITY_MULT).items()},
@@ -2282,9 +2260,9 @@ def calibrate(dry_run=False):
 
     # Add COMPOSITE_TO_WAR tables when available
     if composite_ovr_table is not None:
-        weights["COMPOSITE_TO_WAR"] = {
+        weights["COMPOSITE_TO_WAR"] = {       # hitters only: pitchers price on the run spine (pitcher evaluation step 8)
             bucket: {str(k): v for k, v in tbl.items()}
-            for bucket, tbl in composite_ovr_table.items()
+            for bucket, tbl in composite_ovr_table.items() if bucket not in ("SP", "RP")
         }
     if comp_hitter_fv is not None:
         weights["FV_TO_PEAK_WAR_COMPOSITE"] = {str(k): v for k, v in comp_hitter_fv.items()}
@@ -2293,10 +2271,6 @@ def calibrate(dry_run=False):
             bucket: {str(k): v for k, v in tbl.items()}
             for bucket, tbl in comp_hitter_fv_tables.items()
         }
-    if comp_sp_fv is not None:
-        weights["FV_TO_PEAK_WAR_COMPOSITE_SP"] = {str(k): v for k, v in comp_sp_fv.items()}
-    if comp_rp_fv is not None:
-        weights["FV_TO_PEAK_WAR_COMPOSITE_RP"] = {str(k): v for k, v in comp_rp_fv.items()}
 
     # Store positional models (calibrated above before conn.close())
     if pos_models:

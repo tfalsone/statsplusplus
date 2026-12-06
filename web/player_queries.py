@@ -1486,8 +1486,7 @@ def get_player(pid):
                             offensive_ceiling=eval_data.get("offensive_ceiling"),
                             defensive_value=eval_data.get("defensive_value"),
                             durability_score=eval_data.get("durability_score"))
-            # Hitters read the shared distribution (FV ladder thresholds); pitchers keep
-            # the legacy engine until they move onto the distribution.
+            # The stored outcome distribution (hitters and pitchers); None without one.
             outcome_probs = _svc.outcome_display(
                 conn, _ectx, pid, fv=fv, age=age, level=level_val, bucket=bucket_val,
                 ovr=valuation.get("ovr") or eval_data.get("composite_score"),

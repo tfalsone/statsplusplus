@@ -667,11 +667,21 @@ class TestPeakWarFromFv:
             war = peak_war_from_fv(float(fv), bucket)
             assert fv_from_peak_war(war, bucket) == pytest.approx(float(fv), abs=1e-6)
 
-    def test_rp_lower_than_hitter(self):
-        """RP peak WAR lower than hitter at same FV."""
-        rp = peak_war_from_fv(55.0, "RP")
-        hit = peak_war_from_fv(55.0, "SS")
-        assert rp < hit
+    def test_one_ladder_for_every_bucket(self):
+        """Pitcher evaluation step 8: one absolute FV -> WAR ladder for hitters and pitchers; a league's old per-role
+        tables (``FV_TO_PEAK_WAR_SP`` / ``_RP`` in an older model_weights.json) are ignored."""
+        from statsplusplus.evaluation.constants import ModelWeights
+        w = ModelWeights(raw={"FV_TO_PEAK_WAR_SP": {"55": 9.0}, "FV_TO_PEAK_WAR_RP": {"55": 0.1}})
+        for fv in (40.0, 50.0, 55.0, 62.5, 70.0):
+            hit = peak_war_from_fv(fv, "SS")
+            assert peak_war_from_fv(fv, "SP") == hit and peak_war_from_fv(fv, "RP") == hit
+            assert peak_war_from_fv(fv, "SP", w) == hit and peak_war_from_fv(fv, "RP", w) == hit
+
+    def test_composite_to_war_drops_the_pitcher_tables(self):
+        """The SP / RP composite -> WAR tables are retired (step 8); an older file's are ignored, hitters' kept."""
+        from statsplusplus.evaluation.constants import ModelWeights
+        w = ModelWeights(raw={"COMPOSITE_TO_WAR": {"SS": {"50": 2.0}, "SP": {"50": 3.0}, "RP": {"50": 1.0}}})
+        assert w.composite_to_war == {"SS": {50: 2.0}}
 
 
 class TestScarcityMultiplier:

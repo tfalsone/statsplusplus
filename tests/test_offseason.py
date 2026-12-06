@@ -1736,19 +1736,65 @@ def test_spring_bullpen_handedness_warning(q):
         "an all-right-handed bullpen should flag the missing lefty"
 
 
-def test_spring_pitcher_valued_by_role_not_native_workload(q):
-    """A pitcher's role-based value scales with the role he FILLS: a given arm's
-    contribution over a full rotation slot (more IP) exceeds his contribution
-    over a bullpen slot (fewer IP). Confirms the role-based-valuation fix — a
-    starter isn't credited a starter's full-season WAR when used in relief."""
-    _seed_spring_pool(q.get_db())
-    pool = q._spring_pool(q.get_db(), TEAM_ID, q._eval_date(q.get_db()))
-    sp = next((p for p in pool if p["is_pitcher"] and p["bucket"] == "SP"
-               and "RP" in p.get("eligible", [])), None)
-    if sp is not None:
-        # The pool exposes both role valuations; SP-role value > RP-role value
-        # for the same arm (a full rotation workload beats a bullpen workload).
-        assert sp["sp_war"] >= sp["rp_war"]
+def _stub_role_eval(monkeypatch, q, war_by_role, mean_ip=None):
+    """Stub the evaluation the spring role re-price reads: ``evaluate`` with a bucket override returns a path whose
+    spring-season ``war_rate`` is ``war_by_role[role]``; the spine's role-mean innings are ``mean_ip``."""
+    from types import SimpleNamespace as NS
+    from statsplusplus.evaluation import service
+    calls = []
+
+    def fake_evaluate(conn, pids, ctx, ov=None, env=None):
+        calls.append((tuple(pids), ov.bucket))
+        return {pid: NS(path=[NS(season=YEAR, war_rate=war_by_role[ov.bucket])], peak_war=war_by_role[ov.bucket])
+                for pid in pids}
+    ip = mean_ip or {"SP": 180.0, "RP": 60.0}
+    monkeypatch.setattr(service, "evaluate", fake_evaluate)
+    monkeypatch.setattr(service, "pitcher_run_space",
+                        lambda ctx: NS(ip={r: NS(mean_ip=v) for r, v in ip.items()}))
+    monkeypatch.setattr(q, "get_eval_env", lambda conn=None: None)
+    return calls
+
+
+def test_spring_role_war_reprices_the_other_role(q, monkeypatch):
+    """One pitcher-role valuation (pitcher evaluation step 8): a starter's bullpen value is his evaluation re-priced as
+    a reliever (no starter offset carried into relief innings), his rotation value is his own war_proj; each is scaled
+    from the spine's role-mean innings to the spring slot's innings."""
+    calls = _stub_role_eval(monkeypatch, q, {"SP": 9.9, "RP": 0.6})
+    sp = {"player_id": 1, "bucket": "SP", "level": "MLB", "age": 27, "war_proj": 3.0}
+    rp = {"player_id": 2, "bucket": "RP", "level": "MLB", "age": 27, "war_proj": 1.0}
+    q._spring_role_war(None, None, [sp, rp], YEAR, sp_slot_ip=162.0, rp_slot_ip=66.0)
+    assert sorted(calls) == [((1,), "RP"), ((2,), "SP")]
+    assert sp["_role_war"]["SP"] == pytest.approx(3.0 * 162.0 / 180.0)     # native: war_proj at the slot's innings
+    assert sp["_role_war"]["RP"] == pytest.approx(0.6 * 66.0 / 60.0)       # re-priced as a reliever
+    assert rp["_role_war"]["RP"] == pytest.approx(1.0 * 66.0 / 60.0)
+    assert rp["_role_war"]["SP"] == pytest.approx(9.9 * 162.0 / 180.0)
+    assert (sp["sp_war"], sp["rp_war"]) == (round(3.0 * 0.9, 1), round(0.66, 1))
+
+
+def test_spring_role_war_minor_leaguer_ages_the_repriced_peak(q, monkeypatch):
+    """A minor leaguer has no spring season on his path: the re-priced peak is aged to now and discounted by
+    readiness, as his native value is."""
+    from statsplusplus.evaluation import service
+    _stub_role_eval(monkeypatch, q, {"SP": 2.0, "RP": 1.0}, {"SP": 100.0, "RP": 50.0})
+    monkeypatch.setattr(service, "aging_multiplier", lambda ctx, age, bucket: 0.5)
+    sp = {"player_id": 3, "bucket": "SP", "level": "AAA", "age": 23, "war_proj": 1.2}
+    q._spring_role_war(None, None, [sp], YEAR + 1, sp_slot_ip=100.0, rp_slot_ip=50.0)
+    assert sp["_role_war"]["RP"] == pytest.approx(1.0 * 0.5 * q._SPRING_READINESS["AAA"])
+    assert sp["_role_war"]["SP"] == pytest.approx(1.2)
+
+
+def test_spring_contributions_price_each_role_from_the_role_war(q):
+    """The rotation and bullpen contributions read the arm's role WAR (``_role_war``), not his native projection
+    re-scaled by innings: the same arm in the pen is worth his relief value per relief inning."""
+    arm = {"player_id": 5, "name": "Arm", "bucket": "SP", "is_pitcher": True, "war_proj": 3.0,
+           "_role_war": {"SP": 2.7, "RP": 0.4}}
+    pool = [arm]
+    _c, rot, _o = q._spring_contributions(pool, {"lineup": {}, "rotation": [5], "bullpen": []}, (800.0, 600.0))
+    _c, pen, _o = q._spring_contributions(pool, {"lineup": {}, "rotation": [], "bullpen": [5]}, (800.0, 600.0))
+    assert rot["rotation"][0]["war"] == 2.7
+    assert pen["bullpen"][0]["war"] == 0.4
+    assert pen["bullpen"][0]["contrib_war"] == pytest.approx(
+        0.4 / (600.0 / q._SPRING_RP_SLOTS) * pen["bullpen"][0]["proj_ip"], abs=0.06)
 
 
 def test_spring_bench_view_carries_rate_and_contribution(q):

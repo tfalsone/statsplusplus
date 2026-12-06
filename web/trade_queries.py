@@ -140,7 +140,7 @@ def get_trade_value(player_id, retention_pct=0.0):
         base_surplus = base.surplus if base else 0
         surplus = {s: max(0, round(base_surplus * m)) for s, m in SENSITIVITY.items()}
 
-        # Hitters read the shared distribution; pitchers / unrefreshed leagues the legacy engine.
+        # The stored distribution (hitters and pitchers); None for a league not yet refreshed on the current model.
         outcome = outcome_display(conn, get_eval_ctx(), player_id, fv=fv, age=age, level=level, bucket=bucket,
                                   ovr=ovr, pot=pot, def_rating=def_rating)
         level_display = _lm.get(str(level), level) if level else "?"
@@ -159,7 +159,7 @@ def get_trade_value(player_id, retention_pct=0.0):
                 "likely_range": list(outcome["likely_range"]),
                 "confidence": outcome["confidence"],
                 "star_capped": bool(outcome.get("star_capped")),
-            },
+            } if outcome else None,
         }
 
     # MLB contract path — read from player_evaluation

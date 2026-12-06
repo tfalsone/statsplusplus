@@ -773,6 +773,14 @@
         {% elif mp.delta < -3 %}<span style="color:#f44336; font-weight:600">({{ mp.delta|round|int }} underperforming)</span>
         {% else %}<span style="color:var(--text-dim)">({{ "%+d"|format(mp.delta|round|int) }})</span>{% endif %}
       </div>
+      {# Pitchers: FIP against what the ratings predict (shown, not applied to the grade) #}
+      {% if mp.fip_resid is not none %}
+      <div>
+        <span style="color:var(--text-dim)">FIP vs ratings:</span>
+        <span style="{% if mp.fip_resid > 0.25 %}color:#4caf50{% elif mp.fip_resid < -0.25 %}color:#f44336{% endif %}; font-weight:600">{{ "%.1f"|format(mp.fip_resid|abs) }} runs / 9 {{ "better" if mp.fip_resid >= 0 else "worse" }}</span>
+        <span style="color:var(--text-dim)">than his ratings predict (not in his grade)</span>
+      </div>
+      {% endif %}
       {# Ceiling adjustment #}
       {% if mp.pac_delta != 0 %}
       <div>

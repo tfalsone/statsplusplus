@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review records)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 8)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -407,7 +407,8 @@ single source for hitter-prospect FV, surplus and the outcome displays** (spec:
 ladder grade of its mean, surplus is the expectation over its points, and
 `fv_if_works`, `bust_pct` and `star_pct` are stored with the FV. The displays read the
 stored values through `data/prospect_valuation.py` (`stored_outcome_display`), which hands
-`evaluation/outcomes.py:hitter_outcome_probs` the distribution. `prospect_valuation` is
+`evaluation/outcomes.py:hitter_outcome_probs` the distribution (pitcher prospects: `pitcher_outcome_probs` on the
+distribution stored in `player_outcome_points`, pitcher evaluation step 8). `prospect_valuation` is
 the one pricing entry point, so the stored surplus, the player-page breakdown and the
 trade calculator agree. The templates share `_prospect_macros.html`. Star % displays
 `--` when the ceiling WAR is below the FV-60 WAR, because the upside tail is not modeled.
@@ -578,7 +579,7 @@ because later stages read the output of earlier stages.
        │
        ▼
    calibrate — pass 2
-       Regress composite against WAR. Write COMPOSITE_TO_WAR to model_weights.json.
+       Regress composite against WAR. Write COMPOSITE_TO_WAR (hitter buckets) to model_weights.json.
        │
        ▼
    fv_calc.run()
@@ -625,7 +626,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Batch composite/ceiling | `data/evaluation_engine.py` |
 | Typed readers of the stored evaluation tables | `data/evaluation_store.py` |
 | Evaluate players (FV pass, value pass, per-year value path); the single entry point | `evaluation/service.py` (`evaluate`), `data/evaluation_run.py` |
-| Facade for everything else web / CLI use (contract projection, outcome odds with the pitcher legacy engine, point prices, roster what-ifs, ratings analysis, batch trigger) | `evaluation/service.py`; spring slot facets in `evaluation/slot_facets.py` |
+| Facade for everything else web / CLI use (contract projection, outcome odds from the stored distribution, pitcher performance residual, point prices, roster what-ifs, ratings analysis, batch trigger) | `evaluation/service.py`; spring slot facets in `evaluation/slot_facets.py` |
 | Batch run and storage of the evaluations | `data/fv_calc.py` |
 
 All files in `evaluation/` are pure. They have no database access and no global

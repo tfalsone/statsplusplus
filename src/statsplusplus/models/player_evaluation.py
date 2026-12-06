@@ -55,6 +55,9 @@ class PlayerEvaluation:
     bust_pct: Optional[float]
     star_pct: Optional[float]
     path: list[YearValue] = field(default_factory=list)
+    # Pitcher prospects (pitcher evaluation step 8): the outcome distribution's floor, ceiling and OUTCOME_POINTS_N
+    # equal-weight mid-quantiles of peak WAR, stored so the outcome panel never rebuilds the distribution live.
+    outcome_points: Optional[tuple[float, float, tuple[float, ...]]] = None
 
     def to_row(self) -> tuple[Any, ...]:
         """The ``player_evaluation`` insert tuple (column order of the table)."""
@@ -66,6 +69,14 @@ class PlayerEvaluation:
             self.surplus, self.surplus_yr1, self.years_control, self.ctrl_type,
             self.fv_if_works, self.bust_pct, self.star_pct,
         )
+
+    def outcome_row(self) -> Optional[tuple[Any, ...]]:
+        """``player_outcome_points`` insert tuple, or None (no stored distribution)."""
+        if self.outcome_points is None:
+            return None
+        import json
+        floor, ceiling, q = self.outcome_points
+        return (self.player_id, self.eval_date, floor, ceiling, json.dumps([round(v, 4) for v in q]))
 
     def path_rows(self) -> list[tuple[Any, ...]]:
         """``player_value_path`` insert tuples."""

@@ -573,7 +573,9 @@ def _value_pass(
             # Prospects with an outcome distribution (hitters: outcome-distribution Phase 4b; pitchers: pitcher
             # evaluation step 5): surplus = expectation over the distribution's points, prospect dev / certainty /
             # option multipliers neutralized. Established players keep the legacy stack.
-            if dist is not None and out_ctx is not None and (bucket in ("SP", "RP")) == inp.is_pitcher:
+            # A pitcher prospect is priced from his distribution without the hitters' run-space calibration too (no
+            # league WAR floor then): no FV -> WAR ladder for pitchers (step 8).
+            if dist is not None and (out_ctx is not None or inp.is_pitcher) and (bucket in ("SP", "RP")) == inp.is_pitcher:
                 result = expected_prospect_value(dist, out_ctx, penalty=fv_pen, **cpv_kw)
             else:
                 result = compute_player_value(pitcher_war=pitcher_war, **cpv_kw)
@@ -592,6 +594,7 @@ def _value_pass(
             surplus=result["surplus"], surplus_yr1=result["surplus_yr1"],
             years_control=years_ctrl, ctrl_type=ctrl_type,
             **_dist_cols(dist, bucket, war_floor, fv_from_peak_war),
+            outcome_points=_outcome_points(dist) if inp.is_pitcher and overrides is None else None,   # stored only
             path=[YearValue(year_index=i, season=first_season + i, age=row["player_age"], war=row["war"],
                             salary=row["salary"], value=row["market_value"], surplus=row["surplus"],
                             war_rate=row["war_rate"])
@@ -600,6 +603,15 @@ def _value_pass(
 
     logger.info(f"unified eval: {len(results)} players evaluated, {errors} errors")
     return results
+
+
+def _outcome_points(dist: Any) -> Optional[tuple[float, float, tuple[float, ...]]]:
+    """A pitcher prospect's stored outcome distribution: floor, ceiling and ``OUTCOME_POINTS_N`` mid-quantiles."""
+    if dist is None:
+        return None
+    from statsplusplus.evaluation.constants import OUTCOME_POINTS_N
+    n = OUTCOME_POINTS_N
+    return (float(dist.floor_war), float(dist.ceiling_war), tuple(float(dist.quantile((k + 0.5) / n)) for k in range(n)))
 
 
 def _dist_cols(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any) -> dict[str, Optional[float]]:

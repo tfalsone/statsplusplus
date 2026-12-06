@@ -279,3 +279,45 @@ def test_a_starter_prospect_re_priced_as_a_reliever_uses_the_reliever_distributi
     assert rp_dist.mean_war < sp_dist.mean_war
     assert abs(as_sp.peak_war - sp_dist.mean_war) < 0.05
     assert abs(as_rp.peak_war - rp_dist.mean_war) < 0.05
+
+
+def test_a_pitcher_prospect_s_outcome_panel_reads_the_stored_distribution(synthetic_league):
+    # Pitcher evaluation step 8: the batch stores each pitcher prospect's distribution (player_outcome_points) and the
+    # outcome panel reads it, never rebuilding it live; Bust and Star are the stored grade's percentages. Without a
+    # stored row there is no panel (the legacy career-outcome engine is retired).
+    import json
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    from statsplusplus.data.db import get_connection
+    from statsplusplus.data.evaluation_run import _pitcher_prospect_dist, build_env, load_player_inputs
+    from statsplusplus.evaluation import service
+    from statsplusplus.evaluation.constants import OUTCOME_POINTS_N
+
+    sample = _sample(synthetic_league / "league.db", synthetic_league, odds=False)
+    pid = sample["pitcher prospect SP"][0]
+    est = sample["established RP"][0]
+    ectx = load_evaluation_context(synthetic_league)
+    conn = get_connection(synthetic_league)
+    try:
+        row = conn.execute("SELECT floor_war, ceiling_war, points FROM player_outcome_points WHERE player_id=?",
+                           (pid,)).fetchone()
+        pe = conn.execute("SELECT bust_pct, star_pct FROM player_evaluation WHERE player_id=?", (pid,)).fetchone()
+        env = build_env(conn, ectx)
+        inp = load_player_inputs(conn, env.role_map, [pid], with_history=True, use_custom_scores=env.use_custom_scores,
+                                 ratings_scale=ectx.ratings_scale)[0]
+        dist = _pitcher_prospect_dist(ectx, env, inp)
+        oc = service.outcome_display(conn, ectx, pid, fv=None, age=None, level=None, bucket="SP")
+        none_est = service.outcome_display(conn, ectx, est, fv=None, age=None, level=None, bucket="RP")
+        assert conn.execute("SELECT COUNT(*) FROM player_outcome_points WHERE player_id=?", (est,)).fetchone()[0] == 0
+        conn.execute("SAVEPOINT s")
+        conn.execute("DELETE FROM player_outcome_points WHERE player_id=?", (pid,))
+        none_gone = service.outcome_display(conn, ectx, pid, fv=None, age=None, level=None, bucket="SP")
+        conn.execute("ROLLBACK TO s")
+    finally:
+        conn.close()
+    pts = json.loads(row[2])
+    assert len(pts) == OUTCOME_POINTS_N and pts == sorted(pts)
+    assert row[0] == pytest.approx(dist.floor_war, abs=1e-9) and row[1] == pytest.approx(dist.ceiling_war, abs=1e-9)
+    assert sum(pts) / len(pts) == pytest.approx(dist.mean_war, abs=0.05)
+    assert oc is not None and oc["bust"] == pytest.approx(pe[0] / 100.0, abs=1e-3)
+    assert oc["thresholds"]["Star"] == pytest.approx(pe[1] / 100.0, abs=1e-3)
+    assert none_est is None and none_gone is None

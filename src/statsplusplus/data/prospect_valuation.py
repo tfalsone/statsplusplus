@@ -99,19 +99,22 @@ def penalty_war(dist: OutcomeDist, penalty: float, bucket: str, war_floor: Optio
     return dist.mean_war - peak_war_from_fv(base - penalty, bucket, None, war_floor=war_floor)
 
 
-def expected_prospect_value(dist: OutcomeDist, ctx: OutcomeContext, penalty: float = 0.0,
+def expected_prospect_value(dist: OutcomeDist, ctx: Optional[OutcomeContext], penalty: float = 0.0,
                             **kwargs: Any) -> dict[str, Any]:
     """``compute_prospect_expected_value`` with the league's WAR floor.
 
     ``penalty`` (documented FV penalty points) shifts every point down by its WAR
-    equivalent so the surplus reflects the same penalty as the FV grade.
+    equivalent so the surplus reflects the same penalty as the FV grade. ``ctx`` may be None for a pitcher (a league
+    without the hitters' run-space calibration: no WAR floor).
     """
     if kwargs["bucket"] in ("SP", "RP"):
         # Pitchers (step 5): every point priced at its own WAR, on the one absolute ladder.
         from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET
+        floor = ctx.war_floor if ctx is not None else None
         return compute_prospect_expected_value(
-            dist, war_floor=ctx.war_floor, war_shift=pitcher_penalty_war(dist, penalty, ctx.war_floor),
+            dist, war_floor=floor, war_shift=pitcher_penalty_war(dist, penalty, floor),
             price_point_war=True, ladder_bucket=ABSOLUTE_LADDER_BUCKET, **kwargs)
+    assert ctx is not None, "a hitter's outcome distribution needs the run-space calibration"
     shift = penalty_war(dist, penalty, kwargs["bucket"], ctx.war_floor)
     return compute_prospect_expected_value(dist, war_floor=ctx.war_floor, war_shift=shift, **kwargs)
 
@@ -185,11 +188,43 @@ def stored_outcome_display(
     ctx: EvaluationContext,
     player_id: int,
 ) -> Optional[dict[str, Any]]:
-    """Display payload (``hitter_outcome_probs``) for a stored hitter prospect, else None.
+    """Display payload (``hitter_outcome_probs`` / ``pitcher_outcome_probs``) for a stored prospect, else None.
 
-    None means the caller keeps its legacy path: pitchers, leagues or rows without
-    the Phase 4 columns (not refreshed since the upgrade).
+    Hitters rebuild their distribution from the stored inputs (cheap). Pitchers read the stored distribution
+    (``player_outcome_points``; pitcher evaluation step 8): never a live build, because the pitcher rates reader and path
+    tables cost seconds per league. Bust and Star come from the stored percentages, so they match the stored grade exactly.
+    None (no panel) for established players and for leagues or rows from before the upgrade.
     """
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs
+    pit = _stored_pitcher_display(conn, player_id)
+    if pit is not None:
+        return pit
     inp = _stored_hitter_inputs(conn, ctx, player_id)
     return hitter_outcome_probs(inp["dist"], inp["pe"]["bucket"]) if inp else None
+
+
+def _stored_pitcher_display(conn: sqlite3.Connection, player_id: int) -> Optional[dict[str, Any]]:
+    from statsplusplus.data.evaluation_store import get_outcome_points
+    from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L
+    from statsplusplus.evaluation.outcomes import pitcher_outcome_probs
+    from statsplusplus.models.outcome import EmpiricalOutcomeDist
+    try:
+        pe = conn.execute(
+            "SELECT bucket, bust_pct, star_pct FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
+            (player_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    if pe is None or pe[0] not in ("SP", "RP") or pe[1] is None:
+        return None
+    pts = get_outcome_points(conn, player_id)
+    if pts is None:
+        return None
+    floor, ceiling, q = pts
+    vals = tuple(sorted(q))
+    dist = EmpiricalOutcomeDist(floor, ceiling, vals, tuple([1.0 / len(vals)] * len(vals)), L[40], L[50], L[60])
+    out = pitcher_outcome_probs(dist, pe[0])
+    out["bust"] = round(float(pe[1]) / 100.0, 3)
+    out["thresholds"]["Contributor"] = round(1.0 - float(pe[1]) / 100.0, 3)
+    if pe[2] is not None:
+        out["thresholds"]["Star"] = round(float(pe[2]) / 100.0, 3)
+    return out

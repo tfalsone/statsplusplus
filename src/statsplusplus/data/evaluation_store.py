@@ -144,6 +144,21 @@ def get_graded_evaluation(conn: Any, player_id: int) -> Optional[PlayerEvaluatio
     return _evaluation(row) if row is not None else None
 
 
+def get_outcome_points(conn: Any, player_id: int) -> Optional[tuple[float, float, list[float]]]:
+    """A pitcher prospect's stored outcome distribution ``(floor, ceiling, mid-quantiles)`` at the latest evaluation
+    date, or None (no row, or a league DB from before the table)."""
+    import json
+    try:
+        row = conn.execute(
+            "SELECT floor_war, ceiling_war, points FROM player_outcome_points WHERE player_id = ? "
+            "ORDER BY eval_date DESC LIMIT 1", (player_id,)).fetchone()
+    except Exception:
+        return None
+    if row is None or row[2] is None:
+        return None
+    return float(row[0]), float(row[1]), [float(v) for v in json.loads(row[2])]
+
+
 def stored_bucket(conn: Any, player_id: int) -> Optional[str]:
     """Bucket of the player's stored evaluation (MLB view first, then the prospect view), or None."""
     row = conn.execute(

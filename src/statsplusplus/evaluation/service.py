@@ -107,16 +107,13 @@ def outcome_display(conn: Any, ctx: EvaluationContext, player_id: int, *, fv: An
                     bucket: Any, ovr: Any = None, pot: Any = None, def_rating: Any = None,
                     offensive_grade: Any = None, offensive_ceiling: Any = None, defensive_value: Any = None,
                     durability_score: Any = None) -> Optional[dict[str, Any]]:
-    """Outcome odds for display: the stored hitter distribution, else the legacy career-outcome engine.
-
-    Pitchers (and leagues not yet evaluated on the distribution) use the legacy engine until the pitcher
-    distribution exists; this is the one place that swap happens.
-    """
+    """Outcome odds for display from the stored evaluation (``stored_outcome_display``): the hitter distribution
+    rebuilt from its stored inputs, the pitcher distribution read from ``player_outcome_points``; None (no panel)
+    otherwise. The legacy career-outcome engine is retired (pitcher evaluation step 8): a league evaluated before the
+    upgrade shows no outcome panel until its next refresh. The remaining arguments are accepted for the callers'
+    signature and ignored."""
     from statsplusplus.data.prospect_valuation import stored_outcome_display
-    from statsplusplus.evaluation.outcomes import career_outcome_probs
-    return stored_outcome_display(conn, ctx, player_id) or career_outcome_probs(
-        fv, age, level, bucket, ovr=ovr, pot=pot, def_rating=def_rating, offensive_grade=offensive_grade,
-        offensive_ceiling=offensive_ceiling, defensive_value=defensive_value, durability_score=durability_score)
+    return stored_outcome_display(conn, ctx, player_id)
 
 
 def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, level: str, composite: Any,
@@ -407,6 +404,14 @@ def milb_performance(conn: Any, ctx: EvaluationContext, player_id: int, *, is_pi
         and (tool_only or 0) >= 45  # tools support next level
     )
     level_names = {2: "AAA", 3: "AA", 4: "A", 6: "Rookie"}
+    fip_resid = None
+    if is_pitcher:
+        # PAC and the stat risk modifier do not apply to pitchers (pitcher evaluation step 6): no ceiling adjustment is
+        # shown. The panel shows his prior-season FIP against what his ratings predict instead (the performance
+        # modifier's residual, which is measured but held: it moves nothing).
+        pac, risk_mod = int(raw_ceiling), 0.0
+        po = pitcher_performance(conn, ctx, player_id)
+        fip_resid = round(po.resid, 2) if po is not None else None
     return {
         "stat_2080": round(stat_2080, 1),
         "tool_only": tool_only,
@@ -415,6 +420,7 @@ def milb_performance(conn: Any, ctx: EvaluationContext, player_id: int, *, is_pi
         "raw_ceiling": raw_ceiling,
         "pac_delta": pac - raw_ceiling,
         "risk_modifier": round(risk_mod, 3),
+        "fip_resid": fip_resid,
         "effective_pa": round(eff_pa),
         "level": best_level,
         "level_name": level_names.get(best_level, f"Lv{best_level}") if best_level is not None else f"Lv{best_level}",
@@ -422,6 +428,28 @@ def milb_performance(conn: Any, ctx: EvaluationContext, player_id: int, *, is_pi
         "promo_ready": promo_ready,
         "ops_plus": round(best_ops) if best_ops else None,
     }
+
+
+def pitcher_performance(conn: Any, ctx: EvaluationContext, player_id: int) -> Any:
+    """A pitcher's prior-season ``PerfObs`` (FIP better than his level's environment, and the residual on what the spine
+    predicts from his current ratings, fitted over the league's population), or None without a qualifying line."""
+    import sqlite3
+    from statsplusplus.config.league_config import LeagueConfig
+    from statsplusplus.data.pitcher_perf_data import current_ratings, levels_of, perf_season, performance_population
+    space = pitcher_run_space(ctx)
+    if space is None:
+        return None
+    cfg = LeagueConfig(base_dir=Path(ctx.league_dir))
+    prev = conn.row_factory
+    conn.row_factory = None
+    try:
+        pop = performance_population(conn, perf_season(conn, int(cfg.year)), levels_of(cfg.settings), space,
+                                     current_ratings(conn, space.movement_tool, ctx.ratings_scale))
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.row_factory = prev
+    return pop.get(int(player_id))
 
 
 def war_from_score(score: Any, bucket: str, weights: Any = None) -> float:

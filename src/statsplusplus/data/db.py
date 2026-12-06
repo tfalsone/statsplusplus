@@ -405,6 +405,17 @@ CREATE TABLE IF NOT EXISTS player_value_path (
     PRIMARY KEY (player_id, eval_date, year_index)
 );
 
+-- Pitcher prospects' stored outcome distribution (pitcher evaluation step 8): floor, ceiling and equal-weight
+-- mid-quantiles of peak WAR (JSON list), written by the batch with player_evaluation; the outcome panel reads it.
+CREATE TABLE IF NOT EXISTS player_outcome_points (
+    player_id   INTEGER,
+    eval_date   TEXT,
+    floor_war   REAL,
+    ceiling_war REAL,
+    points      TEXT,
+    PRIMARY KEY (player_id, eval_date)
+);
+
 CREATE TABLE IF NOT EXISTS league_meta (
     id                INTEGER PRIMARY KEY CHECK (id = 1),
     primary_league_id INTEGER

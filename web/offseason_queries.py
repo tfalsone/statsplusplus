@@ -1751,12 +1751,14 @@ _SPRING_LEVEL_NAME = {"1": "MLB", "2": "AAA", "3": "AA"}
 _SPRING_READINESS = {"MLB": 1.0, "AAA": 0.80, "AA": 0.65}
 
 
-def _spring_pool(conn, team_id, ed):
+def _spring_pool(conn, team_id, ed, other_role=True):
     """Candidate pool: full 40-man + AA/AAA players with a WAR projection.
 
     Returns per-player dicts carrying the fields the allocator + engine need:
     current-age WAR (`war_proj`), level discount, split OPS+, positional ratings.
     Org membership via ORG_ID_SQL (contract_team_id is stale after trades).
+    ``other_role=False`` skips re-pricing pitchers in their other role (``_spring_role_war``) for callers that only
+    use native roles (the league-mean anchor, whose auto 26 puts starters in the rotation and relievers in the pen).
     """
     from statsplusplus.evaluation import service as _svc
     import sys as _sys
@@ -1928,17 +1930,7 @@ def _spring_pool(conn, team_id, ed):
         else:
             # Pitchers: an SP can also work in relief; an RP is RP-only.
             d["eligible"] = ["SP", "RP"] if bucket == "SP" else ["RP"]
-            # Role-based WAR (issue: swap menu should rank by the role a pitcher
-            # would FILL, not his native-role full-season value). `war_proj` is
-            # the native-role full-season projection; convert to a per-IP rate
-            # over the native full-season workload and re-scale to the target
-            # role's full-season IP, so an SP shown as a bullpen candidate is
-            # valued on a reliever's innings (~65), not a starter's (~190).
-            native_full_ip = (_sp_total_ip / 5.0) if bucket == "SP" else (_rp_total_ip / _SPRING_RP_SLOTS)
-            native_full_ip = max(1.0, native_full_ip)
-            _war_per_ip = (d["war_proj"] or 0.0) / native_full_ip
-            d["sp_war"] = round(_war_per_ip * (_sp_total_ip / 5.0), 1)
-            d["rp_war"] = round(_war_per_ip * (_rp_total_ip / _SPRING_RP_SLOTS), 1)
+            # Role WAR (sp_war / rp_war) is set after the loop (_spring_role_war).
             # Projected ERA/FIP from this season's WAR (depth-chart parity: one WAR model).
             d["stats"] = {
                 "war": d["war_proj"],
@@ -1946,7 +1938,52 @@ def _spring_pool(conn, team_id, ed):
                 "fip": round(project_fip(d["war_proj"] or 0.0, bucket, _lg_fip), 2),
             }
         pool.append(d)
+    _spring_role_war(conn, _ectx, [d for d in pool if d["is_pitcher"]], _spring_year,
+                     _sp_total_ip / _SPRING_SP_SLOTS, _rp_total_ip / _SPRING_RP_SLOTS, other_role=other_role)
     return pool
+
+
+def _spring_role_war(conn, ectx, pitchers, season, sp_slot_ip, rp_slot_ip, other_role=True):
+    """Each pitcher's WAR over a full rotation slot (``sp_war``) and a full bullpen slot (``rp_war``).
+
+    One pitcher-role valuation (pitcher evaluation step 8): his native role is his own ``war_proj``; the other role is
+    the evaluation re-priced in that role (``evaluate`` with a bucket override, the spine's role-specific WAR per 9 and
+    role innings, as the depth chart does), so a starter in the pen carries no starter offset (δ_SP). Each role's WAR is
+    then scaled from the spine's role-mean innings to the spring slot's innings. ``other_role=False`` sets the native
+    role only (no ``evaluate`` call). Minor leaguers take the re-priced peak
+    aged to now and discounted by readiness, as their native value is. Sets ``_role_war`` (unrounded, for the contributions) and the
+    displayed ``sp_war`` / ``rp_war`` in place.
+    """
+    from statsplusplus.evaluation import service as _svc
+    space = _svc.pitcher_run_space(ectx)
+    mean_ip = ({r: space.ip[r].mean_ip for r in ("SP", "RP")} if space is not None and space.ip
+               else {"SP": 200.0, "RP": 70.0})
+    slot_ip = {"SP": sp_slot_ip, "RP": rp_slot_ip}
+    other: dict = {}
+    for role in ("SP", "RP") if other_role else ():
+        pids = [d["player_id"] for d in pitchers if d["bucket"] != role]
+        if pids:
+            evs = _svc.evaluate(conn, pids, ectx, _svc.Overrides(bucket=role), env=get_eval_env(conn))
+            for pid, ev in evs.items():
+                other[(pid, role)] = ev
+    for d in pitchers:
+        for role in ("SP", "RP"):
+            if d["bucket"] != role and not other_role:
+                continue
+            if d["bucket"] == role:
+                w = d["war_proj"] or 0.0
+            else:
+                ev = other.get((d["player_id"], role))
+                w = None
+                if ev is not None and d["level"] == "MLB":
+                    w = next((y.war_rate for y in ev.path if y.season == season), None)
+                if w is None and ev is not None:
+                    w = ((ev.peak_war or 0.0) * _svc.aging_multiplier(ectx, d["age"], role)
+                         * _SPRING_READINESS.get(d["level"], 0.5))
+                if w is None:
+                    w = d["war_proj"] or 0.0
+            d.setdefault("_role_war", {})[role] = w * slot_ip[role] / max(1.0, mean_ip[role])
+            d[role.lower() + "_war"] = round(d["_role_war"][role], 1)
 
 
 _SPRING_FIELD = ["C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"]
@@ -2766,20 +2803,21 @@ def _spring_contributions(pool, config, staff_ip=None):
     _SP_REF_IP = sp_total_ip / 5.0          # a full rotation slot
     _RP_REF_IP = rp_total_ip / _SPRING_RP_SLOTS  # a full bullpen slot (8-man pen)
 
-    def _war_per_ip(pid, native_bucket):
-        """A pitcher's WAR per inning, from his NATIVE-role full-season
-        projection. `war_proj` is a full season in his native role; divide by
-        that native workload to get a rate that can be re-applied to ANY role's
-        innings — so a starter considered for the pen is valued on relief
-        innings, not starter innings (the role-based-valuation fix)."""
-        native_full = _SP_REF_IP if native_bucket == "SP" else _RP_REF_IP
-        return (by_id[pid]["war_proj"] or 0.0) / max(1.0, native_full)
+    def _war_per_ip(pid, role):
+        """A pitcher's WAR per inning in ``role`` (``sp_war`` / ``rp_war`` from ``_spring_role_war``: his value
+        over a full slot of that role, priced in the role, so a starter in the pen carries no starter offset)."""
+        p = by_id[pid]
+        ref = _SP_REF_IP if role == "SP" else _RP_REF_IP
+        w = (p.get("_role_war") or {}).get(role)
+        if w is None:
+            w = p["war_proj"] or 0.0
+        return w / max(1.0, ref)
 
     constructed_rotation, constructed_pen = [], []
     for i, pid in enumerate(rotation_ids):
         role = rot_roles[i]
         proj_ip = rot_w[i] / sum_rot_w * sp_total_ip
-        wpi = _war_per_ip(pid, by_id[pid].get("bucket"))
+        wpi = _war_per_ip(pid, "SP")
         contrib = wpi * proj_ip            # value over his projected rotation IP
         rate = wpi * _SP_REF_IP            # value per a full rotation slot (talent)
         contribs.append(PlayerContribution(pid, by_id[pid]["name"], contrib, is_pitcher=True))
@@ -2793,7 +2831,7 @@ def _spring_contributions(pool, config, staff_ip=None):
     for i, pid in enumerate(bullpen_ids):
         role = pen_roles[i]
         proj_ip = pen_w[i] / sum_pen_w * rp_total_ip
-        wpi = _war_per_ip(pid, by_id[pid].get("bucket"))
+        wpi = _war_per_ip(pid, "RP")
         contrib = wpi * proj_ip            # value over his projected bullpen IP
         rate = wpi * _RP_REF_IP            # value per a full bullpen slot (talent)
         contribs.append(PlayerContribution(pid, by_id[pid]["name"], contrib, is_pitcher=True))
@@ -3059,7 +3097,7 @@ def _spring_league_mean_war(conn, ed, cfg, pyth_exp):
     tids = [int(t) for t in cfg.team_abbr_map.keys()]
     totals, hits, pits = [], [], []
     for tid in tids:
-        pool = _spring_pool(conn, tid, ed)
+        pool = _spring_pool(conn, tid, ed, other_role=False)
         if not pool:
             continue
         cfg_auto = _spring_auto_config(pool)
@@ -3417,7 +3455,7 @@ def load_spring_plan(team_id):
     if not rec:
         return None
 
-    pool_ids = {p["player_id"] for p in _spring_pool(conn, team_id, ed)}
+    pool_ids = {p["player_id"] for p in _spring_pool(conn, team_id, ed, other_role=False)}
     saved = rec.get("config", {})
     dropped = []
 

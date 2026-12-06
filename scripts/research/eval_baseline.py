@@ -111,7 +111,6 @@ def _run_pipeline(league_dir: Path, log_path: Path) -> None:
 
 def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
     """Export per-player evaluation rows and compute summary metrics."""
-    from statsplusplus.evaluation.outcomes import career_outcome_probs
     from statsplusplus.data.prospect_valuation import stored_outcome_display
 
     conn = sqlite3.connect(league_dir / "league.db")
@@ -130,17 +129,14 @@ def _export(league_dir: Path, lg: str, out_dir: Path) -> dict:
         d["hitter"] = int(d["bucket"] not in ("SP", "RP"))
         d.update(C=None, R=None, AS=None, Bust=None)
         if d["prospect"] and d["fv"]:
-            # Canonical call (player page / trade card form): OOTP ovr/pot + eval level.
-            # Hitters: the shared-distribution adapter (what every display reads);
-            # pitchers: the legacy engine. CSV columns keep the C / R / AS names
-            # (AS = Star odds) so older snapshots stay comparable.
-            oc = (stored_outcome_display(conn, eval_ctx, d["player_id"]) if d["hitter"] else None) \
-                or career_outcome_probs(d["fv_continuous"] or d["fv"], d["age"], d["level"], d["bucket"],
-                                        ovr=d["ovr"], pot=d["pot"])
-            th = oc["thresholds"]
-            keys = ("Contributor", "Quality", "Elite") if d["bucket"] == "RP" else ("Contributor", "Regular", "Star")
-            d["C"], d["R"], d["AS"] = (th.get(k) for k in keys)
-            d["Bust"] = None if d["C"] is None else round(1 - d["C"], 3)
+            # What every display reads: the stored distribution (hitters rebuilt from stored inputs, pitchers from
+            # player_outcome_points since pitcher evaluation step 8; the legacy engine is retired). CSV columns keep the
+            # C / R / AS names (AS = Star odds) so older snapshots stay comparable; empty without a stored distribution.
+            oc = stored_outcome_display(conn, eval_ctx, d["player_id"])
+            if oc:
+                th = oc["thresholds"]
+                d["C"], d["R"], d["AS"] = (th.get(k) for k in ("Contributor", "Regular", "Star"))
+                d["Bust"] = None if d["C"] is None else round(1 - d["C"], 3)
         out.append(d)
     cols = ["player_id", "name", "age", "level", "bucket", "hitter", "prospect", "team_id", "parent_team_id",
             "composite", "ceiling", "tool_only_score", "true_ceiling", "ovr", "pot", "fv", "fv_str",

@@ -103,10 +103,6 @@ FV_TO_PEAK_WAR_DEFAULT: dict[int, float] = {
     80: 10.0, 70: 7.0, 65: 5.5, 60: 4.2, 55: 2.9, 50: 2.0, 45: 1.2, 40: 0.5,
 }
 
-FV_TO_PEAK_WAR_RP_DEFAULT: dict[int, float] = {
-    80: 3.2, 70: 2.6, 65: 2.3, 60: 2.0, 55: 1.6, 50: 1.2, 45: 0.8, 40: 0.5,
-}
-
 # Sub-40 role ladder (industry 20-80 role scale): 40 = bench/depth, 35 = up/down
 # AAAA, 30 = organizational, 25/20 = fringe/won't-reach-MLB. Used by the ceiling-
 # anchored FV to grade below-replacement talent (a bad bat or miscast glove whose
@@ -486,6 +482,8 @@ ARB_DEEP_SALARY_THRESHOLD: int = 5_500_000
 # (vMLB -0.43, t -3.4; eMLB +0.22, t 1.5), so it is not used. The prior is the pooled vMLB + eMLB fit on the frozen
 # leagues (n 212, R^2 .39; scripts/research/pitcher_arb_fit.py); a league's own fit shrinks toward it by
 # n / (n + ARB_FIT_SHRINK_K). Hitters keep ARB_HITTER_*; perpetual arbitration keeps arb_salary_perpetual.
+# Pitcher prospects' stored outcome distribution (step 8): this many equal-weight mid-quantiles of the 512 paths.
+OUTCOME_POINTS_N: int = 64
 PITCHER_ARB_PRIOR: dict[str, float] = {"a": 0.7199, "b": 0.3822, "c": 0.4058}
 ARB_FIT_SHRINK_K: float = 40.0           # contracts: a league with 40 arbitration pitchers weighs its own fit half
 ARB_FIT_MIN_N: int = 20                  # fewer arbitration pitchers than this: the prior alone
@@ -657,8 +655,6 @@ class ModelWeights:
     _ovr_to_war: Optional[dict[str, dict[int, float]]] = field(default=None, repr=False)
     _composite_to_war: Optional[dict[str, dict[int, float]]] = field(default=None, repr=False)
     _fv_to_peak_war: Optional[dict[int, float]] = field(default=None, repr=False)
-    _fv_to_peak_war_sp: Optional[dict[int, float]] = field(default=None, repr=False)
-    _fv_to_peak_war_rp: Optional[dict[int, float]] = field(default=None, repr=False)
     _fv_to_peak_war_by_pos: Optional[dict[str, dict[int, float]]] = field(default=None, repr=False)
     _arb_pct: Optional[dict[int, float]] = field(default=None, repr=False)
     _scarcity_mult: Optional[dict[int, float]] = field(default=None, repr=False)
@@ -682,13 +678,14 @@ class ModelWeights:
 
     @property
     def composite_to_war(self) -> Optional[dict[str, dict[int, float]]]:
-        """Position-specific COMPOSITE_TO_WAR tables."""
+        """Position-specific COMPOSITE_TO_WAR tables (hitter buckets; the SP / RP tables are retired since pitcher
+        evaluation step 8: pitchers price on the run spine, and an older file's SP / RP tables are ignored)."""
         if self._composite_to_war is None:
             raw = self.raw.get("COMPOSITE_TO_WAR")
             if raw and isinstance(raw, dict):
                 self._composite_to_war = {
                     bucket: {int(k): v for k, v in tbl.items()}
-                    for bucket, tbl in raw.items() if isinstance(tbl, dict)
+                    for bucket, tbl in raw.items() if isinstance(tbl, dict) and bucket not in ("SP", "RP")
                 }
         return self._composite_to_war
 
@@ -702,28 +699,6 @@ class ModelWeights:
             else:
                 self._fv_to_peak_war = dict(FV_TO_PEAK_WAR_DEFAULT)
         return self._fv_to_peak_war
-
-    @property
-    def fv_to_peak_war_sp(self) -> dict[int, float]:
-        """SP-specific FV → peak WAR table."""
-        if self._fv_to_peak_war_sp is None:
-            raw = self.raw.get("FV_TO_PEAK_WAR_SP")
-            if raw and isinstance(raw, dict):
-                self._fv_to_peak_war_sp = {int(k): v for k, v in raw.items()}
-            else:
-                self._fv_to_peak_war_sp = dict(FV_TO_PEAK_WAR_DEFAULT)
-        return self._fv_to_peak_war_sp
-
-    @property
-    def fv_to_peak_war_rp(self) -> dict[int, float]:
-        """RP-specific FV → peak WAR table."""
-        if self._fv_to_peak_war_rp is None:
-            raw = self.raw.get("FV_TO_PEAK_WAR_RP")
-            if raw and isinstance(raw, dict):
-                self._fv_to_peak_war_rp = {int(k): v for k, v in raw.items()}
-            else:
-                self._fv_to_peak_war_rp = dict(FV_TO_PEAK_WAR_RP_DEFAULT)
-        return self._fv_to_peak_war_rp
 
     @property
     def fv_to_peak_war_by_pos(self) -> Optional[dict[str, dict[int, float]]]:

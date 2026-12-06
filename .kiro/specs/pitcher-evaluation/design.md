@@ -556,7 +556,8 @@ step gates cannot separate.
 develop through the same per-tool rates (Phase 3 single development source). The stat-WAR blend weight for pitchers is
 not assumed equal to the hitters' cap: a next-season-WAR hold-out per league (as for hitters in Session 108) decides the
 weight; until that step runs, pitchers keep the current weight. Depth chart and spring read `war_rate` from the stored
-value path, so they follow automatically; their diff is reported.
+value path, so they follow automatically; their diff is reported. Both re-price an arm in his other role through
+`evaluate` with a bucket override (depth chart: step 7 review; spring: step 8).
 
 **As built (step 7).** `pitcher_runs.war_path` gives an established pitcher (no prospect distribution) his saturated spine
 WAR at current ratings in his role (`now`), and at each later age with every tool's gap closed by
@@ -701,6 +702,48 @@ remainder is the projection (PPL's reliever level on the spine), not the allocat
   test covers a pitcher sample per league (prospect SP, prospect RP, a young established SP, an established RP, a
   draft-pool arm).
 
+**Step 8 as built.**
+- **Stored pitcher distribution.** The batch stores each pitcher prospect's distribution in `player_outcome_points`
+  (floor, ceiling and `OUTCOME_POINTS_N` = 64 equal-weight mid-quantiles of peak WAR, JSON), written with
+  `player_evaluation` and cleared each run. `stored_outcome_display` builds `pitcher_outcome_probs` from it and sets
+  Bust % and Star % to the stored `bust_pct` / `star_pct`, so the panel matches the stored grade exactly; the 64 points
+  only shape the bars (mean within .05 WAR of the full distribution in the cross-path test).
+- **Legacy engine removed.** `career_outcome_probs`, `_adjust_scenario_probs` and `ceiling_fv` are deleted.
+  `service.outcome_display` reads the stored evaluation only and returns None without a stored distribution
+  (established players, a league not yet refreshed on this code): no outcome panel, no prospect comps, no trade-card
+  odds until the next refresh. `scripts/prospect_value.py` already printed the stored evaluation only; it has no pitcher
+  path left to remove.
+- **One FV ladder.** `peak_war_from_fv` uses `FV_TO_PEAK_WAR_DEFAULT` for every bucket; `FV_TO_PEAK_WAR_RP_DEFAULT` is
+  deleted. `calibrate` no longer derives or writes `FV_TO_PEAK_WAR_SP/RP`, `FV_TO_PEAK_WAR_COMPOSITE_SP/RP` or the SP /
+  RP `COMPOSITE_TO_WAR` tables; `ModelWeights` ignores them in an older `model_weights.json` (graceful degradation: no
+  output reads them after steps 4–7, so a stale file changes nothing).
+- **No-run-space league.** A pitcher prospect is priced from his distribution even when the league has no hitter
+  run-space calibration (no WAR floor then). Before, that case fell back to the FV ladder with the RP table; with the
+  table gone it would have priced a reliever re-price at the absolute FV-50 cap. No production league is in this case
+  (all three have run-space calibration); the synthetic test league is.
+- **MiLB panel.** For pitchers `milb_performance` reports no PAC (`pac` = raw ceiling) and no stat risk modifier (0), and
+  adds `fip_resid`: the prior-season FIP residual on the spine's prediction from his current ratings
+  (`service.pitcher_performance`, the held performance modifier's input; display only, "not in his grade"). Found at
+  this step: the panel never shows in any league, for hitters or pitchers, because `MILB_LEVEL_DISCOUNTS` is read from
+  `model_weights.json` and no code writes it (every MiLB season gets weight 0; hitters' PAC and stat risk modifier are
+  no-ops too). Logged in `docs/task_list.md`; not changed here.
+- **Spring re-price.** The spring builder's pitcher role value (`sp_war` / `rp_war`, `_spring_role_war`) uses one
+  pitcher-role valuation: the native role is the arm's own `war_proj`; the other role is `service.evaluate` with a
+  bucket override (the spine's role-specific WAR per 9, `war9(..., sp=False)` for relief, and role innings), as the
+  depth chart re-prices. Both are scaled from the spine's role-mean innings to a full spring slot (`sp_total_ip / 5`,
+  `rp_total_ip / 8`). `_spring_contributions._war_per_ip(pid, role)` applies the role value per inning. The old formula
+  (`war_proj / native_full_ip × role IP`) carried δ_SP into relief innings and priced the native role at the spring
+  slot's innings as if `war_proj` were priced there (it is priced at the spine's role innings). The league-mean anchor
+  (`_spring_league_mean_war`, 30–34 pools per page) skips the other-role re-price (`other_role=False`): its auto 26 puts
+  starters in the rotation and relievers in the pen only. Spring page time 0.4 → 0.5 s per team.
+- **Step 8 gate (spring diff, `scripts/research/pitcher_step8_spring.py`, golden-pe11n at 754bfa2 vs golden-pe13n).**
+  Mean per team, auto 26, contribution WAR: rotation vMLB 10.17 → 10.47, PPL 8.21 → 8.06, eMLB 10.92 → 10.99; bullpen
+  vMLB 4.60 → 5.32, PPL 1.55 → 1.12, eMLB 2.36 → 2.59. All of it is the innings scaling (spring slot / spine role-mean
+  innings: SP 1.03 / 0.98 / 1.01, RP 1.16 / 0.71 / 1.09), because the auto 26 rosters only native roles; vMLB's and
+  eMLB's spring innings are the generic fallback (task list). No auto-26 player changes in any league. Starters valued as
+  relievers (the swap menu): mean `rp_war` 0.27 → −0.05 (vMLB), 0.25 → 0.04 (PPL), 0.31 → −0.01 (eMLB); starters that
+  beat the auto pen's last arm in relief: 64 → 20 (vMLB), 58 → 22 (PPL), 74 → 26 (eMLB).
+
 ## 9. Validation
 
 | Check | Pass rule (decided before running) |
@@ -737,7 +780,7 @@ byte-identical; report allow-list size (architecture rules), changed rows, then 
 | 5 | Prospect surplus = expectation; legacy multiplier stack removed for pitchers | pitcher surplus (reported with the hitter : pitcher ratio) |
 | 6 | Performance modifier (P4): `F` / `M` grid over (Δ growth, Δ revision) with interpolation, error vs exact rebuild on 200 prospects per league (≤ 0.02 WAR, ≤ 0.5 pp), 2× `fv_calc` gate; V1 coverage with and without; PAC / stat risk removed for pitchers | pitcher prospects with MiLB stats (reported) |
 | 7 | Established pitchers: spine `tool_war`, per-league stat-weight hold-out, per-tool young development; depth chart / spring diff | established pitcher WAR, surplus, depth chart (reported) |
-| 8 | Retire `career_outcome_probs`, pitcher outcome panel / comps / trade-card consumers, `prospect_value.py` pitcher path, per-league `FV_TO_PEAK_WAR_SP/RP` and clamp tables; migrations degrade gracefully | display only |
+| 8 | Retire `career_outcome_probs`, pitcher outcome panel / comps / trade-card consumers, `prospect_value.py` pitcher path, per-league `FV_TO_PEAK_WAR_SP/RP` and clamp tables; migrations degrade gracefully; spring pitcher re-price onto the spine (§8, step 8 as built) | display; spring rotation / bullpen WAR (reported) |
 | 9 | Docs (`evaluation_system_overview.md`, `valuation_model.md`, `tools_reference.md`, `system_overview.md`, changelog, task list), architecture and cross-path consistency tests for pitchers, final report | none |
 
 **Release-blocking requirement.** Phase 4 of the finalization plan (shape fix for hitters) moves hitters off the

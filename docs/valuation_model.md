@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review records)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -76,7 +76,7 @@ distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling
   ladder. The run-space WAR already includes positional value, so the old
   per-league, per-position OVR-derived ladders (`FV_TO_PEAK_WAR_BY_POS`, which let
   some FVs exceed the ceiling) are retired for hitters. `calibrate` no longer writes
-  hitter FV tables; SP / RP tables are unchanged.
+  hitter FV tables, and since pitcher evaluation step 8 no SP / RP tables either (one ladder for pitchers too).
 - **P(bust)** is a documented provisional prior (`OUTCOME_PRIOR`): level base
   (Draft/Rookie .225, A-short .20, A .175, AA .125, AAA .075), +.015 per year older
   than the level norm, × min(1, gap / 15), × (1 − stat confidence). Not fitted:
@@ -310,13 +310,13 @@ All valuation constants live in `scripts/constants.py`, with calibrated override
 loaded from `config/model_weights.json` when present:
 
 - `FV_TO_PEAK_WAR_DEFAULT` — the documented FV→peak WAR ladder, used for every hitter
-  position (no longer calibrated per league; `FV_TO_PEAK_WAR_BY_POS` retired for hitters)
+  position and for pitchers (no longer calibrated per league; `FV_TO_PEAK_WAR_BY_POS` retired for hitters, the
+  `FV_TO_PEAK_WAR_SP` / `_RP` tables, their composite variants and the SP / RP `COMPOSITE_TO_WAR` tables at pitcher
+  evaluation step 8; an older file that still carries them is ignored)
 - `PITCHER_*` — the pitcher run spine's shrinkage targets and filters (beta, starter offset, runs per hit on a ball in play,
   innings volume priors, pooled saturation anchors by role and the shrinkage constant `PITCHER_SAT_SHRINK_K` for each
-  league's bottom anchor); the spine is calibrated per league and nothing reads it yet
+  league's bottom anchor); the spine is calibrated per league and prices every pitcher (pitcher evaluation steps 4-7)
 - `OUTCOME_PRIOR` — provisional outcome-distribution prior (bust base by level, kappa)
-- `FV_TO_PEAK_WAR_SP` — same for starting pitchers
-- `FV_TO_PEAK_WAR_RP` — same for relief pitchers
 - `SCARCITY_MULT` — scarcity curve by Pot grade
 - `OVR_TO_WAR` / `OVR_TO_WAR_CALIBRATED` — Ovr to WAR mapping (position-specific when calibrated)
 - `DEVELOPMENT_DISCOUNT` — bust probability by level (AAA 0.88, AA 0.78, A 0.68, Rookie 0.45, Intl 0.35)

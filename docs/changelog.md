@@ -4,6 +4,26 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 8 (legacy pitcher consumers retired; hitters unchanged)
+
+- **Pitcher prospects' outcome odds come from their stored distribution.** The batch stores each pitcher prospect's
+  distribution in a new table, `player_outcome_points` (64 quantiles of peak WAR). The outcome panel, draft board and
+  trade card read it, with Bust % and Star % equal to the stored grade's. Nothing builds a distribution on a page load.
+- **The legacy three-scenario outcome engine (`career_outcome_probs`) is removed.** A player without a stored
+  distribution (an established player, or a league not refreshed on this version) shows no odds.
+- **One FV → WAR ladder for pitchers.** `calibrate` stops writing the per-league `FV_TO_PEAK_WAR_SP/RP` tables, their
+  composite variants and the SP / RP composite → WAR tables. An older `model_weights.json` that still has them is
+  ignored. A draft-pool pitcher's "If it works" value is now priced on that ladder (vMLB's Gene Elder $77.6M → $54.2M).
+- **The spring builder values a starter in the pen as a reliever.** It uses the evaluation re-priced in relief, as the
+  depth chart does, instead of carrying the starter's role offset into relief innings. Starters' relief values fall
+  by about 0.3 WAR, and fewer starters show as bullpen upgrades (vMLB 64 → 20). The auto 26 is unchanged in every league.
+- The player page's MiLB panel drops the ceiling adjustment and risk modifier for pitchers and shows his FIP against his
+  ratings instead.
+- Found and logged, not fixed: no league has MiLB level discounts, so the MiLB panel and hitters' PAC never apply.
+  Spring staff innings fall back to the generic split in vMLB and eMLB. The spring caches are keyed by connection id.
+- **Migration:** the stored distributions are written on a league's next refresh; until then pitcher prospects show no
+  odds.
+
 ## Session 121 — Pitcher evaluation, step 7 review: depth-chart staff innings from the league's history
 
 - The depth chart's rotation and bullpen innings now come from the league's last two complete seasons, instead of a

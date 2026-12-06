@@ -64,8 +64,12 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
         surplus INTEGER, surplus_yr1 INTEGER, years_control INTEGER, ctrl_type TEXT,
         fv_if_works REAL, bust_pct REAL, star_pct REAL,
         PRIMARY KEY (player_id, eval_date))""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS player_outcome_points (
+        player_id INTEGER, eval_date TEXT, floor_war REAL, ceiling_war REAL, points TEXT,
+        PRIMARY KEY (player_id, eval_date))""")
     conn.execute("DELETE FROM player_evaluation")
     conn.execute("DELETE FROM player_value_path")
+    conn.execute("DELETE FROM player_outcome_points")
     if evaluations:
         conn.executemany(
             "INSERT OR REPLACE INTO player_evaluation VALUES "
@@ -75,6 +79,10 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
         conn.executemany(
             "INSERT OR REPLACE INTO player_value_path VALUES (?,?,?,?,?,?,?,?,?,?)",
             [row for e in evaluations.values() for row in e.path_rows()],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO player_outcome_points VALUES (?,?,?,?,?)",
+            [r for r in (e.outcome_row() for e in evaluations.values()) if r is not None],
         )
 
     try:

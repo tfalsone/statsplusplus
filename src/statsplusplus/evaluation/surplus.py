@@ -15,7 +15,6 @@ from typing import Any, Optional
 
 from statsplusplus.evaluation.constants import (
     FV_TO_PEAK_WAR_DEFAULT,
-    FV_TO_PEAK_WAR_RP_DEFAULT,
     FV_SUB40_WAR_LADDER,
     SCARCITY_MULT_DEFAULT,
     ModelWeights,
@@ -53,9 +52,9 @@ def peak_war_from_fv(
 ) -> float:
     """Map FV grade to expected peak WAR/year.
 
-    Uses the calibrated SP / RP tables; hitters use the documented ladder
-    (FV_TO_PEAK_WAR_DEFAULT) at every position.
-    Below FV 40 the calibrated ladder is extended with FV_SUB40_WAR_LADDER
+    One documented ladder (FV_TO_PEAK_WAR_DEFAULT) for every bucket, hitters and
+    pitchers (pitcher evaluation step 8 retired the per-league SP / RP tables).
+    Below FV 40 the ladder is extended with FV_SUB40_WAR_LADDER
     (35 AAAA, 30 org, 25/20 fringe), the exact inverse of fv_from_peak_war.
 
     Args:
@@ -82,21 +81,10 @@ def _peak_war_ladder(
     bucket: str,
     weights: Optional[ModelWeights] = None,
 ) -> float:
-    """Calibrated (40+) FV→WAR ladder lookup; clamps below its first point."""
-    if weights is not None:
-        if bucket == "RP":
-            return _interp_dict(weights.fv_to_peak_war_rp, fv)
-        elif bucket == "SP":
-            return _interp_dict(weights.fv_to_peak_war_sp, fv)
-        else:
-            # Hitters: the documented role ladder at every position (run-space WAR
-            # already includes positional value); the calibrated per-position OVR
-            # ladders are retired for hitters.
-            return _interp_dict(FV_TO_PEAK_WAR_DEFAULT, fv)
-
-    # Defaults
-    if bucket == "RP":
-        return _interp_dict(FV_TO_PEAK_WAR_RP_DEFAULT, fv)
+    """The (40+) FV→WAR ladder; clamps below its first point. One absolute ladder for every bucket (D9): hitters since
+    Phase 4a, starters and relievers since pitcher evaluation step 8, which retired the per-league SP / RP tables
+    (``FV_TO_PEAK_WAR_SP`` / ``_RP``; an older ``model_weights.json`` that still carries them is ignored). ``bucket`` and
+    ``weights`` are kept for the callers' signature."""
     return _interp_dict(FV_TO_PEAK_WAR_DEFAULT, fv)
 
 
