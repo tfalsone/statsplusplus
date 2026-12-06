@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review B)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -249,8 +249,9 @@ from inflating a weak one. (This is separate from "prospect vs established"
 treatment, which still fully fades the prospect discounts once a player has a real
 track record.) **Pitchers** work the same way — the ratings projection leads and
 the WAR sample is a capped adjustment: starters cap at ~0.30 like hitters;
-relievers at ~0.15, because a reliever's small, noisy IP sample barely predicts
-his next season. Pitchers who convert between SP and RP use their prior role's
+relievers at ~0.35, set by a next-season hold-out on the pitcher run spine at the
+pitcher evaluation step 7 review: the spine's reliever projection predicts next
+season weakly, so the record earns a little more weight than for starters. Pitchers who convert between SP and RP use their prior role's
 stats scaled by IP ratio (SP→RP × 0.46, RP→SP × 2.15) rather than being treated
 as unproven.
 

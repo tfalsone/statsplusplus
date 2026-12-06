@@ -138,15 +138,13 @@ class TestStatWarWeight:
         assert stat_war_weight(0, 400.0) == STAT_WAR_WEIGHT_CAP
         assert 0.0 < stat_war_weight(0, 50.0) < STAT_WAR_WEIGHT_CAP
 
-    def test_cap_override_lowers_plateau(self):
-        """A lower cap (relievers) plateaus lower and is <= the default cap at
-        every sample size."""
+    def test_cap_override_sets_the_plateau(self):
+        """A cap override (relievers) plateaus at that cap and scales the ramp by it at every sample size."""
         from statsplusplus.evaluation.constants import STAT_WAR_WEIGHT_CAP_RP
-        assert STAT_WAR_WEIGHT_CAP_RP < STAT_WAR_WEIGHT_CAP
         assert stat_war_weight(0, 400.0, cap=STAT_WAR_WEIGHT_CAP_RP) == STAT_WAR_WEIGHT_CAP_RP
         for ip in (30, 80, 150, 400):
-            assert (stat_war_weight(0, ip, cap=STAT_WAR_WEIGHT_CAP_RP)
-                    <= stat_war_weight(0, ip) + 1e-12)
+            assert stat_war_weight(0, ip, cap=STAT_WAR_WEIGHT_CAP_RP) == pytest.approx(
+                stat_war_weight(0, ip) * STAT_WAR_WEIGHT_CAP_RP / STAT_WAR_WEIGHT_CAP)
 
 
 # ---------------------------------------------------------------------------
@@ -334,10 +332,8 @@ class TestUnifiedSurplusEstablishedMLB:
         assert abs(result["peak_war"] - expected) < 1e-6
 
     def test_reliever_blend_uses_lower_cap(self):
-        """Relievers get an even lower stat-WAR cap (0.15): an RP's small, noisy
-        IP sample barely predicts next season, so it overrides the tool
-        projection less than a starter's. A good-tools RP with an unlucky IP
-        sample keeps most of his tool value."""
+        """Relievers have their own stat-WAR cap (0.35, set by the pitcher evaluation step 7 review hold-out). A
+        good-tools RP with an unlucky IP sample still keeps most of his tool value."""
         from statsplusplus.evaluation.player_value import stat_war_weight
         from statsplusplus.evaluation.constants import STAT_WAR_WEIGHT_CAP_RP
         result = compute_player_value(**self._base_args(

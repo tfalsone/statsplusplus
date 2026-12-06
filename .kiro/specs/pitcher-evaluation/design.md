@@ -584,9 +584,39 @@ snapshot seasons).
 | pooled SP | 197 | .378 | .404 | .450 (0.30) | 0.60 (.471) |
 | pooled RP | 213 | .154 | .023 | .175 (0.15) | 0.35 (.185) |
 
-The caps stay at 0.30 / 0.15 pending the review. The best cap differs by league (vMLB SP 0.25, PPL SP 0.75), and each
-rests on one target season. The old composite projection cannot be run on the hold-out, because composites are not
-stored historically.
+The old composite projection cannot be run on the hold-out, because composites are not stored historically.
+
+**Step 7 review, A: veteran level gap** (`scripts/research/pitcher_level_gap.py`). Mean (actual − spine) WAR for
+veterans (stat confidence ≥ .9), with the spine fitted on every season (in-sample) and on the next season held out:
+
+| League, role | In-sample (n) | Held out (n) | Held out with actual IP | No saturation | Count-weighted intercept | BF ≥ 300 |
+|---|---|---|---|---|---|---|
+| vMLB SP | +0.10 (260) | −0.42 (112) | −0.30 | −0.43 | −0.35 | −0.48 |
+| vMLB RP | +0.05 (328) | +0.16 (128) | +0.08 | +0.15 | +0.19 | −0.06 |
+| PPL SP | +0.39 (139) | +0.44 (63) | +0.10 | +0.47 | +0.66 | +0.38 |
+| PPL RP | +0.12 (100) | +0.06 (37) | +0.02 | +0.06 | +0.14 | −0.12 |
+| eMLB SP / RP | +0.16 / +0.04 | no consecutive seasons | | | | |
+
+The held-out gap has no common sign: vMLB veteran starters are over-projected (−0.42) and PPL's are under-projected
+(+0.44). The saturation, the intercept weighting and the BF sample do not explain it. Innings volume explains most of
+it: with the target season's actual innings the PPL gaps fall to +0.10 / +0.02 and vMLB relievers' to +0.08. Veterans who
+pitch the next season throw more innings than the role mean (no quality-dependent IP, P5). vMLB's starter gap, which
+remains −0.30, is a decline the T−1 ratings do not see (no aging in the held-out prediction). There is no spine bias to
+fix in the rates, the saturation or the intercept. Quality-dependent IP is the candidate, and it would reverse P5. Report
+only.
+
+**Step 7 review, B: stat-WAR caps.** R² of next-season WAR at fixed caps, with the spine fitted without the target
+season:
+
+| League, role | 0.15 | 0.30 | 0.45 | 0.60 | 0.75 | Own best | Loss at the pooled best |
+|---|---|---|---|---|---|---|---|
+| vMLB SP | .260 | .261 | .249 | .225 | .189 | 0.25 (.262) | .037 at 0.60 |
+| PPL SP | .474 | .521 | .554 | .575 | .582 | 0.75 (.582) | .007 at 0.60 |
+| vMLB RP | .105 | .118 | .122 | .116 | .101 | 0.45 (.122) | .001 at 0.35 |
+| PPL RP | .318 | .315 | .294 | .255 | .198 | 0.20 (.319) | .009 at 0.35 |
+
+The rule was applied per role: adopt the pooled best when every league loses ≤ .02 R² there. Relievers move to 0.35.
+Starters stay at 0.30, because vMLB loses .037 at the pooled 0.60.
 
 ## 8. Odds and consumers
 

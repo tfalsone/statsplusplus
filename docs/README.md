@@ -90,14 +90,14 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 121 (pitcher evaluation, step 7) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 121 (pitcher evaluation, step 7) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 121 (pitcher evaluation, step 7) |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 121 (pitcher evaluation, step 7; accuracy tables unchanged, still a baseline) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 121 (pitcher evaluation, step 7; value-grade findings unaffected by the surplus changes) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 121 (pitcher evaluation, step 7 review B) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 121 (pitcher evaluation, step 7 review B) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 121 (pitcher evaluation, step 7 review B) |
+| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 121 (pitcher evaluation, step 7 review B; accuracy tables unchanged, still a baseline) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 121 (pitcher evaluation, step 7 review B; value-grade findings unaffected by the surplus changes) |
 | `client_reference.md` | StatsPlus API client and fields | Session 118 |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 118 |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 121 (pitcher evaluation, step 7) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 121 (pitcher evaluation, step 7 review B) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)

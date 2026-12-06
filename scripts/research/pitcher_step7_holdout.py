@@ -121,6 +121,33 @@ def report(rows: list[dict[str, Any]], label: str) -> None:
               f"{r2(blend(best, sel), y):.3f} (cap {best:.2f}) | {errs[cur]:.3f} -> {errs[best]:.3f} | " + " | ".join(band_best) + " |")
 
 
+GRID = (0.15, 0.30, 0.45, 0.60, 0.75)
+
+
+def cap_table(by_lg: dict[str, list[dict[str, Any]]]) -> None:
+    """R^2 at the decision grid of caps per league and role, the pooled best cap (vMLB + PPL) and every league's loss
+    against its own best cap at the pooled best (adoption rule: every loss <= .02)."""
+    print("\n## R^2 of next-season WAR at fixed stat-WAR caps (ramped by career IP)\n")
+    print("| league | role | n | " + " | ".join(f"cap {c:.2f}" for c in GRID) + " | own best cap (R^2) | loss at the pooled best |")
+    print("|---|---|---|" + "---|" * len(GRID) + "---|---|")
+    pooled = [r for lg in ("vmlb", "ppl") for r in by_lg.get(lg, [])]
+
+    def r2_at(rs: list[dict[str, Any]], c: float) -> float:
+        return r2([(1 - stat_war_weight(0, r["cip"], cap=c)) * r["tool"] + stat_war_weight(0, r["cip"], cap=c) * r["stat"]
+                   for r in rs], [r["y"] for r in rs])
+    for role in (True, False):
+        pr_ = [r for r in pooled if r["sp"] == role and r["stat"] is not None]
+        pbest = max(CAPS, key=lambda c: r2_at(pr_, c))
+        for lg, rows in list(by_lg.items()) + [("vMLB + PPL", pooled)]:
+            sel = [r for r in rows if r["sp"] == role and r["stat"] is not None]
+            if len(sel) < 20:
+                continue
+            own = max(CAPS, key=lambda c: r2_at(sel, c))
+            loss = r2_at(sel, own) - r2_at(sel, pbest)
+            print(f"| {lg} | {'SP' if role else 'RP'} | {len(sel)} | " + " | ".join(f"{r2_at(sel, c):.3f}" for c in GRID) +
+                  f" | {own:.2f} ({r2_at(sel, own):.3f}) | {loss:.3f} at {pbest:.2f} |")
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--data", default="golden-pe8n")
@@ -133,11 +160,14 @@ def main() -> int:
           + " | ".join(f"IP {lo}-{hi if hi < 99999 else '+'}" for lo, hi in IP_BANDS) + " |")
     print("|---|---|---|---|---|---|---|---|" + "---|" * len(IP_BANDS))
     allrows: list[dict[str, Any]] = []
+    by_lg: dict[str, list[dict[str, Any]]] = {}
     for lg in LEAGUES:
         rows = rows_for(lg, a.data, a.min_ip)
+        by_lg[lg] = rows
         allrows += [r for r in rows if lg != "emlb"]
         report(rows, f"{lg} ({', '.join(sorted({str(r['t']) for r in rows}))})")
     report(allrows, "vMLB + PPL pooled")
+    cap_table(by_lg)
     return 0
 
 

@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 7 review: reliever stat-WAR cap 0.15 → 0.35 (hitters unchanged)
+
+- With the reliever projection now on the run spine, a next-season hold-out per league puts the best reliever stat-WAR
+  cap at 0.35 (pooled vMLB + PPL; each league within .009 R² of its own best). Starters keep 0.30: the pooled best for
+  starters (0.60) costs vMLB .037 R².
+- Report: `scripts/research/pitcher_level_gap.py` checks the veteran level gap (selection vs bias). The held-out gap has
+  no common sign across leagues, and innings volume explains most of it.
+
 ## Session 121 — Pitcher evaluation, step 7 (established pitchers on the run spine; hitters unchanged)
 
 - **Established pitchers' WAR projection comes from the pitcher run spine** at their current ratings, in their role, with

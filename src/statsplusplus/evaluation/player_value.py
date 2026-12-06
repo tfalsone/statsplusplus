@@ -130,9 +130,9 @@ def stat_war_weight(career_pa: int, career_ip: float, cap: float = STAT_WAR_WEIG
     ~210 IP, plateauing at ``cap``.
 
     ``cap`` is the plateau the ramp approaches. Default 0.30 (hitters and
-    starting pitchers). Relievers pass ``STAT_WAR_WEIGHT_CAP_RP`` (0.15): an RP's
-    small, noisy IP sample barely predicts next season, so it gets even less
-    override of the tool projection.
+    starting pitchers). Relievers pass ``STAT_WAR_WEIGHT_CAP_RP`` (0.35): set by the pitcher evaluation step 7
+    review hold-out, where the reliever tool WAR (now from the run spine) predicts next season weakly enough that a
+    larger share of the record helps.
 
     Uses the larger of the PA- and IP-based weights (two-way / dual-signal).
     """
@@ -307,8 +307,8 @@ def compute_player_value(
     # never dominates, because a next-season-WAR hold-out (hitters AND pitchers,
     # all leagues) showed tools predict future WAR better at every sample size.
     # `stat_war_weight` ramps slowly to a cap: 0.30 for hitters and starting
-    # pitchers, 0.15 for relievers (an RP's small IP sample barely predicts next
-    # season — tool R² 0.54 vs stat R² 0.12). This fixes both the undervalued
+    # pitchers, 0.35 for relievers (pitcher evaluation step 7 review: per-league hold-out with the spine tool WAR).
+    # This fixes both the undervalued
     # good hitter off a third of a season (Jim Dunn) and good relievers crushed
     # off 40-50 noisy IP (Session 98/108).
     if stat_war is not None:

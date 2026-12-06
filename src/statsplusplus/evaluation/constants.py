@@ -602,11 +602,11 @@ STAT_WAR_WEIGHT_PA_FULL: float = 700.0
 STAT_WAR_WEIGHT_IP_FULL: float = 210.0   # ~1.2 full SP seasons
 STAT_WAR_WEIGHT_EXPONENT: float = 1.2
 STAT_WAR_WEIGHT_CAP: float = 0.30        # hitters + starting pitchers
-# Relievers get a LOWER cap: an RP's small, noisy IP sample carries almost no
-# next-season signal (hold-out: tool R² 0.54 vs stat R² 0.12, optimal flat
-# weight ~0.02-0.05). 0.15 keeps a little stat influence while staying far below
-# the old ~1.0 that crushed good relievers off 40-50 noisy IP (Session 98/108).
-STAT_WAR_WEIGHT_CAP_RP: float = 0.15
+# Relievers get a LOWER cap than starters. Pitcher evaluation step 7 review (R5): with the tool WAR from the run spine,
+# a next-season hold-out per league (scripts/research/pitcher_step7_holdout.py, spine fitted without the target season)
+# put the pooled vMLB + PPL best reliever cap at 0.35. Each league loses at most .009 R^2 there against its own best
+# (vMLB 0.45, PPL 0.20), inside the .02 adoption rule. Starters keep 0.30: the pooled best 0.60 costs vMLB .037.
+STAT_WAR_WEIGHT_CAP_RP: float = 0.35
 STAT_WAR_WEIGHT_PA_MIN: int = 50
 STAT_WAR_WEIGHT_IP_MIN: float = 15.0
 
