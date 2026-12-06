@@ -494,6 +494,17 @@ def _calibrate_tool_weights(conn, game_year, role_map):
 # Run-space facet model calibration
 # ---------------------------------------------------------------------------
 
+def _full_time_hitter_wars(conn, game_year):
+    """WAR of every full-time hitter season (stints summed, PA >= SAT_FULL_TIME_PA) in the calibration years: the
+    population of the saturation anchors (``sat_bot`` / ``sat_mid`` / ``sat_top`` = p02 / median / p98)."""
+    from statsplusplus.evaluation.constants import SAT_FULL_TIME_PA
+    rows = conn.execute("""SELECT SUM(b.war) FROM mlb_batting_stats b JOIN players p ON p.player_id=b.player_id
+        WHERE b.split_id=1 AND p.role NOT IN (11,12,13) AND b.year > ? AND b.year <= ?
+        GROUP BY b.player_id, b.year HAVING SUM(b.pa) >= ?""",
+        (game_year - CALIBRATION_YEARS - 1, game_year - 1, SAT_FULL_TIME_PA)).fetchall()
+    return [float(r[0]) for r in rows if r[0] is not None]
+
+
 def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_hitter):
     """Derive run-space facet params for a league (spec: run-space-facet-model).
 
@@ -750,6 +761,12 @@ def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_h
         anchor["sat_top"] = round(_sw[min(_n - 1, int(0.98 * _n))], 2)
         anchor["sat_bot"] = round(_sw[int(0.02 * _n)], 2)
         anchor["sat_mid"] = round(_stx.median(_sw), 2)
+        # The top anchor is the p98 of the documented population: the league's full-time hitter seasons (PA >=
+        # SAT_FULL_TIME_PA, stints summed) over the calibration years. The bottom and median stay on the qualified-season
+        # list above: a PA >= 500 population keeps only survivors, so its p02 is not a floor (Session 122).
+        _ft = sorted(_full_time_hitter_wars(conn, game_year))
+        if len(_ft) >= 20:
+            anchor["sat_top"] = round(_ft[min(len(_ft) - 1, int(0.98 * len(_ft)))], 2)
 
     # Population center for the composite mapping: the run->composite map is
     # applied to the whole player universe (prospects included), so it must be
@@ -969,7 +986,7 @@ def _calibrate_tool_transforms(conn, game_year, role_map):
     return result or None
 
 
-def _calibrate_pitcher_run_space(conn):
+def _calibrate_pitcher_run_space(conn, game_year=None):
     """Pitcher run spine (design: pitcher-evaluation section 4): rate fits, runs per 9, WAR map, IP volume, saturation
     anchors per role, from MLB pitcher-seasons matched to their end-of-season ratings snapshot. Returns the
     ``pitcher_run_space`` dict for ``tool_weights.json``.
@@ -977,10 +994,13 @@ def _calibrate_pitcher_run_space(conn):
     A league with no complete season matched to a ratings snapshot (every new user's first refresh holds one snapshot)
     gets the pooled spine instead (``pooled`` true): pooled slopes and constants, the league's innings and level from its
     own stats and current ratings. None only when the league has no season with enough pitchers either."""
-    from statsplusplus.data.pitcher_spine_data import load_current_pitcher_seasons, load_pitcher_seasons
+    from statsplusplus.data.pitcher_spine_data import (
+        full_time_pitcher_wars, load_current_pitcher_seasons, load_pitcher_seasons)
     from statsplusplus.evaluation.pitcher_runs import fit_pitcher_run_space, space_to_json
     data = load_pitcher_seasons(conn, _ratings_scale())
-    space = (fit_pitcher_run_space(data.seasons, movement_tool=data.movement_tool, has_pbabip=data.has_pbabip)
+    # Saturation anchors: full-time role seasons over the calibration years (stats only), not the fitted seasons alone.
+    sat_wars = (full_time_pitcher_wars(conn, game_year - CALIBRATION_YEARS, game_year - 1) if game_year is not None else None)
+    space = (fit_pitcher_run_space(data.seasons, movement_tool=data.movement_tool, has_pbabip=data.has_pbabip, sat_wars=sat_wars)
              if data is not None else None)
     if space is None:
         cur = load_current_pitcher_seasons(conn, _ratings_scale())
@@ -2051,7 +2071,7 @@ def calibrate(dry_run=False):
 
     # Step 0c: Pitcher run spine (report only; nothing reads it yet)
     print("=== Pitcher Run Spine (Step 0c) ===")
-    pitcher_run_space = _calibrate_pitcher_run_space(conn)
+    pitcher_run_space = _calibrate_pitcher_run_space(conn, game_year)
     if pitcher_run_space:
         rr = pitcher_run_space["rates"]
         print(f"  {pitcher_run_space['n_seasons_pitchers']} pitcher-seasons in {len(pitcher_run_space['seasons'])} season(s), "

@@ -447,3 +447,8 @@ same FV, Bust % and surplus.
 | R-E3 | Cold start: new league or < 1 cycle of history runs on the prior (`w = 0`) with a report note; slow calendars (PPL) handled by the cycle rule; also a league whose only cycles contain an engine switch or an unobservable gap (eMLB as of Session 117) |
 | R-E4 | **Revised (Session 117, after Phase 1 follow-up):** a whole annual cycle runs between two snapshots in the league's **quiet period**, the stretch after the regular season's last game (from the `games` table) and before the next spring rating update, one season apart. Each cycle then contains exactly one spring update and one summer. The original rule (snapshot → first snapshot on or after the same date a year later) let a cycle starting just before one spring end just after the next and count two spring updates (vMLB 2034-03-17 → 2035-04-06: closure at 17 .18 vs .43–.44 for the other cycles; veteran declines of −3.0 and −1.7 grade points in the two spring pairs). Leagues with no observed quiet period yet fall back to the old rule and the report says so |
 | R-E5 | Invariant tests: FV non-decreasing in ceiling and in floor; hitter / pitcher levels on one scale; plus the §7.3 consistency test |
+
+
+## Saturation anchors (Session 122)
+
+`sat_top` is the p98 of the league's full-time WAR seasons (hitters PA >= 500, stints summed, over the calibration years; pitchers SP IP >= 100 / RP IP >= 40 by usage, blended WAR). `sat_bot` and `sat_mid` stay on the previous population (hitters: the latest qualified season, PA >= 300; pitchers: the seasons of the spine fit). A PA >= 500 population keeps only survivors: PPL's hitter p02 would be +0.36 WAR against -1.06, which is not a floor and breaks the sub-40 ladder. Evidence: STATUS.md 3d.

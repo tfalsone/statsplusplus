@@ -522,6 +522,7 @@ SERVICE_GAMES_RP: int = 65
 
 MIN_REGRESSION_N: int = 40
 CALIBRATION_YEARS: int = 3
+SAT_FULL_TIME_PA: int = 500           # a full-time hitter season for the TOP saturation anchor (stints summed; ~ the qualified 3.1 PA per game); a survivor population, not used for the bottom
 
 # ---------------------------------------------------------------------------
 # Tool transform constants

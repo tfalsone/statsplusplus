@@ -15,7 +15,7 @@ from typing import Optional
 
 from statsplusplus.config.ratings import norm_continuous
 from statsplusplus.data import development_rates as dr
-from statsplusplus.evaluation.constants import PITCHER_MIN_BF, PITCHER_MIN_SEASON_PITCHERS, PITCHER_SEASON_MIN_SHARE
+from statsplusplus.evaluation.constants import PITCHER_SAT_RP_MIN_IP, PITCHER_SAT_SP_MIN_IP, PITCHER_MIN_BF, PITCHER_MIN_SEASON_PITCHERS, PITCHER_SEASON_MIN_SHARE
 from statsplusplus.evaluation.pitcher_runs import season_snapshots
 from statsplusplus.models.pitcher_runs import PitcherSeason
 
@@ -125,3 +125,25 @@ def _build(raw: dict[int, list[sqlite3.Row]], scale: str, snaps: dict[int, str])
                 hits=float(r["ha"] or 0), ab=float(r["ab"] or 0), sf=float(r["sf"] or 0), runs=float(r["r"] or 0),
                 gs=gs, g=g, war=(float(r["war"] or 0) + float(r["ra9war"] or 0)) / 2))
     return SpineData(out, "hra" if has_hra else "movement", has_pb, dict(snaps))
+
+
+def full_time_pitcher_wars(conn: sqlite3.Connection, first_year: int, last_year: int) -> dict[str, list[float]]:
+    """Blended WAR (mean of war and ra9war) of every full-time pitcher season in ``first_year``..``last_year``, by usage role:
+    SP = GS >= 50 % of G and IP >= ``PITCHER_SAT_SP_MIN_IP``, RP = the rest with IP >= ``PITCHER_SAT_RP_MIN_IP`` (stints
+    summed). Stats only: no ratings snapshot is needed. The population of the saturation anchors."""
+    out: dict[str, list[float]] = {"SP": [], "RP": []}
+    try:
+        rows = conn.execute(
+            """SELECT SUM(outs) / 3.0, SUM((war + COALESCE(ra9war, war)) / 2.0), SUM(g), SUM(gs) FROM mlb_pitching_stats
+               WHERE split_id = 1 AND year >= ? AND year <= ? GROUP BY player_id, year""", (first_year, last_year)).fetchall()
+    except sqlite3.Error:
+        return out
+    for ip, war, g, gs in rows:
+        if war is None or not g:
+            continue
+        if gs >= 0.5 * g:
+            if ip >= PITCHER_SAT_SP_MIN_IP:
+                out["SP"].append(float(war))
+        elif ip >= PITCHER_SAT_RP_MIN_IP:
+            out["RP"].append(float(war))
+    return out

@@ -395,11 +395,14 @@ def _boot_ranges(wars: Sequence[float], role: str) -> tuple[Range, Range, Range]
     return out[0], out[1], out[2]
 
 
-def fit_saturation(seasons: Sequence[PitcherSeason]) -> dict[str, Saturation]:
+def fit_saturation(seasons: Sequence[PitcherSeason],
+                   top_wars_by_role: Optional[Mapping[str, Sequence[float]]] = None) -> dict[str, Saturation]:
     """Anchors per role from full-time pitcher-seasons (the hitter anchors' p02 / median / p98).
 
     Below ``PITCHER_SAT_MIN_N`` pitcher-seasons the pooled values stand in. The bottom anchor is also reported shrunk
     toward the pooled value (``w = n / (n + k)``); both versions are kept, with bootstrap ranges on each anchor.
+    ``top_wars_by_role`` is the documented population of the top anchor (full-time role seasons over the calibration
+    years, stats only); the bottom and the median stay on the fitted seasons.
     """
     out: dict[str, Saturation] = {}
     for role in ("SP", "RP"):
@@ -412,6 +415,10 @@ def fit_saturation(seasons: Sequence[PitcherSeason]) -> dict[str, Saturation]:
             bot, mid, top = _quantile_anchor(wars)
             w = len(wars) / (len(wars) + PITCHER_SAT_SHRINK_K)
             br, mr, tr = _boot_ranges(wars, role)
+            tw = list(top_wars_by_role.get(role, ())) if top_wars_by_role is not None else []
+            if len(tw) >= PITCHER_SAT_MIN_N:
+                top = _quantile_anchor(tw)[2]
+                tr = _boot_ranges(tw, role)[2]
             out[role] = Saturation(bot, mid, top, len(wars), "league", round(w * bot + (1 - w) * pooled["sat_bot"], 2),
                                    round(w, 3), pooled["sat_bot"], br, mr, tr)
         else:
@@ -456,13 +463,17 @@ def _pooled_sat() -> dict[str, Saturation]:
 
 
 def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: str,
-                          has_pbabip: bool, pooled: bool = False) -> Optional[PitcherRunSpace]:
+                          has_pbabip: bool, pooled: bool = False,
+                          sat_wars: Optional[Mapping[str, Sequence[float]]] = None) -> Optional[PitcherRunSpace]:
     """Calibrate one league's spine from MLB pitcher-seasons. None when no season has enough pitchers.
 
     ``pooled=True`` is the fallback for a league with no complete season matched to a ratings snapshot: the seasons are
     the league's latest stats joined to its CURRENT ratings, the rate slopes, rho, beta, delta_sp, innings volume and
     saturation anchors are the pooled values, and only the league's level (rate intercepts, run environment, WAR map
     intercept) is taken from its own data.
+
+    ``sat_wars`` (WAR of the full-time seasons of each role over the calibration years, ``full_time_pitcher_wars``) is the
+    population of the top saturation anchor; None reads the fitted seasons themselves.
     """
     by = usable(seasons)
     if not by:
@@ -546,7 +557,7 @@ def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: st
         n_seasons_pitchers=len(rows), rates=rates, hbp_rate=hbp_rate, bf_per_ip=bf_per_ip, bip_per_ip=bip_per_ip,
         babip_lg=babip_lg, rho=rho, rho_se=rho_se, xruns_mean=xruns_mean, beta=beta, beta_se=beta_se, delta_sp=delta,
         delta_sp_se=delta_se, intercept=intercept, ip=_fit_ip(by),
-        sat=_pooled_sat() if pooled else fit_saturation(rows), notes=tuple(notes), pooled=pooled)
+        sat=_pooled_sat() if pooled else fit_saturation(rows, sat_wars), notes=tuple(notes), pooled=pooled)
 
 
 # ---------------------------------------------------------------------------

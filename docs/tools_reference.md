@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (scorecard scripts)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (saturation anchors)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -370,6 +370,13 @@ engine's development distribution, hitter : pitcher consistency, the pitcher rol
 relievers. Reports only; nothing is tuned toward it. Calibration cells are coverage RANGES (realized shares tie at "no change"); the level
 is met when it lies inside the range. `scorecard_insample.py` re-scores vMLB's calibration with the outcome rebuilt as the rates measure it, one
 difference at a time, plus the per-age quantiles of the scored observations themselves (calibrated by construction) as the metric's own check.
+
+### `scripts/research/saturation_population_report.py` and `saturation_gate_report.py`
+
+`saturation_population_report.py` (read-only) replicates the population each saturation anchor was fitted on and varies one difference at a
+time (seasons, PA / IP threshold, stints, ratings requirement) against the documented one. `saturation_gate_report.py --before <tag> --after <tag>`
+compares two evaluated copies (`pitcher_step4_prepare.py prepare --tag <tag>`): anchors, how many stored evaluations changed by column and group,
+the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pitcher surplus at equal FV, and FV 50+ / 60+ counts.
 
 ### `scripts/research/top_end_check.py`
 

@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (pooled pitcher spine)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (saturation anchors)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -365,7 +365,7 @@ snapshot at the end of the same season (the snapshot nearest the last game, on t
 3. WAR per 9 IP = intercept - beta x `xruns9` + delta_SP for starters; innings = league role mean plus the measured slope on
    current stamina. Role is the usage role (GS at least half of G), never a stamina threshold.
 4. The linear spine is used for ranking and for floor and ceiling WAR. The value tails bend at both ends with the hitters'
-   `saturate_war` and anchors per league and role (p02 / median / p98 of full-time pitcher WAR, with bootstrap ranges and a second, shrunk bottom anchor; pooled values below 40
+   `saturate_war` and anchors per league and role (p02 / median / p98 of full-time pitcher WAR; the p98 is read from the full-time seasons of the calibration years, stats only; the p02 and median from the fitted seasons, with bootstrap ranges and a second, shrunk bottom anchor; pooled values below 40
    pitcher-seasons).
 
 The pure code is `evaluation/pitcher_runs.py`; `data/pitcher_spine_data.py` loads the pitcher-seasons;
