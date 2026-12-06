@@ -2061,3 +2061,13 @@ def test_spring_pool_prefers_stored_proj_woba(q):
     assert abs(after[714]["stats"]["woba"] - stored) < 1e-6  # uses stored value
     # A hitter still lacking a stored value keeps the estimate (unchanged).
     assert after[711]["stats"]["woba"] == before[711]["stats"]["woba"]
+
+
+def test_spring_staff_ip_is_the_depth_chart_source(q, monkeypatch):
+    """One staff-innings source (pitcher evaluation step 8 review): the spring builder reads the depth chart's
+    last-two-complete-seasons innings, and the generic split only without them."""
+    import team_queries
+    monkeypatch.setattr(team_queries, "_depth_chart_staff_ip", lambda conn, key: (901.0, 402.0))
+    assert q._spring_staff_ip(q.get_db()) == (901.0, 402.0)
+    monkeypatch.setattr(team_queries, "_depth_chart_staff_ip", lambda conn, key: None)
+    assert q._spring_staff_ip(q.get_db()) == (q._SPRING_SP_TOTAL_IP_DEFAULT, q._SPRING_RP_TOTAL_IP_DEFAULT)

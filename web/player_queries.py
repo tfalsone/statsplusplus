@@ -1509,6 +1509,8 @@ def get_player(pid):
                 **_comp_kw)
     except Exception:
         pass
+    # A graded pitcher prospect without a stored distribution (league evaluated before the current model).
+    odds_note = _svc.odds_refresh_note(conn, pid) if outcome_probs is None else None
 
     # Scouting summary
     summary = None
@@ -1782,10 +1784,7 @@ def get_player(pid):
     milb_perf = None
     try:
         if level != 1 or (age and age <= 25):
-            milb_perf = _svc.milb_performance(
-                get_db(), get_eval_ctx(), pid, is_pitcher=is_pitcher, age=age,
-                tool_only=tool_only_score or composite_score or 0,
-                raw_ceiling=eval_data.get("true_ceiling") or ceiling_score or 0)
+            milb_perf = _svc.milb_performance(get_db(), get_eval_ctx(), pid, is_pitcher=is_pitcher)
     except Exception as _mp_err:
         import logging as _mp_log
         _mp_log.getLogger("statspp").warning("milb_perf computation failed for pid=%s: %s", pid, _mp_err)
@@ -1959,7 +1958,8 @@ def get_player(pid):
         "bat_stats": bat_stats, "pit_stats": pit_stats, "summary": summary,
         "bat_career": bat_career, "pit_career": pit_career,
         "bat_splits": bat_splits, "pit_splits": pit_splits,
-        "surplus_detail": surplus_detail, "outcome_probs": outcome_probs, "percentiles": percentiles,
+        "surplus_detail": surplus_detail, "outcome_probs": outcome_probs, "odds_note": odds_note,
+        "percentiles": percentiles,
         "pctile_splits": pctile_splits, "fielding_stats": fielding_stats, "fielding_career": fielding_career,
         "fielding_pctiles": fielding_pctiles, "fld_pctile_years": fld_pctile_years,
         "bat_percentiles": bat_percentiles, "bat_pctile_splits": bat_pctile_splits,

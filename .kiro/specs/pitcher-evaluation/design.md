@@ -249,6 +249,19 @@ Same conclusion as hitters (D8): real, small, linear, symmetric.
 16. PPL bullpen (step 7 review D, accepted at 2.36× actual relief WAR): the per-arm held-out reliever projection is
     unbiased in PPL (veterans +0.06). The gap is PPL's relief usage: 26 % of innings, spread over weaker arms (10 used a
     team), against the depth chart's best-projected eight.
+17. MiLB level discounts never written (step 8 review). PAC, the stat risk modifier and the player page's MiLB panel
+    weight each minor-league season by `MILB_LEVEL_DISCOUNTS` from `model_weights.json`, default `{}`. No code has ever
+    written that key (`git log -S MILB_LEVEL_DISCOUNTS`: only readers, from f0537e6 on 2026-08-01; that commit put the
+    values into the league data files by hand, and `calibrate`, which rewrites `model_weights.json` whole on every
+    refresh, dropped them). No stored league file carries it (79 copies under `data/`, the oldest from 2026-11-04).
+    Checked on frozen copies (baseline-s112), main (58031ea) and this branch alike: PAC and the stat risk modifier
+    change no prospect, and the panel shows for 0 of 6 hitter prospects with a 150+ AB minor-league season in PPL and
+    eMLB; with the archived spec's discounts injected, 708-742 PPL and 1,207-1,234 eMLB hitter prospects change and
+    the panel shows for 6 of 6. vMLB is inert either way (no minor-league averages in its settings). So D8 is "add a
+    performance modifier or not", not "replace PAC"; removing the PAC / stat-risk path is a no-op to confirm with
+    eval_baseline (finalization Phase 4). The panel now shows the performance-vs-ratings line at the level played
+    most in the prior season (FIP for pitchers, OPS for hitters; `service.milb_performance`), which needs no discount
+    table. The discounts are not written.
 
 ## 3. Decisions (approved by Thomas after Phase A)
 
@@ -721,12 +734,21 @@ remainder is the projection (PPL's reliever level on the spine), not the allocat
   run-space calibration (no WAR floor then). Before, that case fell back to the FV ladder with the RP table; with the
   table gone it would have priced a reliever re-price at the absolute FV-50 cap. No production league is in this case
   (all three have run-space calibration); the synthetic test league is.
-- **MiLB panel.** For pitchers `milb_performance` reports no PAC (`pac` = raw ceiling) and no stat risk modifier (0), and
-  adds `fip_resid`: the prior-season FIP residual on the spine's prediction from his current ratings
-  (`service.pitcher_performance`, the held performance modifier's input; display only, "not in his grade"). Found at
-  this step: the panel never shows in any league, for hitters or pitchers, because `MILB_LEVEL_DISCOUNTS` is read from
-  `model_weights.json` and no code writes it (every MiLB season gets weight 0; hitters' PAC and stat risk modifier are
-  no-ops too). Logged in `docs/task_list.md`; not changed here.
+- **MiLB panel.** Step 8 dropped PAC and the stat risk modifier from the pitcher panel and added the FIP residual. Found
+  at this step: the panel never showed in any league, because its season weights came from `MILB_LEVEL_DISCOUNTS`,
+  which no code writes (§2.6 item 17). Step 8 review: `milb_performance` now returns only the prior-season line at the
+  level played most against what the ratings predict, residualized over the league's population (pitchers: FIP,
+  `pitcher_performance`, runs per 9; hitters: OPS above the level, residualized on the ratings' projected wOBA,
+  `data/hitter_perf_data.py`, OPS points; at least 40 IP / 150 PA, under 50 MLB IP / 130 MLB PA). One level and one
+  season need no discount table. Display only ("not in his grade"). On golden-pe13n the panel shows on 26 of 36
+  sampled prospect pages (the rest have no qualifying prior-season line).
+- **No stored distribution.** A graded pitcher prospect without `player_outcome_points` (a league evaluated before this
+  step) shows "Run a refresh to compute odds" (`service.odds_refresh_note`): the player page's outcome panel, the
+  trade card, and the draft board's Bust cell (as its tooltip).
+- **Spring staff innings (step 8 review).** `_spring_staff_ip` reads the depth chart's `_depth_chart_staff_ip` (last two
+  complete seasons; rotation = innings of pitchers used as starters, bullpen = the top-8 relievers), one source for
+  both builders; the generic 830 / 615 only without that history. The old reader took the newest season, which
+  in-season is partial, so vMLB and eMLB always fell back.
 - **Spring re-price.** The spring builder's pitcher role value (`sp_war` / `rp_war`, `_spring_role_war`) uses one
   pitcher-role valuation: the native role is the arm's own `war_proj`; the other role is `service.evaluate` with a
   bucket override (the spine's role-specific WAR per 9, `war9(..., sp=False)` for relief, and role innings), as the

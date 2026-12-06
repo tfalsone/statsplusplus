@@ -311,7 +311,9 @@ def test_a_pitcher_prospect_s_outcome_panel_reads_the_stored_distribution(synthe
         conn.execute("SAVEPOINT s")
         conn.execute("DELETE FROM player_outcome_points WHERE player_id=?", (pid,))
         none_gone = service.outcome_display(conn, ectx, pid, fv=None, age=None, level=None, bucket="SP")
+        note_gone = service.odds_refresh_note(conn, pid)
         conn.execute("ROLLBACK TO s")
+        note_kept = service.odds_refresh_note(conn, pid)
     finally:
         conn.close()
     pts = json.loads(row[2])
@@ -321,3 +323,5 @@ def test_a_pitcher_prospect_s_outcome_panel_reads_the_stored_distribution(synthe
     assert oc is not None and oc["bust"] == pytest.approx(pe[0] / 100.0, abs=1e-3)
     assert oc["thresholds"]["Star"] == pytest.approx(pe[1] / 100.0, abs=1e-3)
     assert none_est is None and none_gone is None
+    # Step 8 review: a graded pitcher prospect without a stored distribution says why there are no odds.
+    assert note_gone == "Run a refresh to compute odds" and note_kept is None

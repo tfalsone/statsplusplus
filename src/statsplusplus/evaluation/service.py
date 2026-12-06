@@ -116,6 +116,13 @@ def outcome_display(conn: Any, ctx: EvaluationContext, player_id: int, *, fv: An
     return stored_outcome_display(conn, ctx, player_id)
 
 
+def odds_refresh_note(conn: Any, player_id: int) -> Optional[str]:
+    """"Run a refresh to compute odds" where a graded pitcher prospect has no stored distribution, else None
+    (``prospect_valuation.odds_refresh_note``)."""
+    from statsplusplus.data.prospect_valuation import odds_refresh_note as _note
+    return _note(conn, player_id)
+
+
 def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, level: str, composite: Any,
                    ceiling: Any) -> dict[str, Any]:
     """Value of one outcome point (an FV), prospect development / certainty / option multipliers off.
@@ -354,80 +361,51 @@ def snapshot_deltas(current: dict[str, Any], previous: dict[str, Any]) -> dict[s
     return out
 
 
-def milb_performance(conn: Any, ctx: EvaluationContext, player_id: int, *, is_pitcher: bool, age: Optional[int],
-                     tool_only: float, raw_ceiling: float) -> Optional[dict[str, Any]]:
-    """Scout-vs-performance context from the player's MiLB seasons (player page panel), or None.
+def milb_performance(conn: Any, ctx: EvaluationContext, player_id: int, *, is_pitcher: bool) -> Optional[dict[str, Any]]:
+    """The player page's MiLB panel: his prior-season line at the level he played most against what his ratings
+    predict, or None without a qualifying line. Pitchers: FIP (``pitcher_performance``, runs per 9); hitters: OPS
+    (``hitter_performance``, OPS points). One level, one season, so no level discount table; display only.
 
-    Level-discounted MiLB production on the 20-80 scale against the tool grade, the
-    performance-adjusted ceiling and stat risk modifier it implies, and promotion readiness.
-    """
-    from statsplusplus.data.evaluation_engine import _load_milb_averages, _load_milb_stat_seasons
-    from statsplusplus.evaluation.fv import compute_performance_adjusted_ceiling, compute_stat_risk_modifier
-    ma = _load_milb_averages(Path(ctx.league_dir))
-    if not ma:
+    (Pitcher evaluation step 8 review: the old panel weighted seasons by ``MILB_LEVEL_DISCOUNTS``, a key no code
+    writes, so it never showed; PAC and the stat risk modifier read the same key and are inert.)"""
+    from statsplusplus.config.league_config import LeagueConfig
+    from statsplusplus.data.pitcher_perf_data import perf_season
+    po: Any = pitcher_performance(conn, ctx, player_id) if is_pitcher else hitter_performance(conn, ctx, player_id)
+    if po is None:
         return None
-    seasons = _load_milb_stat_seasons(conn, player_id, is_pitcher, ma)
-    if not seasons:
-        return None
-    w = ctx.weights
-    disc_map = cast(dict[str, Any], w.get("MILB_LEVEL_DISCOUNTS", {}))
-    norm_ages = cast(dict[str, Any], w.get("MILB_NORM_AGES", {}))
-    disc_key = "pitcher" if is_pitcher else "hitter"
-    ws = 0.0
-    tw = 0.0
-    best_level: Optional[int] = None
-    best_ops = None
-    for ms in seasons[:3]:
-        lv = str(ms.get("level", 0))
-        d = float(disc_map.get(disc_key, {}).get(lv, 0.0))
-        if d <= 0:
-            continue
-        pa = ms.get("pa", 0) if not is_pitcher else ms.get("ip", 0) * 4.3
-        wt = pa * d
-        ws += ms["stat_2080"] * wt
-        tw += wt
-        if best_level is None:
-            best_level = int(lv)
-            best_ops = ms.get("ops_plus", ms.get("era_minus_inv"))
-    if tw <= 0:
-        return None
-    stat_2080 = ws / tw
-    eff_pa = tw
-    p_age = age or 22
-    norm_age = int(norm_ages.get(str(best_level), 23))
-    pac = compute_performance_adjusted_ceiling(raw_ceiling, stat_2080, p_age, norm_age, eff_pa, tool_only)
-    risk_mod = compute_stat_risk_modifier(stat_2080, p_age, norm_age, eff_pa, tool_only)
-    promo_ready = (
-        p_age <= norm_age
-        and stat_2080 >= 55     # above-average production at level
-        and eff_pa >= 50
-        and (tool_only or 0) >= 45  # tools support next level
-    )
-    level_names = {2: "AAA", 3: "AA", 4: "A", 6: "Rookie"}
-    fip_resid = None
-    if is_pitcher:
-        # PAC and the stat risk modifier do not apply to pitchers (pitcher evaluation step 6): no ceiling adjustment is
-        # shown. The panel shows his prior-season FIP against what his ratings predict instead (the performance
-        # modifier's residual, which is measured but held: it moves nothing).
-        pac, risk_mod = int(raw_ceiling), 0.0
-        po = pitcher_performance(conn, ctx, player_id)
-        fip_resid = round(po.resid, 2) if po is not None else None
+    level_names = {2: "AAA", 3: "AA", 4: "A", 5: "Short-A", 6: "Rookie"}
+    try:
+        season: Optional[int] = perf_season(conn, int(LeagueConfig(base_dir=Path(ctx.league_dir)).year))
+    except Exception:
+        season = None
     return {
-        "stat_2080": round(stat_2080, 1),
-        "tool_only": tool_only,
-        "delta": round(stat_2080 - tool_only, 1),
-        "pac": pac,
-        "raw_ceiling": raw_ceiling,
-        "pac_delta": pac - raw_ceiling,
-        "risk_modifier": round(risk_mod, 3),
-        "fip_resid": fip_resid,
-        "effective_pa": round(eff_pa),
-        "level": best_level,
-        "level_name": level_names.get(best_level, f"Lv{best_level}") if best_level is not None else f"Lv{best_level}",
-        "age_vs_level": norm_age - p_age,  # positive = young for level
-        "promo_ready": promo_ready,
-        "ops_plus": round(best_ops) if best_ops else None,
+        "metric": "FIP" if is_pitcher else "OPS",
+        "resid": round(float(po.resid), 2 if is_pitcher else 3),
+        "sample": round(po.ip if is_pitcher else po.pa),
+        "sample_unit": "IP" if is_pitcher else "PA",
+        "level": po.level,
+        "level_name": level_names.get(po.level, f"Lv{po.level}"),
+        "season": season,
     }
+
+
+def hitter_performance(conn: Any, ctx: EvaluationContext, player_id: int) -> Any:
+    """A hitter's prior-season ``HitterPerfObs`` (OPS above his level's environment, and the residual on his ratings'
+    projected wOBA, fitted over the league's population), or None without a qualifying line."""
+    import sqlite3
+    from statsplusplus.config.league_config import LeagueConfig
+    from statsplusplus.data.hitter_perf_data import hitter_performance_population
+    from statsplusplus.data.pitcher_perf_data import levels_of, perf_season
+    cfg = LeagueConfig(base_dir=Path(ctx.league_dir))
+    prev = conn.row_factory
+    conn.row_factory = None
+    try:
+        pop = hitter_performance_population(conn, perf_season(conn, int(cfg.year)), levels_of(cfg.settings))
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.row_factory = prev
+    return pop.get(int(player_id))
 
 
 def pitcher_performance(conn: Any, ctx: EvaluationContext, player_id: int) -> Any:

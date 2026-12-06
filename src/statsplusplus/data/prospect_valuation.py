@@ -203,6 +203,24 @@ def stored_outcome_display(
     return hitter_outcome_probs(inp["dist"], inp["pe"]["bucket"]) if inp else None
 
 
+ODDS_REFRESH_NOTE = "Run a refresh to compute odds"
+
+
+def odds_refresh_note(conn: sqlite3.Connection, player_id: int) -> Optional[str]:
+    """``ODDS_REFRESH_NOTE`` for a graded pitcher prospect with no stored distribution (a league evaluated before pitcher
+    evaluation step 8, when the odds came from the retired legacy engine), else None."""
+    from statsplusplus.data.evaluation_store import get_outcome_points
+    try:
+        pe = conn.execute(
+            "SELECT bucket, fv FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
+            (player_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    if pe is None or pe[0] not in ("SP", "RP") or pe[1] is None:
+        return None
+    return ODDS_REFRESH_NOTE if get_outcome_points(conn, player_id) is None else None
+
+
 def _stored_pitcher_display(conn: sqlite3.Connection, player_id: int) -> Optional[dict[str, Any]]:
     from statsplusplus.data.evaluation_store import get_outcome_points
     from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L

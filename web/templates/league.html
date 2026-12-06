@@ -1535,6 +1535,8 @@ function renderProspectCard(side, p) {
       `<div>Likely range: ${lr[0]}–${lr[1]} WAR/yr</div>
       <div>Confidence: ${Math.round(p.outcome.confidence * 100)}%</div>
       </div></details>`;
+  } else if (p.outcome_note) {
+    outcome = `<div class="trade-outcome" style="color:var(--text-dim)">${p.outcome_note}</div>`;
   }
   return `<div class="trade-card">
     <div class="trade-card-header">
@@ -1743,8 +1745,8 @@ function profilePill(oc, p) {
   else { label = 'Steady'; cls = 'dp-prof-steady'; }
   return '<span class="draft-pill ' + cls + '">' + label + '</span>';
 }
-function bustPct(oc) {
-  if (!oc || !oc.thresholds) return '-';
+function bustPct(oc, p) {
+  if (!oc || !oc.thresholds) return (p && p.outcome_note) ? '<span title="' + p.outcome_note + '">-</span>' : '-';
   return (100 - Math.round((oc.thresholds.Contributor||0)*100)) + '%';
 }
 
@@ -2523,7 +2525,7 @@ function applyDraftFilters() {
       tr += '<td>' + (oc.Regular ? Math.round(oc.Regular*100) + '%' : '-') + '</td>';
       var starCapped = p.outcome && p.outcome.star_capped;
       tr += '<td' + (starCapped ? ' title="-- = ceiling below the star line (FV 60); upside beyond the ceiling is not modeled yet."' : '') + '>' + (starCapped ? '--' : (oc.Star ? Math.round(oc.Star*100) + '%' : '-')) + '</td>';
-      tr += '<td>' + bustPct(p.outcome) + '</td>';
+      tr += '<td>' + bustPct(p.outcome, p) + '</td>';
       tr += '<td>' + profilePill(p.outcome, p) + '</td>';
       var adp = p.adp || {};
       tr += '<td class="col-sep" data-sort-value="' + (adp.exp_round || 99) + '">' + (adp.exp_round ? 'Rd' + adp.exp_round : '-') + '</td>';

@@ -1305,6 +1305,8 @@ def get_draft_pool():
                     "dist": "bust" in oc,   # True = the stored outcome distribution (FV-ladder thresholds)
                     "star_capped": bool(oc.get("star_capped")),   # show "--" for Star%
                 }
+            else:
+                entry["outcome_note"] = _svc.odds_refresh_note(conn, p["ID"])
             surplus_val = pf_surplus or 0
             entry["surplus"] = round(surplus_val / 1e6, 3) if surplus_val else 0
             # Hitter prospects: Bust % and If-it-works grade (stored, same distribution).

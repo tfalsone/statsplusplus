@@ -1673,61 +1673,15 @@ _SPRING_RP_TOTAL_IP_DEFAULT = 615.0
 
 
 def _spring_staff_ip(conn):
-    """Per-league SP and RP total-IP targets the OPENING-DAY staff covers, from
-    the league's own MLB pitching history. Returns ``(sp_total_ip,
-    rp_total_ip)`` — the innings the 5-man rotation and the 8-man bullpen each
-    cover over a season.
-
-    Measured as the TOP-N arms per team, NOT the whole staff: a team uses ~12
-    relievers across a season (callups, DL churn), but the Opening-Day 8-man pen
-    realistically covers only the top-8 share (~87% of RP innings in vMLB, ~536
-    of ~614 IP). Attributing the full team RP total to just 8 rostered arms
-    overstates each one's workload (a closer at 110+ IP). So we average the top-5
-    starter and top-8 reliever IP across MLB teams — what a real Opening-Day
-    staff actually throws (the remaining ~13% comes from the taxi squad, off the
-    26). Falls back to the generic split for thin-history leagues. Cached.
+    """Per-league ``(rotation IP, bullpen IP)`` the Opening-Day staff covers over a season. One source with the depth
+    chart (pitcher evaluation step 8 review): ``team_queries._depth_chart_staff_ip``, the league's last two complete
+    seasons (rotation = innings of pitchers used as starters; bullpen = the top-8 relievers' innings, the arms a
+    26-man pen carries). Falls back to the generic split for a league without that history. (The spring builder
+    used to read only the newest season, which in-season is partial, so vMLB and eMLB always fell back.)
     """
-    key = (id(conn), "staff_ip")
-    if key in _SPRING_CALIB_CACHE:
-        return _SPRING_CALIB_CACHE[key]
-    sp_total = rp_total = None
-    try:
-        yr = conn.execute(
-            "SELECT MAX(year) y FROM pitching_stats WHERE league_id IS NULL"
-        ).fetchone()["y"]
-        if yr is not None:
-            rows = conn.execute("""
-                SELECT team_id, SUM(outs)/3.0 ip, MAX(gs) gs
-                FROM pitching_stats
-                WHERE year=? AND league_id IS NULL AND split_id=1
-                GROUP BY team_id, player_id
-            """, (yr,)).fetchall()
-            from collections import defaultdict
-            team_sp: dict = defaultdict(list)
-            team_rp: dict = defaultdict(list)
-            for r in rows:
-                if not r["ip"]:
-                    continue
-                gs = r["gs"] or 0
-                (team_sp if gs >= 10 else team_rp)[r["team_id"]].append(r["ip"])
-            sp_vals, rp_vals = [], []
-            for tid in set(team_sp) | set(team_rp):
-                sps = sorted(team_sp.get(tid, []), reverse=True)
-                rps = sorted(team_rp.get(tid, []), reverse=True)
-                # MLB staffs only (a full season of innings).
-                if sum(sps) + sum(rps) < 1000:
-                    continue
-                sp_vals.append(sum(sps[:_SPRING_SP_SLOTS]))
-                rp_vals.append(sum(rps[:_SPRING_RP_SLOTS]))
-            if len(sp_vals) >= 4 and len(rp_vals) >= 4:
-                sp_total = sum(sp_vals) / len(sp_vals)
-                rp_total = sum(rp_vals) / len(rp_vals)
-    except Exception:
-        sp_total = rp_total = None
-    out = (sp_total if sp_total else _SPRING_SP_TOTAL_IP_DEFAULT,
-           rp_total if rp_total else _SPRING_RP_TOTAL_IP_DEFAULT)
-    _SPRING_CALIB_CACHE[key] = out
-    return out
+    from team_queries import _depth_chart_staff_ip
+    out = _depth_chart_staff_ip(conn, str(get_cfg().league_dir))
+    return out or (_SPRING_SP_TOTAL_IP_DEFAULT, _SPRING_RP_TOTAL_IP_DEFAULT)
 
 
 # Slot -> run-space defensive bucket (fielding_runs / def_curve keys). Field

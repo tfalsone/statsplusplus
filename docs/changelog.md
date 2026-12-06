@@ -4,6 +4,21 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 8 review: spring staff innings, MiLB panel, odds note
+
+- **The spring builder reads its staff innings from the depth chart's source**: the league's last two complete seasons.
+  It used to read the newest season, which is partial during a season, so vMLB and eMLB always got the generic
+  830 / 615 IP. Per-team auto-26 bullpen WAR: vMLB 5.32 → 4.83, PPL 1.12 → 1.15, eMLB 2.59 → 2.39. No roster changes.
+- **The player page's MiLB panel shows again**, for hitters and pitchers. It compares last season's line at the level
+  he played most with what his ratings predict: FIP for pitchers, OPS for hitters. It never showed before: its season
+  weights came from a model-weights key (`MILB_LEVEL_DISCOUNTS`) that no code writes. Hitters' performance-adjusted
+  ceiling (PAC) and stat risk modifier read the same key, so they have never changed a grade. They stay in place until
+  finalization Phase 4 removes them.
+- **Pitcher prospects without a stored distribution say "Run a refresh to compute odds"** on the player page, the
+  trade card and the draft board, instead of showing nothing.
+- Report: `scripts/research/pitcher_spine_fallback.py` lists pitchers the run spine cannot price (one in vMLB: a rookie-
+  ball arm with no current control rating).
+
 ## Session 121 — Pitcher evaluation, step 8 (legacy pitcher consumers retired; hitters unchanged)
 
 - **Pitcher prospects' outcome odds come from their stored distribution.** The batch stores each pitcher prospect's
@@ -21,8 +36,8 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
   ratings instead.
 - Found and logged, not fixed: no league has MiLB level discounts, so the MiLB panel and hitters' PAC never apply.
   Spring staff innings fall back to the generic split in vMLB and eMLB. The spring caches are keyed by connection id.
-- **Migration:** the stored distributions are written on a league's next refresh; until then pitcher prospects show no
-  odds.
+- **Migration:** the stored distributions are written on a league's next refresh; until then pitcher prospects show
+  "Run a refresh to compute odds".
 
 ## Session 121 — Pitcher evaluation, step 7 review: depth-chart staff innings from the league's history
 

@@ -412,6 +412,12 @@
 
 {# Career outcome probability chart #}
 {% macro outcome_panel() %}
+{% if not p.outcome_probs and p.odds_note %}
+<div class="panel">
+  <h2>Career Outcome Probabilities</h2>
+  <div style="color:var(--text-dim)">{{ p.odds_note }}.</div>
+</div>
+{% endif %}
 {% if p.outcome_probs %}
 {% set oc = p.outcome_probs %}
 <div class="panel">
@@ -754,48 +760,23 @@
   </div>
   {% endif %}
 
-  {# ── MiLB Performance Context (Scout vs Performance) ── #}
+  {# ── MiLB performance vs ratings: last season's line at the level he played most (display only) ── #}
   {% if p.milb_perf %}
   {% set mp = p.milb_perf %}
   <div style="background:var(--surface); border-radius:6px; padding:10px; margin-bottom:12px; font-size:12px">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
-      <span style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px">Performance vs Scouting — {{ mp.level_name }}</span>
-      {% if mp.promo_ready %}<span style="background:#2e7d32; color:#fff; padding:2px 6px; border-radius:3px; font-size:10px; font-weight:600">↑ PROMOTION READY</span>{% endif %}
-    </div>
-    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center">
-      {# Composite divergence #}
-      <div>
-        <span style="color:var(--text-dim)">Production:</span>
-        <span class="ovr-color" data-g="{{ mp.stat_2080|round|int }}">{{ mp.stat_2080|round|int }}</span>
-        <span style="color:var(--text-dim)">vs Tools:</span>
-        <span class="ovr-color" data-g="{{ mp.tool_only }}">{{ mp.tool_only }}</span>
-        {% if mp.delta > 3 %}<span style="color:#4caf50; font-weight:600">(+{{ mp.delta|round|int }} overperforming)</span>
-        {% elif mp.delta < -3 %}<span style="color:#f44336; font-weight:600">({{ mp.delta|round|int }} underperforming)</span>
-        {% else %}<span style="color:var(--text-dim)">({{ "%+d"|format(mp.delta|round|int) }})</span>{% endif %}
-      </div>
-      {# Pitchers: FIP against what the ratings predict (shown, not applied to the grade) #}
-      {% if mp.fip_resid is not none %}
-      <div>
-        <span style="color:var(--text-dim)">FIP vs ratings:</span>
-        <span style="{% if mp.fip_resid > 0.25 %}color:#4caf50{% elif mp.fip_resid < -0.25 %}color:#f44336{% endif %}; font-weight:600">{{ "%.1f"|format(mp.fip_resid|abs) }} runs / 9 {{ "better" if mp.fip_resid >= 0 else "worse" }}</span>
-        <span style="color:var(--text-dim)">than his ratings predict (not in his grade)</span>
-      </div>
+    <div style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px">Performance vs ratings — {{ mp.level_name }}{% if mp.season %} {{ mp.season }}{% endif %}</div>
+    <div>
+      {% if mp.metric == "FIP" %}
+      {% set good, bad = mp.resid > 0.25, mp.resid < -0.25 %}
+      <span style="color:var(--text-dim)">FIP:</span>
+      <span style="{% if good %}color:#4caf50{% elif bad %}color:#f44336{% endif %}; font-weight:600">{{ "%.1f"|format(mp.resid|abs) }} runs / 9 {{ "better" if mp.resid >= 0 else "worse" }}</span>
+      {% else %}
+      {% set good, bad = mp.resid > 0.030, mp.resid < -0.030 %}
+      <span style="color:var(--text-dim)">OPS:</span>
+      <span style="{% if good %}color:#4caf50{% elif bad %}color:#f44336{% endif %}; font-weight:600">{{ ("%.3f"|format(mp.resid|abs)).lstrip("0") }} {{ "better" if mp.resid >= 0 else "worse" }}</span>
       {% endif %}
-      {# Ceiling adjustment #}
-      {% if mp.pac_delta != 0 %}
-      <div>
-        <span style="color:var(--text-dim)">Ceiling adj:</span>
-        <span style="{% if mp.pac_delta > 0 %}color:#4caf50{% elif mp.pac_delta < 0 %}color:#f44336{% endif %}; font-weight:600">{{ "%+d"|format(mp.pac_delta) }}</span>
-        <span style="color:var(--text-dim)">({{ mp.raw_ceiling }}→{{ mp.pac }})</span>
-      </div>
-      {% endif %}
+      <span style="color:var(--text-dim)">than his ratings predict over {{ mp.sample }} {{ mp.sample_unit }} (not in his grade)</span>
     </div>
-    {% if mp.age_vs_level != 0 or mp.ops_plus %}
-    <div style="margin-top:4px; font-size:11px; color:var(--text-dim)">
-      {% if mp.age_vs_level > 0 %}Young for level ({{ mp.age_vs_level }}yr under norm){% elif mp.age_vs_level < 0 %}Old for level ({{ (-mp.age_vs_level) }}yr over norm){% endif %}
-      {% if mp.ops_plus %}{% if mp.age_vs_level != 0 %} · {% endif %}OPS+ {{ mp.ops_plus }} at {{ mp.level_name }}{% endif %}
-    </div>
-    {% endif %}
   </div>
   {% endif %}
 
@@ -1064,7 +1045,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}<button class="tab" data-tab="stats">Stats</button>{% endif %}
   {% if p.pctile_history_all %}<button class="tab" data-tab="advanced">Advanced</button>{% endif %}
   {% if p.dev_history and p.dev_history.snapshots|length >= 2 %}<button class="tab" data-tab="development">Development</button>{% endif %}
-  {% if p.prospect_comps or p.outcome_probs %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
+  {% if p.prospect_comps or p.outcome_probs or p.odds_note %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}<button class="tab" data-tab="valuation">Valuation</button>{% endif %}
 </div>
 
@@ -1322,7 +1303,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.prospect_comps or p.outcome_probs %}
+{% if p.prospect_comps or p.outcome_probs or p.odds_note %}
 {# ══ Outlook tab ══ #}
 <div class="tab-content" id="tab-outlook">
   <div class="columns">

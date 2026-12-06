@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8 review)
 
 ## Purpose
 
@@ -220,12 +220,12 @@ scaled from the spine's role-mean innings to a full spring slot (`sp_war` /
 `rp_war`), and `_spring_contributions._war_per_ip(pid, role)` applies it per
 inning to the IP he'll throw in that role. Each row shows a per-full-
 slot WAR RATE (role-valued talent) plus his calibrated role-IP CONTRIBUTION and
-projected innings. **Staff IP is calibrated per league** (`_spring_staff_ip` —
-the top-5 starter + top-8 reliever IP averaged across MLB teams in
-`team_pitching_stats`, so the rostered staff covers a realistic season: ~780 SP +
-~536 RP ≈ 1300 IP in vMLB, NOT the ~1080 the old flat 65-IP-per-arm RP baseline
-implied; the remaining ~150 IP to a full ~1444 team total is taxi-squad/callup
-innings off the 26). Role IP is distributed by each role's share weight over a
+projected innings. **Staff IP is calibrated per league** (`_spring_staff_ip`,
+one source with the depth chart since the pitcher evaluation step 8 review:
+`team_queries._depth_chart_staff_ip`, the last two complete seasons; rotation =
+innings of pitchers used as starters, bullpen = the top-8 relievers' innings; the
+rest of a team's relief innings come from arms off the 26; generic 830 / 615 IP
+without that history). Role IP is distributed by each role's share weight over a
 FULL staff's weight sum, so a SHORT staff (e.g. a 7-man pen) under-covers the
 season rather than inflating each remaining arm's innings. **The roster is an
 explicit 26:** the auto-config fills a full 8-man bullpen (ranked by RP-role

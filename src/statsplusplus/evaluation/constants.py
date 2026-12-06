@@ -195,6 +195,11 @@ PERF_SAMPLE_AGES: tuple[int, int] = (17, 25)
 PERF_SAMPLE_MIN_GAP: float = 3.0
 PERF_SAMPLE_MAX_MLB_IP: float = 50.0
 PERF_MIN_SEASON_N: int = 60            # a season's fit needs this many prospects to count as a league season
+# Hitters' MiLB panel line (display only, pitcher evaluation step 8 review): OPS above the level's environment at the
+# level batted most in the prior season (at least HITTER_PERF_MIN_PA), residualized on the ratings' projected wOBA.
+# The MLB-PA cap is the rookie line (130), as PERF_SAMPLE_MAX_MLB_IP is the pitchers' 50 IP.
+HITTER_PERF_MIN_PA: float = 150.0
+HITTER_PERF_SAMPLE_MAX_MLB_PA: float = 130.0
 # HELD (step 6 review): the modifier failed V-D1 held out by league, so no evaluation applies the shift; the fit is
 # measured each season and reported (scripts/research/pitcher_step6_report.py). If it is enabled later, a player's
 # shifted paths are an exact per-player rebuild of his path table, not an interpolation grid.
