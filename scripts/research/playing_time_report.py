@@ -2,7 +2,7 @@
 """Expected plate appearances and innings over ALL rostered player-seasons (finalization Phase 4, V-5 / playing time (b)). Read-only.
 
 The model's run total is a 600-PA season (``facet_runs``) mapped to WAR by an anchor fitted on PA >= 300 hitters (see below) and a pitcher at the league's role innings
-(``pitcher_run_space['ip']`` mean, fitted on starters with 10+ GS and relievers with 20+ IP). Those are the innings of
+(the mean innings of starters with 10+ GS and relievers with 20+ IP, ``data.usage_factor``). Those are the innings of
 players who played. This report asks what a player of a given ex-ante role and age is expected to play, zero and
 injured seasons included.
 
@@ -167,8 +167,9 @@ def main() -> None:
         conn = sqlite3.connect(f"file:{d / 'league.db'}?mode=ro", uri=True)
         state = json.loads((d / "config" / "state.json").read_text())
         cur_year = int(state["year"])
-        space = json.loads((d / "config" / "tool_weights.json").read_text()).get("pitcher_run_space") or {}
-        ip_basis = {r: float((space.get("ip") or {}).get(r, {}).get("mean_ip") or 0) for r in ("SP", "RP")}
+        from statsplusplus.data.usage_factor import measure
+        meas = measure(conn, cur_year)
+        ip_basis = {r: float(meas.get(r, {}).get("basis") or 1.0) for r in ("SP", "RP")}   # innings of the starters with 10+ GS / relievers with 20+ IP
         age_now = {int(r[0]): int(r[1]) for r in conn.execute("SELECT player_id, age FROM players WHERE age IS NOT NULL")}
         bat, pit = _season_lines(conn)
         years = [y for y in _complete_years(bat) if y < cur_year or lg == "ppl"]

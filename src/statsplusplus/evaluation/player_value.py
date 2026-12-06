@@ -181,6 +181,14 @@ _LEVEL_ALIAS: dict[str, str] = {
 # Unified surplus calculation
 # ---------------------------------------------------------------------------
 
+def usage_factor(weights: Optional[ModelWeights], bucket: str) -> float:
+    """The league's usage factor for this bucket's role (``data.usage_factor``): the share of its priced season a regular is
+    expected to play, zero seasons included. 1.0 without a calibrated ``USAGE_FACTOR`` (a league not yet recalibrated)."""
+    raw = weights.get("USAGE_FACTOR") if weights is not None else None
+    node = raw.get("SP" if bucket == "SP" else "RP" if bucket == "RP" else "H") if isinstance(raw, dict) else None
+    return min(1.0, float(node["u"])) if isinstance(node, dict) and node.get("u") is not None else 1.0
+
+
 def compute_player_value(
     # Tool-based inputs
     fv_continuous: float,
@@ -403,6 +411,7 @@ def compute_player_value(
         and point_war is None  # a distribution point is already a peak outcome
     )
 
+    usage_u = usage_factor(weights, bucket)
     for yr in range(years_control):
         ctrl_year = yr + 1
         player_age = age + years_out + yr
@@ -465,7 +474,7 @@ def compute_player_value(
         # war_rate: full-season talent WAR this year (development + aging, no ramp).
         # The ramp is a playing-time term and applies to the realized ``war`` only.
         war_rate = max(0.0, year_war * _age_mult)
-        war = year_war * effective_ramp * _age_mult
+        war = year_war * effective_ramp * _age_mult * usage_u
         war = max(0.0, war)
 
         # Market value (time-discounted)

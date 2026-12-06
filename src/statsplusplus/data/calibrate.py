@@ -2277,6 +2277,17 @@ def calibrate(dry_run=False):
         "PAP_SCALE": pap_scale,
     }
 
+    # Usage factor of the value path (data/usage_factor.py): expected usage of a regular over the priced basis, per role
+    from statsplusplus.data.usage_factor import usage_factor as _usage_factor
+    _uconn = _get_connection(get_league_dir())          # ``conn`` is closed by this point
+    try:
+        weights["USAGE_FACTOR"] = _usage_factor(_uconn, game_year)
+    finally:
+        _uconn.close()
+    print("\n=== USAGE_FACTOR ===")
+    print("  " + ", ".join(f"{r} u={weights['USAGE_FACTOR'][r]['u']:.3f} (raw {weights['USAGE_FACTOR'][r]['raw']}, n {weights['USAGE_FACTOR'][r]['n']})"
+                           for r in ("H", "SP", "RP")))
+
     # Add perpetual arb salary model when calibrated
     if arb_salary_model:
         weights["ARB_SALARY_MODEL"] = arb_salary_model

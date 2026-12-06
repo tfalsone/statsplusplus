@@ -502,6 +502,17 @@ PITCHER_ARB_PRIOR: dict[str, float] = {"a": 0.7199, "b": 0.3822, "c": 0.4058}
 # their own fits (1.059 and 1.159). Perpetual arbitration keeps arb_salary_perpetual.
 HITTER_ARB_PRIOR: dict[str, float] = {"a": 0.6433, "b": 0.4085, "c": 0.4131}
 HITTER_ARB_SMEAR_PRIOR: float = 1.109
+
+# Usage factor of the value path (finalization Phase 4, playing time; data/usage_factor.py): the expected usage of an ex-ante
+# regular, zero seasons included, over the priced basis, capped at 1, per role. Shrunk toward the pooled prior below by
+# n / (n + USAGE_SHRINK_K), n = regular seasons counted (a league's 8 seasons give n of 500-1,500, so w = .6-.8 and a league
+# with a short history leans on the prior). The prior is the mean of the three frozen leagues' (vMLB, eMLB, PPL) own values.
+USAGE_SHRINK_K: float = 300.0
+USAGE_YEARS: int = 8                  # complete seasons measured
+USAGE_MIN_N: int = 30                 # regular seasons a role needs before its own value counts at all
+USAGE_REGULAR_PA: float = 450.0       # an ex-ante regular hitter: this many PA in the prior season
+# Raw values (vMLB / eMLB / PPL): hitters .911 / .964 / .944, starters .871 / .878 / .828, relievers .909 / .912 / 1.000 (capped).
+USAGE_PRIOR: dict[str, float] = {"H": 0.94, "SP": 0.86, "RP": 0.94}
 # Retransformation (step 8 review, fix a): Duan's smearing factor, the mean of exp(residual) of a league's contracts on its
 # fit, multiplies the fitted salary. One factor per league unless both roles have ARB_FIT_MIN_N contracts and their residual
 # variances differ by more than ARB_SMEAR_ROLE_VAR_RATIO (either way); then one per role. A league under ARB_FIT_MIN_N
