@@ -2,7 +2,7 @@
 
 Living handoff for the planning session and every dev session. Read this first, then `design.md`
 (model, decisions D1–D9), `architecture.md` (software design, A1–A5, rules 1–7) and `tasks.md`.
-Last updated: Session 122 (checkpoint scorecard run; pooled pitcher spine). **Next: the pitcher-ranking cause report (§3a, rule not met), then the top-end value check (value side only), then the hitter arbitration fit, then the rest of Phase 4** (order and reasons at the top of tasks.md Phase 4).
+Last updated: Session 122 (checkpoint scorecard run; pooled pitcher spine). **Next: the top-end value check (value side only; the pitcher development review, tasks.md Phase 4, follows it), then the hitter arbitration fit, then the rest of Phase 4** (order and reasons at the top of tasks.md Phase 4).
 
 ## 1. Where the work lives
 
