@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (arbitration consumers)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (usage factor)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -497,7 +497,7 @@ adoption rule. A composite what-if keeps the
 composite projection, and a pitcher with a spine rating missing keeps it too. A pitcher's arbitration years (standard
 arbitration) are priced with the league's contract fit (`data/arb_fit.py`, `compute_player_value(arb_fit=...)`). It is one
 curve on WAR for starters and relievers, times Duan's smearing factor (the log fit's retransformation to the mean award;
-per role only if the roles' residual variances differ). Hitters' arbitration years are priced the same way (`arb_fit.hitter_arb_fit`): `ln(salary / minimum) = a + b * record WAR + c * (arbitration year - 1)` fitted on the league's one-year contracts of hitters with 3-5 service years, shrunk toward the pooled `HITTER_ARB_PRIOR` by `n / (n + 40)`, times one Duan smearing factor, never a cut year over year. No position term (it fails the sign / |t| rule). Perpetual-arbitration leagues keep `arb_salary_perpetual`. The batch stores both fits (`arb_fit` table); the arbitration board, the payroll projection and the roster-availability gate read them through `service.projected_arb_salary`, so no page prices an arbitration year itself.
+per role only if the roles' residual variances differ). Hitters' arbitration years are priced the same way (`arb_fit.hitter_arb_fit`): `ln(salary / minimum) = a + b * record WAR + c * (arbitration year - 1)` fitted on the league's one-year contracts of hitters with 3-5 service years, shrunk toward the pooled `HITTER_ARB_PRIOR` by `n / (n + 40)`, times one Duan smearing factor, never a cut year over year. No position term (it fails the sign / |t| rule). Perpetual-arbitration leagues keep `arb_salary_perpetual`. The arbitration fit is priced on the stored peak WAR (talent), not on the usage-scaled WAR below. The batch stores both fits (`arb_fit` table); the arbitration board, the payroll projection and the roster-availability gate read them through `service.projected_arb_salary`, so no page prices an arbitration year itself.
 
 This design removes the hard border between a "prospect" model and an "MLB"
 model: a player moves smoothly from one to the other as the sample grows (via
@@ -590,6 +590,7 @@ because later stages read the output of earlier stages.
        Write player_evaluation and player_value_path (and the prospect_fv / player_surplus views).
        The path has two WAR figures per year: war (with the playing-time ramp; surplus uses it)
        and war_rate (full-season talent WAR, no ramp; the depth chart and spring use it).
+   The realized year WAR is also multiplied by the league's usage factor `u` (`data/usage_factor.py`, weights key `USAGE_FACTOR`): the expected usage of an ex-ante regular, zero seasons included, over the basis the WAR is priced at (hitters: the PA >= 300 hitters of the runs-to-WAR anchor; pitchers: starters with 10+ GS, relievers with 20+ IP), capped at 1, one value per role, flat in age. Calibrate measures it over the last 8 complete seasons and shrinks it toward the pooled `USAGE_PRIOR` by `n / (n + 300)`. `war_rate`, `peak_war`, FV and fv_continuous do not use it; a league without the key has `u = 1` until its next calibration.
        Compute the dev_speed metric.
        │
        ▼

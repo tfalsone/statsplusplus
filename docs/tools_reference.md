@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (arbitration consumers)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (usage factor)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -385,6 +385,8 @@ prospect's stored outcome points and reports tier counts, moves by tier and Bust
 ### `scripts/research/playing_time_report.py` and `page_golden_fields.py`
 
 `playing_time_report.py --data <tag>` measures plate appearances and innings over all rostered player-seasons (tier by the prior season, age band, zero seasons bridged, against the pricing basis) and the projected-vs-record WAR gap of the arbitration sample. `page_golden_fields.py A.json B.json dirA dirB` lists which fields differ between two `page_golden.py run --bodies-dir` dumps (JSON by field path with list members matched by id, HTML as masked line text), to show that a change moved surplus and nothing else.
+
+`scorecard_usage_gate.py --before A --after B` scores two runs of the new engine on the scorecard's established hitters / pitchers and on every MLB-level player with a projection (zero seasons included), bias and R² per league and role. `usage_aging_check.py --data <tag>` compares playing time, rate and WAR per season by age with the fitted aging curve (does the curve already carry the usage decline). `hitter_overprojection_report.py --run <tag>` splits the established-hitter over-projection into tools, record, blend and path multiplier by stat-confidence band and age.
 
 ### `scripts/research/arb_consumer_report.py`
 

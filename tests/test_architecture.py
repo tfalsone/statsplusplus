@@ -61,6 +61,7 @@ EVAL_DATA_MODULES = {
     "statsplusplus.data.pitcher_perf_data",
     "statsplusplus.data.hitter_perf_data",
     "statsplusplus.data.arb_fit",
+    "statsplusplus.data.usage_factor",
 }
 # The pitcher model's pure modules (step 9): covered by rules 1 and 5 through the ``evaluation`` package; listed so a
 # rename or move out of the package fails a test instead of dropping out of the rules silently.

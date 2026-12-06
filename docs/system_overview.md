@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (arbitration consumers)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (usage factor)
 
 ## Purpose
 
@@ -458,6 +458,7 @@ the CLI-only handling of pending `contract_extensions`; see task list).
 **$/WAR** — FA market rate. Calibrated from multi-year contracts to players aged 28+ (past arbitration, salary ≥$5M). Represents the true open-market price for WAR. Falls back to all contracts if <30 FA deals available. Stored in `config/league_averages.json`, recalculated each league refresh.
 
 **Arb salary projection** — Every page and tool that prices an arbitration year (the arbitration board, the team page payroll, the roster-availability gate of the next-season projection) calls one reader, `evaluation.service.projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)`; an architecture test (rule 8) stops any other module from computing arbitration. It reads the stored evaluation (peak WAR, bucket) and the stored fit (`arb_fit` table), and floors the result at the prior salary. A league database without a stored fit (an evaluation from before the fit) keeps the composite curve below until its next refresh. Perpetual leagues use `arb_salary_perpetual` on WAR, age and career WAR.
+**Usage factor** — `data/usage_factor.py` measures, at calibrate time, the expected usage of an ex-ante regular (zero seasons included) over the priced basis per role (hitters, SP, RP) and writes it as `USAGE_FACTOR` in `model_weights.json`; `compute_player_value` multiplies the realized year WAR by it (surplus and `player_value_path.war` move; `war_rate`, `peak_war`, FV and the arbitration fit input do not).
 The composite curve, `arb_model.arb_salary()`:
 - Arb 1: exponential base from player quality (`ARB_HITTER_BASE × exp(ARB_HITTER_EXP × composite)`)
 - Arb 2-3: prior salary + raise (raise scales with composite)
