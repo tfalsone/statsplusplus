@@ -334,7 +334,7 @@ CREATE TABLE IF NOT EXISTS dev_speed (
 CREATE VIEW IF NOT EXISTS prospect_fv AS
     SELECT player_id, eval_date, fv, fv_str, level, bucket,
            surplus AS prospect_surplus, risk, fv_continuous,
-           fv_if_works, bust_pct, star_pct
+           fv_if_works, bust_pct, star_pct, peak_war
     FROM player_evaluation
     WHERE stat_confidence < 0.5 AND fv IS NOT NULL AND age <= 25;
 

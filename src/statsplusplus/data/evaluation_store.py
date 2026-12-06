@@ -25,6 +25,44 @@ _EVAL_COLS = (
 )
 _PROSPECT_COLS = ("player_id, eval_date, fv, fv_str, level, bucket, prospect_surplus, risk, fv_continuous, "
                   "fv_if_works, bust_pct, star_pct")
+
+
+# ---------------------------------------------------------------------------
+# The one prospect ranking key
+# ---------------------------------------------------------------------------
+# Every list that ranks prospects (draft board and draft value, auto-draft, Rule 5, prospect lists, farm report, team page)
+# orders by ``(fv_continuous, peak_war)`` descending. Define it here and nowhere else.
+#
+# Why two columns: FV counts a bust as replacement (the ladder grade of the mean of max(point, 0) WAR), so every prospect whose
+# outcomes all sit at or below replacement grades exactly 35.0 and the rounded grade ties them even more. ``peak_war`` is the
+# plain expected peak WAR of the same outcomes (after the documented penalties), NOT floored: for those prospects it is
+# negative, and its value says how far below replacement the expected outcome sits (-0.6 WAR is about an FV-30 role, -1.2 an
+# FV-25 role). It orders the prospects the floored FV cannot tell apart, and changes nothing above them. Without it the
+# hitter rank correlation with later progress falls by more than .04 (finalization STATUS 3f).
+
+PEAK_WAR_MISSING = -9.0          # a prospect with no stored expected WAR ranks last among equal FV
+RANK_SCORE_PEAK_WAR_WEIGHT = 1e-3   # scalar form: peak_war moves the score by under 0.02, never past a real FV difference
+
+
+def prospect_rank_order(alias: str = "", fv_expr: Optional[str] = None) -> str:
+    """SQL ``ORDER BY`` fragment (without the keyword) of the prospect ranking key, descending.
+
+    ``alias`` prefixes the columns (``pf`` for ``prospect_fv`` / ``pe`` for ``evaluated_player``); ``fv_expr`` replaces the FV
+    column when the query computes its own (a fallback expression).
+    """
+    p = f"{alias}." if alias else ""
+    return f"{fv_expr or p + 'fv_continuous'} DESC, COALESCE({p}peak_war, {PEAK_WAR_MISSING}) DESC"
+
+
+def prospect_rank_key(fv_continuous: Optional[float], peak_war: Optional[float]) -> tuple[float, float]:
+    """Ascending sort key of the same ranking (best prospect first): ``sorted(rows, key=...)``."""
+    return (-(fv_continuous if fv_continuous is not None else 0.0), -(peak_war if peak_war is not None else PEAK_WAR_MISSING))
+
+
+def prospect_rank_score(fv_continuous: Optional[float], peak_war: Optional[float]) -> float:
+    """The ranking key as one number (higher is better), for scores that are themselves a single value. A row without a
+    stored expected WAR adds nothing (the score equals the continuous FV)."""
+    return (fv_continuous or 0.0) + RANK_SCORE_PEAK_WAR_WEIGHT * (peak_war if peak_war is not None else 0.0)
 _SURPLUS_COLS = ("player_id, eval_date, name, bucket, age, ovr, fv, fv_str, surplus, surplus_yr1, "
                  "level, team_id, parent_team_id")
 

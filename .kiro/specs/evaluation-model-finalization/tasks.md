@@ -123,6 +123,7 @@ Kept as they are: the measured development rates, the pitcher spine and the midd
 - [ ] Gate: V1 coverage of predicted vs realized window outcomes; spot checks; display check on snapshot copies.
 
 ## Phase 5 — Surplus, displays, docs, release
+- [ ] **Release checklist: fold the survivor-anchor refit out of history.** Before the release, fold `681c959` (all three saturation anchors on the PA >= 500 population) into `a1324f4` (top only) so no commit on the release branch carries it: a scripted fixup, `git commit --fixup=681c959` on the content of `a1324f4` then `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>` (or `git rebase --onto`), run only on the local unpushed branch, then re-run the suite, mypy and `check_docs --strict` on every rewritten commit.
 - [ ] Confirm surplus pricing unchanged in code; report per-tier surplus vs FanGraphs (V5, context).
 - [ ] Re-tune display cut-offs that depended on the old odds (draft-board pills, profile labels, `BUST≥60%` flag).
 - [ ] Risk labels read riskier at 23+ after Phase 3 (closure scale x2): retire them for hitters here; pitchers once pitcher odds move to the distribution.

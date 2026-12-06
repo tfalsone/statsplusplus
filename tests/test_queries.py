@@ -168,7 +168,7 @@ def _pos_rankings_pitcher_db():
             league_id INTEGER);
         CREATE TABLE prospect_fv (player_id INTEGER, bucket TEXT, fv INTEGER, fv_str TEXT,
             risk TEXT, prospect_surplus REAL,
-            fv_continuous REAL, fv_if_works REAL, bust_pct REAL);
+            fv_continuous REAL, fv_if_works REAL, bust_pct REAL, peak_war REAL);
         CREATE VIEW mlb_pitching_stats AS SELECT * FROM pitching_stats WHERE league_id IS NULL;
         CREATE VIEW mlb_batting_stats AS SELECT * FROM batting_stats WHERE league_id IS NULL;
     """)

@@ -393,7 +393,7 @@ def _farm_development(conn, tid, year, cfg):
                pf.risk AS risk, pf.level AS level, pf.bust_pct AS bust_pct, pf.fv_if_works AS fv_if_works
         FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id
         WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND pf.fv >= ?
-        ORDER BY pf.fv_continuous DESC, pf.prospect_surplus DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC, p.age ASC
         LIMIT 8
     """, (ed, tid, _FARM_MIN_FV)).fetchall():
         is_pitcher = r["role"] in (11, 12, 13)
@@ -420,7 +420,7 @@ def _farm_development(conn, tid, year, cfg):
             JOIN prospect_fv pf ON pf.player_id = ds.player_id AND pf.eval_date=?
             WHERE {ORG_ID_SQL}=? AND ds.available=1 AND ds.css_class='rising'
               AND pf.fv >= ?
-            ORDER BY pf.fv_continuous DESC, ds.z DESC
+            ORDER BY {store.prospect_rank_order('pf')}, ds.z DESC
             LIMIT 6
         """, (ed, tid, _FARM_MIN_FV)).fetchall():
             risers.append({
@@ -1509,7 +1509,7 @@ def get_rule5(team_id):
         FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} = ? AND {eligible}
-        ORDER BY pe.fv_continuous DESC, pe.surplus DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pe')}, pe.surplus DESC, p.age ASC
     """, (ed, team_id)).fetchall():
         fv = r["fv"] or 0
         readiness = _rule5_readiness(r["level"], r["age"], r["mlb_service_years"], r["bucket"])
@@ -1564,19 +1564,19 @@ def get_rule5(team_id):
     targets = []
     for r in conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.mlb_service_years, p.role,
-               pe.fv, pe.fv_continuous AS fv_c, pe.fv_str, pe.bucket, pe.risk, pe.level, pe.bust_pct, pe.fv_if_works, {ORG_ID_SQL} AS org_id
+               pe.fv, pe.fv_continuous AS fv_c, pe.peak_war, pe.fv_str, pe.bucket, pe.risk, pe.level, pe.bust_pct, pe.fv_if_works, {ORG_ID_SQL} AS org_id
         FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} != ? AND {eligible}
           AND pe.fv >= ?
-        ORDER BY pe.fv_continuous DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pe')}, p.age ASC
     """, (ed, team_id, _RULE5_TARGET_MIN_FV)).fetchall():
         pos = _rule5_role_label(r["bucket"], r["role"])
         readiness = _rule5_readiness(r["level"], r["age"], r["mlb_service_years"], r["bucket"])
         targets.append({
             "pid": r["player_id"], "name": r["name"], "age": r["age"],
             "pos": pos,
-            "fv": r["fv"] or 0, "fv_c": r["fv_c"] if r["fv_c"] is not None else float(r["fv"] or 0), "fv_str": r["fv_str"] or str(r["fv"] or 0),
+            "fv": r["fv"] or 0, "fv_c": store.prospect_rank_score(r["fv_c"] if r["fv_c"] is not None else float(r["fv"] or 0), r["peak_war"]), "fv_str": r["fv_str"] or str(r["fv"] or 0),
             "risk": r["risk"] or "", "level": r["level"] or "",
             "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "team": abbr.get(r["org_id"], "?"),

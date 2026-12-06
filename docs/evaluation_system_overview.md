@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (FV floored at replacement)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (prospect ranking key)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -319,8 +319,12 @@ point down by their WAR equivalent, so a penalized FV also lowers surplus.
   0) over the outcomes (`REPLACEMENT_WAR`; `OutcomeDist.mean_war_floored`), as surplus
   already floors each point at $0. A prospect whose outcomes all sit at or below replacement
   grades 35; the documented penalties then move him below 35 through the ladder. Odds
-  (Bust %, Star %, If it works) are unchanged. Rankings below the 35 grade use
-  `fv_continuous`, not the rounded grade.
+  (Bust %, Star %, If it works) are unchanged. Every list that ranks prospects uses one key,
+  `(fv_continuous, peak_war)` descending (`evaluation_store.prospect_rank_order` / `prospect_rank_key` /
+  `prospect_rank_score`; the `prospect_fv` view carries `peak_war`). Prospects whose outcomes all sit at or below
+  replacement tie at FV 35.0; `peak_war` is the plain expected peak WAR of the same outcomes, not floored, so for them
+  it is negative and says how far below replacement the expected outcome sits (-0.6 is about an FV-30 role, -1.2 an
+  FV-25 role). It orders those ties and changes nothing above them.
 
 ### 5.2 How The Pitcher FV Works
 

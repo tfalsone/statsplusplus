@@ -248,6 +248,14 @@ org prospects (`web/team_queries.py`, three queries), offseason farm and rising 
 Already on `fv_continuous`: `scripts/prospect_query.py`. Sorts on surplus, not FV: `scripts/trade_assets.py`. page_golden (same code, before / after data): 24 of 946 responses differ (api 10, team 6, league 3, offseason 5),
 all prospect lists and draft pages.
 
+## 3g. The prospect ranking key (Session 122)
+
+Decision (Thomas): every consumer ranks prospects by `(fv_continuous, peak_war)` descending, defined once in `data/evaluation_store.py` (`prospect_rank_order` SQL fragment, `prospect_rank_key`, `prospect_rank_score`);
+the `prospect_fv` view carries `peak_war`. Consumers: `draft/board.py` (SQL and `draft_value`), `web/queries.py` (three draft-board sorts, two top-prospect queries), `web/team_queries.py` (farm list and sort, org
+prospects, roster list), `web/offseason_queries.py` (farm, rising, Rule 5 protect and target lists, `_rule5_target_score`), `scripts/farm_analysis.py`, `scripts/prospect_query.py`. Gate, Spearman of the key with the later
+outcome, before -> after (rule: not below before - .02): vMLB hitters gap closed .116 -> .104, arrival .231 -> .225; vMLB pitchers .097 -> .119, .244 -> .241; eMLB hitters .195 -> .185, .208 -> .194; eMLB pitchers -.043 -> -.022,
+.101 -> .102; PPL hitters arrival .213 -> .208, pitchers .188 -> .179; all pass. Release checklist item added in tasks.md Phase 5 (fold `681c959` into `a1324f4`).
+
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
 - D1 per-league learning once per season, `w = S/(S+2)`, S = distinct seasons; D2 no OOTP settings by default

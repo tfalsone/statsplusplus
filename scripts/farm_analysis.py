@@ -109,7 +109,7 @@ def load_level(level_key, game_date=None):
     role_map = {str(k): v for k, v in _cfg.role_map.items()}
 
     # Stored FV (the batch grades every org player below the rookie threshold)
-    stored_fv = {pid: (e.fv, e.fv_str, e.surplus, e.fv_continuous) for pid, e in store.graded_evaluations(conn).items()}
+    stored_fv = {pid: (e.fv, e.fv_str, e.surplus, e.fv_continuous, e.peak_war) for pid, e in store.graded_evaluations(conn).items()}
 
     players = []
     for rat in ratings:
@@ -151,11 +151,12 @@ def load_level(level_key, game_date=None):
 
         if pid not in stored_fv:      # not graded: past rookie status, or no stored evaluation yet
             continue
-        fv_base, fv_str, surplus, fv_cont = stored_fv[pid]
+        fv_base, fv_str, surplus, fv_cont, peak_war = stored_fv[pid]
         fv_plus = fv_str.endswith("+")
 
         p["_fv"] = fv_base
         p["_fv_cont"] = fv_cont if fv_cont is not None else float(fv_base)
+        p["_peak_war"] = peak_war
         p["_fv_plus"] = fv_plus
         p["_fv_str"] = fv_str
         p["_surplus"] = surplus
@@ -692,9 +693,10 @@ def main():
 
     # Intl players get a sort penalty so same-FV players at higher levels rank above them
     def sort_key(p):
-        fv_val = p["_fv_cont"]      # continuous FV: the rounded grade ties many prospects below 35
+        # the shared prospect ranking key (continuous FV, then expected peak WAR): the floored FV ties many prospects at 35
+        fv_key, war_key = store.prospect_rank_key(p["_fv_cont"], p["_peak_war"])
         intl_penalty = 0.05 if p["_level_key"] == "intl" else 0
-        return (-fv_val + intl_penalty, p["Age"])
+        return (fv_key + intl_penalty, war_key, p["Age"])
 
     ranked = sorted(all_players, key=sort_key)
     top15  = ranked[:15]

@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection, ORG_ID_SQL
+from statsplusplus.data.evaluation_store import prospect_rank_order
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -86,7 +87,7 @@ def cmd_top(args):
         where.append("LOWER(t.name) NOT LIKE LOWER(?)")
         params.append(f"%{args.exclude_org}%")
 
-    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else "fv_sort DESC, pf.prospect_surplus DESC"
+    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else f"{prospect_rank_order('pf', fv_expr='fv_sort')}, pf.prospect_surplus DESC"
 
     rows = conn.execute(f"""
         SELECT pf.fv_str, pf.fv, pf.level, pf.bucket, p.name, p.age,
@@ -171,7 +172,7 @@ def cmd_team(args):
         where.append("pf.fv >= ?")
         params.append(args.fv_min)
 
-    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else "fv_sort DESC, pf.prospect_surplus DESC"
+    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else f"{prospect_rank_order('pf', fv_expr='fv_sort')}, pf.prospect_surplus DESC"
 
     rows = conn.execute(f"""
         SELECT pf.fv_str, pf.fv, pf.level, pf.bucket, p.name, p.age,

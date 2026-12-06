@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (FV floored at replacement)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (prospect ranking key)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -642,6 +642,7 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 - Lists and aggregates: `rookie_eligible_ids`, `evaluation_records` (column-name dicts for research scripts), `team_surplus_total`,
   `org_prospect_surplus_total`, `org_prospect_count`, `surplus_by_team`, `prospect_surplus_by_org`, `positive_surplus_by_bucket`,
   `positive_prospect_surplus_by_bucket`.
+- The prospect ranking key, defined only here: `prospect_rank_order(alias='', fv_expr=None)` (SQL `ORDER BY` fragment), `prospect_rank_key(fv_continuous, peak_war)` (ascending Python sort key), `prospect_rank_score(...)` (one number). Order is `(fv_continuous, peak_war)` descending; `peak_war` is the unfloored expected peak WAR, so it orders the prospects the floored FV ties at 35.
 - `tests/test_architecture.py` rule 6 counts the string constants in `web/` and `scripts/` that still name those tables (a ratchet that only
   goes down; today's counts are in `tests/architecture_allowlist.py`).
 

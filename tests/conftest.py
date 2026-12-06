@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS games (
 CREATE TABLE IF NOT EXISTS prospect_fv (
     player_id INTEGER, eval_date TEXT, fv INTEGER, fv_str TEXT,
     level TEXT, bucket TEXT, prospect_surplus INTEGER, risk TEXT,
-    fv_continuous REAL, fv_if_works REAL, bust_pct REAL, star_pct REAL,
+    fv_continuous REAL, fv_if_works REAL, bust_pct REAL, star_pct REAL, peak_war REAL,
     PRIMARY KEY (player_id, eval_date)
 );
 CREATE TABLE IF NOT EXISTS dev_speed (

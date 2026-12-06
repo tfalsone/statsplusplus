@@ -16,6 +16,7 @@ from typing import Any, Callable, Optional
 
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import primary_league_predicate
+from statsplusplus.data.evaluation_store import prospect_rank_order, prospect_rank_score
 
 Row = Any   # sqlite3.Row or a dict with the board columns
 
@@ -25,7 +26,7 @@ Row = Any   # sqlite3.Row or a dict with the board columns
 # ═══════════════════════════════════════════════════════════════════════════
 
 _BOARD_SQL = """
-    SELECT pf.fv, pf.fv_continuous, pf.fv_str, pf.risk, pf.bucket, pf.prospect_surplus, pf.bust_pct,
+    SELECT pf.fv, pf.fv_continuous, pf.peak_war, pf.fv_str, pf.risk, pf.bucket, pf.prospect_surplus, pf.bust_pct,
            p.name, p.age, p.player_id,
            r.composite_score, r.true_ceiling, r.offensive_grade,
            r.pot_cntct, r.pot_gap, r.pot_pow, r.pot_eye,
@@ -40,8 +41,8 @@ _BOARD_SQL = """
     JOIN players p ON pf.player_id = p.player_id
     JOIN latest_ratings r ON r.player_id = p.player_id
     WHERE pf.player_id IN ({placeholders})
-    ORDER BY pf.fv_continuous DESC, pf.prospect_surplus DESC
-"""
+    ORDER BY __RANK__, pf.prospect_surplus DESC
+""".replace("__RANK__", prospect_rank_order("pf"))
 
 
 def _connect(league_dir: Path) -> sqlite3.Connection:
@@ -223,12 +224,15 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
                 When None, uses original hardcoded values.
     """
     # The continuous FV, not the rounded grade: below the 35 grade many prospects share one rounded value.
-    fv: float = 0.0
-    try:
-        fvc = r["fv_continuous"]
-    except (KeyError, IndexError):
-        fvc = None
-    fv = float(fvc) if fvc is not None else float(r["fv"] or 0)
+    # The shared prospect ranking key as one number: the continuous FV, with the expected peak WAR as the tie-break (many
+    # prospects share the floored 35 grade; ``data.evaluation_store.prospect_rank_score``).
+    def _col(name: str) -> Any:
+        try:
+            return r[name]
+        except (KeyError, IndexError):
+            return None
+    fvc = _col("fv_continuous")
+    fv = prospect_rank_score(float(fvc) if fvc is not None else float(r["fv"] or 0), _col("peak_war"))
     ceil = r["true_ceiling"] or 0
 
     # Ceiling weight: how much upside matters beyond base FV

@@ -317,7 +317,8 @@ def prospect_pop(L: League, levels: Sequence[str]) -> list[dict[str, Any]]:
         if e["fv"] is None or o["fv"] is None or e["stat_confidence"] is None or float(e["stat_confidence"]) >= 0.5:
             continue
         out.append({"pid": pid, "hit": e["bucket"] not in ("SP", "RP"), "age": e["age"], "level": e["level"], "ceiling": e["ceiling"],
-                    "fv_o": float(o["fv_continuous"] or o["fv"]), "fv_n": float(e["fv_continuous"] or e["fv"]),
+                    "fv_o": store.prospect_rank_score(float(o["fv_continuous"] or o["fv"]), o["peak_war"]),
+                    "fv_n": store.prospect_rank_score(float(e["fv_continuous"] or e["fv"]), e["peak_war"]),
                     "tier_o": o["fv"], "tier_n": e["fv"],
                     "s_o": float(o["surplus"] or 0), "s_n": float(e["surplus"] or 0),
                     "floor_o": float(o["composite"] or 0), "floor_n": float(e["composite"] or 0)})
@@ -342,7 +343,7 @@ def rho_row(sel: list[dict[str, Any]], outcome: str) -> list[Optional[float]]:
 def section_prospects(Ls: dict[str, League], pops: dict[tuple[str, str], list[dict[str, Any]]], whys: dict[str, Optional[str]], w: list[str]) -> None:
     w.append("\n## 2. Prospects: rank correlation of FV / surplus / floor-only with later outcomes\n")
     w.append("Population: non-MLB players graded by both engines with stat confidence < 0.5 (the `prospect_fv` rule); org = Rookie..AAA, "
-             "amateur = Draft / HS / College. FV = `fv_continuous`; floor-only = the engine's as-of `composite` (current ratings, no "
+             "amateur = Draft / HS / College. FV = the shared prospect ranking key `(fv_continuous, peak_war)` as one score (`evaluation_store.prospect_rank_score`); floor-only = the engine's as-of `composite` (current ratings, no "
              "development). (a) progress = change in tool-only current grade (hitters: batting wOBA from the tools; pitchers: mean "
              "stuff / movement / control points) over the window, and the share of the starting gap it closes; players with no gap, "
              "established hitters (>= 250 PA) and ages outside 17-26 are not in (a). (b) arrival = any MLB appearance in the scored "
