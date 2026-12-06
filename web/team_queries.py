@@ -1469,6 +1469,47 @@ def _path_war_by_season(conn, pid):
         return {}
 
 
+_DC_STAFF_CACHE: dict = {}
+
+
+def _depth_chart_staff_ip(conn, league_key):
+    """``(rotation IP, bullpen IP)`` per MLB team from the league's own last two complete seasons, or None.
+
+    Rotation = the innings of pitchers used as starters (GS >= 50 % of G); bullpen = the top-8 relievers' innings (the
+    chart's 8 arms; the rest of a pen's innings come from arms off the chart). A complete season holds at least 90 % of
+    the busiest season's outs; a team counts with at least 1,000 IP. (Pitcher evaluation step 7 review: the generic
+    1,450 IP with 38 % to the pen gave PPL's 1950s staffs 551 relief IP against the 340 they throw.)"""
+    key = (league_key, conn.execute("SELECT MAX(year) FROM pitching_stats").fetchone()[0])
+    if key in _DC_STAFF_CACHE:
+        return _DC_STAFF_CACHE[key]
+    out = None
+    try:
+        tot = dict(conn.execute("SELECT year, SUM(outs) FROM pitching_stats WHERE split_id = 1 AND league_id IS NULL "
+                                "GROUP BY year").fetchall())
+        if tot:
+            top = max(tot.values())
+            seasons = sorted((y for y, o in tot.items() if o and o >= 0.9 * top), reverse=True)[:2]
+            sp_vals, rp_vals = [], []
+            for y in seasons:
+                per: dict = {}
+                for tid, outs, g, gs in conn.execute(
+                        """SELECT team_id, SUM(outs), SUM(g), SUM(gs) FROM pitching_stats
+                           WHERE split_id = 1 AND league_id IS NULL AND year = ? GROUP BY team_id, player_id""", (y,)):
+                    if outs:
+                        per.setdefault(tid, []).append((outs / 3.0, bool(g and gs < 0.5 * g)))
+                for arms in per.values():
+                    if sum(i for i, _ in arms) < 1000:
+                        continue
+                    sp_vals.append(sum(i for i, rel in arms if not rel))
+                    rp_vals.append(sum(sorted((i for i, rel in arms if rel), reverse=True)[:8]))
+            if len(sp_vals) >= 4:
+                out = (sum(sp_vals) / len(sp_vals), sum(rp_vals) / len(rp_vals))
+    except Exception:
+        out = None
+    _DC_STAFF_CACHE[key] = out
+    return out
+
+
 def get_depth_chart(team_id):
     """Build 3-year depth chart for a team.
 
@@ -1488,13 +1529,16 @@ def get_depth_chart(team_id):
     _ectx = get_eval_ctx()
     def _estimate_control(conn, pid, age, sal, bucket=None):
         return _svc.team_control(conn, _ectx, pid, age, sal, bucket=bucket)
-    _rp_curves = {}
+    _role_curves = {}
+    def _role_war_at(pid, season, fallback, role="RP"):
+        """A pitcher re-priced in another role (``evaluate`` with a bucket override): that path's war_rate."""
+        if (pid, role) not in _role_curves:
+            ev = _svc.evaluate(get_db(), [pid], _ectx, _svc.Overrides(bucket=role), env=get_eval_env()).get(pid)
+            _role_curves[(pid, role)] = {y.season: round(y.war_rate, 2) for y in ev.path} if ev else {}
+        return _war_at_season(_role_curves[(pid, role)], season, fallback)
+
     def _rp_war_at(pid, season, fallback):
-        """A starting-pitcher prospect re-priced as a reliever: his path's war_rate with bucket RP."""
-        if pid not in _rp_curves:
-            ev = _svc.evaluate(get_db(), [pid], _ectx, _svc.Overrides(bucket="RP"), env=get_eval_env()).get(pid)
-            _rp_curves[pid] = {y.season: round(y.war_rate, 2) for y in ev.path} if ev else {}
-        return _war_at_season(_rp_curves[pid], season, fallback)
+        return _role_war_at(pid, season, fallback, "RP")
 
     state = _get_state()
     year = state.get("stats_year", state["year"])
@@ -1503,6 +1547,20 @@ def get_depth_chart(team_id):
     lg = _load_la()
     lg_era = lg["pitching"]["era"]
     lg_fip = lg["pitching"]["fip"]
+    # Staff innings from the league's own history, and the innings the stored full-season WAR is priced at
+    # (pitcher evaluation step 7 review; generic 1,450 IP / 38 % pen and 200 / 70 IP without them).
+    staff_ip = _depth_chart_staff_ip(conn, str(_ectx.league_dir))
+    _stored_bucket: dict = {}
+
+    def _eval_bucket(pid, default):
+        """The stored evaluation's bucket (``evaluation_store.stored_bucket``), cached; ``default`` without one."""
+        if pid not in _stored_bucket:
+            _stored_bucket[pid] = store.stored_bucket(conn, pid)
+        b = _stored_bucket[pid]
+        return b if b in ("SP", "RP") else default
+    _space = _svc.pitcher_run_space(_ectx)
+    full_ip_role = ({r: _space.ip[r].mean_ip for r in ("SP", "RP")} if _space is not None and _space.ip
+                    else {"SP": 200.0, "RP": 70.0})
 
 
     # ── Query MLB roster ────────────────────────────────────────────────
@@ -1850,7 +1908,16 @@ def get_depth_chart(team_id):
             else:
                 # MLB SP who didn't make top 5 stays as 6th starter / swingman
                 sp_keep.append(p)
-        sp_result, rp_result = allocate_pitcher_time(sp_keep, rp_pool)
+        # The stored path is priced in the evaluation bucket (usage, else label). A listed reliever who is a starter by
+        # evaluation carries a starter's full-season WAR (starter innings, starter offset) and a listed starter who is a
+        # reliever by evaluation a reliever's: re-price each in the role the chart uses, as the overflow prospects above.
+        for pool_, role_ in ((rp_pool, "RP"), (sp_keep, "SP")):
+            for i, p in enumerate(pool_):
+                if _eval_bucket(p["player_id"], role_) != role_:
+                    w = _role_war_at(p["player_id"], state["year"] + off, p["war_proj"], role_)
+                    pool_[i] = dict(p, war_proj=w, _era=project_era(w, role_, lg_era), _fip=project_fip(w, role_, lg_fip),
+                                    bucket=role_)
+        sp_result, rp_result = allocate_pitcher_time(sp_keep, rp_pool, staff_ip=staff_ip)
 
         # ── Format output ───────────────────────────────────────────────
         def _fmt_hitter(p):
@@ -1869,7 +1936,8 @@ def get_depth_chart(team_id):
             w = round(p["war_proj"], 1)
             ip = p.get("ip", 0)
             is_sp = p.get("role") == 11 or p.get("bucket") == "SP"
-            full_ip = 200 if is_sp else 70
+            # The full-season WAR is priced at the spine's role-mean innings; scale it by the innings allotted.
+            full_ip = full_ip_role["SP" if is_sp else "RP"]
             return {
                 "pid": p["player_id"], "name": p["name"], "age": p["age"] + off,
                 "level": p.get("_level", "MLB"),
@@ -1904,7 +1972,7 @@ def get_depth_chart(team_id):
             "sp": sp_fmt,
             "rp": rp_fmt,
             "team_pa": DEFAULT_TEAM_PA,
-            "team_ip": DEFAULT_TEAM_IP,
+            "team_ip": round(sum(staff_ip)) if staff_ip else DEFAULT_TEAM_IP,
             "total_war": round(sum(pos_war_map.values()), 1),
             "departed": departed,
         }

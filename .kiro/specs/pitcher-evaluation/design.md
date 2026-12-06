@@ -638,6 +638,27 @@ Hitters stay on `ARB_HITTER_*` (finalization Phase 4). PPL's perpetual model pri
 1.00 by construction). PPL's one-year contracts pay relievers more than starters above 1 WAR (2.18 at 1–2 WAR, n 12 / 4;
 3.73 at 2+, n 29 / 2), so the perpetual path has no reliever discount to remove.
 
+**Step 7 review, D: the depth chart's bullpen** (`scripts/research/pitcher_bullpen_ip.py`; display layer). The chart gave
+every league 1,450 IP with 38 % to the pen over 8 arms (69 IP each), and scaled each arm's full-season WAR by IP / 70.
+PPL's 1950s staffs throw 1,380 IP, 26 % in relief, and the top 8 relievers 340 IP (42 an arm). vMLB and eMLB fit the
+generic numbers (558 / 567 top-8 relief IP). Listed relievers whose evaluation bucket is SP (starters by usage) kept a
+starter's full-season WAR, which is priced at starter innings with the starter offset, and filled their relief innings
+at that rate. Fixed in the chart:
+- staff innings from the league's last two complete seasons (starters' IP, top-8 relievers' IP);
+- each arm's WAR scaled by his innings over the spine's role-mean IP (the innings his full-season WAR is priced at);
+- a pitcher whose evaluation bucket differs from the chart role re-priced through the bucket override, as prospects
+  already were.
+
+| League | Projected bullpen WAR per team before → after | Of it: established SP in the pen | Actual relief WAR | Ratio after |
+|---|---|---|---|---|
+| vMLB | 4.42 → 4.11 | 0.82 → 0.36 | 3.70 | 1.11 |
+| PPL | 3.38 → 2.38 | 0.84 → 0.28 | 1.01 | 2.36 |
+| eMLB | 2.15 → 2.08 | 0.21 → 0.04 | 2.12 | 0.98 |
+
+PPL stays at 2.36×. Its established relievers alone project 1.43 a team against 1.01 actual for the whole pen. The
+chart gives the innings to the eight best-projected arms, while the actual pen's WAR includes every reliever used. That
+remainder is the projection (PPL's reliever level on the spine), not the allocation.
+
 ## 8. Odds and consumers
 
 - `evaluation.service` exposes the pitcher distribution and odds (`pitcher_outcome_probs` beside `hitter_outcome_probs`):

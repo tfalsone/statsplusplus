@@ -1,7 +1,7 @@
 # Value Grade Research — Findings
 
 > **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/research/analyze_grade_divergence.py`, `scripts/research/proto_value_grade.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review C; value-grade findings unaffected by the surplus changes)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review D; value-grade findings unaffected by the surplus changes)
 
 Research into whether composite/ceiling grades mislead users on non-prospect
 players, and whether a separate WAR-anchored "value grade" should be added.

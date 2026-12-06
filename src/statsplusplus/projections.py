@@ -490,15 +490,21 @@ def allocate_playing_time(players_by_pos: dict[str, list[dict[str, Any]]], team_
 
 
 def allocate_pitcher_time(sp_list: list[dict[str, Any]], rp_list: list[dict[str, Any]],
-                          team_ip: Optional[float] = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                          team_ip: Optional[float] = None,
+                          staff_ip: Optional[tuple[float, float]] = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Allocate innings to SP and RP lists.
 
     Each pitcher dict needs: 'player_id', 'name', 'war_proj', 'level_discount'
-    Returns (sp_result, rp_result) with 'pt_pct' and 'ip' added.
+    Returns (sp_result, rp_result) with 'pt_pct' and 'ip' added. ``staff_ip`` = (rotation IP, bullpen IP) from the
+    league's own history replaces the generic 62 / 38 split of ``team_ip`` (the depth chart passes it).
     """
-    team_ip = team_ip or DEFAULT_TEAM_IP
-    sp_ip_total = team_ip * 0.62  # ~62% of innings to starters
-    rp_ip_total = team_ip - sp_ip_total
+    if staff_ip is not None:
+        sp_ip_total, rp_ip_total = staff_ip
+        team_ip = sp_ip_total + rp_ip_total
+    else:
+        team_ip = team_ip or DEFAULT_TEAM_IP
+        sp_ip_total = team_ip * 0.62  # ~62% of innings to starters
+        rp_ip_total = team_ip - sp_ip_total
 
     # SP: rank by WAR, assign shares — redistribute if fewer than 6 SP
     sp_list.sort(key=lambda x: x["war_proj"] * x.get("level_discount", 1.0), reverse=True)

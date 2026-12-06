@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 7 review: depth-chart staff innings from the league's history
+
+- The depth chart's rotation and bullpen innings now come from the league's last two complete seasons, instead of a
+  generic 1,450 IP with 38 % to the pen. PPL's 1950s bullpens throw 340 top-8 innings, not 551.
+- Each arm's full-season WAR is scaled by his innings over the pitcher spine's role-mean innings.
+- A pitcher whose evaluation role differs from his chart role (a listed reliever who starts by usage, or the reverse) is
+  re-priced in the chart role.
+- PPL's projected bullpen WAR falls from 3.4 to 2.4 per team, against 1.0 actual.
+
 ## Session 121 — Pitcher evaluation, step 7 review: pitcher arbitration salaries from the league's contracts
 
 - **Pitchers' arbitration years are priced from the league's own contracts** (`data/arb_fit.py`). The curve is one fit on

@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review C)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review D)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -477,6 +477,7 @@ python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|mea
 python3 scripts/research/pitcher_ceiling_lookback.py all   # MLB seasons at >= 2 WAR traced back to their earliest prospect snapshot (ceiling then, later potential raises, origin), prospect potentials vs MLB ratings, relievers' prospect usage (report only)
 python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing (with and without the row cache), draft board order
 python3 scripts/research/pitcher_step7_holdout.py [--data <tag>] [--min-ip N]   # step 7: next-season WAR hold-out of established pitchers (spine fitted without the target season), R^2 of tool / stat / blend, the best stat-WAR cap per league, role and career-IP band, R^2 at caps 0.15-0.75 and each league's loss at the pooled best
+python3 scripts/research/pitcher_bullpen_ip.py [--data <tag>]   # step 7 review: actual team / relief / top-8 relief innings and relief WAR per 9 per league, against the depth chart's staff innings and the spine's role-mean IP
 python3 scripts/research/pitcher_arb_fit.py [--data <tag>]   # step 7 review: pitcher arbitration salary fits per league (record and projected WAR, with / without a reliever term, t), the pooled prior, PPL's role check
 python3 scripts/research/pitcher_level_gap.py [--data <tag>]   # step 7 review: mean (actual - spine) WAR by stat-confidence band in-sample and held out; veterans' held-out gap with the saturation, IP volume, intercept weighting or BF sample swapped
 python3 scripts/research/pitcher_step7_report.py all|established|perwar|arb|bullpen|share [--old <snapshot>] [--new <snapshot>] [--data <tag>] [--data-old <tag>]   # step 7 gate: established pitcher tool / peak WAR and surplus before / after, surplus per WAR SP vs RP by band, arbitration curve vs league salaries, depth-chart bullpen WAR vs actual relief WAR, pitcher share
@@ -620,7 +621,8 @@ draft-board profile pill (hitter and legacy-pitcher variants). Functions: `bust_
 
 Pure helpers for the depth chart and spring page (moved from `scripts/projections.py` in Phase R step R7):
 `assign_diamond_positions`, `viable_positions`, `identify_dh_candidates`, `allocate_playing_time`,
-`allocate_pitcher_time`, `roster_availability(players, ctx, year_offsets)` (team-option / non-tender decisions from
+`allocate_pitcher_time(sp, rp, team_ip=None, staff_ip=None)` (`staff_ip` = (rotation IP, bullpen IP) from the league's
+history replaces the generic 62 / 38 split; the depth chart passes `team_queries._depth_chart_staff_ip`), `roster_availability(players, ctx, year_offsets)` (team-option / non-tender decisions from
 `war_by_offset`, the stored value path's `war_rate`), `project_ops_plus` / `project_ops_plus_splits` (ratings -> OPS+,
 explicit ratings scale), `project_era` / `project_fip`, `project_ratings`, `POS_THRESHOLDS`, `LEVEL_DISCOUNT`.
 `project_era(war, bucket, lg_era)` / `project_fip(war, bucket, lg_fip)` convert a full-season WAR (the stored path's `war_rate`) to ERA / FIP; there is no WAR model here (`project_war` / `project_ovr` were removed in R8). `roster_availability` takes a missing offset's WAR from the nearest `war_by_offset`, else `war_proj`.
