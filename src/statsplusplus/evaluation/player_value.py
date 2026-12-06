@@ -490,7 +490,7 @@ def compute_player_value(
             if arb_fit is not None and bucket in ("SP", "RP"):
                 # Pitchers (step 7 review): the league's contract fit on WAR, one curve for both roles; never a cut.
                 prior_sal = rows[-1]["salary"] if rows else min_sal
-                salary = max(arb_fit.salary(peak_war, arb_yr, min_sal), prior_sal if arb_yr > 1 else min_sal)
+                salary = max(arb_fit.salary(peak_war, arb_yr, min_sal, bucket), prior_sal if arb_yr > 1 else min_sal)
             elif arb_yr == 1:
                 salary = arb_salary(arb_ovr, bucket, 1, min_sal, min_sal)
             else:

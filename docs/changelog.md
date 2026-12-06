@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher arbitration salaries: retransformation to the mean award
+
+- The pitcher arbitration fit is on log salary, and exp of it gives about the median award, below the mean. Each
+  league's fitted salary is now multiplied by Duan's smearing factor, the mean of exp(residual) of its contracts on
+  the fit: vMLB 1.316, eMLB 1.075 (one per league, since the roles' residual variances do not differ by the rule).
+  Model ÷ actual awarded salary at the projected WAR: vMLB starters 1.01 → 1.33, relievers 0.80 → 1.06; eMLB 0.96 →
+  1.04 and 0.83 → 0.90.
+- Pitcher surplus falls slightly (vMLB prospect starters $5,241M → $4,724M; eMLB $6,901M → $6,671M). Hitters and PPL
+  (perpetual arbitration) are unchanged.
+
 ## Session 121 — Spring builder caches keyed by league and evaluation date
 
 - The spring builder's cached team-projection calibration and league-mean anchor were keyed by the connection's

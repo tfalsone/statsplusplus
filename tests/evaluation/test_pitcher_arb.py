@@ -34,3 +34,25 @@ def test_starters_and_relievers_get_the_same_arbitration_salary_at_equal_war():
     # without the fit the reliever curve pays less (the role term this fit removes)
     old_rp = compute_player_value(bucket="RP", **kw)
     assert old_rp["breakdown"][0]["salary"] < rp["breakdown"][0]["salary"]
+
+
+def test_smearing_is_the_mean_of_exp_residual_and_scales_the_salary():
+    from statsplusplus.data.arb_fit import smearing
+    resid = [0.4, -0.4, 0.0] * 10
+    sample = [(1.0, 1, 0.5 + 0.4 + r, "RP" if i % 3 else "SP") for i, r in enumerate(resid)]
+    s_sp, s_rp = smearing(sample, 0.5, 0.4, 0.3)
+    expect = sum(math.exp(r) for r in resid) / len(resid)
+    assert s_sp == s_rp == pytest.approx(expect)          # a starter group under ARB_FIT_MIN_N: one factor
+    f = ArbFit(0.7, 0.38, 0.41, 100, 0.7, expect, expect)
+    assert f.salary(2.0, 1, 700_000, "SP") == round(700_000 * expect * math.exp(0.7 + 0.76))
+
+
+def test_smearing_splits_by_role_only_when_the_variances_differ():
+    from statsplusplus.data.arb_fit import smearing
+    starters = [(1.0, 1, 0.9 + r, "SP") for r in [0.8, -0.8] * 15]
+    wide = [(1.0, 1, 0.9 + r, "RP") for r in [0.8, -0.8] * 15]
+    tight = [(1.0, 1, 0.9 + r, "RP") for r in [0.1, -0.1] * 15]
+    same = smearing(starters + wide, 0.5, 0.4, 0.3)
+    split = smearing(starters + tight, 0.5, 0.4, 0.3)
+    assert same[0] == same[1]
+    assert split[0] == pytest.approx(math.cosh(0.8)) and split[1] == pytest.approx(math.cosh(0.1))

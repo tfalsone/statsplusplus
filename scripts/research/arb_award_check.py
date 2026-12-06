@@ -80,8 +80,8 @@ def rows_for(lg: str, data: str) -> list[dict[str, Any]]:
                 continue
             prior_rec = prior_proj = mn
             for y in range(1, yr + 1):              # never a cut year over year, as compute_player_value applies it
-                prior_rec = max(fit.salary(rec, y, mn), prior_rec if y > 1 else mn)
-                prior_proj = max(fit.salary(proj, y, mn), prior_proj if y > 1 else mn)
+                prior_rec = max(fit.salary(rec, y, mn, e["bucket"]), prior_rec if y > 1 else mn)
+                prior_proj = max(fit.salary(proj, y, mn, e["bucket"]), prior_proj if y > 1 else mn)
             out.append({"g": e["bucket"], "rec": rec, "yr": yr, "act": sal, "fit_rec": prior_rec, "fit_proj": prior_proj,
                         "old": _chain(proj, e["bucket"], yr, mn)})
         else:

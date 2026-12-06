@@ -672,6 +672,31 @@ Hitters stay on `ARB_HITTER_*` (finalization Phase 4). PPL's perpetual model pri
 1.00 by construction). PPL's one-year contracts pay relievers more than starters above 1 WAR (2.18 at 1–2 WAR, n 12 / 4;
 3.73 at 2+, n 29 / 2), so the perpetual path has no reliever discount to remove.
 
+**Step 8 review, fix a: retransformation.** exp of the log fit returns about the median award, below the mean (model ÷
+actual 0.60 for vMLB starters at the record WAR). The salary is now the fit times Duan's smearing factor, the mean of
+exp(residual) of the league's contracts on its (shrunk) fit. Rule, set before measuring: one factor per league unless
+both roles have 20+ contracts and their residual variances differ by more than 1.5× either way; a league under 20
+contracts takes the pooled 1.184. Role here is the latest MLB season (10+ starts = SP), the same record the fit uses.
+vMLB: factor 1.316 (n 96, of them 4 starters by that rule, so no role split; variance ratio 1.71); eMLB: 1.075 (n 117,
+40 starters, variance ratio 0.99). Model ÷ actual awarded salary, totals (`scripts/research/arb_award_check.py`,
+golden-pe13n data; role = evaluation bucket):
+
+| League, role | n | Fit at record WAR before → after | Fit at projected WAR before → after |
+|---|---|---|---|
+| vMLB SP | 32 | 0.60 → 0.79 | 1.01 → 1.33 |
+| vMLB RP | 63 | 0.88 → 1.16 | 0.80 → 1.06 |
+| eMLB SP | 47 | 0.95 → 1.02 | 0.96 → 1.04 |
+| eMLB RP | 70 | 0.88 → 0.95 | 0.83 → 0.90 |
+
+The vMLB starter gap at the record WAR is not a retransformation effect: vMLB's starters by evaluation bucket are
+mostly relievers by their MLB seasons' starts (28 of 32 under 10 starts; eMLB 10 of 47), so their record is a relief
+record, while their awards are a starter's. Surplus
+pricing feeds the projected WAR, where vMLB starters now run 1.33× actual. Surplus after (golden-pe13n → golden-pe14n,
+$M): vMLB MLB SP 7,789 → 7,594, RP 2,140 → 2,031, prospect SP 5,241 → 4,724, RP 1,175 → 997; eMLB MLB SP 2,813 → 2,798,
+RP 524 → 514, prospect SP 6,901 → 6,671, RP 287 → 268; PPL (perpetual) and every hitter unchanged. Pitcher share of
+prospect surplus: vMLB 22.2 → 20.2 %, eMLB 59.4 → 58.5 %, PPL 37.2 %. Hitter : SP at FV 50 / 55: vMLB 0.91 / 0.99 →
+0.98 / 1.08, eMLB 0.78 / 0.84 → 0.80 / 0.85, PPL 0.95 / 0.85.
+
 **Step 7 review, D: the depth chart's bullpen** (`scripts/research/pitcher_bullpen_ip.py`; display layer). The chart gave
 every league 1,450 IP with 38 % to the pen over 8 arms (69 IP each), and scaled each arm's full-season WAR by IP / 70.
 PPL's 1950s staffs throw 1,380 IP, 26 % in relief, and the top 8 relievers 340 IP (42 an arm). vMLB and eMLB fit the

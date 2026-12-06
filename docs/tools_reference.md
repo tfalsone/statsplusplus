@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8 review, arbitration smearing)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -870,7 +870,8 @@ arb_salary(60, 'SS', arb_year=1, prior_salary=825000, min_sal=825000)  # → int
 
 # Pitchers in standard-arbitration leagues (step 7 review): the league's contract fit
 from statsplusplus.data.arb_fit import pitcher_arb_fit   # (conn, pit_hist, two_way, min_sal, perpetual) -> ArbFit | None
-# models.arb.ArbFit(a, b, c, n, w).salary(war, arb_year, min_sal); compute_player_value(arb_fit=...) prices pitchers' arb years
+# models.arb.ArbFit(a, b, c, n, w, smear_sp=1.0, smear_rp=1.0).salary(war, arb_year, min_sal, bucket="RP");
+# arb_fit.smearing(sample, a, b, c) -> (SP, RP) Duan factors; compute_player_value(arb_fit=...) prices pitchers' arb years
 # Perpetual arb leagues: growth + ceiling model (calibrated from model_weights.json)
 arb_salary_perpetual(age=26, projected_war=4.0, dpw=21743, min_sal=6600,
                      career_war=12.0, model=None)  # → int
