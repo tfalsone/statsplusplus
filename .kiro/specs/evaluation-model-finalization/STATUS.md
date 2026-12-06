@@ -129,6 +129,26 @@ prior predicts, which fits eMLB's re-rates and CCP boosts (reference league). Of
 move a coverage by 0.5 points or less; adding the second 2034 cycle or starting the window at the as-of date (09-16 instead of 10-04) moves a pitcher
 revision coverage by up to 7 points, and every league / tool stays inside the 10-point rule except eMLB's. The "pitcher growth under-predicted" reading in the first scorecard report was the midpoint artifact, not a miscalibration.
 
+## 3c. Top-end value check (Session 122, `scripts/research/top_end_check.py`, report `data/baselines/golden-topend/top_end_report.md`)
+
+Value side only, report only, on evaluated copies of the frozen leagues (`pitcher_step4_prepare.py prepare --tag golden-topend`, HEAD code). Cohort =
+Star % >= 20 or ceiling >= 65. The named case reproduces (eMLB Griffin 18, 41 / 71: FV 52.5, If it works 56.6, Star 22 %, Bust 24 %, $46.6M; French 23, 52 / 52:
+FV 50.0, $38.0M; surplus ratio 1.23 at +2.5 FV).
+
+| part swapped out | cost to the top end (cohort, hitters unless noted) |
+|---|---|
+| FV as the mean vs busts floored at 0 WAR | FV +0.4 vMLB, +0.5 eMLB, +0.8 PPL; Griffin +0.4 (If it works +4.1); pitchers +0.0 to +1.9, largest for Bust >= 50 % (+1.5 to +1.9) |
+| Top saturation bend | cohort FV +2.7 vMLB (5 of 15 move >= 2.5), +0.7 eMLB (0 of 15), +1.9 PPL (11 of 52). `sat_top` sits below the real p98 of all stored full-time seasons in every league (6.01 vs 6.83, 8.58 vs 8.98, 7.22 vs 8.74) |
+| Prospect time discount (5 % a year) | cohort : FV 50 surplus 1.13 -> 1.19 vMLB, 1.17 -> 1.21 eMLB, 1.02 -> 1.09 PPL (hitters) |
+| Arbitration absorbing star surplus | none: salary as a share of market value is equal for the cohort and FV 50 (0.29 / 0.29, 0.53 / 0.52, 0.27 / 0.27) |
+| Linear $/WAR vs a star premium | no premium in the leagues' own contracts (6+ service years): eMLB $ per WAR falls to 0.61x (3-5 WAR) and 0.67x (5+) of the 1.5-3 band; vMLB 3-5 WAR 1.09x (n 9, 5+ n 3); PPL has no dollar scale |
+| Draft boundary (potential cut 1.8 points) | FV -0.9 to -1.1 for amateurs and for same-age org prospects alike (ceiling >= 60), Bust % +1 to +3 points |
+
+Surplus ratio to FV 50 on the model ladder: FV 40 0.13-0.28, FV 45 0.45-0.62, FV 55 1.45-2.04 (FanGraphs 0.12, 0.32, 1.22); FV 60+ holds 0-2 prospects per
+league, so the top tiers cannot be read from surplus at all. Reading: nothing in the price side (premium, discount, arbitration) compresses the top end;
+the FV definition moves it by under 1 point for hitters; the saturation anchor is the one part that moves the cohort by 2 or more FV in two leagues.
+Decision pending (Thomas): leave it to the trade layer, change the top bend (what population `sat_top` is taken from), or change the FV definition.
+
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
 - D1 per-league learning once per season, `w = S/(S+2)`, S = distinct seasons; D2 no OOTP settings by default

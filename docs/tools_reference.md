@@ -371,6 +371,15 @@ relievers. Reports only; nothing is tuned toward it. Calibration cells are cover
 is met when it lies inside the range. `scorecard_insample.py` re-scores vMLB's calibration with the outcome rebuilt as the rates measure it, one
 difference at a time, plus the per-age quantiles of the scored observations themselves (calibrated by construction) as the metric's own check.
 
+### `scripts/research/top_end_check.py`
+
+Top-end value check (finalization Phase 4 step 2; report only, read-only). On evaluated copies of the frozen leagues
+(`pitcher_step4_prepare.py prepare --tag <tag>`; default tag `golden-topend`) it reports: surplus by FV tier and Star % band as a ratio to
+FV 50 beside the FanGraphs hitter table; the cohort's FV with the mean, with busts floored at 0 WAR and the If-it-works grade; the top saturation
+bend (`sat_top` against the league's real top seasons, cohort FV without the bend); the prospect time discount and the salary share from the stored
+value paths; the $ per WAR the league's own contracts pay by WAR band; and the draft-boundary potential cut applied to 17-19-year-old hitters.
+Writes `data/baselines/<tag>/top_end_report.md`. Nothing is tuned toward it.
+
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
 Measurement of prospect development from `ratings_history` (Phases 1-2 of
