@@ -1,4 +1,4 @@
-"""Model vs actual awarded arbitration salary, pitchers and hitters (pitcher evaluation step 7 review, C.1 / C.3). Read-only.
+"""Model vs actual awarded arbitration salary, pitchers and hitters (hitters: the league fit, ``data.arb_fit.hitter_arb_fit``, beside the old curve) (pitcher evaluation step 7 review, C.1 / C.3). Read-only.
 
 Sample per standard-arbitration league: MLB players on a one-year contract of the latest contract season with 3-5
 completed service years (arbitration year = completed years - 2), as ``data.arb_fit``. WAR band by the weighted MLB WAR
@@ -71,6 +71,7 @@ def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
     conn.row_factory = sqlite3.Row
     env = er.build_env(conn, ctx)
     fit = er.pitcher_arb_fit_for(conn, ctx, env)
+    hfit = er.hitter_arb_fit_for(conn, ctx, env)
     mn = float(ctx.league_minimum)
     season = contract_season(conn)
     ev = {int(r["player_id"]): r for r in conn.execute("SELECT player_id, bucket, peak_war FROM evaluated_player")}
@@ -104,7 +105,14 @@ def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
             rec = stat_peak_war(pid, e["bucket"], env.bat_hist, {}, two_way=env.two_way)
             if rec is None:
                 continue
-            out.append({"g": "hitters", "rec": rec, "yr": yr, "act": sal, "old": _chain(proj, e["bucket"], yr, mn)})
+            row = {"g": "hitters", "rec": rec, "yr": yr, "act": sal, "old": _chain(proj, e["bucket"], yr, mn)}
+            if hfit is not None:
+                prior_rec = prior_proj = mn
+                for y in range(1, yr + 1):          # never a cut year over year, as compute_player_value applies it
+                    prior_rec = max(hfit.salary(rec, y, mn), prior_rec if y > 1 else mn)
+                    prior_proj = max(hfit.salary(proj, y, mn), prior_proj if y > 1 else mn)
+                row.update(fit_rec=prior_rec, fit_proj=prior_proj)
+            out.append(row)
     conn.close()
     return out
 
@@ -121,8 +129,8 @@ def main() -> int:
             print("| league | role | WAR band | arb year | n | actual | fit at record WAR | fit at projected WAR | old curve (projected) |")
             print("|---|---|---|---|---|---|---|---|---|")
         else:
-            print("| league | WAR band | arb year | n | actual | model (ARB_HITTER_*, projected) | model : actual |")
-            print("|---|---|---|---|---|---|---|")
+            print("| league | WAR band | arb year | n | actual | fit at record WAR | fit at projected WAR | old curve (projected) | fit(projected) : actual | old : actual |")
+            print("|---|---|---|---|---|---|---|---|---|---|")
         tot: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         for lg in LEAGUES:
             rows = [r for r in rows_for(lg, a.data, a.role) if r["g"] in groups]
@@ -137,7 +145,10 @@ def main() -> int:
                     print(f"| {lg} | {g} | {band} | {yr} | {len(rs)} | {m('act'):.2f} | {m('fit_rec'):.2f} | {m('fit_proj'):.2f} | "
                           f"{m('old'):.2f} |")
                 else:
-                    print(f"| {lg} | {band} | {yr} | {len(rs)} | {m('act'):.2f} | {m('old'):.2f} | {m('old') / m('act'):.2f} |")
+                    fr = f"{m('fit_rec'):.2f}" if "fit_rec" in rs[0] else "-"
+                    fp = f"{m('fit_proj'):.2f}" if "fit_proj" in rs[0] else "-"
+                    ratio = f"{m('fit_proj') / m('act'):.2f}" if "fit_proj" in rs[0] else "-"
+                    print(f"| {lg} | {band} | {yr} | {len(rs)} | {m('act'):.2f} | {fr} | {fp} | {m('old'):.2f} | {ratio} | {m('old') / m('act'):.2f} |")
         print(f"\n### {title}: totals (all bands and years)\n")
         for (lg, g), rs in sorted(tot.items()):
             act = sum(r["act"] for r in rs) / 1e6

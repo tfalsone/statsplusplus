@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (FV floored at replacement)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (hitter arbitration fit)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -184,9 +184,10 @@ get called up to MLB.
   talent WAR without it (`war_rate`, used by the depth chart and spring, which allocate playing time)
 - Market value = WAR × $/WAR, time-discounted at 5% per year
 - Salary = league minimum for pre-arb years, then arb percentages (21%/18%/34% of market value).
-  Pitchers in leagues with standard arbitration (since the pitcher evaluation step 7 review) instead use the league's own
-  arbitration contracts: one curve on WAR and arbitration year for starters and relievers alike, so a reliever is not paid
-  less than a starter at the same WAR
+  Pitchers (since the pitcher evaluation step 7 review) and hitters (finalization Phase 4) in leagues with standard
+  arbitration instead use the league's own arbitration contracts: one curve on WAR and arbitration year per player type
+  (starters and relievers share one, so a reliever is not paid less than a starter at the same WAR). Perpetual arbitration
+  keeps its own model
 - Surplus = market value minus salary
 
 **Step 4 — Adjustments** (single-point model only; distribution-priced prospects keep only scarcity).

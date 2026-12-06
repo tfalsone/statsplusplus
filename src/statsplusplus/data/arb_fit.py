@@ -1,4 +1,6 @@
-"""Pitcher arbitration salaries fitted from the league's own contracts (pitcher evaluation step 7 review, C).
+"""Pitcher and hitter arbitration salaries fitted from the league's own contracts (pitcher evaluation step 7 review, C; hitters: finalization Phase 4).
+
+Hitters use the same sample rule and form with their own prior (``HITTER_ARB_PRIOR``) and one smearing factor (no role).
 
 Sample: MLB pitchers on a one-year contract of the latest contract season (the newest ``season_year`` with at least
 ``ARB_FIT_MIN_SEASON_CONTRACTS`` one-year major-league deals) with 3-5 completed service years (standard arbitration;
@@ -22,8 +24,8 @@ import sqlite3
 from typing import Any, Optional
 
 from statsplusplus.evaluation.constants import (
-    ARB_FIT_MIN_N, ARB_FIT_MIN_SEASON_CONTRACTS, ARB_FIT_SHRINK_K, ARB_SMEAR_ROLE_VAR_RATIO, PITCHER_ARB_PRIOR,
-    PITCHER_ARB_SMEAR_PRIOR,
+    ARB_FIT_MIN_N, ARB_FIT_MIN_SEASON_CONTRACTS, ARB_FIT_SHRINK_K, ARB_SMEAR_ROLE_VAR_RATIO, HITTER_ARB_PRIOR,
+    HITTER_ARB_SMEAR_PRIOR, PITCHER_ARB_PRIOR, PITCHER_ARB_SMEAR_PRIOR,
 )
 from statsplusplus.models.arb import ArbFit
 
@@ -114,3 +116,46 @@ def pitcher_arb_fit(conn: sqlite3.Connection, pit_hist: dict[int, list[dict[str,
     fa, fb, fc = w * a + (1 - w) * pa, w * b + (1 - w) * pb, w * c + (1 - w) * pc
     s_sp, s_rp = smearing(sample, fa, fb, fc)
     return ArbFit(fa, fb, fc, n, w, s_sp, s_rp)
+
+
+def hitter_arb_sample(conn: sqlite3.Connection, bat_hist: dict[int, list[dict[str, Any]]], pit_hist: dict[int, list[dict[str, Any]]],
+                      two_way: set[int], min_sal: float) -> list[tuple[float, int, float]]:
+    """``(record WAR, arbitration year, ln(salary / minimum))`` of the league's standard-arbitration hitters (a player with
+    batting history and no pitching history, or a two-way player), by the rule of ``arb_sample``."""
+    from statsplusplus.evaluation.arb import service_time
+    from statsplusplus.evaluation.war import stat_peak_war
+    season = contract_season(conn)
+    if season is None or min_sal <= 0:
+        return []
+    out: list[tuple[float, int, float]] = []
+    for pid, sal in conn.execute(
+            "SELECT player_id, salary_0 FROM contracts WHERE is_major = 1 AND years = 1 AND season_year = ?", (season,)):
+        pid = int(pid)
+        if not bat_hist.get(pid) or (pit_hist.get(pid) and pid not in two_way) or not sal or float(sal) <= 0:
+            continue
+        svc = service_time(conn, pid)
+        if not svc.exact or not 3 <= svc.completed_years <= 5:
+            continue
+        rec = stat_peak_war(pid, "DH", bat_hist, {}, two_way=two_way)
+        if rec is None:
+            continue
+        out.append((float(rec), svc.completed_years - 2, math.log(float(sal) / min_sal)))
+    return out
+
+
+def hitter_arb_fit(conn: sqlite3.Connection, bat_hist: dict[int, list[dict[str, Any]]], pit_hist: dict[int, list[dict[str, Any]]],
+                   two_way: set[int], min_sal: float, perpetual: bool) -> Optional[ArbFit]:
+    """The league's hitter arbitration fit (shrunk toward ``HITTER_ARB_PRIOR`` by ``n / (n + ARB_FIT_SHRINK_K)``, Duan smearing
+    on the shrunk fit), or None for a perpetual-arbitration league (its own model applies)."""
+    if perpetual:
+        return None
+    sample = hitter_arb_sample(conn, bat_hist, pit_hist, two_way, min_sal)
+    n = len(sample)
+    pa, pb, pc = HITTER_ARB_PRIOR["a"], HITTER_ARB_PRIOR["b"], HITTER_ARB_PRIOR["c"]
+    if n < ARB_FIT_MIN_N:
+        return ArbFit(pa, pb, pc, n, 0.0, HITTER_ARB_SMEAR_PRIOR, HITTER_ARB_SMEAR_PRIOR)
+    a, b, c = fit_league(sample)
+    w = n / (n + ARB_FIT_SHRINK_K)
+    fa, fb, fc = w * a + (1 - w) * pa, w * b + (1 - w) * pb, w * c + (1 - w) * pc
+    smear = sum(math.exp(s[2] - (fa + fb * s[0] + fc * (s[1] - 1))) for s in sample) / n
+    return ArbFit(fa, fb, fc, n, w, smear, smear)

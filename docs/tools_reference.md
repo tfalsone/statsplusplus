@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (prospect ranking key)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (hitter arbitration fit)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -381,6 +381,13 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 `saturation_decompose.py --before <tag> --after <tag> --out <tag> --restore bot mid top` copies an evaluated copy, puts the named anchors back to their
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
+
+### `scripts/research/hitter_arb_fit.py`, `arb_award_check.py` and `arb_gate_report.py`
+
+`hitter_arb_fit.py` fits hitter arbitration salaries per standard league and pooled, tests position terms by the sign / |t| rule and prints the
+pooled prior and Duan factors. `arb_award_check.py` compares model and awarded salary by league, WAR band and arbitration year (pitchers: the fit and
+the old curve; hitters: the fit at record and projected WAR and the old curve). `arb_gate_report.py --before <tag> --after <tag>` compares two evaluated
+copies: surplus by FV tier and by WAR band, hitter : pitcher ratio at equal FV, pitcher share of prospect surplus beside the MLB WAR share, V-5 and the named cases.
 
 ### `scripts/research/top_end_check.py`
 

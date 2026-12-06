@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (prospect ranking key)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (hitter arbitration fit)
 
 ## Purpose
 

@@ -257,9 +257,9 @@ def compute_player_value(
         pitcher_war: An established pitcher's spine WAR path (pitcher evaluation step 7): ``now`` replaces the
             composite -> WAR table as the tool projection, and the development projection reads ``at(age)`` (each
             tool closing its own gap) instead of growing the composite. None keeps the composite projection.
-        arb_fit: The league's pitcher arbitration fit (``data.arb_fit``, step 7 review): a pitcher's arbitration years
-            are priced on his peak WAR with it, one curve for starters and relievers. None (hitters, perpetual-arbitration
-            leagues, a league without contracts) keeps ``arb.arb_salary``.
+        arb_fit: The league's arbitration fit for this player's type (``data.arb_fit``: pitchers, step 7 review, one curve for
+            starters and relievers; hitters, Phase 4): his arbitration years are priced on his peak WAR with it. None
+            (perpetual-arbitration leagues, a league without contracts) keeps ``arb.arb_salary``.
 
     Returns:
         Dict with stat_confidence, tool_war, stat_war, peak_war, surplus,
@@ -487,8 +487,8 @@ def compute_player_value(
             # Arb salary estimation from projected WAR
             arb_yr = yr - pre_arb_years + 1
             arb_ovr = max(40, min(75, int(peak_war / 0.19 + 50)))
-            if arb_fit is not None and bucket in ("SP", "RP"):
-                # Pitchers (step 7 review): the league's contract fit on WAR, one curve for both roles; never a cut.
+            if arb_fit is not None:
+                # The league's contract fit on WAR (pitchers: step 7 review, one curve for both roles; hitters: Phase 4), never a cut.
                 prior_sal = rows[-1]["salary"] if rows else min_sal
                 salary = max(arb_fit.salary(peak_war, arb_yr, min_sal, bucket), prior_sal if arb_yr > 1 else min_sal)
             elif arb_yr == 1:

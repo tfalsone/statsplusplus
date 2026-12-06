@@ -494,6 +494,14 @@ ARB_DEEP_SALARY_THRESHOLD: int = 5_500_000
 # Pitcher prospects' stored outcome distribution (step 8): this many equal-weight mid-quantiles of the 512 paths.
 OUTCOME_POINTS_N: int = 64
 PITCHER_ARB_PRIOR: dict[str, float] = {"a": 0.7199, "b": 0.3822, "c": 0.4058}
+# Hitter arbitration salaries (finalization Phase 4; data/arb_fit.py): the same form, ln(salary / minimum) = a + b * record WAR +
+# c * (arbitration year - 1), fitted per league and shrunk toward this pooled vMLB + eMLB prior by n / (n + ARB_FIT_SHRINK_K), k = 40
+# (a league with 40 arbitration hitters weighs its own fit half). Pooled fit on the frozen leagues (n 202, R^2 .59;
+# scripts/research/hitter_arb_fit.py). No position term: up the middle is -0.18 in vMLB and +0.06 in eMLB, first base +0.19 / +0.33
+# (pooled |t| 1.4 and 1.6), so neither passes the sign / |t| rule. The smearing prior is the mean of the two leagues' Duan factors on
+# their own fits (1.059 and 1.159). Perpetual arbitration keeps arb_salary_perpetual.
+HITTER_ARB_PRIOR: dict[str, float] = {"a": 0.6433, "b": 0.4085, "c": 0.4131}
+HITTER_ARB_SMEAR_PRIOR: float = 1.109
 # Retransformation (step 8 review, fix a): Duan's smearing factor, the mean of exp(residual) of a league's contracts on its
 # fit, multiplies the fitted salary. One factor per league unless both roles have ARB_FIT_MIN_N contracts and their residual
 # variances differ by more than ARB_SMEAR_ROLE_VAR_RATIO (either way); then one per role. A league under ARB_FIT_MIN_N

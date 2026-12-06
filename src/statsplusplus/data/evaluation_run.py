@@ -54,6 +54,8 @@ class EvalEnv:
     pitcher_established: Optional[tuple[Any, Any]] = None
     # The league's pitcher arbitration fit (step 7 review; ``data.arb_fit``), built on first use; (fit or None,).
     pitcher_arb: Optional[tuple[Any]] = None
+    # The league's hitter arbitration fit (``data.arb_fit.hitter_arb_fit``), built on first use; (fit or None,).
+    hitter_arb: Optional[tuple[Any]] = None
 
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
@@ -239,6 +241,16 @@ def pitcher_arb_fit_for(conn: Any, ctx: EvaluationContext, env: EvalEnv) -> Any:
         env.pitcher_arb = (pitcher_arb_fit(conn, env.pit_hist, env.two_way, float(ctx.league_minimum),
                                            bool(ctx.perpetual_arb)),)
     return env.pitcher_arb[0]
+
+
+def hitter_arb_fit_for(conn: Any, ctx: EvaluationContext, env: EvalEnv) -> Any:
+    """The league's hitter arbitration fit (``data.arb_fit.hitter_arb_fit``), built once per run; None in a
+    perpetual-arbitration league."""
+    if env.hitter_arb is None:
+        from statsplusplus.data.arb_fit import hitter_arb_fit
+        env.hitter_arb = (hitter_arb_fit(conn, env.bat_hist, env.pit_hist, env.two_way, float(ctx.league_minimum),
+                                         bool(ctx.perpetual_arb)),)
+    return env.hitter_arb[0]
 
 
 def established_war_path(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, age: int, bucket: str) -> Any:
@@ -568,8 +580,8 @@ def _value_pass(
                 dev_pace=dev_pace,
                 development_rates=dev_ages["pitcher" if bucket in ("SP", "RP") else "hitter"],
             )
-            if bucket in ("SP", "RP"):
-                cpv_kw["arb_fit"] = pitcher_arb_fit_for(conn, ctx, env)
+            cpv_kw["arb_fit"] = (pitcher_arb_fit_for(conn, ctx, env) if bucket in ("SP", "RP")
+                                 else hitter_arb_fit_for(conn, ctx, env))
             # Prospects with an outcome distribution (hitters: outcome-distribution Phase 4b; pitchers: pitcher
             # evaluation step 5): surplus = expectation over the distribution's points, prospect dev / certainty /
             # option multipliers neutralized. Established players keep the legacy stack.
