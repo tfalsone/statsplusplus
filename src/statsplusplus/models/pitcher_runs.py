@@ -127,6 +127,7 @@ class PitcherRunSpace:
     ip: dict[str, RoleIP]
     sat: dict[str, Saturation]
     notes: tuple[str, ...] = field(default_factory=tuple)
+    pooled: bool = False          # no season matched a ratings snapshot: pooled slopes, league re-centred on current ratings
 
 
 @dataclass(frozen=True)

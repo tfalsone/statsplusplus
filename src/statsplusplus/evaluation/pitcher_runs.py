@@ -29,7 +29,7 @@ from statsplusplus.evaluation.constants import (
     PITCHER_MIN_BF, PITCHER_MIN_SEASON_PITCHERS, PITCHER_RHO_PRIOR, PITCHER_RHO_SE_TARGET, PITCHER_RP_MIN_IP,
     PITCHER_SAT_BOOT_N, PITCHER_SAT_BOOT_RANGE, PITCHER_SAT_BOOT_SEED, PITCHER_SAT_MIN_N, PITCHER_SAT_POOLED,
     PITCHER_SAT_RP_MIN_IP, PITCHER_SAT_SHRINK_K, PITCHER_SAT_SP_MIN_IP, PITCHER_SNAPSHOT_WINDOW_AFTER,
-    PITCHER_SNAPSHOT_WINDOW_BEFORE, PITCHER_SP_MIN_GS, PITCHER_SPINE_VERSION,
+    PITCHER_POOLED_SLOPES, PITCHER_SNAPSHOT_WINDOW_BEFORE, PITCHER_SP_MIN_GS, PITCHER_SPINE_VERSION,
 )
 from statsplusplus.evaluation.facet_runs import saturate_war
 from statsplusplus.models.pitcher_runs import (
@@ -232,6 +232,28 @@ def fit_rate(by_season: Mapping[int, Sequence[PitcherSeason]], target: str, *, h
     return RateFit(target, intercept, terms, tuple(dropped), n, r2, means)
 
 
+def pooled_rate(by_season: Mapping[int, Sequence[PitcherSeason]], target: str, *, movement_tool: str,
+                has_pbabip: bool) -> RateFit:
+    """A rate with the pooled slopes (``PITCHER_POOLED_SLOPES``) and the league's own level: the intercept makes the
+    weighted mean prediction equal the weighted mean observed rate. Used when no season matches a ratings snapshot."""
+    slopes = PITCHER_POOLED_SLOPES["HR_" + movement_tool if target == "HR" else target]
+    feats = [f for f in slopes if f != "pbabip" or has_pbabip]
+    obs: list[tuple[list[float], float, float]] = []
+    for rows in by_season.values():
+        for s in rows:
+            t = _target(s, target)
+            xs = [_rating(s, f) for f in feats]
+            if t is not None and all(x is not None for x in xs):
+                obs.append(([float(x) for x in xs if x is not None], t[0], t[1]))
+    sw = sum(w for _, _, w in obs)
+    if not obs or sw <= 0:
+        return RateFit(target, 0.0, (), (), 0, 0.0, {})
+    means = {f: sum(w * x[j] for x, _, w in obs) / sw for j, f in enumerate(feats)}
+    ybar = sum(y * w for _, y, w in obs) / sw
+    intercept = ybar - sum(slopes[f] * means[f] for f in feats)
+    return RateFit(target, intercept, tuple(TermFit(f, slopes[f], 0.0, 0.0, ()) for f in feats), (), len(obs), 0.0, means)
+
+
 def _season_slopes(groups: Sequence[Sequence[Row]], k: int) -> list[list[float]]:
     out: list[list[float]] = []
     for g in groups:
@@ -428,15 +450,35 @@ def _fit_ip(by_season: Mapping[int, Sequence[PitcherSeason]]) -> dict[str, RoleI
     return out
 
 
+def _pooled_ip() -> dict[str, RoleIP]:
+    return {r: RoleIP(PITCHER_IP_PRIOR[r]["mean_ip"], PITCHER_IP_PRIOR[r]["slope"], 0.0, 50.0, 0) for r in ("SP", "RP")}
+
+
+def _pooled_sat() -> dict[str, Saturation]:
+    return {r: Saturation(v["sat_bot"], v["sat_mid"], v["sat_top"], 0, "prior", v["sat_bot"], 0.0, v["sat_bot"])
+            for r, v in PITCHER_SAT_POOLED.items()}
+
+
 def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: str,
-                          has_pbabip: bool) -> Optional[PitcherRunSpace]:
-    """Calibrate one league's spine from MLB pitcher-seasons. None when no season has enough pitchers."""
+                          has_pbabip: bool, pooled: bool = False) -> Optional[PitcherRunSpace]:
+    """Calibrate one league's spine from MLB pitcher-seasons. None when no season has enough pitchers.
+
+    ``pooled=True`` is the fallback for a league with no complete season matched to a ratings snapshot: the seasons are
+    the league's latest stats joined to its CURRENT ratings, the rate slopes, rho, beta, delta_sp, innings volume and
+    saturation anchors are the pooled values, and only the league's level (rate intercepts, run environment, WAR map
+    intercept) is taken from its own data.
+    """
     by = usable(seasons)
     if not by:
         return None
     rows = [s for v in by.values() for s in v]
     notes: list[str] = []
-    rates = {t: fit_rate(by, t, has_pbabip=has_pbabip) for t in CANDIDATES}
+    if pooled:
+        rates = {t: pooled_rate(by, t, movement_tool=movement_tool, has_pbabip=has_pbabip) for t in CANDIDATES}
+        notes.append("pooled spine: no complete season matched to a ratings snapshot; slopes, rho, beta, delta_sp, innings "
+                     "volume and saturation anchors are pooled values, the league's level comes from its current ratings and stats")
+    else:
+        rates = {t: fit_rate(by, t, has_pbabip=has_pbabip) for t in CANDIDATES}
     for t, f in rates.items():
         if f.dropped:
             notes.append(f"{t}: dropped {', '.join(f.dropped)} (sign / |t| rule)")
@@ -458,8 +500,10 @@ def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: st
              for s in v if s.ip >= PITCHER_RP_MIN_IP]
         if g:
             groups.append(g)
-    res = _pooled_ols(groups)
-    if res is not None:
+    res = None if pooled else _pooled_ols(groups)
+    if pooled:
+        rho, rho_se = PITCHER_RHO_PRIOR, 0.0
+    elif res is not None:
         rho_hat, rho_se = res[0][1], res[1][1]
         w = min(1.0, (PITCHER_RHO_SE_TARGET / rho_se) ** 2) if rho_se > 0 else 1.0
         rho = w * rho_hat + (1 - w) * PITCHER_RHO_PRIOR
@@ -482,7 +526,7 @@ def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: st
         g = [([xr[id(s)] - xruns_mean, 1.0 if s.sp else 0.0], 9.0 * s.war / s.ip, s.ip) for s in v if s.ip >= PITCHER_RP_MIN_IP]
         if g:
             wgroups.append(g)
-    wres = _pooled_ols(wgroups)
+    wres = None if pooled else _pooled_ols(wgroups)
     beta, beta_se, delta, delta_se = PITCHER_BETA_PRIOR, 0.0, PITCHER_DELTA_SP_PRIOR, 0.0
     if wres is not None:
         b_hat, d_hat = -wres[0][0], wres[0][1]
@@ -492,7 +536,7 @@ def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: st
         delta = wt * d_hat + (1 - wt) * PITCHER_DELTA_SP_PRIOR
         if wt < 1.0:
             notes.append("one season: beta and delta_sp shrunk halfway toward the pooled values")
-    else:
+    elif not pooled:
         notes.append("war map not fitted, pooled values used")
     # intercept so the IP-weighted mean WAR per 9 of the fitted pitchers is reproduced
     q = [s for s in rows if s.ip >= PITCHER_RP_MIN_IP]
@@ -505,7 +549,8 @@ def fit_pitcher_run_space(seasons: Sequence[PitcherSeason], *, movement_tool: st
         version=PITCHER_SPINE_VERSION, movement_tool=movement_tool, has_pbabip=has_pbabip, seasons=tuple(by),
         n_seasons_pitchers=len(rows), rates=rates, hbp_rate=hbp_rate, bf_per_ip=bf_per_ip, bip_per_ip=bip_per_ip,
         babip_lg=babip_lg, rho=rho, rho_se=rho_se, xruns_mean=xruns_mean, beta=beta, beta_se=beta_se, delta_sp=delta,
-        delta_sp_se=delta_se, intercept=intercept, ip=_fit_ip(by), sat=fit_saturation(rows), notes=tuple(notes))
+        delta_sp_se=delta_se, intercept=intercept, ip=_pooled_ip() if pooled else _fit_ip(by),
+        sat=_pooled_sat() if pooled else fit_saturation(rows), notes=tuple(notes), pooled=pooled)
 
 
 # ---------------------------------------------------------------------------
@@ -587,6 +632,6 @@ def space_from_json(raw: Optional[Mapping[str, Any]]) -> Optional[PitcherRunSpac
                                float(v["sat_bot_shrunk"]), float(v["sat_bot_w"]), float(v["sat_bot_pooled"]),
                                _rng(v.get("bot_range")), _rng(v.get("mid_range")), _rng(v.get("top_range")))
                  for k, v in raw["sat"].items()},
-            notes=tuple(str(x) for x in raw.get("notes", ())))
+            notes=tuple(str(x) for x in raw.get("notes", ())), pooled=bool(raw.get("pooled", False)))
     except (KeyError, TypeError, ValueError, AttributeError):
         return None

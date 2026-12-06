@@ -13,7 +13,7 @@ Falls back to constants.py defaults when insufficient data.
 Usage: python3 -m statsplusplus.data.calibrate [--dry-run]   (or: spp-calibrate)
 """
 
-import json, os, sys, math
+import json, logging, os, sys, math
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,8 @@ from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS, OVR_TO_WAR_DEF
     FV_TO_PEAK_WAR_DEFAULT as FV_TO_PEAK_WAR, \
     ARB_PCT_DEFAULT as ARB_PCT, SCARCITY_MULT_DEFAULT as SCARCITY_MULT, \
     MIN_REGRESSION_N, CALIBRATION_YEARS, DEFAULT_DOLLARS_PER_WAR, DEFAULT_MINIMUM_SALARY
+
+logger = logging.getLogger(__name__)
 
 # Ratings scale resolved LAZILY, not at import. Building a LeagueConfig() at
 # import time calls get_league_dir() with no slug, which RAISES inside a Flask
@@ -970,14 +972,23 @@ def _calibrate_tool_transforms(conn, game_year, role_map):
 def _calibrate_pitcher_run_space(conn):
     """Pitcher run spine (design: pitcher-evaluation section 4): rate fits, runs per 9, WAR map, IP volume, saturation
     anchors per role, from MLB pitcher-seasons matched to their end-of-season ratings snapshot. Returns the
-    ``pitcher_run_space`` dict for ``tool_weights.json``, or None when the league has no usable season / snapshot pair.
-    Nothing reads it yet (step 1); the legacy composite -> WAR path is unchanged."""
-    from statsplusplus.data.pitcher_spine_data import load_pitcher_seasons
+    ``pitcher_run_space`` dict for ``tool_weights.json``.
+
+    A league with no complete season matched to a ratings snapshot (every new user's first refresh holds one snapshot)
+    gets the pooled spine instead (``pooled`` true): pooled slopes and constants, the league's level from its current
+    ratings and latest stats. None only when the league has no season with enough pitchers either."""
+    from statsplusplus.data.pitcher_spine_data import load_current_pitcher_seasons, load_pitcher_seasons
     from statsplusplus.evaluation.pitcher_runs import fit_pitcher_run_space, space_to_json
     data = load_pitcher_seasons(conn, _ratings_scale())
-    if data is None:
-        return None
-    space = fit_pitcher_run_space(data.seasons, movement_tool=data.movement_tool, has_pbabip=data.has_pbabip)
+    space = (fit_pitcher_run_space(data.seasons, movement_tool=data.movement_tool, has_pbabip=data.has_pbabip)
+             if data is not None else None)
+    if space is None:
+        cur = load_current_pitcher_seasons(conn, _ratings_scale())
+        space = (fit_pitcher_run_space(cur.seasons, movement_tool=cur.movement_tool, has_pbabip=cur.has_pbabip, pooled=True)
+                 if cur is not None else None)
+        if space is not None:
+            logger.warning("pitcher run spine: no complete season matches a ratings snapshot; using the pooled spine "
+                           "(pooled slopes, league level from current ratings) until a season-end snapshot exists")
     return space_to_json(space) if space is not None else None
 
 
@@ -2047,13 +2058,16 @@ def calibrate(dry_run=False):
               f"movement tool {pitcher_run_space['movement_tool']}; beta={pitcher_run_space['beta']:.3f} "
               f"delta_SP={pitcher_run_space['delta_sp']:.3f} rho={pitcher_run_space['rho']:.2f}; "
               + ", ".join(f"{k} R2={v['r2']:.2f}" for k, v in rr.items()))
+        if pitcher_run_space.get("pooled"):
+            print("  WARNING: pooled spine (no complete season matches a ratings snapshot); slopes are pooled values, "
+                  "the league's level comes from its current ratings and stats")
         if not dry_run and tool_weights:
             tool_weights["pitcher_run_space"] = pitcher_run_space
             from statsplusplus.config.evaluation_context import save_tool_weights
             tw_path = save_tool_weights(league_dir, tool_weights)
             print(f"  Merged pitcher_run_space into {tw_path}")
     else:
-        print("  No complete season with a matching ratings snapshot — pitcher spine not calibrated")
+        print("  No season with enough pitchers — pitcher spine not calibrated")
     print()
 
     # Development curves (gap closure, age runway, expected gaps)

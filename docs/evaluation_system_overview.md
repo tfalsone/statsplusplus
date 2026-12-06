@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 9)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (pooled pitcher spine)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -326,7 +326,7 @@ relievers alike: there is no reliever FV cap and no reliever potential discount.
 FV 20 (the sub-40 ladder runs backwards below the floor where the floor is above its FV-25 WAR). The documented penalties
 (Acc=L −5, weak stuff split −5) come off the grade as for hitters. Bust %, Star % and *If it works* come from the same
 distribution. The legacy composite-anchored method stays only as the fallback for hitters in a league without run-space
-calibration; a league without a calibrated pitcher spine grades no pitcher prospect until its next calibrate. Pitcher
+calibration; a league with no pitcher in a season with enough pitchers has no spine and grades no pitcher prospect until its next calibrate (a league with one ratings snapshot gets the pooled spine, below). Pitcher
 prospect surplus (step 5) is the expectation over the same distribution, as for hitters (`data/prospect_valuation.py`):
 each point is priced at its own WAR (`compute_player_value(point_war=...)`, no FV ladder round trip), the development,
 certainty and option multipliers are off, and the FV penalties are a WAR shift of every point (`pitcher_penalty_war`).

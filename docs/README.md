@@ -90,10 +90,10 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 121 (pitcher evaluation, step 9) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 121 (pitcher evaluation, step 9) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 121 (pitcher evaluation, step 9) |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 121 (pitcher evaluation, step 9; accuracy tables unchanged, still a baseline) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (pooled pitcher spine) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (pooled pitcher spine) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (pooled pitcher spine) |
+| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (pooled pitcher spine; accuracy tables unchanged, still a baseline) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 121 (pitcher evaluation, step 9; value-grade findings unaffected by the surplus changes) |
 | `client_reference.md` | StatsPlus API client and fields | Session 118 |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 118 |

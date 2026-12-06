@@ -15,7 +15,7 @@ from typing import Optional
 
 from statsplusplus.config.ratings import norm_continuous
 from statsplusplus.data import development_rates as dr
-from statsplusplus.evaluation.constants import PITCHER_MIN_BF, PITCHER_SEASON_MIN_SHARE
+from statsplusplus.evaluation.constants import PITCHER_MIN_BF, PITCHER_MIN_SEASON_PITCHERS, PITCHER_SEASON_MIN_SHARE
 from statsplusplus.evaluation.pitcher_runs import season_snapshots
 from statsplusplus.models.pitcher_runs import PitcherSeason
 
@@ -51,17 +51,42 @@ def snapshots_by_season(conn: sqlite3.Connection, scale: str) -> dict[int, str]:
     return season_snapshots(seasons, dates, switches, PITCHER_SEASON_MIN_SHARE)
 
 
-def _season_rows(conn: sqlite3.Connection, year: int, snap: str) -> list[sqlite3.Row]:
-    conn.row_factory = sqlite3.Row
-    return conn.execute(
-        """SELECT s.player_id, s.ip, s.bf, s.k, s.bb, s.hp, s.hra, s.ha, s.ab, s.sf, s.r, s.g, s.gs, s.war, s.ra9war,
+_SELECT = """SELECT s.player_id, s.ip, s.bf, s.k, s.bb, s.hp, s.hra, s.ha, s.ab, s.sf, s.r, s.g, s.gs, s.war, s.ra9war,
                   h.stf, h.mov, h.ctrl, h.hra AS hra_rating, h.pbabip, h.stm
            FROM (SELECT player_id, SUM(ip) ip, SUM(bf) bf, SUM(k) k, SUM(bb) bb, SUM(COALESCE(hp, 0)) hp, SUM(hra) hra,
                         SUM(ha) ha, SUM(ab) ab, SUM(COALESCE(sf, 0)) sf, SUM(r) r, SUM(g) g, SUM(gs) gs, SUM(war) war,
                         SUM(COALESCE(ra9war, war)) ra9war
                  FROM mlb_pitching_stats WHERE split_id = 1 AND year = ? GROUP BY player_id HAVING SUM(bf) >= ?) s
-           JOIN ratings_history h ON h.player_id = s.player_id AND h.snapshot_date = ?""",
+           """
+
+
+def _season_rows(conn: sqlite3.Connection, year: int, snap: str) -> list[sqlite3.Row]:
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        _SELECT + "JOIN ratings_history h ON h.player_id = s.player_id AND h.snapshot_date = ?",
         (year, PITCHER_MIN_BF, snap)).fetchall()
+
+
+def _current_rows(conn: sqlite3.Connection, year: int) -> list[sqlite3.Row]:
+    conn.row_factory = sqlite3.Row
+    return conn.execute(_SELECT + "JOIN latest_ratings h ON h.player_id = s.player_id", (year, PITCHER_MIN_BF)).fetchall()
+
+
+def load_current_pitcher_seasons(conn: sqlite3.Connection, scale: str) -> Optional[SpineData]:
+    """Fallback input for a league with no season matched to a ratings snapshot: the latest season with enough pitchers,
+    joined to the CURRENT ratings (the stats are at most one rating update older). None without such a season."""
+    prev = conn.row_factory
+    try:
+        years = [int(r[0]) for r in conn.execute("SELECT DISTINCT year FROM mlb_pitching_stats WHERE split_id = 1 ORDER BY 1 DESC")]
+        for y in years:
+            rows = _current_rows(conn, y)
+            if len(rows) >= PITCHER_MIN_SEASON_PITCHERS:
+                return _build({y: rows}, scale, {})
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.row_factory = prev
+    return None
 
 
 def load_pitcher_seasons(conn: sqlite3.Connection, scale: str,
@@ -75,6 +100,10 @@ def load_pitcher_seasons(conn: sqlite3.Connection, scale: str,
         raw = {y: _season_rows(conn, y, d) for y, d in snaps.items()}
     finally:
         conn.row_factory = prev
+    return _build(raw, scale, snaps)
+
+
+def _build(raw: dict[int, list[sqlite3.Row]], scale: str, snaps: dict[int, str]) -> Optional[SpineData]:
     total = sum(len(v) for v in raw.values())
     if total == 0:
         return None

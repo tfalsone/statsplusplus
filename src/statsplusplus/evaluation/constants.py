@@ -858,6 +858,19 @@ PITCHER_SAT_POOLED: dict[str, dict[str, float]] = {
 # would justify near-full pooling; w stays between .35 and .65 at the observed role samples (n 108-372). The p02 rests
 # on 2-7 pitchers, so the plain n is a generous measure of the evidence.
 PITCHER_SAT_SHRINK_K: float = 200.0
+# Pooled rate slopes for a league with no complete season matched to a ratings snapshot (a first refresh holds one
+# snapshot): mean of the three calibrated leagues' fits (vMLB, PPL, eMLB; K and BB over all three, HR by movement tool,
+# BABIP over the two leagues that have PBABIP; the HR control term is the mean of the two HRA leagues, PPL's dropped = 0).
+# Only the slopes are pooled; the fallback re-centres every intercept and league constant on the league's own current
+# ratings and stats (evaluation.pitcher_runs.fit_pitcher_run_space(pooled=True)). The HR slopes of the movement tool
+# rest on one league (eMLB).
+PITCHER_POOLED_SLOPES: dict[str, dict[str, float]] = {
+    "K": {"stuff": 0.00395, "control": 0.00076},
+    "BB": {"control": -0.00250},
+    "HR_hra": {"movement": -0.00079, "control": 0.00010},
+    "HR_movement": {"movement": -0.00109, "control": 0.00031},
+    "BABIP": {"pbabip": -0.00138},
+}
 PITCHER_SAT_BOOT_N: int = 400                # bootstrap resamples for the range reported on each anchor
 PITCHER_SAT_BOOT_SEED: int = 20261204
 PITCHER_SAT_BOOT_RANGE: tuple[float, float] = (0.05, 0.95)
