@@ -50,7 +50,21 @@ EVAL_DATA_MODULES = {
     "statsplusplus.data.outcome_validation",
     "statsplusplus.data.calibrate",
     "statsplusplus.data.player_inputs",   # inputs loader: the service loads inputs itself (R3)
+    # Pitcher evaluation (step 9): the batch's value pass, the spine's inputs, the performance populations and the
+    # arbitration fit are model computation too; pages and production CLIs reach them through evaluation.service.
+    "statsplusplus.data.evaluation_run",
+    "statsplusplus.data.pitcher_spine_data",
+    "statsplusplus.data.pitcher_perf_data",
+    "statsplusplus.data.hitter_perf_data",
+    "statsplusplus.data.arb_fit",
 }
+# The pitcher model's pure modules (step 9): covered by rules 1 and 5 through the ``evaluation`` package; listed so a
+# rename or move out of the package fails a test instead of dropping out of the rules silently.
+PITCHER_MODEL_MODULES = (
+    "statsplusplus.evaluation.pitcher_runs", "statsplusplus.evaluation.pitcher_dist",
+    "statsplusplus.evaluation.pitcher_perf", "statsplusplus.evaluation.pitcher_role",
+    "statsplusplus.evaluation.development_paths", "statsplusplus.evaluation.development_tools",
+)
 WEIGHT_FILES = ("model_weights.json", "tool_weights.json", "development_rates.json")
 LOADER = "src/statsplusplus/config/evaluation_context.py"
 
@@ -225,3 +239,24 @@ if __name__ == "__main__":      # regenerate: python tests/test_architecture.py 
         print("ALLOWLIST: set[tuple[str, str, str]] = set()\n")
     print(f"ALLOWLIST_PIN = {len(rows)}")
     print(f"TABLE_READS_PIN = {sum(int(d.split(':')[1]) for r, _, d in rows if r in (RULE_TABLES, RULE_DATES, RULE_WRITES))}")
+
+
+def test_pitcher_model_modules_are_inside_the_rules() -> None:
+    """Pitcher evaluation step 9: the pitcher model's pure modules live in ``statsplusplus.evaluation`` (rules 1 and 5
+    apply), and its data-layer modules are model computation (rule 1 applies) and exist."""
+    for mod in PITCHER_MODEL_MODULES:
+        assert _is_eval(mod) and not _is_facade(mod), mod
+        assert (ROOT / "src" / (mod.replace(".", "/") + ".py")).exists(), mod
+    for mod in ("statsplusplus.data.evaluation_run", "statsplusplus.data.pitcher_spine_data",
+                "statsplusplus.data.pitcher_perf_data", "statsplusplus.data.hitter_perf_data",
+                "statsplusplus.data.arb_fit"):
+        assert mod in EVAL_DATA_MODULES and (ROOT / "src" / (mod.replace(".", "/") + ".py")).exists(), mod
+
+
+def test_pitcher_model_modules_do_not_import_the_data_layer() -> None:
+    """Rule 5 for the pitcher model in particular: the spine, the distribution, the performance fit, the role rule and
+    the development paths are pure (no ``statsplusplus.data``, no sqlite)."""
+    for mod in PITCHER_MODEL_MODULES:
+        tree = ast.parse((ROOT / "src" / (mod.replace(".", "/") + ".py")).read_text())
+        bad = [m for m in imported_modules(tree) if m.startswith(f"{PKG}.data") or m == "sqlite3"]
+        assert not bad, (mod, bad)

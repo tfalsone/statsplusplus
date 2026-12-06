@@ -812,6 +812,24 @@ remainder is the projection (PPL's reliever level on the spine), not the allocat
 The backtest remains a guardrail only (floor-only row beside it); no parameter is tuned toward it, tier counts or
 FanGraphs.
 
+**Final report (step 9; `scripts/research/pitcher_step9_report.py all`, golden-pe5o, the code before step 4, →
+golden-pe14n).**
+- V-F: hitters byte-identical over the whole program (eval_baseline pe1-after → pe14-after, all three leagues).
+- Pitcher prospects at FV 50+: vMLB SP 41 → 17, RP 9 → 0; PPL SP 136 → 92, RP 21 → 0; eMLB SP 90 → 26, RP 3 → 0. The
+  largest moves up are near-replacement arms leaving the old FV-20 floor (20 → 35); the largest moves down are
+  relievers off the old RP ladder and starters re-bucketed to RP by usage (§7.2).
+- Relievers: 4 / 2 / 1 RP prospects at FV 45, none above; median Bust % 100 at FV ≤ 40 (the absolute 0.5 WAR floor,
+  §9 V-P relievers); Star % 0 throughout. Best named closers grade 40–45.
+- Invariants: 1,800 one-point tool checks per league, FV fell 0 times; no FV above the ceiling grade.
+- Hitter : SP prospect surplus at FV 50 / 55: vMLB 0.98 / 1.08, PPL 0.95 / 0.85, eMLB 0.80 / 0.85. Pitcher share of
+  prospect surplus before → after: vMLB 31.5 → 20.2 %, PPL 39.2 → 37.2 %, eMLB 63.2 → 58.5 % (MLB WAR share 43.4 /
+  45.4 / 42.7 %).
+- V-5 (report only; surplus scaled to $8M/WAR): pitchers at FV 45 / 50 / 55 run $18.8M / $41.9M / $67.4M (vMLB),
+  $20.8M / $44.1M / $77.2M (PPL), $21.3M / $42.4M / $78.1M (eMLB) against FanGraphs' $9.5M / $33.5M / $45M. Pitcher :
+  hitter surplus at equal FV is 0.89–0.94 in vMLB, 0.82–1.30 in PPL and 1.17–1.41 in eMLB, against FanGraphs' 0.66–0.82.
+  So against FanGraphs our pitcher prospects are valued high relative to hitters, most in eMLB; in vMLB and eMLB the gap
+  is larger at FV 45 than at 55 (PPL the reverse). No parameter is tuned toward it.
+
 ## 10. Build plan (Phase C, small gated steps)
 
 Every step: its own commit passing the full suite on its own, `mypy`, `check_docs`; `eval_baseline snapshot` with

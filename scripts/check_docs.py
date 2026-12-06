@@ -54,6 +54,10 @@ DOC_OWNERSHIP: dict[str, list[str]] = {
         "src/statsplusplus/models/player_evaluation.py",
         "src/statsplusplus/data/pitcher_spine_data.py",
         "src/statsplusplus/models/pitcher_runs.py",
+        "src/statsplusplus/data/pitcher_perf_data.py",
+        "src/statsplusplus/data/hitter_perf_data.py",
+        "src/statsplusplus/data/arb_fit.py",
+        "src/statsplusplus/models/arb.py",
     ],
     "valuation_model.md": [
         "src/statsplusplus/evaluation/surplus.py",

@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 9 (docs, architecture tests, final report)
+
+- Architecture tests now cover the pitcher model. The batch's value pass, the spine's inputs, the performance
+  populations and the arbitration fit count as model computation, so pages and production scripts reach them only
+  through `evaluation.service`. The pure pitcher modules (spine, distribution, performance fit, role rule, development
+  paths) are checked to import no data layer.
+- The docs no longer describe the pitcher run spine as unread, or PAC as active (it has never changed a grade; see the
+  step 8 review entry). `check_docs` ownership adds the pitcher data modules and the arbitration fit.
+- Final report: `scripts/research/pitcher_step9_report.py`. Hitters are byte-identical over the whole pitcher program.
+
 ## Session 121 — Pitcher arbitration salaries: retransformation to the mean award
 
 - The pitcher arbitration fit is on log salary, and exp of it gives about the median award, below the mean. Each

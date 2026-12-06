@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 8 review, arbitration smearing)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 9)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -219,33 +219,23 @@ The ceiling can never fall below the current composite.
 
 ### 4.3 Minor-league performance signals (prospects)
 
-For a prospect, minor-league stats feed the evaluation in **two** ways. They never
-replace the tools, and they never change the current-ability composite — the
-composite stays tool-only (Section 4.1). The signal is routed to upside and risk,
-age-gated:
+Minor-league stats change no grade today, for hitters or pitchers. The composite stays tool-only (Section 4.1; the
+Session 92 blend into it was removed in Session 97).
 
-- **Performance-adjusted ceiling (PAC).** The system adjusts the ceiling up or
-  down (at most ±6 points) based on how the player's level-relative production
-  compares to his tools. A young player who dominates a level gets a boost; an old
-  player who struggles gets a penalty. The adjustment scales with sample size.
-  This is where the "is this player's upside higher than the scouts show?" signal
-  belongs.
-- **Stat risk modifier.** The same signal nudges the development-confidence number
-  used for the risk label (at most ±0.12). Outperforming the tools lowers risk;
-  underperforming raises it.
-
-A prospect's current-ability composite is deliberately NOT blended with
-minor-league stats. (An earlier design, Session 92, blended level-relative MiLB
-runs into the composite; it was removed Session 97 because it over-rode the game's
-tool ratings on current ability, was not age-gated, and empirically inflated most
-prospects rather than acting as the intended reality-check. The PAC and risk
-modifier above carry the signal correctly — age-gated, bounded, and on the upside
-axis where it belongs.)
-
-Level discounts weight each level's stats by how well they translate (AAA counts
-more than A-ball). The code is in `evaluation/fv.py`
-(`compute_performance_adjusted_ceiling`, `compute_stat_risk_modifier`) and
-`data/milb.py` (stat loading and level-relative normalization).
+- **PAC and the stat risk modifier (hitters; inert).** The code would adjust a hitter prospect's ceiling (at most ±6
+  points) and the risk label's development confidence (at most ±0.12) from his level-relative production against his
+  tools, weighting each season by `MILB_LEVEL_DISCOUNTS` from `model_weights.json`. No code writes that key, so every
+  season gets weight 0 and both adjustments change no prospect, on main too (pitcher spec §2.6 item 17). Finalization
+  Phase 4 removes the path after an `eval_baseline` check that it is a no-op, and decides separately whether to add a
+  performance modifier (D8). The code is in `evaluation/fv.py` (`compute_performance_adjusted_ceiling`,
+  `compute_stat_risk_modifier`) and `data/evaluation_run.py` (`_apply_milb_context`).
+- **Pitchers.** PAC and the stat risk modifier were removed for pitchers at pitcher step 6. Their performance modifier
+  (FIP residual on the spine, `data/pitcher_perf_data.py`) is measured each season and held: no evaluation applies it
+  (Section 5.2).
+- **Display.** The player page's MiLB panel (`service.milb_performance`) shows the prior-season line at the level
+  played most against what the ratings predict, residualized over the league's population: FIP for pitchers
+  (`pitcher_performance`), OPS for hitters (`hitter_performance`, `data/hitter_perf_data.py`, residual on the ratings'
+  projected wOBA). One level and one season, so no discount table. Not in the grade.
 
 ---
 
@@ -385,7 +375,7 @@ The pure code is `evaluation/pitcher_runs.py`; `data/pitcher_spine_data.py` load
 
 Prospects graded from an outcome distribution (hitters, and pitchers since step 4) show Bust % and *If it works* (section 5.4). The stored risk label is still computed for every prospect, and it is what hitters in a league that has not refreshed on the distribution model show. It is separate from the grade, but it uses the same inputs. The system
 computes a development-confidence number from the age, the tool gap, the measured closure
-(scaled by `RISK_CLOSURE_SCALE` to keep the label thresholds' meaning), and the character traits. A minor-league stat signal can adjust it.
+(scaled by `RISK_CLOSURE_SCALE` to keep the label thresholds' meaning), and the character traits. (The hitters' stat risk modifier would adjust it, but it is inert; Section 4.3.)
 
 | Development confidence | Risk label |
 |---|---|
@@ -623,7 +613,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Per-player model inputs (ratings row, role class, bucket, level key, norm age, floor / ceiling scores) | `data/player_inputs.py`, `models/player_inputs.py` (`PlayerInputs`) |
 | League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates and the hidden development settings), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |
-| Pitcher run spine (calibrated; read by the pitcher FV and odds, not yet by surplus): rate fits, runs per 9, WAR per 9 IP, innings, saturation anchors | `evaluation/pitcher_runs.py`, `data/pitcher_spine_data.py`, `models/pitcher_runs.py`, `PITCHER_*` in `evaluation/constants.py` |
+| Pitcher run spine (calibrated; prices every pitcher: prospect FV, odds and surplus, established WAR, role re-prices): rate fits, runs per 9, WAR per 9 IP, innings, saturation anchors | `evaluation/pitcher_runs.py`, `data/pitcher_spine_data.py`, `models/pitcher_runs.py`, `PITCHER_*` in `evaluation/constants.py` |
 | Batch composite/ceiling | `data/evaluation_engine.py` |
 | Typed readers of the stored evaluation tables | `data/evaluation_store.py` |
 | Evaluate players (FV pass, value pass, per-year value path); the single entry point | `evaluation/service.py` (`evaluate`), `data/evaluation_run.py` |

@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8 review, arbitration smearing)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 9)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -486,6 +486,7 @@ python3 scripts/research/pitcher_level_gap.py [--data <tag>]   # step 7 review: 
 python3 scripts/research/pitcher_step7_report.py all|established|perwar|arb|bullpen|share [--old <snapshot>] [--new <snapshot>] [--data <tag>] [--data-old <tag>]   # step 7 gate: established pitcher tool / peak WAR and surplus before / after, surplus per WAR SP vs RP by band, arbitration curve vs league salaries, depth-chart bullpen WAR vs actual relief WAR, pitcher share
 python3 scripts/research/pitcher_step8_spring.py run --code-root <root> --data <tag> --out <json> | compare <old.json> <new.json>   # step 8 gate: spring auto-26 rotation / bullpen WAR per team, auto-26 changes, starters into the pen and the swap menu's relief values (one process per league)
 python3 scripts/research/pitcher_spine_fallback.py [--data <tag>]   # pitchers with a missing spine rating per league (composite fallback; minor leaguers also get no FV), and which rating
+python3 scripts/research/pitcher_step9_report.py vp|v5|all [--old golden-pe5o] [--new <tag>]   # step 9 final report: V-P (tiers, FV moves, relievers, spot checks, invariants, hitter : pitcher ratio) and V-5 (surplus per FV tier vs FanGraphs)
 python3 scripts/research/pitcher_step6_report.py all|beta|vd1|timing [--old <tag>] [--new <tag>]   # held performance modifier: fitted coefficients per league and season, V-D1 with / without the shift (held out by league; coverage, pinball loss, bias by residual group), fv_calc timing
 python3 scripts/research/pitcher_rp_discount_report.py [--old <snapshot>] [--new <snapshot>] [--ctx <tag>]   # step 5 review: reliever prospect and established surplus before / after removing the RP surplus discount, surplus per peak WAR SP vs RP at equal WAR, scarcity's role shift
 python3 scripts/research/pitcher_step5_report.py all|tiers|ratio|rp|spot|points|trade|timing [--old <tag>] [--new <tag>]   # step 5 gate: pitcher prospect surplus by tier and role before / after, hitter : pitcher ratio at equal FV, surplus split vs MLB WAR split, RP discount on / off, spot checks, trade calculator and trade card vs stored, timing
