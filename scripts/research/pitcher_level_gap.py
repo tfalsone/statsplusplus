@@ -14,6 +14,11 @@ with one part of the spine swapped at a time:
     count int   intercept reproducing the count-weighted, not IP-weighted, mean WAR per 9
     BF >= 300   spine fitted on pitcher-seasons with at least 300 batters faced (default 100)
 
+``--quality-ip`` adds the report-only P5 test (step 7 review A): innings = role mean + stamina slope + a quality slope
+(IP per standard deviation of the spine's WAR per 9 within the role), fitted per league and role on the training seasons
+and shrunk toward the Phase A prior (``QIP_PRIOR`` IP per SD) by n / (n + ``QIP_K``). Pass rule, decided before running:
+it narrows |held-out gap| of the veterans in vMLB and PPL for both roles and flips no sign.
+
     python3 scripts/research/pitcher_level_gap.py [--data golden-pe9n]
 """
 from __future__ import annotations
@@ -38,6 +43,24 @@ from statsplusplus.evaluation.player_value import stat_confidence  # noqa: E402
 LEAGUES = ("vmlb", "ppl", "emlb")
 SC_BANDS = ((0.0, 0.5), (0.5, 0.9), (0.9, 1.01))
 LIMIT = {True: 0.10, False: 0.05}
+QIP_PRIOR = 9.0        # Phase A section 2.3: quality adds about 6-12 IP per standard deviation; the midpoint
+QIP_K = 100.0          # pitcher-seasons: a role with 100 in the training seasons weighs its own slope half
+
+
+def _quality_slope(space: pr.PitcherRunSpace, train: list[Any], sp: bool) -> tuple[float, float, float, float, int]:
+    """(shrunk slope, own slope, mean, sd of WAR per 9) of residual innings on standardized spine WAR per 9, for one role."""
+    rows = [s for s in train if s.sp == sp and s.ip >= PITCHER_RP_MIN_IP]
+    w9 = [pr.war9(space, pr.tools_of(s), sp) for s in rows]
+    m, sd = st.mean(w9), st.pstdev(w9) or 1.0
+    x = [(v - m) / sd for v in w9]
+    y = [s.ip - pr.expected_ip(space, sp, s.stamina) for s in rows]
+    mx, my = st.mean(x), st.mean(y)
+    own = sum((a - mx) * (b - my) for a, b in zip(x, y)) / max(1e-9, sum((a - mx) ** 2 for a in x))
+    w = len(rows) / (len(rows) + QIP_K)
+    return w * own + (1 - w) * QIP_PRIOR, own, m, sd, len(rows)
+
+
+SLOPES: list[str] = []
 
 
 def _fit(seasons: list[Any], sd: Any, min_bf: Optional[int] = None) -> Optional[pr.PitcherRunSpace]:
@@ -88,6 +111,9 @@ def run(lg: str, data: str) -> None:
         if base is None:
             continue
         variants["count int"] = _count_intercept(base, rest)
+        qs = {sp_: _quality_slope(base, rest, sp_) for sp_ in (True, False)}
+        for sp_, (sl, own, _, _, n) in qs.items():
+            SLOPES.append(f"| {lg} | {t} | {'SP' if sp_ else 'RP'} | {n} | {own:+.1f} | {sl:+.1f} |")
         for s in (x for x in sd.seasons if x.season == t - 1):
             act_ip = ip[s.pid].get(t, 0.0)
             if act_ip < PITCHER_RP_MIN_IP:
@@ -100,6 +126,10 @@ def run(lg: str, data: str) -> None:
                     preds[name] = pr.peak_war(sp_, tools, s.sp, s.stamina)
             preds["linear"] = pr.linear_war(base, tools, s.sp, s.stamina)
             preds["actual IP"] = pr.saturate_war(pr.war9(base, tools, s.sp) * act_ip / 9.0, pr.anchor_of(base, s.sp))
+            sl, _, m9, sd9, _ = qs[s.sp]
+            w9 = pr.war9(base, tools, s.sp)
+            q_ip = max(0.0, pr.expected_ip(base, s.sp, s.stamina) + sl * (w9 - m9) / sd9)
+            preds["quality IP"] = pr.saturate_war(w9 * q_ip / 9.0, pr.anchor_of(base, s.sp))
             held.append((s.sp, sc_of(s, t - 1), {k: y - v for k, v in preds.items()}, act_ip))
 
     for sp in (True, False):
@@ -113,6 +143,7 @@ def run(lg: str, data: str) -> None:
         print(f"| {lg} | {role} | " + " | ".join(cells) + " |")
         vet = [g for r, c, g, _ in held if r == sp and c >= 0.9]
         if vet:
+            QIP.append((lg, role, len(vet), st.mean(g["spine"] for g in vet), st.mean(g["quality IP"] for g in vet)))
             gap = st.mean(g["spine"] for g in vet)
             if abs(gap) > LIMIT[sp]:
                 swaps = " | ".join(f"{k} {st.mean(g[k] for g in vet if k in g):+.2f}"
@@ -123,6 +154,7 @@ def run(lg: str, data: str) -> None:
 
 
 VET: list[str] = []
+QIP: list[tuple[str, str, int, float, float]] = []
 
 
 def main() -> int:
@@ -139,6 +171,21 @@ def main() -> int:
     print("| league | role | n | held-out gap | linear (no saturation) | actual IP | count-weighted intercept | BF >= 300 |")
     print("|---|---|---|---|---|---|---|---|")
     print("\n".join(VET))
+    print(f"\n## P5 test: quality-dependent innings (report only; prior {QIP_PRIOR:g} IP per SD, k {QIP_K:g})\n")
+    print("Slope of residual innings (actual - role mean - stamina slope) on standardized spine WAR per 9, training seasons:\n")
+    print("| league | target season | role | n | own slope (IP per SD) | shrunk slope |")
+    print("|---|---|---|---|---|---|")
+    print("\n".join(SLOPES))
+    print("\nVeterans' held-out gap without / with the quality slope; pass = narrower |gap| in vMLB and PPL for both roles, "
+          "no sign flipped:\n")
+    print("| league | role | n | held-out gap without | with quality IP | narrower | sign kept |")
+    print("|---|---|---|---|---|---|---|")
+    ok = True
+    for lg, role, n, g0, g1 in QIP:
+        nar, keep = abs(g1) < abs(g0), (g0 > 0) == (g1 > 0) or g1 == 0
+        ok = ok and nar and keep
+        print(f"| {lg} | {role} | {n} | {g0:+.3f} | {g1:+.3f} | {'yes' if nar else 'no'} | {'yes' if keep else 'no'} |")
+    print(f"\nPass rule: {'PASS' if ok and QIP else 'FAIL'}")
     return 0
 
 

@@ -78,6 +78,7 @@ stop, then Phase C step 1.
 | Pending contract extensions not valued | docs/task_list.md | Fold into the contract projection |
 | Changeup slow-development display | outcome-presentation tasks | From pitcher Phase A |
 | Sub-40 ladder non-monotone below the league floor (FV 20 at `sat_bot`, FV 25 at −1.2 WAR) | tasks.md Phase 4 | Fix `fv_from_peak_war` / `peak_war_from_fv` for both player types; remove the pitcher FV-20 clamp (pitcher-evaluation step 4) |
+| Hitter arbitration fit (release-blocking): the hitter curve pays 1.44× (vMLB) / 2.31× (eMLB) the awarded salaries | tasks.md Phase 4 | Pitchers use the per-league contract fit since pitcher step 7 review C; hitters must move before release (one surplus model) |
 | D8 for hitters must pass a held-out pinball test before it replaces PAC | tasks.md Phase 4 | The pitcher modifier failed it and is held (pitcher spec §5.3); the same V-D1 test (β fitted on the other league, pinball loss over P10 / P50 / P90, bias by residual group) gates the hitter modifier |
 | Selection growth: prospects with a qualifying MiLB line grow more than the rows' mean regardless of results | tasks.md Phase 4 | Pitchers +.07 to +.16 a year in vMLB (pitcher spec §2.6 item 14); check hitters, not modelled |
 

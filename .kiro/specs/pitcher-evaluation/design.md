@@ -242,6 +242,13 @@ Same conclusion as hitters (D8): real, small, linear, symmetric.
     +.086, movement +.116 to +.157, control +.131 to +.164; PPL smaller, −.01 to +.11). A pitcher who gets innings is a
     pitcher his organization develops: a selection / playing-time effect, not a performance one. Phase 4 checks whether
     hitters with a qualifying line show the same.
+15. Reliever arbitration term (step 7 review C): at equal WAR record, vMLB's arbitration awards pay relievers less than
+    starters (ln-salary term −.426, t −3.4). eMLB's run the other way (+.215, t 1.5). This is league-specific and not
+    modelled: one curve serves both roles. Against the awarded salaries, the fit priced at the projected WAR pays vMLB
+    starters 1.01 of actual and relievers 0.80; eMLB 0.96 / 0.83 (`scripts/research/arb_award_check.py`).
+16. PPL bullpen (step 7 review D, accepted at 2.36× actual relief WAR): the per-arm held-out reliever projection is
+    unbiased in PPL (veterans +0.06). The gap is PPL's relief usage: 26 % of innings, spread over weaker arms (10 used a
+    team), against the depth chart's best-projected eight.
 
 ## 3. Decisions (approved by Thomas after Phase A)
 
@@ -603,7 +610,20 @@ it: with the target season's actual innings the PPL gaps fall to +0.10 / +0.02 a
 pitch the next season throw more innings than the role mean (no quality-dependent IP, P5). vMLB's starter gap, which
 remains −0.30, is a decline the T−1 ratings do not see (no aging in the held-out prediction). There is no spine bias to
 fix in the rates, the saturation or the intercept. Quality-dependent IP is the candidate, and it would reverse P5. Report
-only.
+only. **Accepted at the review** as innings volume plus selection.
+
+P5 test (report only; `pitcher_level_gap.py`, quality slope fitted per league and role on the training seasons, shrunk
+toward Phase A's 9 IP per SD by n / (n + 100)). Pass rule, fixed before running: it narrows |held-out gap| for both roles
+in vMLB and PPL and flips no sign.
+
+| League, role | Own slope (IP per SD) | Shrunk slope | Held-out gap without → with |
+|---|---|---|---|
+| vMLB SP | +18.5 | +14.5 | −0.417 → −0.473 (wider) |
+| vMLB RP | +0.3 | +3.2 | +0.161 → +0.137 |
+| PPL SP | +54.9 | +29.4 | +0.439 → +0.212 |
+| PPL RP | +1.6 | +6.0 | +0.062 → +0.013 |
+
+**FAIL**: vMLB starters, already projected too high, widen. P5 stands until Thomas decides.
 
 **Step 7 review, B: stat-WAR caps.** R² of next-season WAR at fixed caps, with the spine fitted without the target
 season:
