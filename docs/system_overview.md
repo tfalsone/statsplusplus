@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review B)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review C)
 
 ## Purpose
 
@@ -454,6 +454,7 @@ the CLI-only handling of pending `contract_extensions`; see task list).
 - Arb 2-3: prior salary + raise (raise scales with composite)
 - Properly escalates year over year (not flat percentage of market value)
 - Salary discounted to present value same as market value for surplus calculation
+- **Pitchers** in standard-arbitration leagues (pitcher evaluation step 7 review) use the league's contract fit instead (`data/arb_fit.py`): `salary = minimum × exp(a + b × WAR + c × (arb year − 1))` on the projected peak WAR, one curve for starters and relievers, never below the prior year. The fit is from the league's one-year arbitration contracts of pitchers on their weighted MLB WAR record, shrunk toward the pooled `PITCHER_ARB_PRIOR` by n / (n + 40). Hitters keep the curve above, and perpetual-arbitration leagues keep `arb_salary_perpetual`
 
 **IP storage** — the API returns `ip` as a truncated integer; `outs` is precise. All IP
 values in the DB are stored as true decimal innings (`outs / 3`). ERA computed from outs

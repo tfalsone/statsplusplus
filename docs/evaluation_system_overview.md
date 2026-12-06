@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review B)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review C)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -492,7 +492,9 @@ projections — now applies at all sample sizes, not just for prospects.)
 the step 7 review hold-out of next-season WAR (`scripts/research/pitcher_step7_holdout.py`). Relievers moved to 0.35, the
 pooled best. Starters stay at 0.30, because the pooled best (0.60) costs vMLB .037 R² against its own best, over the .02
 adoption rule. A composite what-if keeps the
-composite projection, and a pitcher with a spine rating missing keeps it too.
+composite projection, and a pitcher with a spine rating missing keeps it too. A pitcher's arbitration years (standard
+arbitration) are priced with the league's contract fit (`data/arb_fit.py`, `compute_player_value(arb_fit=...)`). It is one
+curve on WAR for starters and relievers; hitters keep the rating-based curve.
 
 This design removes the hard border between a "prospect" model and an "MLB"
 model: a player moves smoothly from one to the other as the sample grows (via

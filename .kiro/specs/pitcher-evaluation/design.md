@@ -618,6 +618,26 @@ season:
 The rule was applied per role: adopt the pooled best when every league loses ≤ .02 R² there. Relievers move to 0.35.
 Starters stay at 0.30, because vMLB loses .037 at the pooled 0.60.
 
+**Step 7 review, C: reliever arbitration.** The old reliever curve was one fit on 35 contracts against the game's
+overall rating (shared by every league). The projection fed it a WAR-derived rating, so at equal WAR it paid relievers
+0.38–0.48 of a starter's salary; the leagues' contracts pay 0.66–0.96. Now `data/arb_fit.py` fits each standard-arbitration
+league's pitchers: one-year contracts of the newest contract season, 3–5 service years, `ln(salary / minimum) = a + b·WAR
++ c·(arb year − 1)` on the weighted MLB WAR record (`scripts/research/pitcher_arb_fit.py`).
+
+| League | n (RP) | b per WAR (t) | c per year (t) | Reliever term (t) |
+|---|---|---|---|---|
+| vMLB | 95 (63) | +.557 (7.7) | +.356 (4.2) | −.426 (−3.4) |
+| eMLB | 117 (70) | +.417 (8.2) | +.537 (7.6) | +.215 (1.5) |
+
+The reliever term changes sign between the leagues, so it is dropped: one curve for both roles. Each league's fit shrinks
+toward the pooled prior (a .720, b .382, c .406; n 212) by n / (n + 40). vMLB ends at w .71 (a .888, b .527, c .419) and
+eMLB at w .75 (a .439, b .372, c .484). First-arbitration salary at 1.5 WAR: vMLB $3.6M (old SP $5.3M, RP $2.3M), eMLB
+$2.3M. The fit uses the record WAR, which is what an award follows, and the projection supplies the expected record. On
+the projected (stored) WAR the fit is weaker (R² .47 / .52 vs .57 / .55), and its reliever term fails in vMLB (t 1.2).
+Hitters stay on `ARB_HITTER_*` (finalization Phase 4). PPL's perpetual model prices on WAR and career WAR only (RP : SP =
+1.00 by construction). PPL's one-year contracts pay relievers more than starters above 1 WAR (2.18 at 1–2 WAR, n 12 / 4;
+3.73 at 2+, n 29 / 2), so the perpetual path has no reliever discount to remove.
+
 ## 8. Odds and consumers
 
 - `evaluation.service` exposes the pitcher distribution and odds (`pitcher_outcome_probs` beside `hitter_outcome_probs`):

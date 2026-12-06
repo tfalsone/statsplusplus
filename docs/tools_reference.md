@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review B)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 7 review C)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -477,6 +477,7 @@ python3 scripts/research/pitcher_dist_report.py mapping|vd1|vd2|proto|timing|mea
 python3 scripts/research/pitcher_ceiling_lookback.py all   # MLB seasons at >= 2 WAR traced back to their earliest prospect snapshot (ceiling then, later potential raises, origin), prospect potentials vs MLB ratings, relievers' prospect usage (report only)
 python3 scripts/research/pitcher_step4_prepare.py prepare|board --tag <tag>   # evaluated copies of the frozen leagues with the running tree's code (run from an old checkout for the before side), fv_calc timing (with and without the row cache), draft board order
 python3 scripts/research/pitcher_step7_holdout.py [--data <tag>] [--min-ip N]   # step 7: next-season WAR hold-out of established pitchers (spine fitted without the target season), R^2 of tool / stat / blend, the best stat-WAR cap per league, role and career-IP band, R^2 at caps 0.15-0.75 and each league's loss at the pooled best
+python3 scripts/research/pitcher_arb_fit.py [--data <tag>]   # step 7 review: pitcher arbitration salary fits per league (record and projected WAR, with / without a reliever term, t), the pooled prior, PPL's role check
 python3 scripts/research/pitcher_level_gap.py [--data <tag>]   # step 7 review: mean (actual - spine) WAR by stat-confidence band in-sample and held out; veterans' held-out gap with the saturation, IP volume, intercept weighting or BF sample swapped
 python3 scripts/research/pitcher_step7_report.py all|established|perwar|arb|bullpen|share [--old <snapshot>] [--new <snapshot>] [--data <tag>] [--data-old <tag>]   # step 7 gate: established pitcher tool / peak WAR and surplus before / after, surplus per WAR SP vs RP by band, arbitration curve vs league salaries, depth-chart bullpen WAR vs actual relief WAR, pitcher share
 python3 scripts/research/pitcher_step6_report.py all|beta|vd1|timing [--old <tag>] [--new <tag>]   # held performance modifier: fitted coefficients per league and season, V-D1 with / without the shift (held out by league; coverage, pinball loss, bias by residual group), fv_calc timing
@@ -859,6 +860,9 @@ from statsplusplus.evaluation.arb import (
 # FA leagues: exponential base + raise model
 arb_salary(60, 'SS', arb_year=1, prior_salary=825000, min_sal=825000)  # → int
 
+# Pitchers in standard-arbitration leagues (step 7 review): the league's contract fit
+from statsplusplus.data.arb_fit import pitcher_arb_fit   # (conn, pit_hist, two_way, min_sal, perpetual) -> ArbFit | None
+# models.arb.ArbFit(a, b, c, n, w).salary(war, arb_year, min_sal); compute_player_value(arb_fit=...) prices pitchers' arb years
 # Perpetual arb leagues: growth + ceiling model (calibrated from model_weights.json)
 arb_salary_perpetual(age=26, projected_war=4.0, dpw=21743, min_sal=6600,
                      career_war=12.0, model=None)  # → int

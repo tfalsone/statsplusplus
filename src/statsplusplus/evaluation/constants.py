@@ -481,6 +481,15 @@ ARB_RAISE_INTERCEPT: int = -2_500_000
 ARB_RAISE_SLOPE: int = 110_000
 ARB_RAISE_MIN: int = 1_000_000
 ARB_DEEP_SALARY_THRESHOLD: int = 5_500_000
+# Pitcher arbitration salaries (pitcher evaluation step 7 review, C; data/arb_fit.py): ln(salary / minimum) =
+# a + b * record WAR + c * (arbitration year - 1), pooled across roles. The reliever term changes sign between leagues
+# (vMLB -0.43, t -3.4; eMLB +0.22, t 1.5), so it is not used. The prior is the pooled vMLB + eMLB fit on the frozen
+# leagues (n 212, R^2 .39; scripts/research/pitcher_arb_fit.py); a league's own fit shrinks toward it by
+# n / (n + ARB_FIT_SHRINK_K). Hitters keep ARB_HITTER_*; perpetual arbitration keeps arb_salary_perpetual.
+PITCHER_ARB_PRIOR: dict[str, float] = {"a": 0.7199, "b": 0.3822, "c": 0.4058}
+ARB_FIT_SHRINK_K: float = 40.0           # contracts: a league with 40 arbitration pitchers weighs its own fit half
+ARB_FIT_MIN_N: int = 20                  # fewer arbitration pitchers than this: the prior alone
+ARB_FIT_MIN_SEASON_CONTRACTS: int = 50   # the contract season is the newest with this many one-year major deals
 
 # ---------------------------------------------------------------------------
 # Service time

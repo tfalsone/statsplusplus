@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Pitcher evaluation, step 7 review: pitcher arbitration salaries from the league's contracts
+
+- **Pitchers' arbitration years are priced from the league's own contracts** (`data/arb_fit.py`). The curve is one fit on
+  WAR and arbitration year, the same for starters and relievers, shrunk toward a pooled prior. Before, relievers were
+  priced at 0.38-0.48 of a starter's salary at equal WAR, against 0.66-0.96 in the leagues' contracts.
+- Hitters and perpetual-arbitration leagues are unchanged.
+- **Migration:** the fit is built from each league's contracts on its next `fv_calc`; with fewer than 20 arbitration
+  pitchers the pooled prior is used.
+
 ## Session 121 — Pitcher evaluation, step 7 review: reliever stat-WAR cap 0.15 → 0.35 (hitters unchanged)
 
 - With the reliever projection now on the run spine, a next-season hold-out per league puts the best reliever stat-WAR

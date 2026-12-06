@@ -52,6 +52,8 @@ class EvalEnv:
     pitcher_model_missing: bool = False        # the league has no calibrated pitcher_run_space: pitchers get no FV
     # (pitcher run spine or None, per-tool blended rates) for established pitchers (step 7), loaded on first use.
     pitcher_established: Optional[tuple[Any, Any]] = None
+    # The league's pitcher arbitration fit (step 7 review; ``data.arb_fit``), built on first use; (fit or None,).
+    pitcher_arb: Optional[tuple[Any]] = None
 
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
@@ -227,6 +229,16 @@ def pitcher_dist_inputs(inp: PlayerInputs, movement_tool: str, scale: str) -> Op
         return None
     return {"age": int(inp.age), "sp": inp.bucket == "SP", "stamina": n(inp.stamina), "cur": cur, "pot": pot,
             "pbabip": n(inp.pbabip)}
+
+
+def pitcher_arb_fit_for(conn: Any, ctx: EvaluationContext, env: EvalEnv) -> Any:
+    """The league's pitcher arbitration fit (``data.arb_fit.pitcher_arb_fit``), built once per run; None in a
+    perpetual-arbitration league."""
+    if env.pitcher_arb is None:
+        from statsplusplus.data.arb_fit import pitcher_arb_fit
+        env.pitcher_arb = (pitcher_arb_fit(conn, env.pit_hist, env.two_way, float(ctx.league_minimum),
+                                           bool(ctx.perpetual_arb)),)
+    return env.pitcher_arb[0]
 
 
 def established_war_path(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, age: int, bucket: str) -> Any:
@@ -556,6 +568,8 @@ def _value_pass(
                 dev_pace=dev_pace,
                 development_rates=dev_ages["pitcher" if bucket in ("SP", "RP") else "hitter"],
             )
+            if bucket in ("SP", "RP"):
+                cpv_kw["arb_fit"] = pitcher_arb_fit_for(conn, ctx, env)
             # Prospects with an outcome distribution (hitters: outcome-distribution Phase 4b; pitchers: pitcher
             # evaluation step 5): surplus = expectation over the distribution's points, prospect dev / certainty /
             # option multipliers neutralized. Established players keep the legacy stack.
