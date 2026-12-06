@@ -149,6 +149,69 @@ league, so the top tiers cannot be read from surplus at all. Reading: nothing in
 the FV definition moves it by under 1 point for hitters; the saturation anchor is the one part that moves the cohort by 2 or more FV in two leagues.
 Decision pending (Thomas): leave it to the trade layer, change the top bend (what population `sat_top` is taken from), or change the FV definition.
 
+## 3d. Step 2a: saturation anchors on their documented population (Session 122; commit `681c959`; reports `data/baselines/golden-sat/saturation_gate.md`, `golden-sat-top/saturation_gate.md`, `golden-topend/saturation_population.md`)
+
+**Why the anchors sat below the real p98.** Hitters were fitted on the latest complete season only (game year - 1), PA >= 300, one row per stint, players with
+ratings; the "real" p98 above used every stored season at PA >= 500 with stints summed. Pitchers were already fitted on the documented filters (SP
+GS >= 50 % of G and IP >= 100, RP IP >= 40, blended WAR); only the seasons differed (those matched to a ratings snapshot: two in vMLB and PPL, one in eMLB; the
+ratings requirement itself changed nothing). Fitted now on full-time seasons over the calibration years (hitters PA >= 500, stints summed, `SAT_FULL_TIME_PA`;
+pitchers from stats alone; the runs-to-WAR anchor keeps its own population):
+
+| league | hitters bot / mid / top before | after | SP bot / mid / top before | after | RP before | after |
+|---|---|---|---|---|---|---|
+| vMLB | -1.00 / 2.01 / 6.01 | -1.17 / 2.43 / 6.21 | -0.34 / 2.39 / 5.96 | -0.33 / 2.45 / 5.91 | -1.49 / 0.60 / 2.89 | -1.52 / 0.57 / 3.00 |
+| eMLB | -1.44 / 1.90 / 8.58 | -0.75 / 2.75 / 9.80 | -0.31 / 2.44 / 7.49 | -0.22 / 2.53 / 7.20 | -1.31 / 0.36 / 2.72 | -1.37 / 0.37 / 2.62 |
+| PPL | -1.06 / 2.35 / 7.22 | **+0.36** / 3.44 / 7.52 | -0.69 / 3.08 / 10.25 | -0.58 / 3.02 / 11.81 | -1.38 / 0.44 / 2.65 | -1.32 / 0.32 / 2.95 |
+
+**Gate.** Scorecard (as-of rebuild, established next-season WAR): every role and league within .002 of R^2 before and the bias unchanged (hitters, SP, RP;
+e.g. vMLB hitters .300 / .300, PPL SP .469 / .469). Prospect rank correlations move by .00-.02 (eMLB pitchers gap closed -.043 -> -.062, vMLB pitchers
++.009). Tests: 1,489 pass in both orders, mypy and `check_docs --strict` clean. page_golden on the two evaluated copies with the same code: 330 of ~950 responses
+differ (api 246, player 69, team 6, league 3, offseason 6), all data-driven.
+
+**What moved (the finding).** The change is two different changes:
+
+| | top only (`sat_top`; bot and mid restored) | as built (all three on the documented population) |
+|---|---|---|
+| rows with any change in FV, peak WAR or surplus (vMLB / eMLB / PPL) | 757 / 1,018 / 1,281 of 14,099 / 11,051 / 8,379 | 12,367 / 9,536 / 7,228 |
+| largest peak-WAR move | under 0.1 WAR | over 0.5 WAR for 4 / 1,648 / 3,473 rows |
+| rows with FV moved by 2.5 or more | 0 / 0 / 0 | 91 / 4,818 / 5,644 |
+| high-ceiling cohort, hitters, FV | vMLB 49.8 -> 49.9, eMLB 48.7 -> 48.9, PPL 44.7 -> 44.9 | 49.8 -> 50.2, 48.7 -> 50.6, 44.7 -> 48.9 |
+| Griffin / Curry / Nance / Sampayo FV | 52.5 -> 52.9 / 56.7 -> 56.9 / 55.3 -> 55.5 / 52.7 -> 52.7 | 52.5 -> 54.5 / 56.7 -> 57.0 / 55.3 -> 55.7 / 52.7 -> 52.8 |
+| FV 50+ hitter prospects (vMLB / eMLB / PPL) | 83 -> 83 / 15 -> 16 / 94 -> 94 | 83 -> 85 / 15 -> 37 / 94 -> **341** |
+| hitter : pitcher surplus ratio at FV 40 / 45 / 50 / 55 | unchanged (vMLB .92 / 1.03 / 1.01 / 1.05) | PPL FV 40 1.20 -> 0.14, eMLB FV 40 .58 -> .39 |
+
+The top-tail correction is small: documented `sat_top` moves the cohort by 0.1-0.4 FV. The large moves come from `sat_bot` and `sat_mid` on a PA >= 500
+population, which keeps only survivors (PPL's hitter p02 rises from -1.06 to +0.36 WAR, its median by 1.1). A bottom anchor above the FV-25 rung of the sub-40
+ladder (-1.2) makes the ladder run backwards, and the pitchers' FV ladder reads the hitters' floor, so PPL pitchers fall by 7 FV (FV 38 -> 20 for players at +0.3 WAR).
+It is the ladder defect that 2b fixes, exposed by a bottom anchor that is no longer a real floor.
+
+**Decision (Thomas) and the amended step.** Top only. `sat_top` is fitted on the documented full-time population (hitters PA >= 500 with stints summed over the 3 calibration
+years; pitchers SP IP >= 100 / RP IP >= 40 by usage, stats only); `sat_bot` and `sat_mid` stay on their previous population (hitters: the latest qualified season, PA >= 300;
+pitchers: the fitted seasons). **PA >= 500 is a survivor population and unfit for the bottom anchor** (it lifts PPL's hitter p02 from -1.06 to +0.36 WAR and the median by 1.1, which
+breaks the sub-40 ladder). The top-end investigation is closed: development speed (scorecard A), contracts (no star premium), arbitration (salary share equal), the time discount
+(about 5 % of the ratio) and the anchor (0.1-0.4 FV) were all checked, and the remaining Griffin / French gap is supported by the model; the planned display fix (If it works and
+Star % beside FV, a "50+" marker) handles it. The "as built" column above is the superseded all-three version (`681c959`); the top-only column is what ships.
+
+## 3e. Step 2b report: FV with busts floored at replacement (Session 122; report only; `scripts/research/fv_floor_report.py`, `golden-topend/fv_floor_report.md`)
+
+On the stored outcome points of every prospect (HEAD before 2a), FV = ladder grade of the mean of max(point, 0) WAR. Tier counts before -> after, prospects:
+
+| league | type | FV <= 30 | 35 | 40 | 45 | 50+ | 60+ |
+|---|---|---|---|---|---|---|---|
+| vMLB | hitters | 3,992 -> 214 | 839 -> 4,483 | 562 -> 663 | 236 -> 265 | 83 -> 87 | 1 -> 1 |
+| vMLB | pitchers | 3,612 -> 62 | 1,345 -> 4,873 | 206 -> 228 | 66 -> 66 | 11 -> 11 | 0 -> 0 |
+| eMLB | hitters | 3,183 -> 525 | 723 -> 3,164 | 353 -> 532 | 131 -> 162 | 15 -> 22 | 1 -> 1 |
+| eMLB | pitchers | 1,604 -> 446 | 1,745 -> 2,867 | 510 -> 546 | 126 -> 126 | 25 -> 25 | 0 -> 0 |
+| PPL | hitters | 2,116 -> 425 | 875 -> 2,301 | 594 -> 758 | 332 -> 405 | 94 -> 122 | 0 -> 0 |
+| PPL | pitchers | 1,143 -> 209 | 793 -> 1,625 | 336 -> 429 | 194 -> 198 | 87 -> 92 | 2 -> 2 |
+
+Mean move by Bust % band (vMLB hitters / pitchers): under 10 %: +0.0 / +0.0; 10-30 %: +0.2 / +0.0; 30-50 %: +1.0 / +0.1; 50 % and over: +7.9 / +9.0 (almost all of it
+FV <= 30 prospects landing on 35). By stored tier: FV 50: +0.1 / +0.0; FV 55+: +0.0. High-ceiling cohort FV: vMLB hitters 49.8 -> 50.2, eMLB 48.7 -> 49.3, PPL 47.3 -> 48.2
+(FV 50+ 6 -> 10 in eMLB, 27 -> 31 in PPL). Named: Griffin 52.5 -> 52.9 (tier 50 -> 55, the rounding boundary is 52.5), Curry 56.7 -> 56.7, Nance 55.3 -> 55.3, Sampayo 52.7 -> 52.7.
+Because a floored mean cannot fall below the ladder grade of 0 WAR (FV 35), the grades 20-30 disappear: every prospect whose points all sit at or below replacement becomes
+FV 35. A floor at -0.6 WAR (the FV-30 role) keeps a 30 and is in the report as a sensitivity. The sub-40 ladder is non-monotone today in vMLB (hitter `sat_bot` -1.0) and PPL (-1.06);
+eMLB (-1.44) is monotone. Decision (Thomas): the floor level (0 WAR drops grades 20-30; -0.6 keeps 30), then build with the ladder fix.
+
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
 - D1 per-league learning once per season, `w = S/(S+2)`, S = distinct seasons; D2 no OOTP settings by default

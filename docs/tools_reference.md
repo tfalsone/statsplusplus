@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (saturation anchors)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (saturation anchors, FV floor report)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -377,6 +377,10 @@ difference at a time, plus the per-age quantiles of the scored observations them
 time (seasons, PA / IP threshold, stints, ratings requirement) against the documented one. `saturation_gate_report.py --before <tag> --after <tag>`
 compares two evaluated copies (`pitcher_step4_prepare.py prepare --tag <tag>`): anchors, how many stored evaluations changed by column and group,
 the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pitcher surplus at equal FV, and FV 50+ / 60+ counts.
+
+`saturation_decompose.py --before <tag> --after <tag> --out <tag> --restore bot mid top` copies an evaluated copy, puts the named anchors back to their
+before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
+prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
 ### `scripts/research/top_end_check.py`
 
