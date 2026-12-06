@@ -497,7 +497,7 @@ def section_topend(Ls: dict[str, League], pops: dict[tuple[str, str], list[dict[
 def section_split(Ls: dict[str, League], pops: dict[tuple[str, str], list[dict[str, Any]]], w: list[str]) -> None:
     w.append("\n## D. Pitcher prospect ranking split by role and age (org prospects)\n")
     w.append("Spearman of FV (old, new) and of the floor-only composite against (a) share of the gap closed and (b) MLB arrival, within "
-             "role and within age band. Role three ways: the game's role label (players.role 11/12 starter, 13 reliever), the new "
+             "role and within age band. Role three ways: the game's role label (players.role 11 starter, 12 reliever, 13 closer; the leagues' role_map), the new "
              "engine's evaluation bucket, the old engine's bucket. Rule (decided before running): if new >= old - .02 within each "
              "role, the overall gap is role-blind outcomes against the role-aware FV; if new is worse within a role, stop and find the "
              "cause. 'new - old' is on FV. n = players in that outcome.\n")
@@ -508,7 +508,7 @@ def section_split(Ls: dict[str, League], pops: dict[tuple[str, str], list[dict[s
         if lg == "ppl":
             continue
         pop = [r for r in pops[(lg, "org")] if not r["hit"]]
-        lab = {int(p): ("SP" if role in (11, 12) else "RP") for p, (pos, role) in L.pos.items() if role in (11, 12, 13)}
+        lab = {int(p): ("SP" if role == 11 else "RP") for p, (pos, role) in L.pos.items() if role in (11, 12, 13)}
         for r in pop:
             r["role_label"] = lab.get(r["pid"], "?")
             r["role_new"] = "SP" if L.ev["new"][r["pid"]]["bucket"] == "SP" else "RP"

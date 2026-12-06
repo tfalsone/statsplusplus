@@ -96,16 +96,20 @@ window is excluded (280-day gap), so PPL prospects are scored on MLB arrival onl
   PPL rows with the fallback: established SP R^2 .429 (old .490, was .299 without a spine), bias +0.51 (was +1.10); SP still misses the .02 rule. The
   pooled spine takes the pooled innings prior (SP 165); PPL's own SP mean is 215 (last complete season), and scaling by that ratio alone gives R^2 .506,
   bias -0.31 (diagnostic, not applied). Open decision: take each role's mean innings from the league's stats in the fallback (needs no ratings).
-- **Pitcher prospect ranking: the Session 122 rule is not met** (report section D). Within the new engine's evaluation bucket vMLB is within .02 except SP
-  22-25 gap closed (-.037, n 229); eMLB is worse for RP (gap closed -.043, <= 21 -.054, 22-25 -.031) and SP 22-25 (-.040); arrival is within .02 in every new-bucket cut. By the game's role label every cut is worse (vMLB SP -.077 gap closed, eMLB SP -.146), because the new
-  engine buckets 53 % of label-starter prospects as relievers (vMLB 1,267 of 2,387; old 35 %) and the outcomes are role-blind.
-  Cause evidence (nothing tuned): (1) prior mismatch is not it: vMLB's own measured pitcher rates (in-sample, they contain the scored window)
-  predict the window no better than the PPL-only prior (growth inside P10-P90 stuff 57 % vs 55 %, movement 72 % vs 80 %, control 64 % vs 74 %; growth below
-  P50 36-42 % either way, target 50 %), so pitcher growth is under-predicted in both vMLB and eMLB (eMLB 27-29 % below P50) by the model's structure, not the
-  prior; (2) the ladder is not it: FV and the peak-WAR expectation it comes from rank the same (vMLB label-SP gap closed .088 vs .099); (3) the floor-only
-  composite beats both engines in every cut (vMLB label-SP .192, new FV .088, old FV .165), so the development layer adds nothing over current ratings
-  for this outcome in either engine and subtracts more in the new one; (4) the new layer leans on ceiling, and the big-gap prospects are the ones that
-  did not close (gap vs gap closed -.07 to -.09 in vMLB).
+- **Pitcher prospect ranking: the Session 122 rule is not met** (report section D; label = the leagues' role_map: 11 starter, 12 reliever, 13 closer).
+  The new engine's bucket equals the game label (label starters are SP 99.6 % in vMLB, 99.9 % in eMLB; label relievers and closers are RP 100 % / 99.9 %),
+  so the by-label and by-new-bucket cuts are the same. Within role, new minus old FV: vMLB is within .02 except SP 22-25 (gap closed -.037, n 229;
+  arrival -.021); eMLB is worse for SP (gap closed -.027 all ages, -.047 at 22-25) and RP (-.043 all, -.054 at <= 21, -.031 at 22-25); eMLB arrival is
+  within .02 everywhere. The old engine's bucket puts 33 % (vMLB) / 21 % (eMLB) of label relievers in SP, so the "old bucket" cuts compare different people.
+  (An earlier version of this section counted role 12 as a starter and reported a role-assignment artifact; that was a bug in the split.)
+  Cause evidence (nothing tuned; corrected after the role fix): (1) role assignment is not a cause (bucket = label); (2) the ladder is not it: FV
+  and the peak-WAR expectation it comes from rank the same (vMLB SP gap closed .186 vs .188; eMLB .081 vs .081); (3) vMLB: the new FV is at or above
+  the old within each role (SP gap closed .186 vs .169, RP .183 vs .174; arrival .245 vs .255 and .302 vs .285) and the floor-only composite is a
+  little above both (.195, .206), so vMLB shows no loss from the development layer except SP 22-25; (4) eMLB: new is below old on gap closed (SP
+  .081 vs .108, RP .093 vs .135), and the floor is not above them there (SP .030, RP .101), because in eMLB the share of gap closed rises with gap
+  size (rank correlation of gap with gap closed +.15 SP, +.06 RP) while in vMLB it falls (-.08, -.06); the old FV leaned more on the ceiling
+  (ceiling .118 / .107 vs new .081 / .093). eMLB has CCP boosts and re-rates (reference only for development), so the miss is eMLB-specific
+  development behaviour, not a model-wide pitcher failure. Pitcher growth calibration is a separate matter (§3b).
 
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
