@@ -104,6 +104,7 @@ statsplusplus/
 │       ├── pitcher_spine_report.py     # Pitcher run spine: calibrated terms, V-S1 held-out check, V-S2 no-clamp bands, tails (read-only)
 │       ├── pitcher_dist_report.py      # Pitcher distribution (step 3 gate): row mapping, V-D1 / V-D2 on the drawn rows, prototype FV, timing
 │       ├── pitcher_step{4,5,6,7}_report.py, pitcher_step7_holdout.py, pitcher_step8_spring.py, pitcher_step9_report.py, pitcher_spine_fallback.py, pitcher_level_gap.py, pitcher_arb_fit.py, arb_award_check.py, pitcher_bullpen_ip.py, pitcher_rp_discount_report.py, pitcher_step4_prepare.py # Pitcher evaluation gate reports, hold-out and evaluated frozen copies
+│       ├── scorecard_build.py, scorecard_score.py # Checkpoint / release scorecard: old engine (main) vs new on as-of frozen data, scored on the next season (build runs one engine in its own code root; score is read-only)
 │       ├── pitch_mix_test.py           # Does the pitch mix change stuff development beyond the stuff rate (research check)
 │       ├── pitcher_{common,spine,development,performance}.py # Pitcher evaluation research (spine, development by tool and pitch, performance modifier)
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare

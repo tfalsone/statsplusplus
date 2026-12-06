@@ -2,7 +2,7 @@
 
 Living handoff for the planning session and every dev session. Read this first, then `design.md`
 (model, decisions D1–D9), `architecture.md` (software design, A1–A5, rules 1–7) and `tasks.md`.
-Last updated: Session 121 (pitcher evaluation complete; live-data preview reviewed). **Next: the Phase 4 checkpoint scorecard, then the top-end value check, then the hitter arbitration fit, then the rest of Phase 4** (order and reasons at the top of tasks.md Phase 4).
+Last updated: Session 122 (checkpoint scorecard run; pooled pitcher spine). **Next: the pitcher-ranking cause report (§3a, rule not met), then the top-end value check (value side only), then the hitter arbitration fit, then the rest of Phase 4** (order and reasons at the top of tasks.md Phase 4).
 
 ## 1. Where the work lives
 
@@ -78,6 +78,34 @@ engine); hitter arbitration fit (release-blocking); V-5 / hitter : pitcher ratio
 rostered seasons (release-blocking, after the hitter fit); remove the inert PAC / stat-risk path (an `eval_baseline`
 no-op check) and D8 as "add a performance modifier or not", gated by the held-out pinball test; shared sub-40 ladder fix
 and removal of the pitcher FV-20 clamp; selection growth check for hitters; level term for draftees; the league-season term.
+
+## 3a. Checkpoint scorecard (Session 122, `scripts/research/scorecard_{build,score}.py`, report `data/baselines/scorecard/report.md`)
+
+Old = `main` f38bd0c, new = this branch, each built in its own code root and data copies from `data/baselines/asof/frozen`, scored on
+`data/baselines/baseline-s112/frozen` (vMLB 2034, PPL 1953, eMLB 2034 partial and rescaled). The as-of copies run the new engine on the
+leave-one-out development prior (vMLB: PPL seasons only; PPL: vMLB only; eMLB: full prior). PPL has one as-of snapshot: its 1953-04-10 -> 1954-03-08
+window is excluded (280-day gap), so PPL prospects are scored on MLB arrival only. Decisions (Thomas, Session 122):
+
+- **Relievers (question B): no fix.** The new engine is close on established relievers (next-season actual / old projection / new projection:
+  vMLB 0.67 / 1.25 / 0.55, eMLB 0.43 / 1.22 / 0.36, PPL 0.54 / 1.80 / 0.54); the old engine was about 2x high. Top-end development (question A): the
+  high-ceiling young cohort realized 0.62-0.94 of expected development, so development speed is not a top-end candidate; the top-end value check
+  (tasks.md Phase 4) tests only the value side (FV as the mean vs busts at replacement, linear $/WAR vs a star premium, the top saturation bend, the
+  time discount, arbitration).
+- **PPL as-of:** accepted with its limits; no PPL-1954 build.
+- **Single-snapshot leagues** got no pitcher FV (release blocker): fixed in `b188f98` (pooled pitcher spine, `pitcher_run_space.pooled`).
+  PPL rows with the fallback: established SP R^2 .429 (old .490, was .299 without a spine), bias +0.51 (was +1.10); SP still misses the .02 rule. The
+  pooled spine takes the pooled innings prior (SP 165); PPL's own SP mean is 215 (last complete season), and scaling by that ratio alone gives R^2 .506,
+  bias -0.31 (diagnostic, not applied). Open decision: take each role's mean innings from the league's stats in the fallback (needs no ratings).
+- **Pitcher prospect ranking: the Session 122 rule is not met** (report section D). Within the new engine's evaluation bucket vMLB is within .02 except SP
+  22-25 gap closed (-.037, n 229); eMLB is worse for RP (gap closed -.043, <= 21 -.054, 22-25 -.031) and SP 22-25 (-.040); arrival is within .02 in every new-bucket cut. By the game's role label every cut is worse (vMLB SP -.077 gap closed, eMLB SP -.146), because the new
+  engine buckets 53 % of label-starter prospects as relievers (vMLB 1,267 of 2,387; old 35 %) and the outcomes are role-blind.
+  Cause evidence (nothing tuned): (1) prior mismatch is not it: vMLB's own measured pitcher rates (in-sample, they contain the scored window)
+  predict the window no better than the PPL-only prior (growth inside P10-P90 stuff 57 % vs 55 %, movement 72 % vs 80 %, control 64 % vs 74 %; growth below
+  P50 36-42 % either way, target 50 %), so pitcher growth is under-predicted in both vMLB and eMLB (eMLB 27-29 % below P50) by the model's structure, not the
+  prior; (2) the ladder is not it: FV and the peak-WAR expectation it comes from rank the same (vMLB label-SP gap closed .088 vs .099); (3) the floor-only
+  composite beats both engines in every cut (vMLB label-SP .192, new FV .088, old FV .165), so the development layer adds nothing over current ratings
+  for this outcome in either engine and subtracts more in the new one; (4) the new layer leans on ceiling, and the big-gap prospects are the ones that
+  did not close (gap vs gap closed -.07 to -.09 in vMLB).
 
 ## 4. Decisions made in the planning session (short index; full text in design.md §5 / architecture.md §7)
 
