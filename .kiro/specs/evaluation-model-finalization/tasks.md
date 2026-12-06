@@ -100,6 +100,13 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 - [ ] Cross-path consistency test (§7.3): stored row, player page, trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league.
 - [ ] Update `.kiro/steering/draft-agent.md`, `.kiro/steering/trade-analyst.md` and user docs in the same release.
 - [ ] Docs: `evaluation_system_overview.md`, `valuation_model.md`, `system_overview.md`, `tools_reference.md`, changelog; validation report sections renamed (flow = context).
+- [ ] **Head-to-head scorecard, old engine vs new (release gate).** Run the pre-program engine (the commit before `evaluation-model-finalization` Phase 1) and the final branch on the same as-of frozen data (ratings and stats through the end of 2033 for vMLB and eMLB, 1954 for PPL; `data/baselines/asof` or a rebuilt as-of copy) and score both against the following season. Scripts in `scripts/research/`; report only, nothing tuned toward it; the floor-only baseline beside every prospect row.
+  - Established players (hitters, SP, RP separately): next-season WAR R², mean bias (actual − projected) and bias by stat-confidence band.
+  - Prospects: rank correlation of FV and of surplus with the following season's rating change (current → potential progress) and with MLB arrival, old vs new vs floor-only.
+  - Calibration (new engine only; the old one has no ranges): share of realized next-season outcomes inside the predicted P10–P90 and below P50, per tool for pitchers and per rating group for hitters.
+  - Consistency: hitter : pitcher surplus ratio at equal FV, and the pitcher share of prospect surplus next to the pitcher share of MLB WAR, old vs new.
+  - Pass rule, stated before running: the new engine is no worse than the old on established-player R² in any league and role (within .02), better or equal on prospect rank correlation in vMLB and PPL, and calibrated within ±10 points. A fail blocks the release and is reported to Thomas with the cause; eMLB is reported as reference.
+  - Publish the summary in the release notes and `evaluation_model_findings.md` (replacing the Session 79 baseline tables).
 - [ ] Release with the held outcome-distribution commits (D5); notes state that each league's rates update once per completed season, starting from a common set.
 
 ## Later

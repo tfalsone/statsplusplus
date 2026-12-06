@@ -27,7 +27,7 @@ Last updated: Session 117 (planning session), before compaction.
 | 3 Mean fix | Done | Closure from league rates (hitters + pitcher legacy FV); one development source; carrying-tool bonus tested and removed; hitter FV fell (eMLB FV 60+ 13 → 1); eMLB hitter / pitcher prospect surplus ratio 1.67 → 0.60 |
 | **Pitcher evaluation** | **In progress** (own session) — Phase A done; spec `45cd825` reviewed, 8 amendments sent (bottom-tail saturation, draft-board RP double count, eMLB movement prior, `assign_bucket` scope, `xruns9` spelled out + direct-fit cross-check, runtime budget, RP Bust % report, one distribution engine before release) | Release blocker (G7): pitchers must use the same evaluation and surplus model as hitters before Phase 4 |
 | 4 Shape fix | Not started (after pitchers) | Distribution from yearly growth × revision for hitters AND pitchers; league-season term; performance modifier (D8); outcome-presentation storage. **Release blocker:** hitters move onto the pitcher session's `development_paths.py` here, so the release ships one distribution engine (the Beta hitter model and the path model must not both ship) |
-| 5 Displays, audit, docs, release | Not started | One minor release with everything on the branch |
+| 5 Displays, audit, docs, release | Not started | One minor release with everything on the branch. **Release gate:** head-to-head scorecard, old engine vs new on as-of frozen data scored against the next season (tasks.md Phase 5) |
 | outcome-presentation spec | Drafted (`.kiro/specs/outcome-presentation/`) | Build after Phase 4; its storage step is inside Phase 4 |
 
 ## 3. Pitcher session: Phase A decisions (approved by Thomas; the pitcher spec must record them)
