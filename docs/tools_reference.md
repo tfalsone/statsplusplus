@@ -364,7 +364,7 @@ for the new one; `PYTHONPATH=<root>/src`, and it refuses to run if `statsplusplu
 PPL it swaps the development prior for its leave-one-out prior, so the as-of run is out of sample; it records the first
 three projected years' WAR per player of the old engine (which stores no value path). `scorecard_score.py` is read-only: it
 scores both runs against the following season (`data/baselines/baseline-s112/frozen`) and writes
-`data/baselines/scorecard/report.md`: established players (next-season WAR R², bias, by stat-confidence band), prospects
+`data/baselines/scorecard/report.md` (`--new <dir>` picks the new engine's run): established players (next-season WAR R², bias, by stat-confidence band), prospects
 (Spearman of FV, surplus and the floor-only composite with share of gap closed and MLB arrival), calibration of the new
 engine's development distribution, hitter : pitcher consistency, the pitcher role / age split, the top-end cohort and
 relievers. Reports only; nothing is tuned toward it. Calibration cells are coverage RANGES (realized shares tie at "no change"); the level

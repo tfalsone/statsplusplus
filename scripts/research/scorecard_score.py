@@ -668,7 +668,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=SC / "report.md")
     ap.add_argument("--leagues", nargs="+", default=["vmlb", "emlb", "ppl"])
+    global NEW
+    ap.add_argument("--new", default=NEW, help="directory under data/baselines/scorecard holding the new engine's run")
     a = ap.parse_args()
+    NEW = a.new
     Ls = {lg: League(lg) for lg in a.leagues}
     w: list[str] = ["# Checkpoint scorecard: old engine (`main` f38bd0c) vs new engine (branch 1612901)\n"]
     est = {lg: established_rows(L) for lg, L in Ls.items()}
