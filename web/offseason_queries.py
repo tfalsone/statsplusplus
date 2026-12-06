@@ -1653,13 +1653,20 @@ def get_rule5(team_id):
 # ===========================================================================
 
 # Per-league team-projection calibration is derived from team-season history
-# (calibrate.derive_projection_calibration). Cache it per request so repeated
-# edits in one page load don't re-regress every time.
+# (calibrate.derive_projection_calibration), and the league-mean anchor from every
+# org's auto 26. Both are cached by (league directory, evaluation date, ...): the
+# inputs only change with a refresh, which moves the evaluation date. (The keys
+# were id(conn), which CPython reuses for a later connection, so a later request or
+# another league could read a stale entry.)
 _SPRING_CALIB_CACHE: dict = {}
 
 
+def _spring_cache_key(conn, *parts):
+    return (str(get_cfg().league_dir), _eval_date(conn), *parts)
+
+
 def _spring_calibration(conn, pyth_exp):
-    key = id(conn)
+    key = _spring_cache_key(conn, "calibration", pyth_exp)
     if key not in _SPRING_CALIB_CACHE:
         from statsplusplus.evaluation.service import projection_calibration
         _SPRING_CALIB_CACHE[key] = projection_calibration(conn, pyth_exp)
@@ -3044,7 +3051,7 @@ def _spring_league_mean_war(conn, ed, cfg, pyth_exp):
     Removes the uniform optimism in the ratings-based WAR scale by centering an
     average roster at games/2 wins. Returns (total, hit, pit) means. Cached.
     """
-    key = (id(conn), "lgwar")
+    key = _spring_cache_key(conn, "lgwar", ed, pyth_exp)
     if key in _SPRING_CALIB_CACHE:
         return _SPRING_CALIB_CACHE[key]
     _staff_ip = _spring_staff_ip(conn)

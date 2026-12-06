@@ -2071,3 +2071,21 @@ def test_spring_staff_ip_is_the_depth_chart_source(q, monkeypatch):
     assert q._spring_staff_ip(q.get_db()) == (901.0, 402.0)
     monkeypatch.setattr(team_queries, "_depth_chart_staff_ip", lambda conn, key: None)
     assert q._spring_staff_ip(q.get_db()) == (q._SPRING_SP_TOTAL_IP_DEFAULT, q._SPRING_RP_TOTAL_IP_DEFAULT)
+
+
+def test_spring_caches_key_on_league_and_evaluation_date(q, monkeypatch):
+    """The spring calibration cache keys on the league directory and evaluation date, not id(conn): the same
+    connection object seen under another league (or after a refresh) is a new entry."""
+    from types import SimpleNamespace as NS
+    from statsplusplus.evaluation import service
+    calls = []
+    monkeypatch.setattr(service, "projection_calibration", lambda conn, pyth: calls.append(pyth) or len(calls))
+    monkeypatch.setattr(q, "_SPRING_CALIB_CACHE", {})
+    conn = q.get_db()
+    monkeypatch.setattr(q, "get_cfg", lambda: NS(league_dir="/a"))
+    monkeypatch.setattr(q, "_eval_date", lambda c: "2033-07-01")
+    assert q._spring_calibration(conn, 1.83) == 1 and q._spring_calibration(conn, 1.83) == 1
+    monkeypatch.setattr(q, "get_cfg", lambda: NS(league_dir="/b"))
+    assert q._spring_calibration(conn, 1.83) == 2
+    monkeypatch.setattr(q, "_eval_date", lambda c: "2033-08-01")
+    assert q._spring_calibration(conn, 1.83) == 3

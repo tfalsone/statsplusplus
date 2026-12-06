@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8 review)
+> **Writing standard:** prose · **Last verified against code:** Session 121 (pitcher evaluation, step 8 review, spring caches)
 
 ## Purpose
 
@@ -225,7 +225,8 @@ one source with the depth chart since the pitcher evaluation step 8 review:
 `team_queries._depth_chart_staff_ip`, the last two complete seasons; rotation =
 innings of pitchers used as starters, bullpen = the top-8 relievers' innings; the
 rest of a team's relief innings come from arms off the 26; generic 830 / 615 IP
-without that history). Role IP is distributed by each role's share weight over a
+without that history; the team-projection calibration and the league-mean anchor
+are cached by league directory and evaluation date). Role IP is distributed by each role's share weight over a
 FULL staff's weight sum, so a SHORT staff (e.g. a 7-man pen) under-covers the
 season rather than inflating each remaining arm's innings. **The roster is an
 explicit 26:** the auto-config fills a full 8-man bullpen (ranked by RP-role

@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 121 — Spring builder caches keyed by league and evaluation date
+
+- The spring builder's cached team-projection calibration and league-mean anchor were keyed by the connection's
+  memory id, which Python reuses for a later connection. A later request, or another league after a switch, could read
+  a stale entry. They are now keyed by the league directory and evaluation date.
+
 ## Session 121 — Pitcher evaluation, step 8 review: spring staff innings, MiLB panel, odds note
 
 - **The spring builder reads its staff innings from the depth chart's source**: the league's last two complete seasons.
