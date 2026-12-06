@@ -513,6 +513,10 @@ USAGE_MIN_N: int = 30                 # regular seasons a role needs before its 
 USAGE_REGULAR_PA: float = 450.0       # an ex-ante regular hitter: this many PA in the prior season
 # Raw values (vMLB / eMLB / PPL): hitters .911 / .964 / .944, starters .871 / .878 / .828, relievers .909 / .912 / 1.000 (capped).
 USAGE_PRIOR: dict[str, float] = {"H": 0.94, "SP": 0.86, "RP": 0.94}
+# Roles the factor is applied to. Hitters only: the pitchers' priced basis (starters with 10+ GS, relievers with 20+ IP) already averages
+# pitchers who pitched, and in the zero-season scorecard section the pitcher results are mixed (PPL SP R2 -.035, eMLB partial season
+# distorting zero seasons). The pitchers' u is still measured and stored as evidence; revisit with the residual-hitter diagnostic.
+USAGE_APPLIED: tuple[str, ...] = ("H",)
 # Retransformation (step 8 review, fix a): Duan's smearing factor, the mean of exp(residual) of a league's contracts on its
 # fit, multiplies the fitted salary. One factor per league unless both roles have ARB_FIT_MIN_N contracts and their residual
 # variances differ by more than ARB_SMEAR_ROLE_VAR_RATIO (either way); then one per role. A league under ARB_FIT_MIN_N

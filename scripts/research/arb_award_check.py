@@ -100,7 +100,7 @@ def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
             prior_rec = prior_proj = prior_u = mn
             for y in range(1, yr + 1):              # never a cut year over year, as compute_player_value applies it
                 prior_rec = max(fit.salary(rec, y, mn, e["bucket"]), prior_rec if y > 1 else mn)
-                prior_proj = max(fit.salary(proj, y, mn, e["bucket"]), prior_proj if y > 1 else mn)
+                prior_proj = max(fit.salary(proj * u_of(e["bucket"]), y, mn, e["bucket"]), prior_proj if y > 1 else mn)
                 prior_u = max(fit.salary(proj * u_of(e["bucket"]), y, mn, e["bucket"]), prior_u if y > 1 else mn)
             out.append({"g": (usage.get(pid, "none") + " (usage)") if role == "usage" else e["bucket"], "rec": rec, "proj": proj, "bkt": e["bucket"], "yr": yr, "act": sal, "fit_rec": prior_rec, "fit_proj": prior_proj, "fit_proj_u": prior_u,
                         "old": _chain(proj, e["bucket"], yr, mn)})
@@ -113,7 +113,7 @@ def rows_for(lg: str, data: str, role: str = "bucket") -> list[dict[str, Any]]:
                 prior_rec = prior_proj = prior_u = mn
                 for y in range(1, yr + 1):          # never a cut year over year, as compute_player_value applies it
                     prior_rec = max(hfit.salary(rec, y, mn), prior_rec if y > 1 else mn)
-                    prior_proj = max(hfit.salary(proj, y, mn), prior_proj if y > 1 else mn)
+                    prior_proj = max(hfit.salary(proj * u_of(e["bucket"]), y, mn), prior_proj if y > 1 else mn)
                     prior_u = max(hfit.salary(proj * u_of(e["bucket"]), y, mn), prior_u if y > 1 else mn)
                 row.update(fit_rec=prior_rec, fit_proj=prior_proj, fit_proj_u=prior_u)
             out.append(row)

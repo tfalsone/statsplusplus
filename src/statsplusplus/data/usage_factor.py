@@ -25,7 +25,7 @@ from collections import defaultdict
 from typing import Any
 
 from statsplusplus.evaluation.constants import (
-    PITCHER_RP_MIN_IP, PITCHER_SP_MIN_GS, PITCHER_USAGE_SP_SHARE, USAGE_MIN_N, USAGE_PRIOR, USAGE_REGULAR_PA,
+    PITCHER_RP_MIN_IP, PITCHER_SP_MIN_GS, PITCHER_USAGE_SP_SHARE, USAGE_APPLIED, USAGE_MIN_N, USAGE_PRIOR, USAGE_REGULAR_PA,
     USAGE_SHRINK_K, USAGE_YEARS,
 )
 
@@ -124,6 +124,6 @@ def usage_factor(conn: sqlite3.Connection, game_year: int) -> dict[str, Any]:
         w = n / (n + USAGE_SHRINK_K)
         raw = m["raw"] if m else None
         u = prior if raw is None else min(1.0, w * raw + (1.0 - w) * prior)
-        out[role] = {"u": round(u, 4), "raw": None if raw is None else round(raw, 4), "n": n, "w": round(w, 3),
+        out[role] = {"u": round(u if role in USAGE_APPLIED else 1.0, 4), "shrunk": round(u, 4), "raw": None if raw is None else round(raw, 4), "n": n, "w": round(w, 3),
                      "basis": None if m is None else round(m["basis"], 1), "mean": None if m is None else round(m["mean"], 1)}
     return out

@@ -20,6 +20,7 @@ from statsplusplus.evaluation.development import (
     GrowthRates, closure_between, development_ages, development_end_age,
 )
 from statsplusplus.evaluation.constants import (
+    USAGE_APPLIED,
     PROSPECT_DISCOUNT_RATE,
     STAT_CONFIDENCE_PA_FULL,
     STAT_CONFIDENCE_IP_FULL,
@@ -183,9 +184,11 @@ _LEVEL_ALIAS: dict[str, str] = {
 
 def usage_factor(weights: Optional[ModelWeights], bucket: str) -> float:
     """The league's usage factor for this bucket's role (``data.usage_factor``): the share of its priced season a regular is
-    expected to play, zero seasons included. 1.0 without a calibrated ``USAGE_FACTOR`` (a league not yet recalibrated)."""
+    expected to play, zero seasons included. Hitters only (``USAGE_APPLIED``): the pitchers' priced basis already averages pitchers
+    who pitched. 1.0 without a calibrated ``USAGE_FACTOR`` (a league not yet recalibrated)."""
     raw = weights.get("USAGE_FACTOR") if weights is not None else None
-    node = raw.get("SP" if bucket == "SP" else "RP" if bucket == "RP" else "H") if isinstance(raw, dict) else None
+    role = "SP" if bucket == "SP" else "RP" if bucket == "RP" else "H"
+    node = raw.get(role) if isinstance(raw, dict) and role in USAGE_APPLIED else None
     return min(1.0, float(node["u"])) if isinstance(node, dict) and node.get("u") is not None else 1.0
 
 
@@ -499,7 +502,7 @@ def compute_player_value(
             if arb_fit is not None:
                 # The league's contract fit on WAR (pitchers: step 7 review, one curve for both roles; hitters: Phase 4), never a cut.
                 prior_sal = rows[-1]["salary"] if rows else min_sal
-                salary = max(arb_fit.salary(peak_war, arb_yr, min_sal, bucket), prior_sal if arb_yr > 1 else min_sal)
+                salary = max(arb_fit.salary(peak_war * usage_u, arb_yr, min_sal, bucket), prior_sal if arb_yr > 1 else min_sal)
             elif arb_yr == 1:
                 salary = arb_salary(arb_ovr, bucket, 1, min_sal, min_sal)
             else:

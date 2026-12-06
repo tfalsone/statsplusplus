@@ -63,7 +63,7 @@ def test_the_factor_is_capped_at_one_and_shrinks_toward_the_prior():
 def test_a_role_without_enough_seasons_takes_the_prior():
     out = uf.usage_factor(_db(_hitters(5, 400.0)), 2035)
     assert out["H"]["n"] < 30 and out["H"]["u"] == USAGE_PRIOR["H"] and out["H"]["raw"] is None
-    assert out["SP"]["u"] == USAGE_PRIOR["SP"] and out["RP"]["u"] == USAGE_PRIOR["RP"]
+    assert out["SP"]["shrunk"] == USAGE_PRIOR["SP"] and out["RP"]["shrunk"] == USAGE_PRIOR["RP"]
 
 
 def test_starters_and_relievers_are_measured_by_their_prior_season_role():
@@ -82,7 +82,7 @@ def _weights(h=0.9, sp=0.8, rp=0.95):
 
 def test_the_factor_for_a_bucket_and_without_one():
     w = _weights()
-    assert (usage_factor(w, "SS"), usage_factor(w, "SP"), usage_factor(w, "RP")) == (0.9, 0.8, 0.95)
+    assert (usage_factor(w, "SS"), usage_factor(w, "SP"), usage_factor(w, "RP")) == (0.9, 1.0, 1.0)   # hitters only
     assert usage_factor(None, "SS") == 1.0 and usage_factor(ModelWeights({}), "SP") == 1.0
 
 
@@ -96,3 +96,19 @@ def test_the_value_path_scales_realized_war_only():
         assert b["war"] == pytest.approx(0.9 * a["war"], abs=0.02)
         assert b["war_rate"] == a["war_rate"]
     assert scaled["surplus"] < base["surplus"]
+
+
+def test_pitchers_are_measured_but_not_scaled():
+    pit = {i: {y: (170.0 if y < 2034 else 120.0, 32, 32) for y in range(2029, 2035)} for i in range(30)}
+    out = uf.usage_factor(_db(_hitters(35, 540.0), pit), 2035)
+    assert out["SP"]["raw"] is not None and out["SP"]["raw"] < 1.0 and out["SP"]["u"] == 1.0
+    assert out["SP"]["shrunk"] < 1.0
+
+
+def test_the_arbitration_fit_prices_a_hitter_on_usage_scaled_peak_war():
+    from statsplusplus.models.arb import ArbFit
+    f = ArbFit(0.64, 0.41, 0.41, 100, 0.7, 1.1, 1.1)
+    kw = dict(fv_continuous=0.0, age=27, level="MLB", composite=55, ceiling=55, career_pa=2000, dpw=8_000_000, min_sal=700_000,
+              years_control=2, pre_arb_years=0, point_war=2.0, neutralize_prospect_risk=True, arb_fit=f)
+    r = compute_player_value(bucket="SS", weights=_weights(h=0.9), **kw)
+    assert [x["salary"] for x in r["breakdown"]] == [f.salary(1.8, y, 700_000) for y in (1, 2)]

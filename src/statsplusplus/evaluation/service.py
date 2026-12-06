@@ -84,7 +84,7 @@ def projected_arb_salary(conn: Any, ctx: EvaluationContext, player_id: int, arb_
     (arbitration board, payroll, roster availability).
 
     Standard arbitration: the league's fitted salary (``arb_fit`` table: ``ln(salary / minimum)`` on the stored peak
-    WAR and the arbitration year, hitters and pitchers fitted separately), never below ``prior_salary``. A league
+    WAR times the hitters' usage factor and the arbitration year, hitters and pitchers fitted separately), never below ``prior_salary``. A league
     without a stored fit (an evaluation from before the fit) keeps the composite curve (``arb.arb_salary``).
     Perpetual arbitration (``ctx.perpetual_arb``): the calibrated perpetual model on WAR, age and career WAR.
     A player without a stored evaluation keeps ``prior_salary``.
@@ -103,7 +103,9 @@ def projected_arb_salary(conn: Any, ctx: EvaluationContext, player_id: int, arb_
     fit = store.get_arb_fit(conn, "pitcher" if ev.bucket in ("SP", "RP") else "hitter")
     if fit is None:
         return int(_arb(ev.composite or 50, ev.bucket, arb_year, prior_salary, min_sal))
-    return int(max(fit.salary(ev.peak_war, arb_year, min_sal, ev.bucket), int(prior_salary), int(min_sal)))
+    from statsplusplus.evaluation.player_value import usage_factor
+    war = ev.peak_war * usage_factor(ctx.weights, ev.bucket)       # the fit is trained on record WAR, which includes lost time
+    return int(max(fit.salary(war, arb_year, min_sal, ev.bucket), int(prior_salary), int(min_sal)))
 
 
 def payroll_adjusted_performance(ctx: EvaluationContext, war: Optional[float], salary: float,

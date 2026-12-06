@@ -85,3 +85,13 @@ def test_the_batch_stores_the_fits_and_the_store_reads_them_back(monkeypatch):
 
 def test_a_league_db_from_before_the_table_reads_none():
     assert store.get_arb_fit(sqlite3.connect(":memory:"), "hitter") is None
+
+
+def test_a_hitters_fit_is_priced_on_usage_scaled_peak_war_and_pitchers_on_peak_war(patched):
+    ctx = _ctx()
+    ctx.weights = {"USAGE_FACTOR": {"H": {"u": 0.9}, "SP": {"u": 0.8}}}
+    patched(_ev("CF", 2.0), {"hitter": FIT})
+    assert service.projected_arb_salary(None, ctx, 1, 1, MIN) == FIT.salary(1.8, 1, MIN, "CF")
+    pit = ArbFit(0.1, 0.5, 0.2, 80, 0.6, 1.0, 1.0)
+    patched(_ev("SP", 2.0), {"pitcher": pit})
+    assert service.projected_arb_salary(None, ctx, 1, 1, MIN) == pit.salary(2.0, 1, MIN, "SP")
