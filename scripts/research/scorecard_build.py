@@ -104,6 +104,8 @@ def _run(league_dir: Path, root: Path) -> None:
         if lc.get_league_dir().resolve() != league_dir.resolve():
             raise RuntimeError("league pin failed")
         buf = io.StringIO()
+        from statsplusplus.data.db import init_schema
+        init_schema(league_dir)     # refresh does this first: the mlb_* views are the current code's before calibrate reads them
         with contextlib.redirect_stdout(buf):
             calibrate.calibrate()
             evaluation_engine.run(league_dir=league_dir)

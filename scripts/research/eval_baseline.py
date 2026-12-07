@@ -85,12 +85,14 @@ def _pinned_league(league_dir: Path):
 def _run_pipeline(league_dir: Path, log_path: Path) -> None:
     from statsplusplus.config import league_context as lc
     from statsplusplus.data import calibrate, evaluation_engine, fv_calc
+    from statsplusplus.data.db import init_schema
     buf = io.StringIO()
     with _pinned_league(league_dir):
         # Guard: refuse to run if anything still resolves outside the frozen copy.
         if lc.get_league_dir().resolve() != league_dir.resolve() or \
                 calibrate.get_league_dir().resolve() != league_dir.resolve():
             raise RuntimeError(f"league pin failed; refusing to run against {lc.get_league_dir()}")
+        init_schema(league_dir)     # refresh does this first: the schema and the mlb_* views are the current code's before calibrate reads them
         with contextlib.redirect_stdout(buf):
             calibrate.calibrate()
             evaluation_engine.run(league_dir=league_dir)
