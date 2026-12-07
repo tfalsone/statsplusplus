@@ -382,6 +382,10 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/knee_fit.py`, `pos_prototype_dump.py`, `pos_prototype_report.py`, `pos_curve_table.py`
+
+Report-only positional prototype tools. `knee_fit.py --tag T --out F [--json F2]` fits the plateau-aware fielding curve's shared knee on the calibration samples (SSE over a pre-set grid, per league and pooled) and the in-band slopes with their pooled priors. `pos_prototype_dump.py --tag T --league L --out F.json` is run from an arm's code tree and dumps each hitter's captured facet runs, chain WAR, stored grades and the realized hitter-seasons. `pos_prototype_report.py --dumps DIR [--gate DIR] --out F` compares the dumps of golden-i5 and arms T / F / TF (population error, band and per-position calibration, anchor, top-20 lists, distributions, DH-listed players, fielding-run movers, star gate). `pos_curve_table.py --dumps DIR --out F` tabulates the fielding curves before and after.
+
 ### `scripts/research/fielding_diag.py`
 
 Report-only fielding diagnostics. `errors --tag T --out F` adds season errors as a separate regressor to the `positional_table.py` regression (runs per error, bootstrap se). `plateau --tag T --out F` bins the calibration sample's observed fielding runs by the curve's grade relative to its centre and compares the slope inside and beyond 7.5 grade points with the stored slope. `onchain --tag T --league L --out F` regresses realized fielding runs per 162 games on the chain's fielding runs per position (captured from the engine run of the tree it is started from) and reports the share of each bucket's population at a clamp bound.

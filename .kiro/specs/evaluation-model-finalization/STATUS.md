@@ -683,3 +683,82 @@ Two findings stop 2b under its rule:
 | COF | 1.99 (.17), 127 | 1.43 (.29), 53 | 1.99 (.24), 74 | 1.7 % / 1.5 % / 2.0 % |
 
 The under-spread is not catcher-only: C, SS, 2B and COF are near 2 in vMLB; 3B is under 1. Steps 2c-after, 3 and 4 not run; no root, copy or patch made.
+
+### 3x, continued: plateau-aware fielding curve and the three-arm prototype (reports `golden-i5/knee_fit.md`, `golden-pos-F/curves.md`, `golden-pos-*/fielding_onchain.md`, `golden-pos-TF/pos_prototype_report.md`; patches `golden-pos-T/prototype_T.patch`, `golden-pos-TF/prototype_TF.patch`)
+
+**Premise correction (Step 2b).** The brief assumed the sample-size prior shrink regularised the fielding slope. It does not: `calibrate_multitool_curve`'s prior shrink (`prior_strength`) acts only on the tool-blend weights, and `calibrate_grade_runs_curve` ignores its `prior_slope` argument in the fit. The flat `shrink` was the slope's only regularisation.
+
+**Decisions (review of ab43013).** Drop the `ERROR_RUN x e` term (targets: ZR for IF, ZR + arm for OF, framing + ZR for C). Replace the flat fielding shrink with a plateau-aware curve and a sample-size slope shrink (F1-F3). Build Arm T as an ablation.
+
+**Mechanism.** Copies built from the `baseline-s112` frozen leagues by the item 1 / 1 + 2 trial mechanism: a code root under `scorecard/` running `pitcher_step4_prepare.py prepare`. An unmodified root (`root_check` -> `golden-i5-chk`) reproduces `golden-i5` exactly (0 rows differ in composite / FV / peak_war, surplus identical, all three leagues). Roots: `root_posT` (table only), `root_posF` (Step F only), `root_posTF` (both). Nothing in this branch's `src/` changed.
+
+**F1. Shared knee** (calibration samples, targets after 2a, runs = a + b x clip(grade - centre, -k, k) per league and position):
+
+| knee | vMLB SSE | PPL SSE | pooled | eMLB (ref) |
+|---|---|---|---|---|
+| 5 | 14399 | 14953 | 29352 | 19252 |
+| 7.5 | 13373 | 11824 | 25198 | 14243 |
+| 10 | 13143 | 9660 | 22803 | 12860 |
+| 12.5 | 13173 | 9108 | 22281 | 12862 |
+| 15 | 13270 | 9324 | 22595 | 12801 |
+
+Pooled best 12.5; vMLB 10, PPL 12.5 (both within one grid step): the rule holds, knee = 12.5. Per position the best knee varies (CF 5, 3B 10, COF 10, SS 12.5, C 15, 2B 15).
+
+**F2-F3. In-band slopes and the plateau clamp** (prototype: `facet_runs.fit_fielding_slope`, `FIELDING_PRIOR_SLOPE_BY_POS`, `FIELDING_CLAMP_GRADE_BAND = 12.5` read only by `centered_clamp` / `calibrate_grade_runs_curve` and so only by the fielding curves; the baserunning curve has no centre and keeps its percentile clamp). Priors (pooled vMLB + PPL in-band slope): C 1.01, SS 2.99, 2B 2.17, 3B 1.12, CF 2.77, COF 1.61 runs per grade point.
+
+**F4. Curves before -> after (golden-i5 -> F):**
+
+| league | position | slope | w own (n in band) | clamp, runs | population at a clamp bound | realized-on-chain coefficient (se) |
+|---|---|---|---|---|---|---|
+| vMLB | C | 0.65 -> 1.17 | .45 (33) | 9.8 -> 14.6 | 5.9 % -> 12.6 % | 1.85 (.18) -> 1.17 (.12) |
+| vMLB | SS | 1.55 -> 2.94 | .27 (15) | 23.3 -> 36.8 | 3.1 % -> 11.0 % | 1.64 (.26) -> 0.95 (.15) |
+| vMLB | 2B | 1.26 -> 2.19 | .30 (17) | 18.8 -> 27.3 | 1.0 % -> 3.7 % | 2.18 (.60) -> 1.25 (.34) |
+| vMLB | 3B | 0.50 -> 1.05 | .30 (17) | 7.4 -> 13.2 | 0.2 % -> 2.5 % | 0.56 (.25) -> 0.33 (.14) |
+| vMLB | CF | 1.67 -> 3.30 | .55 (48) | 25.0 -> 41.2 | 6.1 % -> 12.2 % | 1.03 (.21) -> 0.66 (.12) |
+| vMLB | COF | 0.75 -> 1.53 | .70 (93) | 11.3 -> 19.1 | 1.7 % -> 4.5 % | 1.99 (.17) -> 0.97 (.08) |
+| PPL | C | 0.24 -> 0.85 | .30 (17) | 3.6 -> 10.6 | 1.9 % -> 6.2 % | 2.50 (.43) -> 0.85 (.14) |
+| PPL | SS | 2.00 -> 3.69 | .18 (9) | 30.0 -> 46.1 | 6.2 % -> 13.7 % | 2.22 (.26) -> 1.56 (.15) |
+| PPL | CF | 1.06 -> 2.59 | .39 (26) | 15.8 -> 32.4 | 16.7 % -> 25.5 % | 0.75 (.60) -> 0.48 (.32) |
+| PPL | COF | 1.11 -> 1.73 | .49 (38) | 16.6 -> 21.7 | 1.5 % -> 3.6 % | 1.43 (.29) -> 0.95 (.19) |
+| eMLB | C / SS / CF / COF | 0.64 / 1.35 / 1.18 / 0.85 -> 1.04 / 3.01 / 2.50 / 1.77 | | | | 2.15 / 1.71 / 2.05 / 1.99 -> 1.42 / 0.87 / 1.10 / 1.02 |
+
+The elite-glove cap moves by more than 5 runs at 16 of 18 position-league cells (largest: eMLB 2B +18.2, eMLB SS +17.4, PPL CF +16.6, vMLB CF +16.2, PPL SS +16.1); C moves +4.8 (vMLB), +7.0 (PPL), +3.4 (eMLB). The clamp binds on 2.5-25.5 % of the population (PPL CF 25.5 %).
+
+### Step 4: golden-i5 vs T vs F vs TF
+
+Population error, chain WAR at current ratings against realized WAR, hitter-seasons 300+ PA. Season t-2 is outside calibrate's windows (anchor on t, curves on t-1..t); the positional table was measured on t-2..t, so t-2 is held out of the per-league calibration but not of the table. A season-by-season refit of calibrate was not run.
+
+| league | season | n | MAE i5 | T | F | TF |
+|---|---|---|---|---|---|---|
+| vMLB | 2032 (held out) | 266 | 1.307 | 1.295 | 1.333 | 1.313 |
+| vMLB | 2032-34 | 838 | 1.179 | 1.155 | 1.223 | 1.184 |
+| PPL | 1953 (held out) | 119 | 1.363 | 1.312 | 1.468 | 1.404 |
+| PPL | 1953-55 | 382 | 1.253 | 1.210 | 1.361 | 1.308 |
+| eMLB | 2031 (held out) | 292 | 1.581 | 1.545 | 1.766 | 1.734 |
+| eMLB | 2031-33 | 914 | 1.256 | 1.225 | 1.380 | 1.345 |
+
+Anchor (runs per win / replacement runs; sat_mid and sat_top unchanged): vMLB 9.80 / 14.0 -> T 9.68 / 13.5, F 10.73 / 12.1, TF 10.51 / 11.3; PPL 9.90 / 10.2 -> 9.86 / 10.1, 11.24 / 7.7, 11.08 / 7.3; eMLB 9.24 / 12.1 -> 8.93 / 11.3, 10.36 / 8.1, 10.01 / 7.2.
+
+Rule inputs (per-position bands < 1.5 / 1.5-3 / >= 3 / all, seasons t-2..t):
+
+| arm | league | worst all-hitter band abs-gap change | worst position band abs-gap change | abs gap, all: C / 1B / COF (i5 -> arm) |
+|---|---|---|---|---|
+| T | vMLB | +0.06 | +0.27 | 0.31 -> 0.17 / 0.97 -> 0.67 / 0.62 -> 0.49 |
+| T | PPL | +0.01 | +0.25 | 0.61 -> 0.14 / 0.63 -> 0.44 / 0.43 -> 0.26 |
+| T | eMLB | +0.14 | +0.47 | 0.35 -> 0.09 / 1.00 -> 0.67 / 0.70 -> 0.56 |
+| F | vMLB | +0.30 | +0.72 | 0.31 -> 0.38 / 0.97 -> 1.24 / 0.62 -> 0.76 |
+| F | PPL | +0.45 | +0.74 | 0.61 -> 0.66 / 0.63 -> 1.07 / 0.43 -> 0.65 |
+| TF | vMLB | +0.19 | +1.27 | 0.31 -> 0.11 / 0.97 -> 0.96 / 0.62 -> 0.63 |
+| TF | PPL | +0.35 | +0.55 | 0.61 -> 0.18 / 0.63 -> 0.93 / 0.43 -> 0.48 |
+| TF | eMLB | +0.27 | +1.18 | 0.35 -> 0.33 / 1.00 -> 1.20 / 0.70 -> 0.91 |
+
+**Rule outcome for TF: FAILS** (a) (held-out MAE worsens in vMLB 1.307 -> 1.313 and PPL 1.363 -> 1.404, and in eMLB), (b) (PPL all-hitter band +0.35) and (c) (position bands worsen by up to 1.27; 1B and COF gaps do not shrink in either league). (d) holds. **T alone passes (a)-(c)** in vMLB and PPL (eMLB, reference: error improves, one position band worsens by 0.47). **F alone fails** all three.
+
+Why F hurts: the fielding curve now converts ratings to fielding runs at about the right rate (realized-on-chain near 1 at C, SS, 2B, COF), but the runs -> WAR anchor matches the SD of the run total to the SD of OOTP WAR. Wider fielding spread raises runs per win (9.80 -> 10.73 vMLB, 9.90 -> 11.24 PPL), which shrinks the WAR of every run, the bat's included, and the fielding gain does not reach WAR. This is the spread-matching rule found over-scaled in §3u (realized runs on the tool total 0.79 / 0.98 / 0.86): the anchor, not the fielding curve, is the binding constraint.
+
+Other Step 4 items (full tables in `pos_prototype_report.md`):
+- FV 50+ / 55+ / 60+ hitter prospects, i5 -> T -> F -> TF: vMLB 93 / 20 / 1 -> 82 / 16 / 1 -> 102 / 23 / 2 -> 85 / 16 / 0; PPL 127 / 13 / 0 -> 117 / 11 / 0 -> 98 / 18 / 2 -> 88 / 16 / 2; eMLB 22 / 7 / 1 -> 21 / 7 / 1 -> 28 / 9 / 2 -> 24 / 9 / 1. Under T, catchers at FV 50+ fall 24 -> 8 (vMLB), 16 -> 4 (PPL), 6 -> 3 (eMLB); 1B and COF rise. Top-100 hitter prospects, catchers: 26 -> 11 (vMLB), 10 -> 3 (PPL).
+- Top-20 lists at C, SS, 1B, COF (prospects): FV tier moves under T up 9 / down 21 (vMLB), up 6 / down 15 (PPL), up 5 / down 10 (eMLB); under TF down 26 / 34 / 37.
+- Star gate (definition (ii), horizon-matched, T(4)): hitters vMLB 0.19 -> T 0.20, F 0.36, TF 0.20; PPL 0.36 -> 0.36, 0.23, 0.23; starters unchanged (0.07 / 0.30).
+- DH-listed players are bucketed 1B by the evaluation (no DH bucket exists); the DH table value is read only by the spring builder's slot swap (`web/offseason_queries._spring_slot_war`) and `slot_facets`.
+- Consumers: every reader of `POSITIONAL_WAR_ADJUSTMENTS` goes through `facet_runs.positional_adj_runs` or the composite mapping (`runs_to_composite` / `composite_to_runs`), except `web/offseason_queries._spring_slot_war` (reads the table directly for the native-vs-slot swap; its docstring quotes the old values) and the unused import in `evaluation/player_value.py`. The trade calculator and the depth chart read stored evaluations. All pick up the new values with no code change.
