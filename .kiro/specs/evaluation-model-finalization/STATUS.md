@@ -457,3 +457,58 @@ The in-cohort gap is inflated by selection on realized WAR; the held-out gap is 
 Part B: no star was in the prospect pool or non-MLB and <= 25 at the as-of date in vMLB or eMLB (young stars were MLB-level and unscored). PPL had 2 hitter and 4 pitcher stars in the pool (FV about 60, Star % 44-50). ratings_history is only 1.7-2.6 years deep, so potential raises over a star-making horizon cannot be measured. `star_lead_check`: 36-57% of first-time hitter stars are pool-eligible one season before, 80-88% three seasons before.
 
 Rule applied: clause 1 triggers literally on the star cohort, 1 of 3 leagues on held-out; clause 2 triggers on top-band slope in all three, not on the whole population. Next step by the rule: top-end mapping fix (`saturate_war` top, positional component), then item 7 and the PPL gate. Caveat: the compression is 0.2-0.8 WAR and cannot explain a 5-50x star shortfall.
+
+## 3v. Star diagnostic follow-up: saturate_war override, positional reconciliation, SP innings, redefined star check (Session 122, report only)
+
+Reports: `golden-i5/positional_reconcile_<lg>.md`, `sp_innings_quality.md`, `star_check_pool.md`; the §3u inputs are `star_chain_diagnostic_<lg>.md`, `star_path.md`, `star_lead.md`. Full suite on the branch with these scripts and docs: 1524 passed, 1 skipped in both orders; architecture test, mypy and `check_docs --strict` pass.
+
+**Override of the §3u rule outcome (Thomas).** The pre-set rule fired on the top-band slope (chain >= 3.0: saturated 1.21 / 1.56 / 1.38). `saturate_war` stays unchanged. The slope groups on the chain's own prediction against the realized outcome, and the band calibration in the same report is the cleaner test: realized - chain at chain >= 4 is +0.05 (vMLB) and -0.11 (PPL); without the bend the chain would over-predict by 0.36 and 0.47. eMLB (+0.56) is reference only. The vMLB top slope of 1.21 has a standard error of 0.32. The rule was flawed because it used a slope, which is sensitive to selection and to the few points at the top, instead of the band calibration. Future rules of this kind use the band calibration.
+
+### Report A: positional reconciliation (hitters, anchor season, PA >= 300)
+
+| league | (a) positional coefficient (se) | (b) with position fixed effects: slope of bucket intercepts on credited runs (se), 95 % CI | (c) fielding + positional as one term (se) | corr(fielding, positional) |
+|---|---|---|---|---|
+| vMLB | 0.24 (0.12) | 0.31 (0.09), 0.09 to 0.53 | 0.61 (0.08) | +0.45 |
+| eMLB | 0.43 (0.12) | 0.46 (0.14), 0.09 to 0.84 | 0.76 (0.07) | +0.45 |
+| PPL | 0.53 (0.19) | 0.51 (0.30), -0.27 to 1.29 | 0.57 (0.09) | +0.33 |
+
+The positional runs are a constant per bucket, so with fixed effects the term is not separately estimable; the identified quantity is the slope of the 7 bucket intercepts on the credited positional runs (5 df). Matched-composite residual (realized season WAR minus the position-blind composite line, WAR; t in brackets): C -0.52 (-2.7) / -0.28 (-1.5) / -0.28 (-1.9) and SS +0.06 / +0.01 / -0.40 (-1.6) for vMLB / eMLB / PPL; 2B -0.32 / -0.33 / -0.16; CF +0.36 / +0.13 / +0.90; 1B +0.28 / +0.20 / -0.18. Band calibration (realized - chain, WAR): C all -0.81 (se .19) / -0.56 (.22) / -0.57 (.21), SS all -0.17 (.20) / -0.26 (.15) / -0.96 (.26); the over-prediction sits in the middle band for both positions (C 1.5-3: -1.34 / -1.12 / n 6 -0.30; SS 1.5-3: -0.97 / -0.37 / -1.93).
+
+Audit: positional runs enter the chain once (bat + baserunning + fielding + positional, exact to 1e-9), the anchor fit once (same total, but built at 9.5 runs per win while the chain uses the fitted 9.80 / 9.24 / 9.90, a +3.1 % / -2.7 % / +4.2 % scale difference), the composite map once (`pos_pts`, own runs removed before the global centre). OOTP WAR holds one adjustment. No double credit found. The regression slope of realized runs on the tool total is 0.79 / 0.98 / 0.86, so the spread-matching rule over-scales runs to WAR in vMLB and PPL.
+
+**Rule outcome (set before running): no positional change.** (a) fails: the fixed-effects slope is below 0.7 with a CI excluding 1.0 in vMLB (0.31) but not in PPL (0.51, CI -0.27 to 1.29, 5-39 hitters per bucket). (b) is partial: C is over-credited with the same sign in all three leagues, SS only in PPL. The shortfall is in fielding + positional combined (0.57-0.76 in all three), which the data cannot split between the two terms.
+
+### Report B: starting-pitcher innings against quality
+
+| league | SP seasons | innings on per-9 quality: slope (se), R2 | one SD of quality moves innings by | quintile 1 to 5 innings | quadratic term |
+|---|---|---|---|---|---|
+| vMLB | 308 (2 seasons) | 231 (42), 0.09 | 12 | 134 / 157 / 163 / 153 / 172 | concave |
+| eMLB | 166 (1 season) | 196 (38), 0.14 | 12 | 143 / 149 / 160 / 175 / 178 | concave |
+| PPL | 159 (2 seasons) | 787 (76), 0.41 | 47 | 134 / 163 / 182 / 218 / 270 | concave, mild |
+
+Candidate fitted together on the training seasons (grid c 0.5-2.0, b -10..200), scored on the held-out population (spine refitted without the target season, SP of T-1 with GS >= 10, target IP >= 30):
+
+| league | target season(s) | n | fitted c, b | MAE current -> candidate | star gap (pred - realized) current -> candidate | worst band shift in |bias| |
+|---|---|---|---|---|---|---|
+| vMLB | 2034 | 128 | 1.20, 50 | 1.266 -> 1.258 (-0.008) | -1.14 -> -0.93 | +0.93 (band 3-4) |
+| PPL | 1955 | 72 | 1.60, 200 | 1.778 -> 1.542 (-0.235) | -3.10 -> -1.93 | 0.00 |
+| eMLB | none (one snapshot season) | - | - | not testable | - | - |
+
+At target IP >= 100: vMLB 1.155 -> 1.152 (+0.27 worst band), PPL 1.732 -> 1.512 (+0.20). The data ask for a wider per-9 spread (c > 1), not a narrower one, in the same-season fit; the innings slope is a PPL effect (47 innings per SD against 12).
+
+**Rule outcome: not passed.** vMLB shows no improvement (MAE -0.008, within noise for one target season of 128 pitchers) and a band moves by 0.93 at IP >= 30; eMLB cannot be tested on this history. PPL improves. The held-out test has one target season per league, each trained on one other season.
+
+### Report C: redefined star check (guardrail)
+
+Star definition unchanged from item 7 (mean WAR of the qualified seasons in t-2..t >= 4.2, >= 2 qualified, qualified in t; hitters 300+ PA, pitchers 100+ IP). Check pool = prospect pool (stat confidence < .5, FV graded, age <= 25) plus young MLB (MLB level, age <= 25, no stored Star %, not already a star of the history). Star % of a young MLB hitter: his outcome distribution rebuilt from the stored inputs with the Beta mean set so the mean peak WAR equals `peak_war`; young MLB starter: 1 if `peak_war` >= 4.2. T(K) = first-time stars per season x sum_{k<=K} s_k, s_k from the check pool (age <= 25 at f-k).
+
+| league | type | first-time stars / season | T(3) / T(4) / T(5) | expected: prospects / young MLB / both | ratio both vs T(3) / T(4) / T(5) | old check ratio |
+|---|---|---|---|---|---|---|
+| vMLB | hitters | 7.2 | 19.0 / 25.7 / 32.6 | 1.44 / 4.76 / 6.20 | 0.33 / 0.24 / 0.19 | 0.02 |
+| vMLB | starters | 3.1 | 7.0 / 9.9 / 12.8 | 0.74 / 0.00 / 0.74 | 0.11 / 0.07 / 0.06 | 0.02 |
+| eMLB | hitters | 9.1 | 25.6 / 34.6 / 43.6 | 2.29 / 6.11 / 8.40 | 0.33 / 0.24 / 0.19 | 0.03 |
+| eMLB | starters | 3.3 | 7.9 / 11.1 / 14.4 | 1.14 / 0.00 / 1.14 | 0.14 / 0.10 / 0.08 | 0.04 |
+| PPL | hitters | 6.5 | 16.3 / 22.8 / 29.3 | 9.33 / 6.75 / 16.08 | 0.98 / 0.71 / 0.55 | 0.13 |
+| PPL | starters | 3.9 | 10.4 / 14.2 / 17.9 | 15.33 / 0.00 / 15.33 | 1.48 / 1.08 / 0.85 | 0.32 |
+
+The expected stars are the whole Star % of the pool (not limited to K seasons), so the ratios against T(K) slightly favor the pool. In vMLB and eMLB the ratio is still 0.06-0.33; PPL is near 1 for hitters at K = 3 and above 1 for starters. s_k of the new pool is 0.65-0.97 for k = 1..5 in every league and type (old pool 0.32-0.93). The old check's ratio (pool within H = 8 against inflow x through-pool share x 8) is shown for comparison.

@@ -382,6 +382,10 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/positional_reconcile.py`, `sp_innings_quality.py`, `star_check_pool.py`
+
+Report-only follow-ups to the star diagnostic. `positional_reconcile.py --tag T --leagues L --out F` runs the component regression of realized runs three ways (plain, position fixed effects, fielding + positional combined), the fielding-positional correlation, the matched-composite residual per position, the position-credit audit and C / SS band calibration. `sp_innings_quality.py --tag T --out F` fits starting-pitcher innings on per-9 quality and a candidate (spread scale and innings slope fitted together) and scores it on the leave-one-season-out next-season hold-out of `pitcher_step7_holdout.py` (MAE, star gap, band calibration). `star_check_pool.py --tag T --out F` is the item 7 star check against a check pool of prospects plus young MLB players, with the target `T(K)` from the share of first-time stars in the pool k seasons before breakout, next to the old check's ratio.
+
 ### `scripts/research/star_chain_diagnostic.py`, `star_path_diagnostic.py`, `star_lead_check.py`, `regulars_chain_stages.py`
 
 Report-only star diagnostics (Phase 4). `star_chain_diagnostic.py --tag T --chain-tag T2` runs current ratings of true-talent stars through the anchor chain and stored tool_war / peak_war, with held-out and slope-by-band tables. `star_path_diagnostic.py --asof-run R` reports the as-of ratings path and FV / Star % of today's stars. `star_lead_check.py` measures pool eligibility k seasons before a first star year. `regulars_chain_stages.py` prints the stage-by-stage WAR table by PA tier.
