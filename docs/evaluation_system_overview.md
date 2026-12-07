@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (usage factor)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (positional table measured from OOTP WAR)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -144,8 +144,14 @@ The four facets are:
   is league-dependent — e.g. framing is worth far more in a modern run environment
   than in a deep retro league — which the per-league calibration reflects. How much
   range/arm a position DEMANDS to be playable is a separate axis, not this value model.)
-- **Positional runs.** Each position gets a fixed run adjustment. A shortstop gets
-  a positive adjustment. A first baseman gets a negative one.
+- **Positional runs.** Each position gets a fixed run adjustment
+  (`POSITIONAL_WAR_ADJUSTMENTS` x runs per win, per 600 PA). The values are measured
+  from OOTP WAR, not taken from the real-baseball spectrum: realized season WAR is
+  regressed on the observed bat, baserunning and fielding runs plus position terms,
+  pooled over vMLB and PPL, and centred so the eight fielded positions sum to 0
+  (C +0.71, SS +0.56, 2B +0.29, CF +0.16, 3B +0.09, COF -0.51, 1B -0.80, DH -1.05;
+  finalization STATUS §3x, which also records why the Session 103 matched-composite
+  test did not detect the steeper old table).
 
 **Runs to the 20-80 composite (hybrid map).** The system adds the four facets into
 a total runs-above-average, then maps that total to the 20-80 scale with a
@@ -163,7 +169,7 @@ calibrated **hybrid** map (`facet_runs.runs_to_composite`, built by
   position's value is then credited **exactly once** by its positional adjustment.
   So a given bat and glove map to the **same** composite regardless of position,
   and a catcher's advantage over a first baseman comes entirely from the explicit
-  positional credit (catcher ~55, first base ~45 for a league-average player). This
+  positional credit (catcher ~53, first base ~47 for a league-average player). This
   replaced an earlier *per-position* center that centered each position on its own
   population **total**-run mean (bat included) — which graded players *relative to
   their position* and so inflated weak-hitting catchers (a weak catcher bat read as

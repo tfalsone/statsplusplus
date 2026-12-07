@@ -2188,7 +2188,8 @@ def _spring_slot_war(player, slot):
     `war_proj` bakes in the positional adjustment for the player's NATIVE bucket.
     Playing a slot off his home position (or at DH, which carries no defensive
     value) must swap that adjustment: strip the native one, apply the slot's.
-    e.g. a SS (+0.7) at DH (-1.7) loses 2.4 WAR of positional value.
+    e.g. a SS (+0.56) at DH (-1.05) loses 1.61 WAR of positional value
+    (``POSITIONAL_WAR_ADJUSTMENTS``).
     """
     from statsplusplus.utils.positions import POSITIONAL_WAR_ADJUSTMENTS as _PA
     native_key = _SPRING_SLOT_ADJ_KEY.get(player.get("bucket"), player.get("bucket"))

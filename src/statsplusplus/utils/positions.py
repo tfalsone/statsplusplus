@@ -35,14 +35,27 @@ POS_SORT_ORDER: dict[str, int] = {
     "LF": 9, "CF": 10, "RF": 11, "OF": 10, "DH": 12,
 }
 
-# WAR-based positional adjustment (WAR above an average-position player over a
-# full season). These encode the DEFENSIVE SPECTRUM — the relative difficulty of
-# each position — a structural property of the sport/engine, not of a league's
-# run environment, so a single table applies across leagues (unlike the facet
-# run VALUES, which are per-league calibrated).
+# WAR-based positional adjustment: WAR above an average-position player per 600 PA
+# (the chain's full-season basis). One structural table for every league (the
+# defensive spectrum of the OOTP engine; the facet run VALUES are per-league).
+#
+# The hitter values are MEASURED FROM OOTP WAR (Session 122, finalization STATUS
+# §3x): realized season WAR regressed on the observed bat (wRAA), baserunning
+# (UBR) and fielding (ZR + framing + arm) runs plus position terms scaled by
+# PA / 600, hitter-seasons with 300+ PA over the last three complete seasons,
+# pooled over vMLB + PPL, centred so the eight fielded positions (C, 1B, 2B, 3B,
+# SS, CF and COF twice) sum to 0. DH is the vMLB measurement (PPL has no DH era).
+# A re-measure on the two later seasons only validated these values on the held-out
+# third. SP / RP are not hitter positions and are unchanged.
+#
+# Do not revert to the earlier real-baseball spectrum (C +1.2, SS +0.7, 1B -1.2,
+# DH -1.7) on the strength of the Session 103 matched-composite test: that test
+# residualized WAR on the composite, which already contains this credit, and ran
+# on mlb_* views that dropped the MLB history of affiliate-assigned players. The
+# observed-component regression is the direct measure (STATUS §3x).
 POSITIONAL_WAR_ADJUSTMENTS: dict[str, float] = {
-    "C": 1.2, "SS": 0.7, "2B": 0.3, "CF": 0.25, "3B": 0.2,
-    "COF": -0.7, "1B": -1.2, "DH": -1.7, "SP": 0.0, "RP": -1.0,
+    "C": 0.71, "SS": 0.56, "2B": 0.29, "CF": 0.16, "3B": 0.09,
+    "COF": -0.51, "1B": -0.80, "DH": -1.05, "SP": 0.0, "RP": -1.0,
 }
 
 

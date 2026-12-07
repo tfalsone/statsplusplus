@@ -1048,13 +1048,13 @@ def test_spring_delta_sign_tracks_improvement(q):
 # ---------------------------------------------------------------------------
 
 def test_spring_slot_war_strips_native_positional_value_at_dh():
-    """A SS (+0.7 native) shown at DH (-1.7) loses exactly 2.4 WAR."""
+    """A SS (+0.56 native) shown at DH (-1.05) loses exactly 1.61 WAR."""
     import offseason_queries as osq
     from statsplusplus.utils.positions import POSITIONAL_WAR_ADJUSTMENTS as PA
     ss = {"bucket": "SS", "war_proj": 3.7}
     at_dh = osq._spring_slot_war(ss, "DH")
     assert abs(at_dh - (3.7 - PA["SS"] + PA["DH"])) < 1e-9
-    assert abs(at_dh - 1.3) < 1e-9  # 3.7 - 0.7 + (-1.7)
+    assert abs(at_dh - 2.09) < 1e-9  # 3.7 - 0.56 + (-1.05)
 
 
 def test_spring_slot_war_corner_slots_use_cof_adjustment():
@@ -1063,7 +1063,7 @@ def test_spring_slot_war_corner_slots_use_cof_adjustment():
     from statsplusplus.utils.positions import POSITIONAL_WAR_ADJUSTMENTS as PA
     cf = {"bucket": "CF", "war_proj": 3.0}
     at_lf = osq._spring_slot_war(cf, "LF")
-    # CF (+0.25) moved to a corner (COF -0.7): loses 0.95.
+    # CF (+0.16) moved to a corner (COF -0.51): loses 0.67.
     assert abs(at_lf - (3.0 - PA["CF"] + PA["COF"])) < 1e-9
 
 

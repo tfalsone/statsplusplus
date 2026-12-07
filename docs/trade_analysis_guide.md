@@ -220,18 +220,18 @@ Where `projected_WAR[year]` applies the aging curve starting from the estimated 
 
 ### 3f — Positional adjustment for cross-position comparisons
 
-When comparing prospects at different positions in the same trade, apply the positional adjustment (runs/year converted to WAR: divide by 10) to the market value calculation:
+When comparing prospects at different positions in the same trade, apply the positional adjustment (`POSITIONAL_WAR_ADJUSTMENTS`, WAR per 600 PA, measured from OOTP WAR) to the market value calculation:
 
 | Position bucket | WAR adjustment/year |
 |---|---|
-| C | +1.2 |
-| SS | +0.7 |
-| 2B | +0.3 |
-| CF | +0.25 |
-| 3B | +0.2 |
-| COF (RF/LF) | -0.7 |
-| 1B | -1.2 |
-| DH | -1.7 |
+| C | +0.71 |
+| SS | +0.56 |
+| 2B | +0.29 |
+| CF | +0.16 |
+| 3B | +0.09 |
+| COF (RF/LF) | -0.51 |
+| 1B | -0.80 |
+| DH | -1.05 |
 | SP | 0 (baseline) |
 | RP | -1.0 |
 

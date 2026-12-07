@@ -90,8 +90,8 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (usage factor) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (usage factor) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (positional table measured from OOTP WAR) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (positional table measured from OOTP WAR) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (usage factor) |
 | `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (usage factor, hitters only; accuracy tables unchanged, still a baseline) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (usage factor, hitters only; value-grade findings concern ratings against WAR and are unaffected by arbitration pricing) |
