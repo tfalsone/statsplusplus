@@ -946,3 +946,71 @@ By prediction band the hitter residual SD is flat (1.36-1.71 per season), and th
 T-reg + R moves the gate closer to 1 than T in vMLB (hitters 0.20 -> 0.37, starters 0.07 -> 0.16) and for PPL starters (0.30 -> 0.32), but not for PPL hitters (0.36 -> 0.32); and T-reg does not meet (a)-(c) on either scoring basis. So the condition "T-reg + R closer to 1 in both primary leagues while T-reg meets (a)-(c)" does not hold.
 
 Reconstruction flaw found: a finished hitter (no development gap) is a point mass at his tool-only floor WAR, not at `peak_war`, so a player whose stats lift `peak_war` above 4.2 reads 0 % (Ford, Ortiz). Every gate number above, T included, carries this.
+
+## 3aa. Anchor decisions, gate reconstruction fix, anchor sample S (Session 122; research only, nothing in `src/` changed; root `scorecard/root_S`, copy `golden-pos-S`; reports `golden-pos-T/{gate_fix_check,star_check_gate_fixed}.md`, `golden-pos-S/{report_per600,report_season,named_players,star_check_gate_fixed}.md`, patch `golden-pos-S/prototype_S.patch`)
+
+**Decisions (Thomas, review of f2d6390).**
+- Anchor estimator: spread matching is KEPT for this release. T-reg is not E[WAR | ratings]: the anchor is fitted on run totals with the observed bat (close to an accounting identity with OOTP WAR, r about .85) while the chain feeds the tool-only bat; the +0.26 mean residual is the symptom. A true conditional mean needs a regression on tool-only runs (about 13 runs per win in the chain sample, about 25 % compression) and interacts with the established-player stat blend: recorded as an open design question in `docs/task_list.md`, not a Phase 4 item. Spread matching is the geometric mean of the OLS and the reverse regression (§3z).
+- Fielding curve (F) and the error-term drop (TE) are DROPPED from this program (under spread matching the anchor rescales any added fielding spread); one future item in `docs/task_list.md` with the §3x / §3y evidence pointers.
+- Established-player outcome distribution: out of scope here; candidate in `.kiro/specs/outcome-presentation/tasks.md` (development + measured ratings -> WAR residual, §3z Step 3).
+- Item 8 is gated on the PROSPECT sub-pool of the star check only (it changes prospects only); young MLB is reported apart.
+- Expected PA by tier stays held. The starters' +0.75 mean residual is noted with the held innings item; no action.
+
+### Step 1: star-check reconstruction fixed (`star_check_gate.py`; research only)
+
+Branches changed (every branch now centres on `peak_war`):
+1. Hitter with no development gap (point mass): was a point mass at the tool-only FLOOR WAR; now at `peak_war`.
+2. Hitter Beta branch: the closure mean is clamped to [.02, .98], so the mean missed `peak_war` whenever `peak_war` lies outside the floor..ceiling span; the 200-point discretisation is now shifted so its mean equals `peak_war`.
+3. Starter with no ratings row, or a spine rating missing: was dropped from the young-MLB pool; now a point mass at `peak_war`.
+Unchanged: a hitter with no run-space calibration or no tool-only grade (already a point at `peak_war`); the starter path distribution (already shifted to `peak_war`). Prospects use their stored Star % and are untouched.
+
+Unit check (established MLB players with `peak_war` >= 4.2, T build, no residual; full list in `gate_fix_check.md`): 29 of 130 change. Every change is from 0 % (or 95-99 %) to 88-100 %: vMLB Mario Ortiz (4.97) 0 -> 100, Greg Brewer (4.50) 0 -> 99, Jeff Hudson (4.45) 0 -> 100, Kyle Miller (4.40) 0 -> 95; PPL Kris Walz (5.16) 0 -> 100, Ben Piechota (5.14) 0 -> 100, Brian Tyre (4.25) 0 -> 90; eMLB Grayson Rowand (4.57) 0 -> 100. Ben Ford is 100 -> 100 on the T build (his 0 % in §3z was on the T-reg copy, where his tool-only floor fell below 4.2).
+
+Gate on T (committed), definition (ii), horizon-matched expected stars, split by sub-pool. T_sub = first-time stars per season x the share of them that sat in that sub-pool k seasons before (prospect sub-pool: age <= 25 and career stat confidence < .5 at f-k; young MLB: age <= 25 and not in the prospect sub-pool). Residual = the §3z talent SD (research only).
+
+| league | type | sub-pool | expected K = 3 / 4 / 5 | ratio vs T(K) | T_sub(K) | ratio vs T_sub(K) |
+|---|---|---|---|---|---|---|
+| vMLB | hitters | prospects | 0.01 / 0.16 / 0.61 | 0.00 / 0.01 / 0.02 | 14.1 / 20.5 / 27.2 | 0.00 / 0.01 / 0.02 |
+| vMLB | hitters | young MLB | 4.96 / 4.96 / 4.96 | 0.26 / 0.19 / 0.15 | 4.9 / 5.2 / 5.5 | 1.02 / 0.95 / 0.91 |
+| vMLB | hitters | young MLB + residual | 9.61 | 0.51 / 0.37 / 0.29 | | 1.98 / 1.85 / 1.76 |
+| vMLB | starters | prospects | 0.00 / 0.25 / 0.42 | 0.00 / 0.02 / 0.03 | 4.4 / 6.9 / 9.5 | 0.00 / 0.04 / 0.04 |
+| vMLB | starters | young MLB | 0.42 | 0.06 / 0.04 / 0.03 | 2.5 / 3.0 / 3.3 | 0.17 / 0.14 / 0.13 |
+| vMLB | starters | young MLB + residual | 1.38 | 0.20 / 0.14 / 0.11 | | 0.54 / 0.46 / 0.42 |
+| PPL | hitters | prospects | 0.07 / 1.36 / 2.42 | 0.00 / 0.06 / 0.08 | 11.4 / 17.3 / 23.4 | 0.01 / 0.08 / 0.10 |
+| PPL | hitters | young MLB | 5.62 / 5.75 / 5.75 | 0.34 / 0.25 / 0.20 | 4.9 / 5.5 / 5.9 | 1.14 / 1.04 / 0.98 |
+| PPL | hitters | young MLB + residual | 6.76 | 0.40 / 0.30 / 0.23 | | 1.34 / 1.22 / 1.15 |
+| PPL | starters | prospects | 1.90 / 3.33 / 4.22 | 0.18 / 0.24 / 0.24 | 8.0 / 11.5 / 15.1 | 0.24 / 0.29 / 0.28 |
+| PPL | starters | young MLB | 0.87 | 0.08 / 0.06 / 0.05 | 2.3 / 2.6 / 2.8 | 0.37 / 0.33 / 0.30 |
+| PPL | starters | young MLB + residual | 1.24 | 0.12 / 0.09 / 0.07 | | 0.53 / 0.47 / 0.44 |
+| eMLB (ref) | hitters / starters | prospects | 1.50 / 0.40 (K = 4) | 0.04 / 0.04 | 28.3 / 7.6 | 0.05 / 0.05 |
+
+f2d6390 (old reconstruction, all sub-pools together, vs T(4)): hitters vMLB 0.20, PPL 0.36; starters 0.07 / 0.30. The share of first-time stars in the prospect sub-pool k = 1..5 seasons before: vMLB hitters .49 / .65 / .81 / .88 / .93, starters .32 / .49 / .59 / .78 / .84; PPL hitters .36 / .61 / .80 / .91 / .95, starters .55 / .70 / .83 / .91 / .92.
+
+**Item 8 trigger (pre-declared, on the share-adjusted prospect ratio vs T_pro(4)): vMLB hitters 0.01, starters 0.04; PPL hitters 0.08, starters 0.29: below 0.8 in both primary leagues for hitters and starters. Item 8 is next.** The fixed reconstruction makes young MLB hitters close to their own share-adjusted target (0.95 / 1.04 at K = 4); the shortfall is the prospect sub-pool. Horizon-matching is harsh on prospects (lead = median age at first star - age, so most prospects peak after K = 4); their unmatched Star % sums (vMLB hitters 1.44, PPL 9.33) are still far below T_pro(4).
+
+### Step 2: anchor sample S = S1 + S2 + S3 + S4, spread matching (real pipeline, T committed)
+
+S4: `sat_top` = p98 of per-600-PA WAR among stint-summed seasons with 500+ PA (same basis as `sat_mid` / `sat_bot` after S1).
+
+| league | arm | runs per win | replacement runs | sat_bot | sat_mid | sat_top |
+|---|---|---|---|---|---|---|
+| vMLB | T | 9.68 | 13.47 | -1.15 | 1.92 | 6.19 |
+| vMLB | S | 9.57 | 14.20 | -1.40 | 2.15 | 5.81 |
+| PPL | T | 9.86 | 10.10 | -1.06 | 2.33 | 7.52 |
+| PPL | S | 10.43 | 12.63 | -1.39 | 2.61 | 6.93 |
+| eMLB (ref) | T | 8.93 | 11.29 | -1.50 | 1.55 | 9.75 |
+| eMLB (ref) | S | 8.98 | 10.90 | -2.25 | 1.79 | 8.60 |
+
+t-2 overlap with calibrate: vMLB 2032 and eMLB 2031 outside every calibrate window; PPL 1953 inside the fielding-curve window (1953-54), outside the anchor season (1954).
+
+Primary scoring basis: realized WAR per 600 PA (declared before the run).
+
+| league | held-out MAE T -> S (per 600) | season basis (secondary) | realized-on-chain slope T -> S (per 600) | worst all-hitter band | worst position band | abs gap C / 1B / COF |
+|---|---|---|---|---|---|---|
+| vMLB | 1.360 -> 1.335 | 1.295 -> 1.275 | 0.81 -> 0.81 | +0.03 | +0.17 | 0.61 -> 0.53 / 0.58 -> 0.49 / 0.54 -> 0.45 |
+| PPL | 1.343 -> 1.318 | 1.312 -> 1.297 | 0.82 -> 0.86 | +0.25 | +0.14 | 0.43 -> 0.26 / 0.65 -> 0.52 / 0.47 -> 0.38 |
+| eMLB (ref) | 1.648 -> 1.678 | 1.545 -> 1.572 | 0.99 -> 1.00 | +0.14 | +0.17 | 0.49 -> 0.57 / 0.61 -> 0.67 / 0.58 -> 0.65 |
+
+**Rule outcome: S meets (b) and (c) and the vMLB / PPL half of (a); it fails (a) ONLY because eMLB worsens (per 600 PA 1.648 -> 1.678, season 1.545 -> 1.572). Per the brief: nothing committed, stopped for Thomas.**
+
+Other S effects (T -> S): hitter prospects FV 50+ / 55+ / 60+ vMLB 82 / 16 / 1 -> 96 / 18 / 1, PPL 117 / 11 / 0 -> 131 / 14 / 1, eMLB 21 / 7 / 1 -> 13 / 5 / 1. Catcher prospects FV 50+ vMLB 8 -> 11, PPL 4 -> 8; top-100 hitter prospects: catchers 11 -> 13 (vMLB), 3 -> 5 (PPL); PPL 2B 28 -> 32, COF 29 -> 21. Named (fv_continuous, peak_war, surplus $M, rank): Davis 55.5 -> 55.8, 3.02, 124.6, 5 -> 5; Nance 53.0 -> 53.2, 2.55 -> 2.58, 92.3 -> 93.4, 13 -> 20; Rosner 55.2 -> 55.5, 2.90 -> 2.98, 119.3 -> 122.4, 6; Read 53.7 -> 54.2, 2.64 -> 2.71, 111.4 -> 114.8, 11; Mead 48.7 -> 49.3, 1.79 -> 1.88, 62.3 -> 65.8, 70 -> 66; Vallejos 48.5 -> 48.9, 1.76 -> 1.82, 62.0 -> 64.1, 81; Musser 40.9 -> 41.6, 0.63 -> 0.72, 8.9 -> 10.6, 528 -> 481. No FV tier moves among them. Star gate on S (prospect sub-pool vs T_pro(4)): vMLB hitters 0.01, starters 0.04; PPL 0.08 / 0.29 (unchanged from T).

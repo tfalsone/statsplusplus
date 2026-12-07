@@ -32,6 +32,9 @@ then build; render checks only on frozen / snapshot copies, never live league da
 - [ ] E11 why-this-range drivers (player page, expandable).
 - [ ] E10 model report card, enabled once ≥ 2–3 seasons of stored history exist.
 
+## Candidate (from evaluation-model-finalization STATUS §3z Step 3 / §3aa)
+- [ ] **Outcome distribution for established players.** The app builds none today (`evaluation_run` sets `dist = None` for an established player; no Star %, no outcome panel). Candidate: development (the existing floor-to-ceiling distribution, centred on `peak_war`) plus the measured ratings -> WAR residual as an independent term at peak (talent residual SD, season noise removed: hitters about .7 WAR per 600 PA, starters .45-.66 per season, §3z). Must move only the distribution, never FV, `peak_war` or surplus. Scope and wording with Thomas first.
+
 ## Step 5 — Docs and release
 - [ ] User docs and steering (`.kiro/steering/trade-analyst.md`, `draft-agent.md`) describe the new views and the risk lever.
 - [ ] Ship with or after the model release; release notes explain the range, not just the grade.

@@ -382,6 +382,10 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/gate_fix_check.py`
+
+Report-only. `gate_fix_check.py --tag T --old-dir DIR [--names ...] --out F` compares Star % of established MLB players with peak_war >= 4.2 under the current `star_check_gate.py` reconstruction and an older copy of it (no residual). `star_check_gate.py` now centres every established-player branch on `peak_war` and prints (and with `--json` writes) the definition (ii) split by sub-pool: prospects and young MLB (with and without the residual) against T(K) and against their share-adjusted targets.
+
 ### `scripts/research/anchor_sample_fix.py`, `residual_spread.py`, `mlb_star_top20.py`
 
 Report-only anchor study tools. `anchor_sample_fix.py --tag T --out F` rebuilds the runs -> WAR anchor sample with three switchable corrections added cumulatively (S1 WAR per 600 PA, S2 stints summed, S3 evaluation bucket) and reports spread-matched, OLS and reverse-regression runs per win, replacement runs and the sample's saturation anchors. `residual_spread.py --tag T --dumps DIR --out F [--json F2]` measures the residual of realized WAR around the chain (hitters, per 600 PA) and the spine (starters), per season and per player, removes season noise and writes the talent residual SD per league for `star_check_gate.py --residual-json` (new option: an independent normal residual at peak for young MLB players). `mlb_star_top20.py --tag T --residual-json F --out F2` lists Star % of the top 20 MLB hitters and starters without and with that residual. `pos_prototype_report.py --per600` scores against realized WAR per 600 PA and reports the realized-on-chain slope.

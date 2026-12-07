@@ -39,6 +39,7 @@ from statsplusplus.config.ratings import norm_continuous  # noqa: E402
 from statsplusplus.data import evaluation_store as store  # noqa: E402
 from statsplusplus.data.prospect_valuation import level_key, outcome_context  # noqa: E402
 from statsplusplus.evaluation.outcome_dist import outcome_distribution  # noqa: E402
+from statsplusplus.evaluation.player_value import stat_confidence  # noqa: E402
 
 LEAGUES = ("vmlb", "emlb", "ppl")
 KS = (3, 4, 5)
@@ -86,7 +87,9 @@ def pitcher_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, A
     out: dict[int, float] = {}
     for r in rows:
         q = lr.get(int(r["player_id"]))
+        pw = float(r["peak_war"] or 0.0)
         if q is None:
+            out[int(r["player_id"])] = _p_star([(1.0, pw)], sd)        # no ratings: centred on peak_war
             continue
 
         def n(v: Any) -> Any:
@@ -94,6 +97,7 @@ def pitcher_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, A
         cur = {"stuff": n(q["stf"]), "movement": n(q["hra"] if mt == "hra" else q["mov"]), "control": n(q["ctrl"])}
         pot = {"stuff": n(q["pot_stf"]), "movement": n(q["pot_hra"] if mt == "hra" else q["pot_mov"]), "control": n(q["pot_ctrl"])}
         if any(v is None for v in (*cur.values(), *pot.values())):
+            out[int(r["player_id"])] = _p_star([(1.0, pw)], sd)        # a spine rating missing: centred on peak_war
             continue
         d = pdist.pitcher_outcome(space, pdist.table_for(tables, int(r["age"])), sp=True, stamina=n(q["stm"]), cur=cur, pot=pot,
                                   pbabip=n(q["pbabip"]), bottom="shrunk")
@@ -116,15 +120,50 @@ def hitter_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, An
                                  float(r["stat_confidence"] or 0.0), oc.prior, oc.comp_mapping, oc.run_anchor, oc.closure)
         span = d.ceiling_war - d.floor_war
         if d.is_point_mass or span <= 0:
-            out[int(r["player_id"])] = _p_star([(1.0, d.floor_war)], sd)
+            # no development gap: a point mass at peak_war (was: at the tool-only floor, which ignored the stat-blended peak)
+            out[int(r["player_id"])] = _p_star([(1.0, pw)], sd)
             continue
         m = max(0.02, min(0.98, (pw - d.floor_war) / (span * max(1e-9, 1.0 - d.bust_mass))))
-        dd = dataclasses.replace(d, closure_mean=m)
-        out[int(r["player_id"])] = dd.star_prob if sd <= 0 else _p_star(dd.points(50), sd)
+        pts = dataclasses.replace(d, closure_mean=m).points(200)
+        # the clamped Beta mean misses peak_war when peak_war lies outside the floor..ceiling span: shift onto peak_war
+        shift = pw - sum(w * v for w, v in pts)
+        out[int(r["player_id"])] = _p_star([(w, v + shift) for w, v in pts], sd)
     return out
 
 
-def league(lg: str, tag: str, out: list[str], summary: list[str], rsd: dict[str, float] | None = None) -> None:
+def _split(lg: str, label: str, inflow: float, rows: list[tuple[int, int]], pros: list[dict[str, Any]], ymlb_k: list[dict[str, Any]],
+           sp_pro: dict[int, float], sp_y0: dict[int, float], sp_yr: dict[int, float] | None, af: float, T: dict[int, float],
+           age_now: dict[int, int], cur_year: int, pa: dict[int, dict[int, float]], ip: dict[int, dict[int, float]]) -> dict[str, Any]:
+    """Definition (ii), no filter, horizon-matched: the prospect and young-MLB sub-pools against T(K) and against their own
+    share-adjusted targets. A first-time star sat in the PROSPECT sub-pool at f-k when he was 25 or younger and the stat confidence of
+    his career before f-k was below .5 (the prospect pool's rule); in the young-MLB sub-pool when 25 or younger and not in the prospect
+    sub-pool. T_sub(K) = first-time stars per season x sum_{k<=K} s_k(sub)."""
+    n = max(1, len(rows))
+
+    def in_pros(p: int, s0: int) -> bool:
+        cpa = sum(v for y, v in pa.get(p, {}).items() if y < s0)
+        cip = sum(v for y, v in ip.get(p, {}).items() if y < s0)
+        return age_now[p] - (cur_year - s0) <= 25 and stat_confidence(int(cpa), float(cip)) < 0.5
+
+    def young(p: int, s0: int) -> bool:
+        return age_now[p] - (cur_year - s0) <= 25
+    s_pro = {k: sum(1 for p, f in rows if in_pros(p, f - k)) / n for k in range(1, 6)}
+    s_yng = {k: sum(1 for p, f in rows if young(p, f - k) and not in_pros(p, f - k)) / n for k in range(1, 6)}
+    t_pro = {k: inflow * sum(s_pro[j] for j in range(1, k + 1)) for k in KS}
+    t_yng = {k: inflow * sum(s_yng[j] for j in range(1, k + 1)) for k in KS}
+
+    def hm(pool: list[dict[str, Any]], sp: dict[int, float], k: int) -> float:
+        return sum(sp.get(int(r["player_id"]), 0.0) for r in pool if max(1, round(af - (r["age"] or 25))) <= k)
+    res: dict[str, Any] = {"lg": lg, "type": label, "T": T, "T_pro": t_pro, "T_yng": t_yng, "s_pro": s_pro, "s_yng": s_yng,
+                           "pros": {k: hm(pros, sp_pro, k) for k in KS}, "ymlb": {k: hm(ymlb_k, sp_y0, k) for k in KS}}
+    if sp_yr is not None:
+        res["ymlb_r"] = {k: hm(ymlb_k, sp_yr, k) for k in KS}
+    return res
+
+
+def league(lg: str, tag: str, out: list[str], summary: list[str], rsd: dict[str, float] | None = None,
+           split_rows: list[dict[str, Any]] | None = None) -> None:
+    split_rows = split_rows if split_rows is not None else []
     src = (eb.BASE / tag / lg).resolve()
     cur_year = int(json.loads((src / "config" / "state.json").read_text())["year"])
     conn = sqlite3.connect(f"file:{src / 'league.db'}?mode=ro", uri=True)
@@ -143,7 +182,9 @@ def league(lg: str, tag: str, out: list[str], summary: list[str], rsd: dict[str,
         ymlb = [r for r in recs if str(r["level"]) == "MLB" and (r["age"] or 99) <= 25 and r["star_pct"] is None and sel(r)]
         sp_pro = {int(r["player_id"]): (r["star_pct"] or 0) / 100.0 for r in pros}
         sd = float((rsd or {}).get("H" if kind == "H" else "SP", 0.0))
-        sp_y = hitter_dist_star(ctx, conn, ymlb, sd) if kind == "H" else pitcher_dist_star(ctx, conn, ymlb, sd)
+        fdist = hitter_dist_star if kind == "H" else pitcher_dist_star
+        sp_y = fdist(ctx, conn, ymlb, sd)
+        sp_y0 = sp_y if sd <= 0 else fdist(ctx, conn, ymlb, 0.0)
         sp_y_old = {int(r["player_id"]): (1.0 if float(r["peak_war"] or 0) >= STAR else 0.0) for r in ymlb}
         lines = data[kind]
         pa = {p: {y: v[1] for y, v in ys.items()} for p, ys in data["H"].items()}
@@ -196,6 +237,9 @@ def league(lg: str, tag: str, out: list[str], summary: list[str], rsd: dict[str,
                     e = sum(sp_pro[int(r["player_id"])] for r in pros if max(1, round(af - (r["age"] or 25))) <= k)
                     e += sum(sp_y[int(r["player_id"])] for r in ymlb_k if max(1, round(af - (r["age"] or 25))) <= k)
                     hm.append(f"{e / T[k]:.2f}" if T[k] else "n/a")
+                if rule == "ii" and filt == "none":
+                    split_rows.append(_split(lg, label, inflow, rows, pros, ymlb_k, sp_pro, sp_y0, sp_y if sd > 0 else None, af, T,
+                                             age_now, cur_year, pa, ip))
                 tag_ = f"{DEF_LABEL[rule]}" + (" [9ccff25 definition, 0/1 starters]" if rule == "ii" and filt == "none" else "")
                 out.append(f"| {tag_} | {filt} | {inflow:.1f} | {dropped} | " + " / ".join(f"{s_k[k]:.2f}" for k in range(1, 6)) + " | "
                            + " / ".join(f"{T[k]:.1f}" for k in KS) + f" | {e_pro:.2f} / {e_y:.2f} / {e_pro + e_y:.2f} | {ratios} | {' / '.join(hm)} |")
@@ -216,6 +260,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="golden-i5")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--json", default=None, help="write the sub-pool split as JSON")
     ap.add_argument("--residual-json", default=None, help="{league: {H: sd, SP: sd}}: an independent normal residual at peak for young MLB players (research)")
     a = ap.parse_args()
     out = ["# Star check, corrected gate definitions (guardrail, report only)\n", "Definitions in the header of `star_check_gate.py`.\n"]
@@ -224,8 +269,25 @@ def main() -> None:
     if rsd:
         out.append("Young MLB players carry an independent normal residual at peak (sd per league and type): "
                    + "; ".join(f"{lg} " + ", ".join(f"{k} {v:.2f}" for k, v in d.items()) for lg, d in rsd.items()) + ".\n")
+    split: list[dict[str, Any]] = []
     for lg in LEAGUES:
-        league(lg, a.tag, out, summary, rsd.get(lg))
+        league(lg, a.tag, out, summary, rsd.get(lg), split)
+    out.append("\n## Split by sub-pool: definition (ii), no filter, horizon-matched expected stars against T(3) / T(4) / T(5)\n")
+    out.append("T_sub = first-time stars per season x the share of them that sat in that sub-pool k seasons before (see `_split`).\n")
+    out.append("| league | type | sub-pool | expected (K = 3 / 4 / 5) | ratio vs T(K) | share-adjusted target T_sub(K) | ratio vs T_sub(K) | s_k sub-pool, k = 1..5 |")
+    out.append("|---|---|---|---|---|---|---|---|")
+    for r in split:
+        for key, lab, tkey, skey in (("pros", "prospects", "T_pro", "s_pro"), ("ymlb", "young MLB", "T_yng", "s_yng"),
+                                     ("ymlb_r", "young MLB + residual", "T_yng", "s_yng")):
+            if key not in r:
+                continue
+            e, t_all, t_sub = r[key], r["T"], r[tkey]
+            out.append(f"| {r['lg']} | {r['type']} | {lab} | " + " / ".join(f"{e[k]:.2f}" for k in KS) + " | "
+                       + " / ".join(f"{e[k] / t_all[k]:.2f}" if t_all[k] else "n/a" for k in KS) + " | "
+                       + " / ".join(f"{t_sub[k]:.1f}" for k in KS) + " | " + " / ".join(f"{e[k] / t_sub[k]:.2f}" if t_sub[k] else "n/a" for k in KS)
+                       + " | " + " / ".join(f"{r[skey][k]:.2f}" for k in range(1, 6)) + " |")
+    if a.json:
+        Path(a.json).write_text(json.dumps(split, indent=1, default=str))
     Path(a.out).write_text("\n".join(out) + "\n")
     print("wrote", a.out)
 
