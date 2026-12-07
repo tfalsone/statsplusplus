@@ -382,6 +382,10 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/star_chain_diagnostic.py`, `star_path_diagnostic.py`, `star_lead_check.py`, `regulars_chain_stages.py`
+
+Report-only star diagnostics (Phase 4). `star_chain_diagnostic.py --tag T --chain-tag T2` runs current ratings of true-talent stars through the anchor chain and stored tool_war / peak_war, with held-out and slope-by-band tables. `star_path_diagnostic.py --asof-run R` reports the as-of ratings path and FV / Star % of today's stars. `star_lead_check.py` measures pool eligibility k seasons before a first star year. `regulars_chain_stages.py` prints the stage-by-stage WAR table by PA tier.
+
 ### `scripts/research/item5_report.py`, `star_check.py` and `scorecard_shift_gate.py`
 
 `item5_report.py --before A --after B` compares two evaluated copies around the mlb_* view fix: players the old scope hid (assigned to an affiliate, with MLB stat rows), the prospect pool (size, leavers, FV >= 50 / 55 / 60, top 25), and the affected veterans' stat confidence, control years and surplus. `star_check.py --tag T [--tag T2 ...]` is the star calibration check (Phase 4 item 7): stock, stay, inflow and through-pool share of true-talent stars from the first tag's history, against the expected stars (sum of Star %) of each tag's prospect pool over a stated horizon. `scorecard_shift_gate.py --runs R0 R1 ...` scores as-of scorecard runs on the value path's year-one WAR in both sections, raw and after removing the scored season's league-wide level shift by role (reference = the first run), with a pass / fail per hitter row. `anchor_reproduction.py`, `positional_check.py` and the harness (`eval_baseline._run_pipeline`, `scorecard_build`) now call `init_schema` before calibrate, as refresh does.

@@ -2,7 +2,7 @@
 
 Living handoff for the planning session and every dev session. Read this first, then `design.md`
 (model, decisions D1–D9), `architecture.md` (software design, A1–A5, rules 1–7) and `tasks.md`.
-Last updated: Session 122 (item 5 built `00023a7` / `main` `39e03c9`; items 1 / 1 + 2 re-run on fixed data and held; star check failed by 25–50× in vMLB / eMLB, §3t). **Now running (Phase 4 session): the report-only star-chain diagnostic** (`scripts/research/star_chain_diagnostic.py`): A, can the anchor chain reach today's true stars from their own current ratings, and is the realized-on-chain slope above 1 (would also explain PPL regulars 4.06 realized vs 3.19 priced per 600 PA); B, the ratings path of today's stars as prospects (potentials then vs now, share later raised). **Rule set before running:** chain mean below realized by > 0.5 WAR for stars, or slope > 1.15 in 2+ leagues → next is the top-end mapping fix, then re-run item 7 and the PPL gate; otherwise → item 8 (measured potential raises). Held until then: items 1 / 1 + 2, the SS (and C) positional change, expected PA by tier. Order and reasons at the top of tasks.md Phase 4; planning decisions from this round in §4.
+Last updated: Session 122 (star chain diagnostic done, §3u; item 5 built `00023a7` / `main` `39e03c9`; items 1 / 1 + 2 re-run on fixed data and held; star check failed by 25–50× in vMLB / eMLB, §3t). **Now running (Phase 4 session): the report-only star-chain diagnostic** (`scripts/research/star_chain_diagnostic.py`): A, can the anchor chain reach today's true stars from their own current ratings, and is the realized-on-chain slope above 1 (would also explain PPL regulars 4.06 realized vs 3.19 priced per 600 PA); B, the ratings path of today's stars as prospects (potentials then vs now, share later raised). **Rule set before running:** chain mean below realized by > 0.5 WAR for stars, or slope > 1.15 in 2+ leagues → next is the top-end mapping fix, then re-run item 7 and the PPL gate; otherwise → item 8 (measured potential raises). Held until then: items 1 / 1 + 2, the SS (and C) positional change, expected PA by tier. Order and reasons at the top of tasks.md Phase 4; planning decisions from this round in §4.
 
 ## 1. Where the work lives
 
@@ -436,3 +436,24 @@ Expected stars in the pool within H = 8 against the need (inflow x share x 8): c
 - Gates: `eval_baseline` byte-identical where the step is behavior-preserving; page harness diffs reported by population.
 - Never start the app or run app-importing tests against live data; worktree tests are isolated
   (`test_install_bootstrap` fails in a worktree by design).
+
+## 3u. Star chain diagnostic, A and B (Session 122, report only; `golden-i5/star_chain_diagnostic_<lg>.md`, `star_path.md`, `star_lead.md`)
+
+Part A, hitter stars (mean qualified WAR >= 4.2 over the last three seasons), current ratings through the anchor chain. Values are WAR per qualified season.
+
+| | vMLB | eMLB | PPL |
+|---|---|---|---|
+| Stars (n) | 17 | 44 | 23 |
+| Realized | 5.03 | 6.44 | 5.24 |
+| Chain, saturated / unsaturated | 3.07 / 3.28 | 5.05 / 5.47 | 4.70 / 5.10 |
+| Stored tool_war / peak_war | 4.40 / 4.58 | 6.23 / 6.13 | 4.89 / 4.96 |
+| Stars the chain puts >= 4.2 (sat) | 3 | 34 | 17 |
+| Held-out stars (t-3..t-1 scored on t): chain gap, sat | -0.49 | -0.82 | -0.34 |
+| Whole-population slope, sat / unsat | 0.88 / 0.79 | 1.09 / 0.98 | 0.96 / 0.84 |
+| Top-band slope (chain >= 3), sat / unsat | 1.21 / 0.91 | 1.56 / 1.18 | 1.38 / 0.98 |
+
+The in-cohort gap is inflated by selection on realized WAR; the held-out gap is the fair one. Top-band slopes above 1 come from `saturate_war`. The positional component is overstated (realized-on-tool coefficient 0.24 / 0.42 / 0.54). PPL regulars (450+ PA): realized 3.92, chain 3.03; the chain is calibrated for all PPL hitters (+0.01), so the regular-tier gap is selection on usage, and the table (+1.0 over chain) fit it by accident. Pitchers: held-out SP spine gap -0.98 / -0.96 / -2.98 (PPL driven by innings: aces throw more than the role mean).
+
+Part B: no star was in the prospect pool or non-MLB and <= 25 at the as-of date in vMLB or eMLB (young stars were MLB-level and unscored). PPL had 2 hitter and 4 pitcher stars in the pool (FV about 60, Star % 44-50). ratings_history is only 1.7-2.6 years deep, so potential raises over a star-making horizon cannot be measured. `star_lead_check`: 36-57% of first-time hitter stars are pool-eligible one season before, 80-88% three seasons before.
+
+Rule applied: clause 1 triggers literally on the star cohort, 1 of 3 leagues on held-out; clause 2 triggers on top-band slope in all three, not on the whole population. Next step by the rule: top-end mapping fix (`saturate_war` top, positional component), then item 7 and the PPL gate. Caveat: the compression is 0.2-0.8 WAR and cannot explain a 5-50x star shortfall.
