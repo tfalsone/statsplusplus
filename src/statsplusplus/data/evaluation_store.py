@@ -209,6 +209,14 @@ def get_arb_fit(conn: Any, kind: str) -> Optional[Any]:
                                            float(row[5]), float(row[6]))
 
 
+def evaluation_buckets(conn: Any) -> dict[int, str]:
+    """Bucket of every stored evaluation at the latest date (``{player_id: bucket}``; empty when nothing is stored)."""
+    ed = latest_evaluation_date(conn)
+    if ed is None:
+        return {}
+    return {int(p): str(b) for p, b in conn.execute("SELECT player_id, bucket FROM player_evaluation WHERE eval_date=?", (ed,))}
+
+
 def stored_bucket(conn: Any, player_id: int) -> Optional[str]:
     """Bucket of the player's stored evaluation (MLB view first, then the prospect view), or None."""
     row = conn.execute(

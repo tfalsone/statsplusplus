@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (positional table measured from OOTP WAR)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (anchor sample on one PA basis)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -152,6 +152,17 @@ The four facets are:
   (C +0.71, SS +0.56, 2B +0.29, CF +0.16, 3B +0.09, COF -0.51, 1B -0.80, DH -1.05;
   finalization STATUS §3x, which also records why the Session 103 matched-composite
   test did not detect the steeper old table).
+
+**Runs to WAR (the anchor).** `calibrate._anchor_sample` takes one row per hitter-season of
+the latest complete season with 300+ PA (a traded player's stints summed first), bucketed
+by the stored evaluation bucket (the listed position when the league has no evaluation
+yet). Each row's run total is the observed bat at 600 PA plus the tool baserunning,
+fielding and positional runs; its WAR is the season WAR per 600 PA, so runs and WAR share
+one basis. `facet_runs.solve_war_anchor` matches the spread: runs per win = SD(runs) /
+SD(WAR per 600 PA), replacement runs from the means. `sat_bot` / `sat_mid` are the p02 /
+median of the same WAR per 600 PA, and `sat_top` the p98 of WAR per 600 PA among full-time
+seasons (500+ PA, stints summed) of the calibration years. The chain's WAR is therefore a
+per-600-PA quantity (finalization STATUS §3bb).
 
 **Runs to the 20-80 composite (hybrid map).** The system adds the four facets into
 a total runs-above-average, then maps that total to the 20-80 scale with a

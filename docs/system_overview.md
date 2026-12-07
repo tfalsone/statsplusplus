@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (positional table measured from OOTP WAR)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (anchor sample on one PA basis)
 
 ## Purpose
 

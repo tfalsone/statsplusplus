@@ -29,7 +29,8 @@ def _hitters() -> sqlite3.Connection:
 
 
 def test_hitter_population_is_full_time_seasons_with_stints_summed_in_the_window() -> None:
-    assert sorted(_full_time_hitter_wars(_hitters(), 2035)) == [3.5, 5.0]
+    # WAR per 600 PA, the anchor sample's basis (STATUS §3bb): 3.5 WAR in 550 PA -> 3.82; 5.0 in 600 -> 5.0 (was [3.5, 5.0]).
+    assert sorted(_full_time_hitter_wars(_hitters(), 2035)) == pytest.approx([3.5 * 600 / 550, 5.0])
 
 
 def test_pitcher_population_is_full_time_role_seasons_from_stats_alone() -> None:

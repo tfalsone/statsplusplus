@@ -494,11 +494,46 @@ def _calibrate_tool_weights(conn, game_year, role_map):
 # Run-space facet model calibration
 # ---------------------------------------------------------------------------
 
+def _anchor_sample(conn, year_hi):
+    """The runs -> WAR anchor's sample (finalization STATUS §3bb): one row per hitter-season of ``year_hi`` with stints
+    summed before the 300-PA floor, current ratings, the player's listed position / role, ``war_600`` = season WAR per
+    600 PA (the run total the anchor is matched to is a 600-PA quantity), and ``bucket`` = the stored evaluation bucket
+    (the one the chain uses; None when the league has no evaluation yet, and the caller falls back to the listed
+    position).
+
+    Before Session 122 the sample took one row per stint (a traded player's stints separately, each against the floor),
+    compared season WAR at the row's own PA with 600-PA runs, and bucketed by the listed position. Measured effect
+    (golden-i5 copies, positional table T): held-out MAE per 600 PA vMLB 1.360 -> 1.335, PPL 1.343 -> 1.318, eMLB
+    1.648 -> 1.678; eMLB is reference only (CCP boosts and re-rates make its ratings -> outcome relationships unreliable).
+    """
+    import sqlite3
+    from statsplusplus.data import evaluation_store
+    sums = ", ".join(f"SUM({k}) {k}" for k in ("war", "pa", "ab", "h", "d", "t", "hr", "bb", "ibb", "hbp", "sf"))
+    rows = conn.execute(f"""SELECT r.*, p.pos, p.role, p.player_id, b.war, b.pa, b.ab, b.h, b.d, b.t, b.hr, b.bb, b.ibb, b.hbp, b.sf
+        FROM latest_ratings r JOIN players p ON r.player_id=p.player_id
+        JOIN (SELECT player_id, {sums} FROM mlb_batting_stats WHERE split_id=1 AND year=?
+              GROUP BY player_id HAVING SUM(pa)>=300) b ON b.player_id=p.player_id
+        WHERE p.role NOT IN (11,12,13)""", (year_hi,)).fetchall()
+    try:
+        buckets = evaluation_store.evaluation_buckets(conn)
+    except sqlite3.OperationalError:     # a league with no stored evaluation yet
+        buckets = {}
+    out = []
+    for r in rows:
+        d = dict(r)
+        b = buckets.get(int(r["player_id"]))
+        d["bucket"] = b if b in HITTER_BUCKETS else None
+        d["war_600"] = float(r["war"]) * 600.0 / float(r["pa"]) if r["war"] is not None and r["pa"] else None
+        out.append(d)
+    return out
+
+
 def _full_time_hitter_wars(conn, game_year):
-    """WAR of every full-time hitter season (stints summed, PA >= SAT_FULL_TIME_PA) in the calibration years: the
-    population of the saturation anchors (``sat_bot`` / ``sat_mid`` / ``sat_top`` = p02 / median / p98)."""
+    """WAR per 600 PA of every full-time hitter season (stints summed, PA >= SAT_FULL_TIME_PA) in the calibration years:
+    the population of the top saturation anchor (``sat_top`` = p98), on the same per-600-PA basis as the anchor sample
+    that sets ``sat_bot`` / ``sat_mid`` (finalization STATUS §3bb)."""
     from statsplusplus.evaluation.constants import SAT_FULL_TIME_PA
-    rows = conn.execute("""SELECT SUM(b.war) FROM mlb_batting_stats b JOIN players p ON p.player_id=b.player_id
+    rows = conn.execute("""SELECT SUM(b.war) * 600.0 / SUM(b.pa) FROM mlb_batting_stats b JOIN players p ON p.player_id=b.player_id
         WHERE b.split_id=1 AND p.role NOT IN (11,12,13) AND b.year > ? AND b.year <= ?
         GROUP BY b.player_id, b.year HAVING SUM(b.pa) >= ?""",
         (game_year - CALIBRATION_YEARS - 1, game_year - 1, SAT_FULL_TIME_PA)).fetchall()
@@ -717,13 +752,10 @@ def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_h
     # --- anchor + composite mapping over qualified MLB hitters ---
     from statsplusplus.config.evaluation_context import load_evaluation_context
     pmodels = load_positional_models(load_evaluation_context(get_league_dir()).weights)
-    qrows = conn.execute("""SELECT r.*,p.pos,p.role,p.player_id,b.war,b.ab,b.h,b.d,b.t,b.hr,b.bb,b.ibb,b.hbp,b.sf
-        FROM latest_ratings r JOIN players p ON r.player_id=p.player_id
-        JOIN mlb_batting_stats b ON b.player_id=p.player_id AND b.split_id=1
-        WHERE b.pa>=300 AND p.role NOT IN (11,12,13) AND b.year=?""", (year_hi,)).fetchall()
+    qrows = _anchor_sample(conn, year_hi)
     totals = []; wars = []; comps = []
     for r in qrows:
-        bk = _b(r["pos"], r["role"])
+        bk = r["bucket"] or _b(r["pos"], r["role"])
         w = _pw(dict(r), woba_wts)
         if w is None:
             continue
@@ -741,7 +773,7 @@ def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_h
                                positional_models=pmodels, pa=600, runs_per_win=9.5)
         totals.append(parts["total_runs"])
         if r["war"] is not None:
-            wars.append(r["war"])
+            wars.append(r["war_600"])       # the run total is a 600-PA quantity: WAR on the same basis (STATUS §3bb)
         pe = conn.execute("SELECT composite FROM player_evaluation WHERE player_id=? LIMIT 1", (r["player_id"],)).fetchone()
         if pe and pe["composite"]:
             comps.append(pe["composite"])
