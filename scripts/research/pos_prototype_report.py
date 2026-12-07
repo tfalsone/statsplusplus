@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Positional prototype report: golden-i5 against arms T, F and TF (Step 4; report only, reads the dumps of ``pos_prototype_dump.py``).
+"""Positional prototype report: a baseline against prototype arms (default golden-i5, T, F, TF; Step 4; report only, reads the dumps of ``pos_prototype_dump.py``).
 
 Error and calibration use the chain WAR at current ratings (tool-only facet runs of each arm's own engine run -> that arm's runs -> WAR
 anchor -> saturate_war) against realized WAR of each hitter-season (300+ PA, t-2..t). Season t-2 is outside calibrate's windows (the
@@ -45,19 +45,26 @@ def gap(rs: list[dict[str, Any]], lo: float, hi: float) -> tuple[int, float, flo
 
 
 def main() -> None:
+    global ARMS
     ap = argparse.ArgumentParser()
     ap.add_argument("--dumps", required=True)
     ap.add_argument("--gate", default=None, help="directory with star_gate_<tag>.md files")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--arms", nargs="+", default=list(ARMS), help="dump tags, the first is the baseline")
+    ap.add_argument("--fld-arm", default="golden-pos-F", help="arm for the fielding-run movers (section 8)")
+    ap.add_argument("--dh-arm", default="golden-pos-TF", help="arm for the DH-listed moves (section 7)")
     a = ap.parse_args()
+    ARMS = tuple(a.arms)
+    for x in ARMS:
+        SHORT.setdefault(x, x.replace("golden-pos-", "").replace("golden-", ""))
     D = {(arm, lg): json.loads((Path(a.dumps) / f"{arm}_{lg}.json").read_text()) for arm in ARMS for lg in LEAGUES}
-    out = ["# Positional prototype: golden-i5 vs T vs F vs TF (report only)\n", "Definitions in the header of `pos_prototype_report.py`.\n"]
+    out = ["# Positional prototype: " + " vs ".join(SHORT[x] for x in ARMS) + " (report only)\n", "Definitions in the header of `pos_prototype_report.py`.\n"]
     verdict: dict[tuple[str, str], dict[str, Any]] = {}
 
     out.append("## 1. Population error (chain WAR vs realized WAR, hitter-seasons 300+ PA)\n")
     out.append("| league | season | n | " + " | ".join(f"MAE {SHORT[x]}" for x in ARMS) + " | " + " | ".join(f"pinball {SHORT[x]}" for x in ARMS) + " |\n|---|---|---|" + "---|" * (2 * len(ARMS)))
     for lg in LEAGUES:
-        t = D[("golden-i5", lg)]["t"]
+        t = D[(ARMS[0], lg)]["t"]
         for season, lab in ((t - 2, f"{t - 2} (held out of calibrate)"), (None, f"{t - 2}-{t}")):
             maes = {}
             n = 0
@@ -73,13 +80,13 @@ def main() -> None:
     out.append("\n## 2. All-hitter band calibration (realized - chain, bands on each arm's own chain; seasons t-2..t)\n")
     out.append("| league | band | " + " | ".join(f"{SHORT[x]} (n)" for x in ARMS) + " |\n|---|---|" + "---|" * len(ARMS))
     for lg in LEAGUES:
-        base = {b[2]: gap(rows(D[("golden-i5", lg)]), b[0], b[1]) for b in BANDS}
+        base = {b[2]: gap(rows(D[(ARMS[0], lg)]), b[0], b[1]) for b in BANDS}
         for lo, hi, lab in BANDS:
             cells = []
             for arm in ARMS:
                 n, m, s = gap(rows(D[(arm, lg)]), lo, hi)
                 cells.append(f"{m:+.2f} ({n})")
-                if arm != "golden-i5" and not math.isnan(m) and not math.isnan(base[lab][1]):
+                if arm != ARMS[0] and not math.isnan(m) and not math.isnan(base[lab][1]):
                     v = verdict.setdefault((arm, lg), {})
                     v["band_worst"] = max(v.get("band_worst", -9.0), abs(m) - abs(base[lab][1]))
             out.append(f"| {lg} | {lab} | " + " | ".join(cells) + " |")
@@ -90,11 +97,11 @@ def main() -> None:
         for b in BUCKETS:
             for lo, hi, lab in PBANDS:
                 cells = []
-                g0 = gap([r for r in rows(D[("golden-i5", lg)]) if r["b"] == b], lo, hi)
+                g0 = gap([r for r in rows(D[(ARMS[0], lg)]) if r["b"] == b], lo, hi)
                 for arm in ARMS:
                     n, m, s = gap([r for r in rows(D[(arm, lg)]) if r["b"] == b], lo, hi)
                     cells.append(f"{m:+.2f} ({s:.2f}), {n}" if not math.isnan(m) else f"- ({n})")
-                    if arm != "golden-i5" and not math.isnan(m) and not math.isnan(g0[1]):
+                    if arm != ARMS[0] and not math.isnan(m) and not math.isnan(g0[1]):
                         v = verdict.setdefault((arm, lg), {})
                         v["pos_worst"] = max(v.get("pos_worst", -9.0), abs(m) - abs(g0[1]))
                         if lab == "all":
@@ -108,12 +115,12 @@ def main() -> None:
             an = D[(arm, lg)]["anchor"]
             out.append(f"| {lg} | {SHORT[arm]} | {an.get('runs_per_win')} | {an.get('replacement_runs')} | {an.get('sat_mid')} | {an.get('sat_top')} |")
 
-    out.append("\n## 5. Per player, top 20 at C, SS, 1B, COF (prospects by golden-i5 fv_continuous; MLB by golden-i5 peak_war). Values i5 / T / F / TF; ! = FV moves by a tier (5) or more\n")
+    out.append("\n## 5. Per player, top 20 at C, SS, 1B, COF (prospects by baseline fv_continuous; MLB by baseline peak_war). Values in arm order; ! = FV moves by a tier (5) or more\n")
     flags: dict[str, int] = {}
     for lg in LEAGUES:
         P = {arm: D[(arm, lg)]["players"] for arm in ARMS}
         for b in ("C", "SS", "1B", "COF"):
-            pool = [(pid, p) for pid, p in P["golden-i5"].items() if p["bucket"] == b]
+            pool = [(pid, p) for pid, p in P[ARMS[0]].items() if p["bucket"] == b]
             pros = sorted([x for x in pool if x[1]["fv"] is not None], key=lambda x: -(x[1]["fv_continuous"] or 0))[:20]
             mlb = sorted([x for x in pool if x[1]["fv"] is None and str(x[1]["level"]) == "MLB"], key=lambda x: -(x[1]["peak_war"] or -9))[:20]
             for grp, sel in (("prospects", pros), ("MLB", mlb)):
@@ -151,9 +158,9 @@ def main() -> None:
             top = sorted(P, key=lambda p: -(p["fv_continuous"] or 0))[:100]
             out.append(f"| {lg} | {SHORT[arm]} | " + " | ".join(str(sum(1 for p in top if p["bucket"] == b)) for b in BUCKETS) + " |")
 
-    out.append("\n## 7. DH-listed players (players.pos = 10; the evaluation buckets them as 1B): top 10 by composite change in TF\n")
+    out.append("\n## 7. DH-listed players (players.pos = 10; the evaluation buckets them as 1B): top 10 by composite change in the --dh-arm\n")
     for lg in LEAGUES:
-        P0, P1 = D[("golden-i5", lg)]["players"], D[("golden-pos-TF", lg)]["players"]
+        P0, P1 = D[(ARMS[0], lg)]["players"], D[(a.dh_arm, lg)]["players"]
         dh = [(pid, p) for pid, p in P0.items() if p["pos"] == 10 and pid in P1 and p["composite"] is not None and P1[pid]["composite"] is not None]
         dh.sort(key=lambda x: -abs(P1[x[0]]["composite"] - x[1]["composite"]))
         out.append(f"\n{lg}: {len(dh)} DH-listed hitters.\n")
@@ -162,9 +169,9 @@ def main() -> None:
             q = P1[pid]
             out.append(f"| {p['name']} | {p['bucket']} | {p['composite']:.0f} -> {q['composite']:.0f} | {p['fv']} -> {q['fv']} | {p['peak_war']:.2f} -> {q['peak_war']:.2f} |")
 
-    out.append("\n## 8. Top 10 per league by fielding-run change in F (tool-only fielding runs, golden-i5 -> F)\n")
+    out.append("\n## 8. Top 10 per league by fielding-run change in the --fld-arm (tool-only fielding runs, baseline -> arm)\n")
     for lg in LEAGUES:
-        P0, P1 = D[("golden-i5", lg)]["players"], D[("golden-pos-F", lg)]["players"]
+        P0, P1 = D[(ARMS[0], lg)]["players"], D[(a.fld_arm, lg)]["players"]
         ch = [(pid, p) for pid, p in P0.items() if "fld" in p and pid in P1 and "fld" in P1[pid]]
         for direction, key in (("gains", lambda x: -(P1[x[0]]["fld"] - x[1]["fld"])), ("losses", lambda x: (P1[x[0]]["fld"] - x[1]["fld"]))):
             out.append(f"\n{lg} {direction}:\n")
@@ -178,7 +185,8 @@ def main() -> None:
         out.append("| league | type | " + " | ".join(SHORT[x] for x in ARMS) + " |\n|---|---|" + "---|" * len(ARMS))
         cells: dict[tuple[str, str, str], str] = {}
         for arm in ARMS:
-            txt = (Path(a.gate) / f"star_gate_{arm}.md").read_text().splitlines()
+            gp = Path(a.gate) / f"star_gate_{arm}.md"
+            txt = gp.read_text().splitlines() if gp.exists() else []
             lg = typ = ""
             for line in txt:
                 if line.startswith("### "):
@@ -189,13 +197,13 @@ def main() -> None:
             for typ in ("hitters", "starters"):
                 out.append(f"| {lg} | {typ} | " + " | ".join(cells.get((lg, typ, arm), "-") for arm in ARMS) + " |")
 
-    out.append("\n## Rule (applied to TF against golden-i5; T and F as ablations)\n")
+    out.append("\n## Rule inputs (each arm against the baseline)\n")
     out.append("| arm | league | MAE held-out i5 -> arm | worst all-hitter band |gap| change | worst position band |gap| change | |gap| all: C / 1B / COF (i5 -> arm) |\n|---|---|---|---|---|---|")
     for arm in ARMS[1:]:
         for lg in LEAGUES:
             v = verdict[(arm, lg)]
             ag = v.get("all_gap", {})
-            out.append(f"| {SHORT[arm]} | {lg} | {verdict[('golden-i5', lg)]['mae']:.3f} -> {v['mae']:.3f} | {v.get('band_worst', float('nan')):+.2f} | {v.get('pos_worst', float('nan')):+.2f} | "
+            out.append(f"| {SHORT[arm]} | {lg} | {verdict[(ARMS[0], lg)]['mae']:.3f} -> {v['mae']:.3f} | {v.get('band_worst', float('nan')):+.2f} | {v.get('pos_worst', float('nan')):+.2f} | "
                        + " / ".join(f"{abs(ag[b][0]):.2f} -> {abs(ag[b][1]):.2f}" if b in ag else "-" for b in ("C", "1B", "COF")) + " |")
     Path(a.out).write_text("\n".join(out) + "\n")
     print("wrote", a.out)

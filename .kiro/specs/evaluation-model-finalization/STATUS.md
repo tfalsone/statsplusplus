@@ -762,3 +762,101 @@ Other Step 4 items (full tables in `pos_prototype_report.md`):
 - Star gate (definition (ii), horizon-matched, T(4)): hitters vMLB 0.19 -> T 0.20, F 0.36, TF 0.20; PPL 0.36 -> 0.36, 0.23, 0.23; starters unchanged (0.07 / 0.30).
 - DH-listed players are bucketed 1B by the evaluation (no DH bucket exists); the DH table value is read only by the spring builder's slot swap (`web/offseason_queries._spring_slot_war`) and `slot_facets`.
 - Consumers: every reader of `POSITIONAL_WAR_ADJUSTMENTS` goes through `facet_runs.positional_adj_runs` or the composite mapping (`runs_to_composite` / `composite_to_runs`), except `web/offseason_queries._spring_slot_war` (reads the table directly for the native-vs-slot swap; its docstring quotes the old values) and the unused import in `evaluation/player_value.py`. The trade calculator and the depth chart read stored evaluations. All pick up the new values with no code change.
+
+## 3y. Positional table committed; error-term arm; anchor spread-rule study (Session 122; commits `64280a9`, `7a0c344`, `173eb3b`; reports `golden-i5/positional_table_t1t.md`, `golden-pos-Tho/pos_prototype_report.md`, `golden-pos-T/{named_players,anchor_study,positional_reconcile}.md`, `golden-pos-T/eval_baseline_compare.txt`, `golden-pos-TE/fielding_onchain.md`, `golden-pos-Freg/pos_prototype_report.md`)
+
+**Decisions (review of b80a942).** Arm T approved conditional on a true held-out check. Arm F held: the runs -> WAR anchor matches spreads, so widening any component raises runs per win (vMLB 9.80 -> 10.73, PPL 9.90 -> 11.24) and devalues every run, the bat's included (the §3u spread-rule issue). The planning prediction for the fielding curve was wrong: the knee was expected near 7.5 with the elite caps unchanged; it measured 12.5 and the caps rose by up to 18 runs. Expected PA by tier and item 8 stay held.
+
+**Held-out note corrected.** In PPL the season called "held out of calibrate" in §3x (1953) is inside calibrate's fielding-curve window: PPL's calibrate year is 1954 (state year 1955), so the curves use 1953-1954 and the anchor 1954. vMLB (2032) and eMLB (2031) t-2 seasons are outside both windows. Every arm shares the same calibrate inputs, so the comparison between arms stands; the T-ho check below holds the TABLE out of 1953 in every league.
+
+### Step 1: held-out check of the table
+
+Table re-measured on t-1..t only (same method; pooled vMLB + PPL; DH from vMLB), against the §3x table (t-2..t):
+
+| position | §3x (t-2..t) | t-1..t only (se) | vMLB | PPL |
+|---|---|---|---|---|
+| C | +0.71 | +0.77 (.08) | +0.74 | +0.86 |
+| SS | +0.56 | +0.56 (.08) | +0.56 | +0.56 |
+| 2B | +0.29 | +0.33 (.06) | +0.32 | +0.34 |
+| 3B | +0.09 | +0.12 (.05) | +0.11 | +0.12 |
+| CF | +0.16 | +0.14 (.07) | +0.18 | +0.07 |
+| COF | -0.51 | -0.52 (.05) | -0.50 | -0.56 |
+| 1B | -0.80 | -0.89 (.08) | -0.91 | -0.83 |
+| DH | -1.05 | -1.07 (vMLB) | -1.07 | -0.02 (n 8) |
+
+Arm T-ho (`root_posTho`, the t-1..t table, real pipeline) scored on t-2 against golden-i5:
+
+| league | held-out MAE i5 -> T-ho (T) | worst all-hitter band abs-gap change | worst position band abs-gap change | abs gap all: C / 1B / COF |
+|---|---|---|---|---|
+| vMLB | 1.307 -> 1.296 (1.295) | +0.07 | +0.27 | 0.31 -> 0.11 / 0.97 -> 0.74 / 0.62 -> 0.49 |
+| PPL | 1.363 -> 1.318 (1.312) | -0.00 | +0.25 | 0.61 -> 0.20 / 0.63 -> 0.49 / 0.43 -> 0.27 |
+| eMLB (ref) | 1.581 -> 1.549 (1.545) | +0.08 | +0.42 | 0.35 -> 0.03 / 1.00 -> 0.75 / 0.70 -> 0.56 |
+
+**Outcome: T-ho meets (a)-(c) in vMLB and PPL; T passes.** The largest position-band worsening is vMLB C below 1.5 chain WAR (+0.06 -> +0.33, n 51, se .18) and PPL 2B 1.5-3 (-0.01 -> +0.27, n 26, se .32).
+
+### Step 2: commits (model/outcome-distribution; each passed the full suite in both orders, mypy and `check_docs --strict`)
+
+| commit | content | suite (forward / reverse) |
+|---|---|---|
+| `64280a9` | `POSITIONAL_WAR_ADJUSTMENTS` -> the §3x values, comment rewritten (measured from OOTP WAR, cites §3x and the Session 103 note); `_spring_slot_war` docstring; the spring test pinned to the old values (2.09 instead of 1.3); owning docs (`evaluation_system_overview.md` positional-runs paragraph and the C ~53 / 1B ~47 example, `system_overview.md` verified line, README registry, `trade_analysis_guide.md` table) | 1524 / 1524 passed |
+| `7a0c344` | `tests/evaluation/test_positional_adjustments.py`: the eight fielded positions sum to about 0 | 1525 / 1525 |
+| `173eb3b` | changelog entry | 1525 / 1525 |
+
+The owning docs ride with the code commit because `check_docs` compares commit dates; a code commit without its doc fails `--strict`. Architecture allow-list size: 0. `eval_baseline` on the `baseline-s112` frozen data, pre-change root (`eb-i5`) against HEAD (`eb-T`): pitchers unchanged (tiers identical; surplus $4,693M -> $4,695M in eMLB); hitters move as T did (vMLB hitter prospect surplus $21,935M -> $20,091M, FV 55 tier 17 -> 13; the largest FV drops are catchers, the largest rises 1B / COF / CF).
+
+### Step 3: named players (golden-i5 -> T)
+
+| player | bucket, age, level | composite | ceiling | FV (fv_continuous) | peak_war | surplus $M | prospect rank |
+|---|---|---|---|---|---|---|---|
+| Rusty Davis (63464) | C 24 AAA | 59 -> 57 | 59 -> 57 | 55 (57.3 -> 55.5) | 3.35 -> 3.02 | 138.6 -> 124.6 | 2 -> 5 |
+| Chad Nance (70002) | C 20 College | 49 -> 47 | 71 -> 70 | 55 (54.8 -> 53.0) | 2.87 -> 2.55 | 104.6 -> 92.3 | 7 -> 13 |
+| Noel Rosner | CF 22 AAA | 55 -> 55 | 62 -> 62 | 55 (55.3 -> 55.2) | 2.94 -> 2.90 | 120.7 -> 119.3 | 6 -> 6 |
+| Joe Read | SS 22 MLB | 54 -> 54 | 61 -> 60 | 55 (54.2 -> 53.7) | 2.71 -> 2.64 | 114.9 -> 111.4 | 13 -> 11 |
+| Kevin Mead | SS 25 AAA | 53 -> 52 | 53 -> 52 | 50 (50.5 -> 48.7) | 2.09 -> 1.79 | 75.9 -> 62.3 | 44 -> 70 |
+| Victor Vallejos | 1B 19 A | 41 -> 43 | 60 -> 62 | 45 -> 50 (46.9 -> 48.5) | 1.46 -> 1.76 | 52.2 -> 62.0 | 132 -> 81 |
+| Jim Musser | C 25 AAA | 49 -> 47 | 51 -> 48 | 45 -> 40 (44.3 -> 40.9) | 1.11 -> 0.63 | 32.3 -> 8.9 | 255 -> 528 |
+
+(TB = organization 57, top 10 hitting prospects; the full list, the top 15 catchers per league and the 1B / COF / DH risers are in `golden-pos-T/named_players.md`.)
+
+| league | catcher prospects FV 50+ | FV 55+ | catchers in the top 100 hitter prospects |
+|---|---|---|---|
+| vMLB | 24 -> 8 | 6 -> 2 | 26 -> 11 |
+| PPL | 16 -> 4 | 0 -> 0 | 10 -> 3 |
+| eMLB (ref) | 6 -> 3 | 1 -> 1 | 25 -> 16 |
+
+### Step 4: arm TE (T + error term dropped; flat shrink and the +/-15 clamp unchanged)
+
+| league | held-out MAE i5 / T / TE | worst all-hitter band change (TE vs i5) | worst position band change | anchor runs per win T -> TE |
+|---|---|---|---|---|
+| vMLB | 1.307 / 1.295 / 1.295 | +0.09 | +0.26 | 9.68 -> 9.67 |
+| PPL | 1.363 / 1.312 / 1.303 | +0.07 | +0.32 (2B 1.5-3: -0.01 -> +0.34, n 25, se .31) | 9.86 -> 9.71 |
+| eMLB (ref) | 1.581 / 1.545 / 1.540 | +0.09 | +0.45 | 8.93 -> 8.92 |
+
+Realized-on-chain fielding coefficients under TE stay near golden-i5 (vMLB C 1.85 -> 1.85, SS 1.64 -> 1.73, COF 1.99 -> 2.00; PPL C 2.50 -> 2.50, SS 2.22 -> 2.66, COF 1.43 -> 1.62): the flat shrink, not the error term, sets the under-spread. The largest fielding-run moves are about 1 run (clamped SS / COF move from +/-23.3 to +/-22.2). **TE outcome: fails (c) in PPL by 0.02 (one cell, n 25, se .31); does not worsen MAE against T in vMLB or PPL.**
+
+### Step 5: anchor spread-rule study (T build)
+
+1. **The fit.** `calibrate._calibrate_run_space`, sample = `mlb_batting_stats` rows of the calibrate year (state year - 1) with 300+ PA, one row per stint (not summed), pitchers' roles excluded, bucket from the LISTED position. Run total per row = bat runs from the row's OBSERVED wOBA at 600 PA + tool baserunning + tool fielding (current ratings) + positional runs at 9.5 runs per win. Estimator: spread matching (`facet_runs.solve_war_anchor`): runs per win = SD(runs) / SD(season WAR), replacement = mean(WAR) x runs per win - mean(runs). Season WAR is at the row's actual PA while the runs are at 600 PA. `sat_mid` and `sat_bot` = median and p02 of the same sample's WAR; `sat_top` = p98 of full-time (500+ PA, stints summed) seasons over the calibrate years.
+2. **Spread matching vs OLS** (season WAR on runs; runs per win = 1 / slope):
+
+| league | sample | n | spread-matched | OLS (se) | r |
+|---|---|---|---|---|---|
+| vMLB | anchor sample (2034) | 283 | 9.68 (stored; rebuilt 9.682) | 11.56 (.45) | .84 |
+| vMLB | chain tool-only total, seasons t-2..t | 838 | 7.62 | 13.23 (.65) | .58 |
+| vMLB | same, WAR averaged per player | 416 | 8.82 | 12.93 (.68) | .68 |
+| PPL | anchor sample (1954) | 128 | 9.86 (rebuilt 9.857) | 11.80 (.69) | .84 |
+| PPL | chain tool-only, seasons | 382 | 8.06 | 12.38 (.74) | .65 |
+| PPL | same, per player | 191 | 8.99 | 12.51 (.88) | .72 |
+| eMLB (ref) | anchor sample (2033) | 312 | 8.93 | 9.73 (.24) | .92 |
+
+Spread matching = OLS x r: with r below 1 the two disagree by 1 / r. Neither is noise-free: the run total carries rating error (current ratings for past seasons) and season WAR carries season noise; OLS attenuates toward a flatter WAR-per-run slope (higher runs per win), spread matching scales by the WAR spread, which includes the season noise.
+3. **Component regression on T** (realized runs on tool components, anchor season; 1.0 = the chain scales it right): positional 0.24 -> 0.32 (se .17) vMLB, 0.53 -> 0.68 (.28) PPL, 0.42 -> 0.61 (.17) eMLB; fielding + positional as one term 0.61 -> 0.77 (.09), 0.57 -> 0.63 (.11), 0.76 -> 0.92 (.08); bat 0.86 / 1.04 / 1.00. T closed about a third to a half of the positional gap.
+4. **Arm F-reg** (TF's fielding changes; anchor runs per win and replacement from OLS on the anchor's own sample, in calibrate): runs per win vMLB 12.70 (spread-matched under TF 10.51), PPL 14.23 (11.08), eMLB 11.15 (10.01). Against T:
+
+| league | held-out MAE T -> F-reg | all seasons | worst all-hitter band change | worst position band change | star gate hitters, T(4) T -> F-reg |
+|---|---|---|---|---|---|
+| vMLB | 1.295 -> 1.278 | 1.155 -> 1.170 | +0.08 | +0.58 | 0.20 -> 0.04 |
+| PPL | 1.312 -> 1.411 | 1.210 -> 1.301 | +0.25 | +0.88 | 0.36 -> 0.15 |
+| eMLB (ref) | 1.545 -> 1.715 | 1.225 -> 1.340 | +0.30 | +1.38 | 0.22 -> 0.23 |
+
+5. **What a conditional-mean anchor implies.** A higher runs per win shrinks every hitter's WAR toward the replacement offset: hitter prospects FV 50+ / 55+ / 60+ T -> F-reg vMLB 82 / 16 / 1 -> 87 / 16 / 0, PPL 117 / 11 / 0 -> 122 / 18 / 2; the top-100 hitter prospects shift to SS and CF (vMLB CF 8 -> 17; PPL SS 17 -> 30) and away from 1B / COF (PPL 1B 6 -> 0); the star gate falls (vMLB hitters 0.20 -> 0.04, PPL 0.36 -> 0.15), because a regression anchor predicts the conditional mean, which pulls the top toward the middle. Starters unchanged. No decision rule; evidence only.

@@ -47,7 +47,7 @@ BAT_KEYS = ("ab", "h", "d", "t", "hr", "bb", "ibb", "hbp", "sf")
 N_BOOT = 200
 
 
-def rows_for(lg: str, tag: str) -> tuple[list[dict[str, Any]], float, int]:
+def rows_for(lg: str, tag: str, first_back: int = 2) -> tuple[list[dict[str, Any]], float, int]:
     from statsplusplus.config.evaluation_context import load_evaluation_context
     from statsplusplus.evaluation import facet_runs as fr
     from statsplusplus.evaluation.woba import player_woba
@@ -62,14 +62,14 @@ def rows_for(lg: str, tag: str) -> tuple[list[dict[str, Any]], float, int]:
     _, years = sc.seasons(conn, cur_year)
     t = years[-1]
     pit = {(int(r[0]), int(r[1])) for r in conn.execute(
-        "SELECT player_id, year FROM mlb_pitching_stats WHERE split_id = 1 AND year BETWEEN ? AND ? GROUP BY player_id, year HAVING SUM(outs) >= 60", (t - 2, t))}
+        "SELECT player_id, year FROM mlb_pitching_stats WHERE split_id = 1 AND year BETWEEN ? AND ? GROUP BY player_id, year HAVING SUM(outs) >= 60", (t - first_back, t))}
     fld: dict[tuple[int, int], list[dict[str, Any]]] = {}
     for r in conn.execute("SELECT player_id, year, position, SUM(g) g, SUM(ip) ip, SUM(COALESCE(zr,0)) zr, SUM(COALESCE(framing,0)) frm, "
-                          "SUM(COALESCE(arm,0)) arm, SUM(COALESCE(e,0)) e FROM mlb_fielding_stats WHERE year BETWEEN ? AND ? GROUP BY player_id, year, position", (t - 2, t)):
+                          "SUM(COALESCE(arm,0)) arm, SUM(COALESCE(e,0)) e FROM mlb_fielding_stats WHERE year BETWEEN ? AND ? GROUP BY player_id, year, position", (t - first_back, t)):
         fld.setdefault((int(r["player_id"]), int(r["year"])), []).append(dict(r))
     bat: dict[tuple[int, int], dict[str, float]] = {}
     for r in conn.execute("SELECT player_id, year, SUM(pa) pa, SUM(g) g, SUM(war) war, SUM(COALESCE(ubr,0)) ubr, " + ", ".join(f"SUM({k}) {k}" for k in BAT_KEYS)
-                          + " FROM mlb_batting_stats WHERE split_id = 1 AND year BETWEEN ? AND ? GROUP BY player_id, year HAVING SUM(pa) >= 300", (t - 2, t)):
+                          + " FROM mlb_batting_stats WHERE split_id = 1 AND year BETWEEN ? AND ? GROUP BY player_id, year HAVING SUM(pa) >= 300", (t - first_back, t)):
         bat[(int(r["player_id"]), int(r["year"]))] = dict(r)
     conn.close()
     out = []
@@ -194,15 +194,16 @@ def main() -> None:
     ap.add_argument("--tag", default="golden-i5")
     ap.add_argument("--out", required=True)
     ap.add_argument("--json", default=None)
+    ap.add_argument("--seasons", type=int, default=3, help="number of last complete seasons (3 = t-2..t; 2 = t-1..t, the held-out check)")
     a = ap.parse_args()
-    data = {lg: rows_for(lg, a.tag) for lg in ("vmlb", "ppl", "emlb")}
+    data = {lg: rows_for(lg, a.tag, a.seasons - 1) for lg in ("vmlb", "ppl", "emlb")}
     rows = {lg: d[0] for lg, d in data.items()}
     out = [f"# OOTP's positional adjustment measured from realized WAR ({a.tag}; report only)\n", "Definitions in the header of `positional_table.py`.\n",
            "Basis: WAR per 600 PA (the chain's full-season basis), centred so the eight fielded positions (COF twice) sum to 0, the convention of "
            "`POSITIONAL_WAR_ADJUSTMENTS` (current table sums to " + f"{sum(FIELDED_WEIGHT[p] * PWA[p] for p in FIELDED_WEIGHT):+.2f}" + " over the same weights).\n"]
     out.append("| league | seasons | hitter-seasons | runs per win | " + " | ".join(f"n {p}" for p in POS) + " |\n|---|---|---|---|" + "---|" * len(POS))
     for lg, (rs, rpw, t) in data.items():
-        out.append(f"| {lg} | {t - 2}-{t} | {len(rs)} | {rpw} | " + " | ".join(str(sum(1 for r in rs if r["pos"] == p)) for p in POS) + " |")
+        out.append(f"| {lg} | {t - a.seasons + 1}-{t} | {len(rs)} | {rpw} | " + " | ".join(str(sum(1 for r in rs if r["pos"] == p)) for p in POS) + " |")
     res: dict[str, Any] = {}
     for fdef in DEFS:
         fits = {"pooled": table({"vmlb": rows["vmlb"], "ppl": rows["ppl"]}, fdef, 11)}
