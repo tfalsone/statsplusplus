@@ -87,7 +87,31 @@ def main() -> None:
             ok = ok and abs(d["mean"]) > d["sd_seasons"]
         if ok and len(signs) == 3 and len(set(signs)) == 1:
             cand.append(b)
-    w.append(f"\nCandidates (same sign in all three leagues and above the seasonal noise in each): {cand or 'none'}.\n")
+    w.append(f"\nCandidates on the raw residual (same sign in all three leagues and above the seasonal noise in each): {cand or 'none'}.\n")
+    # The raw residual carries the league-wide level of the anchor (the chain's replacement level); the position effect is the
+    # residual minus the league's overall mean over all positions (PA-weighted by player-seasons).
+    overall = {lg: (sum(d["n"] * d["mean"] for d in data[lg].values()) / sum(d["n"] for d in data[lg].values())) for lg in data}
+    w.append("Position-relative residual (bucket mean minus the league's overall mean; overall mean " +
+             ", ".join(f"{lg} {m:+.2f}" for lg, m in overall.items()) + "):\n")
+    w.append("| bucket | vmlb | emlb | ppl | same sign / above noise in each |\n|---|---|---|---|---|")
+    cand2 = []
+    for b in buckets:
+        cells, signs, ok = [], [], True
+        for lg in ("vmlb", "emlb", "ppl"):
+            d = data[lg].get(b)
+            if not d or d["n"] < 25:
+                cells.append("n too small")
+                ok = False
+                continue
+            v = d["mean"] - overall[lg]
+            cells.append(f"{v:+.2f} ({d['sd_seasons']:.2f})")
+            signs.append(v > 0)
+            ok = ok and abs(v) > d["sd_seasons"]
+        good = ok and len(signs) == 3 and len(set(signs)) == 1
+        if good:
+            cand2.append(b)
+        w.append(f"| {b} | {' | '.join(cells)} | {'yes' if good else 'no'} |")
+    w.append(f"\nCandidates on the position-relative residual: {cand2 or 'none'}.\n")
     Path(a.out).write_text("\n".join(w) + "\n")
     print("wrote", a.out)
 
