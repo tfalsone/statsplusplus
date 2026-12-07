@@ -93,7 +93,7 @@ def rows_for(lg: str, tag: str) -> tuple[list[dict[str, Any]], float, int]:
             if p in ("CF", "COF"):
                 return float(x["zr"] - 0.5 * x["e"] + x["arm"])
             return float(x["zr"] - 0.5 * x["e"])
-        out.append({"pid": key[0], "y": float(r["war"]), "pos": pos, "pt": float(r["pa"]) / 600.0,
+        out.append({"pid": key[0], "year": key[1], "y": float(r["war"]), "pos": pos, "pt": float(r["pa"]) / 600.0,
                     "bat": fr.bat_runs(w, lg_w, scl, float(r["pa"])) / rpw, "br": float(r["ubr"]) / rpw,
                     "chain": sum(chain_def(x) for x in fl) / rpw, "zfa": sum(x["zr"] + x["frm"] + x["arm"] for x in fl) / rpw,
                     "zr": sum(x["zr"] for x in fl) / rpw})

@@ -382,6 +382,10 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/fielding_diag.py`
+
+Report-only fielding diagnostics. `errors --tag T --out F` adds season errors as a separate regressor to the `positional_table.py` regression (runs per error, bootstrap se). `plateau --tag T --out F` bins the calibration sample's observed fielding runs by the curve's grade relative to its centre and compares the slope inside and beyond 7.5 grade points with the stored slope. `onchain --tag T --league L --out F` regresses realized fielding runs per 162 games on the chain's fielding runs per position (captured from the engine run of the tree it is started from) and reports the share of each bucket's population at a clamp bound.
+
 ### `scripts/research/positional_table.py`
 
 Report-only. `positional_table.py --tag T --out F [--json F2]` measures OOTP's positional adjustment from realized WAR: realized season WAR on observed bat (wRAA), baserunning (UBR) and fielding runs plus position terms scaled by PA / 600, per league and pooled over vMLB + PPL, centred so the eight fielded positions sum to 0 (the `POSITIONAL_WAR_ADJUSTMENTS` convention), with bootstrap standard errors over players and three fielding definitions (ZR + framing + arm, chain-consistent, ZR only).

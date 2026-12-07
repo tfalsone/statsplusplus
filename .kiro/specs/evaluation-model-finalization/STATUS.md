@@ -632,3 +632,54 @@ Against the se of the difference (sqrt(se_vMLB^2 + se_PPL^2)) instead: ZR + fram
 Noted while reading the code, not Step 2 (nothing run or changed): the catcher curve's slope is the OLS slope times a flat `shrink=0.6` (`calibrate_multitool_curve` -> `calibrate_grade_runs_curve`), independent of sample size; the infield and outfield curves use `shrink=0.55`. A flat 0.6 accounts for a factor of 1.67 of the 1.8-2.3 under-spread. The clamp is +/-15 grade points x slope (vMLB +/-9.8 runs, PPL +/-3.6). If this is the cause, it is not catcher-only.
 
 Steps 2-4 not run. No root, copy or patch was made; nothing in `src/` changed.
+
+### 3x, continued: rule correction, the table, Step 2 (stopped at 2b)
+
+**Consistency rule corrected after the data were seen.** The rule compared |vMLB - PPL| with the pooled se, which is about half the se of the difference, so it was about twice as strict as intended. The statistic is now the se of the difference, sqrt(se_vMLB^2 + se_PPL^2); the 2-se bar is unchanged. Under it ZR + framing + arm passes at every position (1B 1.7, others <= 0.7).
+
+**Measured table (WAR per 600 PA, fielding = ZR + framing + arm, pooled vMLB + PPL, eight-position centring), used as measured:** C +0.71, SS +0.56, 2B +0.29, 3B +0.09, CF +0.16, COF -0.51, 1B -0.80, DH -1.05 (vMLB measurement; PPL has 8 DH seasons; eMLB -0.84 reference). SP / RP unchanged. Catcher 162-game scaling of the catcher target stays with the held expected-PA-by-tier item.
+
+**2a. Errors as a separate regressor** (Step 1 regression, fielding = ZR + framing + arm; runs per error; bootstrap se over players):
+
+| league | n | runs per error (se) | z vs 0 | z vs -0.5 |
+|---|---|---|---|---|
+| vMLB | 878 | +0.05 (.09) | +0.6 | +6.0 |
+| PPL | 394 | -0.05 (.07) | -0.8 | +7.0 |
+| eMLB (ref) | 930 | +0.11 (.06) | +1.8 | +9.9 |
+
+Rule outcome: within 2 se of 0 in vMLB and PPL, so ZR already contains errors. Decision: drop the `ERROR_RUN x e` term from the infield and outfield targets (`calibrate.py` lines with `ERROR_RUN`), so the targets become ZR (IF), ZR + arm (OF), framing + ZR (C). Not built (Step 2 stopped at 2b).
+
+**2b. Flat shrink: rationale and test.** The flat `shrink` came in with `2efad4a` (v1.12.2, "right-size fielding runs at high grades"): 0.75 -> 0.55 because "defense is the noisiest facet and the tool -> ZR relationship plateaus" (corner-OF ZR flat at about +5 to +7 above OFR 55-65), together with a robust-percentile clamp. `e1f0fa5` (v1.17.0, multi-tool curves) kept 0.55 for IF / OF and set 0.6 for C. The Session 109 changelog notes the raw observed runs-per-grade slope was 2.2-4.4 against a model slope of about half that, and that a further shrink was rejected.
+
+Two findings stop 2b under its rule:
+1. **The prior shrink does not cover the slope.** `calibrate_multitool_curve`'s sample-size shrink (`prior_strength`) acts on the tool blend WEIGHTS only. `calibrate_grade_runs_curve` takes `prior_slope` but does not use it in the fit (only `_linear_curve` uses it as a no-curve fallback). The flat `shrink` is the only regularisation of the slope. Setting it to 1.0 leaves raw OLS slopes on samples as thin as n 9-17 (PPL 3B 9, PPL 2B 11, eMLB 2B 12, vMLB 3B / 2B 17).
+2. **The plateau is real in part of the data.** Calibration sample, observed runs per 162 games against the curve's grade relative to its centre:
+
+| league | position | n | OLS slope within +/-7.5 grade (se) | OLS slope beyond +/-7.5 (se) | stored slope |
+|---|---|---|---|---|---|
+| vMLB | C | 78 | 0.80 (.35) | 0.91 (.18) | 0.65 |
+| vMLB | SS | 31 | 0.86 (.73) | 1.61 (.57) | 1.55 |
+| vMLB | 2B | 24 | 3.05 (.94) | 0.80 (.65) | 1.26 |
+| vMLB | 3B | 34 | 0.63 (.24) | -1.02 (1.49) | 0.50 |
+| vMLB | CF | 81 | 3.86 (.55) | 0.63 (.39) | 1.67 |
+| vMLB | COF | 144 | 1.78 (.20) | 1.39 (.14) | 0.75 |
+| PPL | C | 41 | 1.37 (.38) | 0.31 (.08) | 0.24 |
+| PPL | CF | 38 | 0.89 (1.19) | 0.46 (.65) | 1.06 |
+| PPL | COF | 60 | 2.83 (1.01) | 2.11 (.28) | 1.11 |
+| eMLB | C | 88 | 1.31 (.33) | 1.24 (.12) | 0.64 |
+| eMLB | COF | 132 | 1.92 (.22) | 0.07 (.25) | 0.85 |
+
+(PPL infield samples are under 20 seasons at 400+ IP.) The slope flattens beyond 7.5 grade points in vMLB 2B / CF, PPL C and eMLB COF / 3B, and not in vMLB C / SS / COF or eMLB C. A flat multiplier lowers the slope inside the range as well, where the stored slope is below the observed one in most cells; the centred clamp (+/-15 grade points) starts beyond where the flattening begins.
+
+**2c. Realized fielding runs per 162 games on the chain's fielding runs, golden-i5 (before; diagnostic only):**
+
+| position | vMLB coef (se), n | PPL coef (se), n | eMLB coef (se), n | population at a clamp bound vMLB / PPL / eMLB |
+|---|---|---|---|---|
+| C | 1.85 (.18), 78 | 2.50 (.43), 39 | 2.15 (.17), 85 | 5.9 % / 1.9 % / 5.9 % |
+| SS | 1.64 (.26), 26 | 2.22 (.26), 15 | 1.71 (.18), 52 | 3.1 % / 6.2 % / 3.8 % |
+| 2B | 2.18 (.60), 14 | - (5) | - (5) | 1.0 % / 0.9 % / 1.1 % |
+| 3B | 0.56 (.25), 24 | - (2) | 0.72 (1.00), 14 | 0.2 % / 0.8 % / 1.0 % |
+| CF | 1.03 (.21), 40 | 0.75 (.60), 20 | 2.05 (.24), 74 | 6.1 % / 16.7 % / 3.6 % |
+| COF | 1.99 (.17), 127 | 1.43 (.29), 53 | 1.99 (.24), 74 | 1.7 % / 1.5 % / 2.0 % |
+
+The under-spread is not catcher-only: C, SS, 2B and COF are near 2 in vMLB; 3B is under 1. Steps 2c-after, 3 and 4 not run; no root, copy or patch made.
