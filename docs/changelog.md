@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 118 — MLB history for players assigned to an affiliate; fielding ratings history
+
+- **MLB history kept for players assigned to a minor-league team (bug).** The `mlb_batting_stats` / `mlb_pitching_stats` / `mlb_fielding_stats` views scoped on the player's CURRENT `player_league_id`, so a veteran optioned to AAA carried the AAA league's id and lost his whole MLB career from every consumer (stat confidence 0, graded as a prospect with six pre-arbitration years). The views now allow, besides the primary league, NULL and 0, the primary league's own affiliates (new `affiliate_leagues` table: written by refresh from `/lgdata`, backfilled on `init_schema` from `league_settings.json` and the DB's minor-league stat rows). A player on another top-level league (NPB) is still excluded. Every stored evaluation recomputes on the next refresh.
+- **`ratings_history` stores fielding ratings** (positional ratings, potentials and the defensive tools), written from the first refresh after this release so a defensive-development history accumulates. Nothing reads them yet.
+
 ## Session 117 — Player card and fallback-surplus fixes
 
 - **Player card no longer errors for untracked hitters.** `queries.get_player_card` derived

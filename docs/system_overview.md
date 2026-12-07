@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 117 (player card, fallback surplus, trade-calculator and draft-detail bucket fixes)
+> **Writing standard:** prose · **Last verified against code:** Session 118 (affiliate league ids, fielding ratings history)
 
 ## Purpose
 
@@ -312,7 +312,7 @@ All other analysis scripts are read-only against the DB.
 | `players` | `refresh.py` | All players across all orgs and levels. Expanded fields: injury (DL status, days), service time (exact years/days), roster status (DFA/waivers/traded/FA), draft history, demographics, `organization_id` (org attribution — see `db.ORG_ID_SQL`), `player_league_id` (negative = international-complex, drives level=8). Steady-state refresh pulls `?retired=0`; first refresh / `--full` pulls all. |
 | `teams` | `refresh.py` | Team ID → name mapping (34 MLB orgs) |
 | `ratings` | `refresh.py` + `evaluation_engine.py` | Scouting ratings (latest snapshot only). Full 121 columns from refresh. The evaluation engine writes derived columns back to the latest snapshot: `composite_score`, `ceiling_score`, `tool_only_score`, `secondary_composite`, component grades, `true_ceiling`, `positional_percentile/median`, and `proj_woba` (exact model projected wOBA for hitters, from the tool→wOBA fit). Old snapshots pruned on refresh. |
-| `ratings_history` | `refresh.py` | Monthly in-game rating snapshots (53 cols). Ovr/pot, hitter/pitcher tools (cur+pot), all pitch types (cur+pot), extended ratings. ~1.3MB/snapshot. |
+| `ratings_history` | `refresh.py` | Monthly in-game rating snapshots (80 cols). Ovr/pot, hitter/pitcher tools (cur+pot), all pitch types (cur+pot), extended ratings, fielding ratings (positional ratings and potentials, defensive tools; stored from the first refresh after Session 118, nothing reads them yet). ~1.3MB/snapshot. |
 | `contracts` | `refresh.py` | Active contracts league-wide |
 | `contract_extensions` | `refresh.py` | Pending contract extensions (only rows with years > 0) |
 | `batting_stats` | `refresh.py` | Batting stats by player/year/split (33 cols). `league_id` NULL = MLB, non-null = MiLB league. |
@@ -326,11 +326,12 @@ All other analysis scripts are read-only against the DB.
 | `dev_speed` | `fv_calc.py` | Development-speed metric per player — how fast the developmentally-relevant component (offensive grade for hitters, composite for pitchers) is moving vs same-group/age/league peers, from longitudinal `ratings_history`, as a z-score + POT-gap context + confidence tier. A **separate axis, not blended into FV/surplus** (avoids double-counting). Pure logic in `evaluation/dev_speed.py`; spec at `.kiro/specs/development-speed-metric/design.md`. Cleared and rewritten each run. |
 | `trade_block` | `refresh.py` | Player IDs on the trade block (from `/tradeblock` endpoint). Cleared and repopulated each refresh. |
 | `standings` | `refresh.py` | Real W-L-GB-PCT-streak-magic# for all teams (from `/lgdata`). Used by seller classification and `standings.py` display. |
+| `affiliate_leagues` | `refresh.py`, `db.init_schema` | The primary league's own minor leagues (`/lgdata`: level 2-6 leagues whose parent is the primary). Written by refresh; backfilled for an existing DB from `league_settings.json` (`minor_leagues`, `milb_league_map`) and the league ids of its minor-league stat rows. The `mlb_*` views keep the MLB rows of a player currently assigned to one of them (a veteran optioned to AAA). |
 | `league_meta` | `refresh.py` | One row (`id=1`) holding `primary_league_id` (from `/lgdata`, `primary=True`). Scopes the `mlb_*` views to *our* MLB when a co-resident top-level league exists (e.g. NPB in PPL — separate `level=1`, non-primary). Empty → no scoping (single-top-league DBs unaffected). See `db.primary_league_predicate`. |
 
 **"MLB" = the primary league.** The `mlb_batting_stats` / `mlb_pitching_stats` /
 `mlb_fielding_stats` views filter `league_id IS NULL` **and** (when `league_meta`
-has a `primary_league_id`) restrict to players in that league — a co-resident
+has a `primary_league_id`) restrict to players whose CURRENT league is that league, none (NULL / 0, free agents), or one of its affiliates (`affiliate_leagues`; his MLB rows were earned in the primary league whatever club he is on now) — a co-resident
 non-primary top-level league (NPB) is also `level=1` with `league_id NULL` top-
 level stats and would otherwise contaminate calibration/medians. Query code that
 scopes MLB directly (not via the views) uses `db.primary_league_predicate(cfg.primary_league_id)`
