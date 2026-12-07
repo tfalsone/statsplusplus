@@ -99,6 +99,8 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 **Star diagnostic round (Session 122, STATUS.md §3u-§3v; report only).** `saturate_war` unchanged (override: band calibration, not slope, is the test). Positional change: none (fixed-effects slope below 0.7 with CI excluding 1.0 in vMLB only). SP innings quality term: not passed (vMLB no gain, eMLB untestable). Item 7 redefined against the check pool (prospects + young MLB): still 0.06-0.33 in vMLB and eMLB, near 1 in PPL; item 8 (measured potential raises) is next, gated by `star_check_pool.py`. Held: items 1 and 1 + 2, expected PA by tier.
 
+**Catcher and gate round (Session 122, STATUS.md §3w; report only).** Innings term held (needs 2+ target seasons per league; any term per-league). Report A condition (a) was a rule flaw (collinear with position fixed effects). Catchers: workload explains most of the per-season miss; OOTP's implied C positional value is +0.34 to +0.39 WAR against +1.20 credited (-8.2 to -8.7 runs, all three leagues), so a C-only credit cut of about 0.85 WAR is proposed, not built, pending review; the one-scale candidate fails its C condition in PPL. Item 8 gate fixed: 3-season-mean star definition (ii), horizon-matched expected against T(4), vMLB and PPL primary. Item 8 stays held until this round is reviewed.
+
 The order is 5 → (anchor build, with 6) → 7 → 8 → the rest. Item 5 is the only code change before the anchor build.
 
 Kept as they are: the measured development rates, the pitcher spine and the middle-tier deflation (`main` graded 14 % of PPL hitter prospects FV 50+).

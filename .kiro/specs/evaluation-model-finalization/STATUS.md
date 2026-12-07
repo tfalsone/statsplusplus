@@ -512,3 +512,82 @@ Star definition unchanged from item 7 (mean WAR of the qualified seasons in t-2.
 | PPL | starters | 3.9 | 10.4 / 14.2 / 17.9 | 15.33 / 0.00 / 15.33 | 1.48 / 1.08 / 0.85 | 0.32 |
 
 The expected stars are the whole Star % of the pool (not limited to K seasons), so the ratios against T(K) slightly favor the pool. In vMLB and eMLB the ratio is still 0.06-0.33; PPL is near 1 for hitters at K = 3 and above 1 for starters. s_k of the new pool is 0.65-0.97 for k = 1..5 in every league and type (old pool 0.32-0.93). The old check's ratio (pool within H = 8 against inflow x through-pool share x 8) is shown for comparison.
+
+## 3w. Catchers (Report D) and corrected star-check gate (Report E) (Session 122, report only)
+
+Reports: `golden-i5/catcher_report_<lg>.md`, `star_check_gate.md` (scripts `catcher_report.py`, `catcher_steps.py`, `star_check_gate.py`). Nothing built; no constants changed.
+
+**Records from the review of 9ccff25.**
+- Report A condition (a) could not be measured. With position fixed effects the positional term is collinear with the bucket dummies (it is a constant per bucket), so its 5-degree-of-freedom CI tells us nothing. The flaw was in the rule, not the data. The identifiable finding: fielding + positional combined is overstated (0.61 +/- .08 vMLB, 0.76 +/- .07 eMLB, 0.57 +/- .09 PPL). Catchers are over-predicted in all three leagues (C band -0.81 / -0.56 / -0.57 per qualified season).
+- Innings term held until each league has at least 2 target seasons. Any future innings term is a per-league fit: PPL's quintile range of 134 -> 270 IP looks era-specific (vMLB 134 -> 172, eMLB 143 -> 178).
+
+### Report D, step 1: workload
+
+| league | C PA per season (others) | C games started (others) | C band gap per qualified season, all C (se, t) | per 600 PA | per 162 games | other buckets per 600 PA |
+|---|---|---|---|---|---|---|
+| vMLB | 448 (550) | 111 (128) | -0.81 (.19, -4.3) | -0.40 (.26, -1.5) | -0.25 (.29, -0.9) | +0.13 (.09) |
+| eMLB | 473 (543) | 113 (126) | -0.56 (.22, -2.6) | -0.05 (.26, -0.2) | +0.33 (.32, +1.0) | -0.07 (.09) |
+| PPL | 447 (531) | 105 (121) | -0.57 (.21, -2.7) | +0.01 (.26, +0.0) | +0.12 (.26, +0.5) | 0.00 (.14) |
+
+Neither the chain nor the stored path is position-aware: the chain prices every hitter at 600 PA of bat with full-season baserunning, fielding (the catcher curve is scaled to 162 games) and positional credit; the stored path multiplies realized year WAR by one hitter usage factor. Rule (C miss per 600 PA below 0.3 in both vMLB and PPL): PPL passes (+0.01); vMLB is -0.40 and fails by the point estimate, although its se is 0.26 (not distinguishable from 0 or from -0.3) and its per-162-game miss is -0.25. By the literal rule the miss survives step 1 and steps 2-4 were run. Most of the per-season miss (-0.81 / -0.56 / -0.57) is workload; a position-aware expected PA would remove it from the value path.
+
+### Report D, step 2: OOTP's implied positional runs (realized runs on observed bat, UBR and fielding + position dummies; relative to the weighted mean, runs, se in brackets)
+
+| position | vMLB implied (credited) | PPL implied (credited) | eMLB implied (credited) |
+|---|---|---|---|
+| C | +3.73 (.71) (+12.40) | +3.86 (.99) (+12.03) | +3.15 (.59) (+11.70) |
+| SS | +5.07 (.70) (+7.50) | +5.28 (.95) (+7.08) | +6.66 (.59) (+7.07) |
+| 2B | +3.78 (.63) (+3.58) | +3.23 (.94) (+3.12) | +1.49 (.54) (+3.38) |
+| 3B | +1.59 (.63) (+2.60) | +1.59 (.90) (+2.13) | +1.97 (.57) (+2.45) |
+| CF | +2.72 (.66) (+3.09) | +1.86 (.95) (+2.62) | +3.57 (.59) (+2.92) |
+| COF | -3.62 (.40) (-6.21) | -4.27 (.59) (-6.78) | -3.41 (.34) (-5.86) |
+| 1B | -6.65 (.59) (-11.11) | -6.41 (.94) (-11.74) | -6.67 (.51) (-10.48) |
+
+Fielding = ZR + framing + arm. With ZR only the implied C is +7.46 / +3.78 / +4.85 runs, still 4.9-8.3 runs below the credit. The implied value of C is +0.34 to +0.39 WAR (+0.38 to +0.76 with ZR only) against +1.20 credited, a gap of -8.2 to -8.7 runs (about -0.85 WAR) in all three leagues, each more than 8 se. 1B (+2.5 to +5.3 runs above the implied) and COF (+2.5 to +3.3) are credited more negative than OOTP's implied value; SS, 2B, 3B and CF are within about 2 runs.
+
+### Report D, step 3: catcher defense composition
+
+| league | realized framing + ZR on the chain's catcher fielding runs (se) | SD realized / chain (runs) | framing / blocking / arm rating coefficients (runs per point) | chain C - other: positional | realized C - other: remainder |
+|---|---|---|---|---|---|
+| vMLB | 2.11 (.22) | 8.83 / 3.30 | .63 (.13) / .37 (.14) / -.05 (.08) | +14.10 | +4.35 |
+| eMLB | 2.26 (.20) | 8.53 / 3.04 | .94 (.18) / .18 (.18) / -.07 (.07) | +11.10 | +4.77 |
+| PPL | 1.82 (.31) | 3.94 / 1.53 | .21 (.14) / .17 (.16) / .03 (.06) | +12.27 | +4.64 |
+
+Catcher ratings do not over-convert to fielding runs: the chain's catcher fielding spread is less than half the realized spread (coefficient 1.8-2.3 on the chain; the arm rating carries no runs in the export). The chain's C advantage over other buckets is +11 to +14 runs positional against a realized remainder of +4.4 to +4.8; bat (-11.2 / -6.9 / -0.3 chain vs -11.6 / -9.8 / -0.8 realized) and baserunning agree, and fielding is under-credited (+1.3 vs +2.4 vMLB). Mechanism found: the C positional credit is above OOTP's implied value.
+
+### Report D, step 4: one scale s on fielding + positional (centred on its training mean; fitted on two of three seasons, scored on the third; chain at current ratings; n 838 / 382 / 914)
+
+| league | s (bootstrap se) | MAE before -> after (P50 pinball = MAE/2) | worst all-hitter band shift in the abs gap | C gap before -> after | SS gap before -> after |
+|---|---|---|---|---|---|
+| vMLB | 0.65 (.06) | 1.179 -> 1.162 (0.589 -> 0.581) | +0.20 | -0.31 -> +0.11 | 0.00 -> +0.43 |
+| PPL | 0.50 (.06) | 1.253 -> 1.185 (0.626 -> 0.593) | +0.18 | -0.61 -> -0.36 | -0.86 -> -0.13 |
+| eMLB | 0.60 (.05) | 1.256 -> 1.245 | +0.20 | -0.35 -> +0.08 | -0.10 -> +0.25 |
+
+Rule: (a) passes (improves in vMLB and PPL, does not worsen in eMLB); (b) passes on the all-hitter bands (+0.20 / +0.18 / +0.20), but vMLB SS moves from 0.00 to +0.43; (c) fails: the C gap shrinks by 64 % in vMLB and 41 % in PPL (needs half in both). The C remainder is -0.36 in PPL (vMLB +0.11, eMLB +0.08). The scale is a per-season-WAR test, so it also absorbs C's lower workload.
+
+**Proposal (mechanism from D2; not built): lower the C positional credit by about 0.85 WAR, from +1.20 to about +0.35 (+0.35 to +0.7 depending on whether framing counts as OOTP fielding), about -3.4 composite points for catchers. 1B (credit -1.20, implied about -0.7) and COF (-0.70, implied about -0.45) show the same direction; they are listed, not proposed.** Cautions: Session 103 reverted an earlier C recalibration (+0.70) because the catcher over-credit then was the per-position-centre double count; this evidence is independent of the composite (observed components on realized runs, golden-i5 with the centre fix in place), but the same re-check applies. Workload accounts for about 1.8 of the 8 runs (C plays about 15 % fewer games).
+
+### Report E: star-check gate definitions (golden-i5; Star definitions as in the script header)
+
+The item 7 rule already was the 3-season mean (ii); the 9ccff25 table is the (ii) row. (i) is new. Stats history: complete seasons 2018-2034 (vMLB), 2018-2033 (eMLB), 1938-1955 (PPL); the first three are burn-in. The outcome distribution is a peak-talent distribution (Star % = P(peak >= 4.2 WAR)), so (ii) and (iii) are the comparable definitions; (i) counts seasons of noise. Star % was not re-weighted. The censoring filter (three prior non-star or pre-debut seasons) drops 0-3 breakouts per league and type and changes no ratio.
+
+Single-season stars that never become stars under (ii) / (iii): vMLB hitters 45 % / 49 %, starters 60 % / 63 %; eMLB 37 % / 40 %, 58 % / 61 %; PPL 40 % / 49 %, 37 % / 46 %.
+
+Ratio of expected (prospects + young MLB, not already stars) to T(3) / T(4) / T(5), then horizon-matched (pool members whose age lead to the median age at first star is within K seasons):
+
+| league | type | definition | first-time stars / season | T(4) | expected (prospects / young MLB) | ratio vs T(3) / T(4) / T(5) | horizon-matched ratio |
+|---|---|---|---|---|---|---|---|
+| vMLB | hitters | (i) | 13.8 | 51.6 | 1.44 / 3.00 | 0.12 / 0.09 / 0.07 | 0.08 / 0.07 / 0.06 |
+| vMLB | hitters | (ii) | 7.2 | 25.7 | 1.44 / 4.76 | 0.33 / 0.24 / 0.19 | 0.25 / 0.19 / 0.17 |
+| vMLB | hitters | (iii) | 6.5 | 23.1 | 1.44 / 4.76 | 0.37 / 0.27 / 0.21 | 0.28 / 0.22 / 0.18 |
+| vMLB | starters | (ii) | 3.1 | 9.9 | 0.74 / 0.42 | 0.17 / 0.12 / 0.09 | 0.06 / 0.07 / 0.07 |
+| vMLB | starters | (iii) | 2.9 | 8.7 | 0.74 / 0.42 | 0.19 / 0.13 / 0.10 | 0.07 / 0.08 / 0.08 |
+| PPL | hitters | (ii) | 6.5 | 22.8 | 9.33 / 6.75 | 0.98 / 0.71 / 0.55 | 0.41 / 0.36 / 0.31 |
+| PPL | hitters | (iii) | 5.5 | 19.0 | 9.33 / 7.75 | 1.26 / 0.90 / 0.70 | 0.57 / 0.48 / 0.41 |
+| PPL | starters | (ii) | 3.9 | 14.2 | 15.33 / 0.87 | 1.56 / 1.14 / 0.90 | 0.27 / 0.30 / 0.28 |
+| PPL | starters | (iii) | 3.5 | 12.1 | 15.33 / 0.56 | 1.79 / 1.31 / 1.03 | 0.28 / 0.32 / 0.31 |
+| eMLB (reference) | hitters / starters | (ii) | 9.1 / 3.3 | 34.6 / 11.1 | 2.29 / 6.11; 1.14 / 0.52 | 0.33 / 0.24 / 0.19; 0.21 / 0.15 / 0.12 | 0.29 / 0.22 / 0.19; 0.08 / 0.08 / 0.08 |
+
+Old item 7 ratio (pool within H = 8 against all first-time stars x through-pool share x 8): vMLB 0.02 / 0.02, eMLB 0.03 / 0.04, PPL 0.13 / 0.32 (hitters / starters). Young MLB starters scored with the pitcher outcome distribution (mean pinned to peak_war) expect 2.42 / 3.52 / 2.24 stars (vMLB / eMLB / PPL) against 2.00 / 3.00 / 2.00 from the 0/1 step, before removing players who are already stars. The unmatched expected (whole-pool Star %) counts stars that arrive after K seasons and so favours the model; the matched version uses the age lead, not the stored development timing (neither distribution stores timing).
+
+**Recommended gate for item 8: definition (ii), no censoring filter (it changes nothing; keep it as a reported check), the horizon-matched expected value against T(4), vMLB and PPL as the primary leagues.** (ii) is the item 7 definition (continuity with the old ratio), averages season noise out, and is a talent quantity like Star %. T(4) sits in the middle of the median 2-4 seasons from debut to first star. Current values on that gate: vMLB hitters 0.19, starters 0.07; PPL hitters 0.36, starters 0.30. The gate is a guardrail, not a fit target.
