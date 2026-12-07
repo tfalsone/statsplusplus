@@ -2,7 +2,7 @@
 
 Living handoff for the planning session and every dev session. Read this first, then `design.md`
 (model, decisions D1–D9), `architecture.md` (software design, A1–A5, rules 1–7) and `tasks.md`.
-Last updated: Session 122 (checkpoint scorecard, top-end check, hitter arbitration fit, usage factor, anchor reproduction and the pooled-anchor trial `bb882ca`; then the planning-session player breakdowns). **Next: tasks.md Phase 4 item 5, the MLB-history view bug (players assigned to a minor-league team lose their MLB stats; patch `main` and the branch), then re-run everything that read the `mlb_*` views, then the anchor build with item 6, then the star calibration check (item 7), then the shape fix with measured potential raises (item 8).** Order and reasons at the top of tasks.md Phase 4.
+Last updated: Session 122 (item 5 built `00023a7` / `main` `39e03c9`; items 1 / 1 + 2 re-run on fixed data and held; star check failed by 25–50× in vMLB / eMLB, §3t). **Now running (Phase 4 session): the report-only star-chain diagnostic** (`scripts/research/star_chain_diagnostic.py`): A, can the anchor chain reach today's true stars from their own current ratings, and is the realized-on-chain slope above 1 (would also explain PPL regulars 4.06 realized vs 3.19 priced per 600 PA); B, the ratings path of today's stars as prospects (potentials then vs now, share later raised). **Rule set before running:** chain mean below realized by > 0.5 WAR for stars, or slope > 1.15 in 2+ leagues → next is the top-end mapping fix, then re-run item 7 and the PPL gate; otherwise → item 8 (measured potential raises). Held until then: items 1 / 1 + 2, the SS (and C) positional change, expected PA by tier. Order and reasons at the top of tasks.md Phase 4; planning decisions from this round in §4.
 
 ## 1. Where the work lives
 
@@ -14,7 +14,8 @@ Last updated: Session 122 (checkpoint scorecard, top-end check, hitter arbitrati
 | Frozen data for all gates | `data/baselines/` (gitignored). Primary frozen copies: `baseline-s112/frozen/{emlb,vmlb,ppl}`. Phase snapshots: `p2-after`, `p3-after`, `r8-after`, … Only `data/baselines` is symlinked into the worktree; never open `data/<league>/` live DBs for writing |
 | Gate tools (research tier) | `scripts/research/eval_baseline.py` (snapshot / compare), `scripts/research/page_golden.py` (page / API harness on frozen copies), `scripts/research/phase_compare.py` |
 | Planning-session scratch research (gitignored) | `data/emlb/tmp/acc/`: `clean_leagues.py`, `closure_young.py`, `closure_by_tool.py`, `pertool_proto.py`, `crossing_check.py`, `perf_dev.py`, `perf_dev2.py`, `fv_options.py`; results in `data/baselines/*.json` |
-| Dev session transcripts | Phase 1: `dashboard_chat-31-1796310180`; Phase R: `dashboard_chat-32-1796322952`; Phase 2–3: `dashboard_chat-34-1796351185`; Pitcher: `dashboard_chat-35-1796358949` |
+| Dev session transcripts | Phase 1: `dashboard_chat-31-1796310180`; Phase R: `dashboard_chat-32-1796322952`; Phase 2–3: `dashboard_chat-34-1796351185`; Pitcher: `dashboard_chat-35-1796358949`; Phase 4: `dashboard_chat-40-1796539096` |
+| Live-data preview copies (gitignored, read-only copies of live leagues, tokens stripped) | `/home/thomas/projects/spp-preview/{before,after,now}` (`main` code / branch at `0732086` / branch at `8ab1fe1`, vMLB only for `now`); runner `run_preview.py <root> <port>` (5059 / 5058); before/after reports `data/<lg>/tmp/eval_before_after.md` in the main checkout; development-driver screen `data/vmlb/tmp/dev_drivers.py` |
 
 ## 2. Phase status
 
@@ -371,6 +372,14 @@ Expected stars in the pool within H = 8 against the need (inflow x share x 8): c
   alone (v1.25.1), the rest ships together; D6 spot checks TB (vMLB), CHC (PPL), ANA (eMLB) + 10 biggest movers;
   D7 17+ caps stash reviewed and dropped in Phase 3; D8 PAC → measured symmetric performance modifier; D9 FV = expected
   peak WAR on the role ladder (median and realized-value ladder tested and rejected).
+- **Session 122 planning-session decisions (after pitcher evaluation):**
+  - Phase 4 order: checkpoint scorecard → top-end value check → hitter arbitration fit → item 5 (MLB-history bug) → re-runs → star check → mapping or item 8. The live-data preview showed `main` badly inflated (PPL 14 % of hitter prospects FV 50+), so the middle-tier deflation, measured rates and pitcher spine are kept.
+  - Top end: development speed, a star premium in contracts, arbitration share and `sat_top` were each tested and do not explain the Griffin / French gap; `sat_top` fitted top-only (`a1324f4`); busts count as replacement in FV (`503f956`) with ranking key `(fv_continuous, peak_war)`; the remaining gap is a display matter (If it works, Star %, "50+").
+  - One arbitration reader through `evaluation.service`; hitters and pitchers on per-league contract fits with Duan smearing; usage factor on hitters only (pitchers u = 1 on the evidence).
+  - Hitter tool_war goes through the anchor chain, not the survivor `COMPOSITE_TO_WAR` table (retirement approved in principle; build held behind the star diagnostic).
+  - Development drivers (planning screen, tasks.md diagnostics item): larger gaps do not close faster; higher potentials are cut more; prior-season playing time, young-for-level and hitter work ethic are candidates for the held-out V1 test.
+  - Davis vs Nance: real-world lists rank Nance first; the model's linear WAR value is kept neutral, and the upside preference lives in the outcome-presentation risk-appetite toggle (expected value default, upside-weighted on request) plus an If it works that never reads below FV. Catcher defense does not develop in the model; fielding history now stored on `main` too so it can be measured.
+  - Gorski exposed item 5; with it fixed, the pool still expects ~1–3 % of the stars the league needs (vMLB / eMLB), so the top-tail calibration is the open model question.
 - A1 store every displayed player (foreign / out-of-org: "Not evaluated" note); A2 store the per-year value path,
   what-ifs recompute through `evaluate(..., Overrides)`; A3 order 1 → R → 2 → 3; A4 ratchet allow-list (now 0);
   A5 rule 6 narrowed (views allowed; base table via store; dates via store; writes only from the batch).
@@ -391,6 +400,11 @@ Expected stars in the pool within H = 8 against the need (inflow x share x 8): c
 | D8 for hitters must pass a held-out pinball test before it replaces PAC | tasks.md Phase 4 | The pitcher modifier failed it and is held (pitcher spec §5.3); the same V-D1 test (β fitted on the other league, pinball loss over P10 / P50 / P90, bias by residual group) gates the hitter modifier |
 | Selection growth: prospects with a qualifying MiLB line grow more than the rows' mean regardless of results | tasks.md Phase 4 | Pitchers +.07 to +.16 a year in vMLB (pitcher spec §2.6 item 14); check hitters, not modelled |
 | PAC and the stat risk modifier are inert (no code writes `MILB_LEVEL_DISCOUNTS`) | tasks.md Phase 4 | Remove the path after an `eval_baseline` no-op check; D8 becomes "add a performance modifier or not" (pitcher spec §2.6 item 17) |
+| Top-tail star calibration (pool expects ~1–3 % of needed stars in vMLB / eMLB) | tasks.md Phase 4 items 7–8 | Star-chain diagnostic decides mapping fix vs measured potential raises |
+| Items 1 / 1 + 2 (retire hitter `COMPOSITE_TO_WAR`, pooled anchor) held | tasks.md Phase 4, STATUS §3s | Fail the shift-adjusted gate in PPL (and eMLB for item 1 alone); decide after the star diagnostic |
+| SS positional over-credit (C relative-to-league inside noise in PPL) | STATUS §3s | Test SS alone after the mapping decision; Session 103's catcher change was reverted once the centre double-count was found |
+| Expected PA by prior-PA tier (replaces the flat hitter usage factor) | STATUS §3n / §3s | After the mapping decision |
+| If it works below FV for two-humped distributions (Serrano 47.2 vs 44.7) | outcome-presentation tasks | Redefine as an upper outcome, never below FV |
 | V-5 and expected playing time | tasks.md Phase 4 (release-blocking, after the hitter arbitration fit) | Pitcher prospects run high vs FanGraphs relative to hitters; re-measure, include zero / injured seasons, hitter V-5 beside pitcher V-5; do not tune |
 
 ## 6. `main` state (released code)
@@ -402,6 +416,9 @@ Expected stars in the pool within H = 8 against the need (inflow x share x 8): c
   from pre-rebase branch code, so `main`'s next refresh failed at fv_calc; verified on a copy of live vMLB). The
   live apps therefore still show pre-rebase branch values until the next refresh. Optional: ship as v1.25.2 before
   the model release; `f38bd0c` makes that worthwhile for anyone who ran a pre-release build.
+- **`39e03c9` (local, Thomas pushes):** the item-5 fix on `main` (`mlb_*` views keep affiliates' MLB history via the
+  `affiliate_leagues` table; Gorski- and NPB-shaped tests) plus the fielding-history storage port (`ratings_history`
+  fielding columns, nothing reads them), so live leagues start accumulating defensive history.
 - **Spring caches keyed by `id(conn)` on main** (`web/offseason_queries.py`: calibration, staff innings, league-mean
   WAR): Thomas patches them on `main` separately. The branch keys them by league and evaluation date (`a250ee6`).
 - **The MiLB panel is blank in every league on main** (its season weights read `MILB_LEVEL_DISCOUNTS`, never written).
