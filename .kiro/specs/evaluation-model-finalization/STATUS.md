@@ -591,3 +591,44 @@ Ratio of expected (prospects + young MLB, not already stars) to T(3) / T(4) / T(
 Old item 7 ratio (pool within H = 8 against all first-time stars x through-pool share x 8): vMLB 0.02 / 0.02, eMLB 0.03 / 0.04, PPL 0.13 / 0.32 (hitters / starters). Young MLB starters scored with the pitcher outcome distribution (mean pinned to peak_war) expect 2.42 / 3.52 / 2.24 stars (vMLB / eMLB / PPL) against 2.00 / 3.00 / 2.00 from the 0/1 step, before removing players who are already stars. The unmatched expected (whole-pool Star %) counts stars that arrive after K seasons and so favours the model; the matched version uses the age lead, not the stored development timing (neither distribution stores timing).
 
 **Recommended gate for item 8: definition (ii), no censoring filter (it changes nothing; keep it as a reported check), the horizon-matched expected value against T(4), vMLB and PPL as the primary leagues.** (ii) is the item 7 definition (continuity with the old ratio), averages season noise out, and is a talent quantity like Star %. T(4) sits in the middle of the median 2-4 seasons from debut to first star. Current values on that gate: vMLB hitters 0.19, starters 0.07; PPL hitters 0.36, starters 0.30. The gate is a guardrail, not a fit target.
+
+## 3x. Positional table measured from OOTP WAR: Steps 0-1, stopped at the consistency rule (Session 122, report only; `scripts/research/positional_table.py`, `golden-i5/positional_table.md`)
+
+**Decisions recorded (review of d85f266).** The catcher-only cut (-0.85 WAR) is rejected. Report D step 2 showed the whole positional table is steeper than OOTP's own credit (implied / credited: C 0.30, SS 0.70, 1B 0.57, COF 0.61; 2B, 3B, CF within about 2 runs), agreeing across leagues. `POSITIONAL_WAR_ADJUSTMENTS` holds the real-baseball spectrum, not this engine's; the plan is to replace its values with ones measured from OOTP WAR, keeping one structural table across leagues. This supersedes the held C / SS item. Catcher defense is under-spread (realized on chain 2.11 / 2.26 / 1.82); the positional and catcher-fielding fixes go together. Expected PA by tier stays held. Star gate approved: definition (ii), horizon-matched, against T(4), vMLB and PPL primary; a direction check, not a target: item 8 must move the ratio toward 1 in both primary leagues and never above about 1.2, and nothing is fitted to it.
+
+**Why Session 103 found the old table correct (keep this next to any change, so it is not reverted again).** The Session 103 matched-composite test residualized realized WAR on the composite, and the composite already contains the positional credit (`pos_pts`), so a credit that is too steep is partly absorbed by the composite line instead of showing as a residual. It also ran on the pre-item-5 `mlb_*` views, which dropped the MLB history of players assigned to an affiliate (the Gorski bug, fixed in item 5). The observed-components regression (realized WAR on observed bat, baserunning and fielding runs plus position terms) does not pass through the composite and is the direct measure.
+
+### Step 0: basis
+
+Report D step 2's intercepts were per qualified season (mean 506-537 PA by league), centred on the hitter-season-weighted mean. The chain's basis is a full season of 600 PA: `facet_runs.total_runs` adds `positional_adj_runs` (table value x runs per win) to a 600-PA bat total and full-season baserunning and fielding. `POSITIONAL_WAR_ADJUSTMENTS` is centred so the eight fielded positions sum to about 0 (C, 1B, 2B, 3B, SS, CF and COF twice for LF and RF; the current table sums to +0.05); DH sits relative to that zero; SP / RP are not hitter positions. The refit below keeps both: the position terms are multiplied by PA / 600 (so they are per 600 PA, replacement level included, with no common intercept), then centred with the same eight-position weights. Primary position = most innings fielded; DH when the player fielded in fewer than half of his batting games.
+
+### Step 1: measured table (WAR per 600 PA; bootstrap se over players, 200 draws)
+
+Hitter-seasons with 300+ PA, last three complete seasons: vMLB 878 (DH 121), PPL 394 (DH 8), eMLB 930 (DH 126).
+
+| position | current | ZR + framing + arm: pooled (se) | vMLB | PPL | eMLB (ref) | chain-consistent fielding: pooled | vMLB | PPL | ZR only: pooled | vMLB | PPL |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| C | +1.20 | +0.71 (.07) | +0.73 | +0.70 | +0.72 | +0.37 (.08) | +0.46 | +0.18 | +1.03 (.10) | +1.21 | +0.70 |
+| SS | +0.70 | +0.56 (.07) | +0.55 | +0.58 | +0.58 | +1.03 (.08) | +0.95 | +1.22 | +0.48 (.07) | +0.44 | +0.55 |
+| 2B | +0.30 | +0.29 (.06) | +0.30 | +0.27 | +0.19 | +0.44 (.06) | +0.40 | +0.56 | +0.22 (.06) | +0.21 | +0.24 |
+| 3B | +0.20 | +0.09 (.05) | +0.12 | +0.04 | +0.06 | +0.37 (.05) | +0.40 | +0.31 | +0.03 (.05) | +0.03 | +0.02 |
+| CF | +0.25 | +0.16 (.06) | +0.18 | +0.10 | +0.31 | -0.04 (.06) | +0.00 | -0.13 | +0.07 (.07) | +0.08 | +0.06 |
+| COF | -0.70 | -0.51 (.04) | -0.50 | -0.52 | -0.51 | -0.70 (.05) | -0.67 | -0.79 | -0.48 (.05) | -0.51 | -0.45 |
+| 1B | -1.20 | -0.80 (.07) | -0.87 | -0.64 | -0.83 | -0.78 (.07) | -0.88 | -0.57 | -0.86 (.08) | -0.95 | -0.67 |
+| DH | -1.70 | -1.01 (.07) | -1.05 | -0.10 (n 8) | -0.84 | -1.21 (.08) | -1.26 | -0.09 | -1.04 (.08) | -1.09 | -0.02 |
+
+Consistency rule (vMLB and PPL within 2 pooled se), |vMLB - PPL| / pooled se:
+
+| definition | C | SS | 2B | 3B | CF | COF | 1B | DH | positions failing |
+|---|---|---|---|---|---|---|---|---|---|
+| ZR + framing + arm | 0.4 | 0.5 | 0.6 | 1.5 | 1.4 | 0.4 | 3.1 | 13.3 | 1B (DH unmeasured in PPL) |
+| chain-consistent | 3.5 | 3.5 | 2.7 | 1.7 | 2.2 | 2.6 | 4.1 | 15.1 | six of seven fielded positions |
+| ZR only | 5.0 | 1.5 | 0.5 | 0.1 | 0.3 | 1.2 | 3.7 | 13.8 | C, 1B |
+
+Against the se of the difference (sqrt(se_vMLB^2 + se_PPL^2)) instead: ZR + framing + arm 1B 1.7 (all others <= 0.7); chain-consistent C 2.0, 1B 2.3, SS 1.9; ZR only C 3.2, 1B 2.2.
+
+**Rule outcome: stop after Step 1.** Under every definition at least one position disagrees: 1B in all three (vMLB -0.87 to -0.95, PPL -0.57 to -0.67). DH cannot be measured in PPL (8 seasons; no DH in that era) and would keep its current value (-1.70) under the rule; vMLB measures -1.05 to -1.26. The prototype would use ZR + framing + arm: it is the only definition under which C, SS, 2B, 3B, CF and COF agree across leagues, and OOTP's catcher framing runs are a fielding component the chain's catcher curve is fitted on. The chain-consistent definition (ZR - 0.5 x errors, framing for C, arm for OF) moves SS up and C down and disagrees across leagues, which suggests the -0.5 x errors term double-counts errors that ZR already holds (to be checked in Step 2 if approved). Component slopes in the pooled fit: bat 0.89 / 0.93, baserunning 1.45 / 1.24, fielding 0.94 / 0.84 (vMLB / PPL, ZR + framing + arm).
+
+Noted while reading the code, not Step 2 (nothing run or changed): the catcher curve's slope is the OLS slope times a flat `shrink=0.6` (`calibrate_multitool_curve` -> `calibrate_grade_runs_curve`), independent of sample size; the infield and outfield curves use `shrink=0.55`. A flat 0.6 accounts for a factor of 1.67 of the 1.8-2.3 under-spread. The clamp is +/-15 grade points x slope (vMLB +/-9.8 runs, PPL +/-3.6). If this is the cause, it is not catcher-only.
+
+Steps 2-4 not run. No root, copy or patch was made; nothing in `src/` changed.

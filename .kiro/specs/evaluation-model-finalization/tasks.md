@@ -101,6 +101,8 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 **Catcher and gate round (Session 122, STATUS.md §3w; report only).** Innings term held (needs 2+ target seasons per league; any term per-league). Report A condition (a) was a rule flaw (collinear with position fixed effects). Catchers: workload explains most of the per-season miss; OOTP's implied C positional value is +0.34 to +0.39 WAR against +1.20 credited (-8.2 to -8.7 runs, all three leagues), so a C-only credit cut of about 0.85 WAR is proposed, not built, pending review; the one-scale candidate fails its C condition in PPL. Item 8 gate fixed: 3-season-mean star definition (ii), horizon-matched expected against T(4), vMLB and PPL primary. Item 8 stays held until this round is reviewed.
 
+**Positional prototype (Session 122, STATUS.md §3x).** Order: positional table measured from OOTP WAR + catcher fielding curve fix (prototype on copies, tag `golden-pos`) → star-gate re-baseline (definition (ii), horizon-matched, T(4)) → item 8. Step 1 stopped at the consistency rule: 1B disagrees between vMLB and PPL under every fielding definition (and C under ZR only, most positions under the chain-consistent definition); DH is unmeasurable in PPL. Awaiting a decision before Step 2.
+
 The order is 5 → (anchor build, with 6) → 7 → 8 → the rest. Item 5 is the only code change before the anchor build.
 
 Kept as they are: the measured development rates, the pitcher spine and the middle-tier deflation (`main` graded 14 % of PPL hitter prospects FV 50+).

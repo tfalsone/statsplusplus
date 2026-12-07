@@ -382,6 +382,10 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/positional_table.py`
+
+Report-only. `positional_table.py --tag T --out F [--json F2]` measures OOTP's positional adjustment from realized WAR: realized season WAR on observed bat (wRAA), baserunning (UBR) and fielding runs plus position terms scaled by PA / 600, per league and pooled over vMLB + PPL, centred so the eight fielded positions sum to 0 (the `POSITIONAL_WAR_ADJUSTMENTS` convention), with bootstrap standard errors over players and three fielding definitions (ZR + framing + arm, chain-consistent, ZR only).
+
 ### `scripts/research/catcher_report.py`, `catcher_steps.py`, `star_check_gate.py`
 
 Report-only. `catcher_report.py --league L --step N --out F` (steps in `catcher_steps.py`): 1 workload (PA, games, started, catcher band gap per season / 600 PA / 162 games), 2 OOTP's implied positional runs (realized runs on observed bat, UBR and fielding plus season-position dummies), 3 catcher defense composition (realized catcher fielding runs on the catcher ratings and on the chain, and the split of the C value), 4 one scale factor on fielding + positional scored leave-one-season-out. `star_check_gate.py --tag T --out F` is the item 7 star check under three star definitions (single season, 3-season mean, 2 of 3), with and without a left-censoring filter, young MLB starters scored with the pitcher outcome distribution, and a horizon-matched expected value.
