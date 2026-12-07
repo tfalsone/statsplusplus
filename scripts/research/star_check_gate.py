@@ -154,7 +154,7 @@ def _split(lg: str, label: str, inflow: float, rows: list[tuple[int, int]], pros
 
     def hm(pool: list[dict[str, Any]], sp: dict[int, float], k: int) -> float:
         return sum(sp.get(int(r["player_id"]), 0.0) for r in pool if max(1, round(af - (r["age"] or 25))) <= k)
-    res: dict[str, Any] = {"lg": lg, "type": label, "T": T, "T_pro": t_pro, "T_yng": t_yng, "s_pro": s_pro, "s_yng": s_yng,
+    res: dict[str, Any] = {"lg": lg, "type": label, "af": af, "T": T, "T_pro": t_pro, "T_yng": t_yng, "s_pro": s_pro, "s_yng": s_yng,
                            "pros": {k: hm(pros, sp_pro, k) for k in KS}, "ymlb": {k: hm(ymlb_k, sp_y0, k) for k in KS}}
     if sp_yr is not None:
         res["ymlb_r"] = {k: hm(ymlb_k, sp_yr, k) for k in KS}

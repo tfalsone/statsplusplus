@@ -382,6 +382,10 @@ the high-ceiling cohort, the ten biggest FV movers and named cases, hitter : pit
 before value and re-runs fv_calc, so a change of the anchor population can be split by anchor. `fv_floor_report.py` (report only) applies a floor to every
 prospect's stored outcome points and reports tier counts, moves by tier and Bust % band, the high-ceiling cohort and the named cases.
 
+### `scripts/research/star_shortfall.py`, `potential_change.py`
+
+Report-only item 8 tools. `star_shortfall.py --asof-data DIR --now-tag T --out F [--json F2]` takes the first-time stars of the later history who were in the prospect sub-pool at an as-of snapshot (as-of copies built with the current code), classifies them by the chain WAR of their potential ratings (A >= 4.2, B below), decomposes A's gap to the stored path by stage, and reports B's potential change per tool. `potential_change.py measure --tag T --out F --json F2` measures the one-year potential change per tool from the league's annual ratings-history cycles (splits by age, group, potential band, Acc; cross-tool correlation; D1 shrinkage weights); `reconstruct --tag T --transitions F2 --gate-json G --out F3` applies the measured process year by year to the prospect sub-pool (both / mean only / spread only) and reports Star %, FV and peak shifts and the gate.
+
 ### `scripts/research/gate_fix_check.py`
 
 Report-only. `gate_fix_check.py --tag T --old-dir DIR [--names ...] --out F` compares Star % of established MLB players with peak_war >= 4.2 under the current `star_check_gate.py` reconstruction and an older copy of it (no residual). `star_check_gate.py` now centres every established-player branch on `peak_war` and prints (and with `--json` writes) the definition (ii) split by sub-pool: prospects and young MLB (with and without the residual) against T(K) and against their share-adjusted targets.

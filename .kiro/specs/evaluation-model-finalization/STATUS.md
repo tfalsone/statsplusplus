@@ -1014,3 +1014,69 @@ Primary scoring basis: realized WAR per 600 PA (declared before the run).
 **Rule outcome: S meets (b) and (c) and the vMLB / PPL half of (a); it fails (a) ONLY because eMLB worsens (per 600 PA 1.648 -> 1.678, season 1.545 -> 1.572). Per the brief: nothing committed, stopped for Thomas.**
 
 Other S effects (T -> S): hitter prospects FV 50+ / 55+ / 60+ vMLB 82 / 16 / 1 -> 96 / 18 / 1, PPL 117 / 11 / 0 -> 131 / 14 / 1, eMLB 21 / 7 / 1 -> 13 / 5 / 1. Catcher prospects FV 50+ vMLB 8 -> 11, PPL 4 -> 8; top-100 hitter prospects: catchers 11 -> 13 (vMLB), 3 -> 5 (PPL); PPL 2B 28 -> 32, COF 29 -> 21. Named (fv_continuous, peak_war, surplus $M, rank): Davis 55.5 -> 55.8, 3.02, 124.6, 5 -> 5; Nance 53.0 -> 53.2, 2.55 -> 2.58, 92.3 -> 93.4, 13 -> 20; Rosner 55.2 -> 55.5, 2.90 -> 2.98, 119.3 -> 122.4, 6; Read 53.7 -> 54.2, 2.64 -> 2.71, 111.4 -> 114.8, 11; Mead 48.7 -> 49.3, 1.79 -> 1.88, 62.3 -> 65.8, 70 -> 66; Vallejos 48.5 -> 48.9, 1.76 -> 1.82, 62.0 -> 64.1, 81; Musser 40.9 -> 41.6, 0.63 -> 0.72, 8.9 -> 10.6, 528 -> 481. No FV tier moves among them. Star gate on S (prospect sub-pool vs T_pro(4)): vMLB hitters 0.01, starters 0.04; PPL 0.08 / 0.29 (unchanged from T).
+
+## 3bb. Anchor sample S committed; star-shortfall decomposition; the potential-change process (Session 122; commits `0d0b841`, `5dc4c67`; reports `golden-pos-Sc/{eval_baseline_compare.txt,shortfall.md,potchg.md,recon.md,star_check_gate_fixed.md}`; as-of copies with the current code `scorecard/new14`)
+
+**Decisions (Thomas, review of bbc4d28).**
+- Anchor sample S (S1-S4, spread matching) approved despite the eMLB (a) failure (held-out MAE per 600 PA 1.648 -> 1.678, season basis 1.545 -> 1.572). eMLB is reference only: CCP boosts and re-rates make its ratings -> outcome relationships unreliable. S passes (a) in vMLB and PPL and (b) / (c) everywhere, and fixes three correctness faults (mixed PA basis, partial stints, listed-position bucket). The eMLB result and this reasoning are also in the `calibrate._anchor_sample` docstring.
+- Item 8 TRIGGERED (prospect sub-pool vs its share-adjusted T(4): 0.01 / 0.04 vMLB, 0.08 / 0.29 PPL, hitters / starters; the unmatched totals, which favour the model, are also far below target). Horizon matching by peak age is biased against prospects (first-time stars break out at a median 23-26, before peak age), so the trigger rests on the unmatched comparison too.
+- Item 8 not built this round. Young MLB starters' low ratio (0.14 / 0.33) goes with the held innings item.
+
+### Step 1: commits
+
+| commit | content | suite forward / reverse |
+|---|---|---|
+| `0d0b841` | `calibrate._anchor_sample` (stints summed before the 300-PA floor, WAR per 600 PA, evaluation bucket via the new `evaluation_store.evaluation_buckets`, listed position when no evaluation is stored), `_full_time_hitter_wars` per 600 PA (S4); tests `tests/test_anchor_sample.py` (one PA basis, stints summed, evaluation bucket, fallback); `test_saturation_population` pinned values [3.5, 5.0] -> [3.82, 5.0] (3.5 WAR in 550 PA per 600); owning docs (`evaluation_system_overview.md` runs-to-WAR paragraph, `system_overview.md`, `tools_reference.md`, README registry) | 1529 / 1529 passed |
+| `5dc4c67` | changelog | 1529 / 1529 |
+
+The committed code reproduces the prototype exactly (a copy built from HEAD, `golden-pos-Sc`, against `golden-pos-S`: identical anchors, 0 of 14,099 / 8,379 / 11,051 evaluations differ). Architecture allow-list: 0. `eval_baseline` on the `baseline-s112` frozen data, pre-S (`eb-T`) -> HEAD (`eb-S`): hitter prospect surplus vMLB $20,091M -> $21,180M, PPL $49M -> $50M (perpetual arbitration), eMLB $7,029M -> $5,992M; pitchers unchanged in every league.
+
+**Open consistency point (not changed, needs a decision):** after S1 the chain's WAR is per 600 PA, but the usage factor (`data/usage_factor.py`) still divides expected usage by the mean PA of the anchor's 300+ PA hitters (about 530), not by 600. The value path therefore applies a usage factor computed against the old basis (hitter u about .92-.96; against 600 PA it would be about .80-.85). This was in place for the S arm that passed the rule.
+
+### Step 2: star-shortfall decomposition
+
+Cohort: first-time stars (definition (ii)) whose first star season lies 1-5 seasons after the as-of snapshot and who were in the prospect sub-pool at that snapshot (as-of copies rebuilt with the current code: vMLB / eMLB as-of season 2033, PPL 1952). The ratings history is too short for this test: every first-time vMLB star after 2033 (4 hitters, 3 pitchers) was already an established MLB player at the snapshot; eMLB has no completed season after its as-of; PPL has 15 hitter and 9 pitcher first-time stars after 1952, of whom 2 and 4 were in the prospect sub-pool.
+
+| league | type | n | A (potential chain WAR >= 4.2) | B |
+|---|---|---|---|---|
+| vMLB | hitters / pitchers | 0 / 0 | - | - |
+| PPL | hitters | 2 | 1 | 1 |
+| PPL | pitchers | 4 | 4 | 0 |
+| vMLB + PPL pooled | hitters | 2 | 1 | 1 |
+| vMLB + PPL pooled | pitchers | 4 | 4 | 0 |
+
+**Rule outcome: no primary cell reaches n = 5 (vMLB has none). The pooled cells are a hitter tie (n 2) and pitchers all A (n 4). Neither "B majority in both primary leagues" nor "A majority in both" can hold: MIXED / undetermined; report and stop for Thomas after Step 3.**
+
+A stages (means; each stage minus the one before), PPL: pitchers (n 4) potential chain WAR 6.08 -> distribution mean -2.16 -> stored peak_war +0.38 -> path best war_rate -0.00 -> path best season WAR -0.01; realized star WAR 5.41. The one A hitter (Jason Reib, FV 65, potential 5.50): distribution mean +0.00, peak -0.05, war_rate -0.11, usage -0.98; realized 4.20. For the four pitchers the gap sits in the development / closure discount of the outcome distribution (potential 6.1 WAR priced at 3.9 on average; realized 5.4). B: the one hitter (Mark Joseph, CF 21, ceiling 56 -> 62): contact +5, power +5, gap -5, eye 0 potential points.
+
+### Step 3: the potential-change process (report only)
+
+1. **Transitions.** The league's annual cycles as `development_rates.collect` keeps them (quiet-period cycles one season apart, 60-day tolerance; engine-switch and over-`UNOBSERVABLE_GAP_DAYS` cycles excluded). vMLB 2 cycles from 1 season (S = 1; the two cycles overlap, so most players appear twice), PPL 4 cycles from 2 seasons (S = 2), eMLB none usable (both cycles excluded). D1 shrinkage w = S / (S + 2): vMLB .33, PPL .50. Players 25 or younger at the cycle start; hitters vMLB 12,079 / PPL 15,563, pitchers 11,008 / 11,078 transitions; 97-99 % are prospects.
+2. **One-year change of the potentials (20-80 points; potentials move in steps of about 5).**
+
+| league | type | tool | mean | SD | P(>= +5) | P(>= +10) | P(<= -5) |
+|---|---|---|---|---|---|---|---|
+| vMLB | hitters | contact / gap / power / eye | -1.22 / -0.26 / -0.80 / -0.56 | 3.15 / 2.95 / 3.16 / 3.39 | 5.4 / 11.3 / 7.9 / 11.2 % | 0.3-0.8 % | 27.4 / 16.3 / 23.0 / 21.6 % |
+| PPL | hitters | contact / gap / power / eye | -0.61 / -0.85 / -1.36 / -1.73 | 2.86 / 3.03 / 3.35 / 3.92 | 8.0 / 7.2 / 6.3 / 6.2 % | 0.1-0.4 % | 18.2 / 21.7 / 29.6 / 32.1 % |
+| vMLB | pitchers | stuff / movement / control | -0.20 / -0.45 / -0.38 | 3.42 / 4.42 / 3.62 | 13.8 / 18.0 / 13.7 % | 1.2 / 2.7 / 1.1 % | 17.6 / 25.8 / 21.0 % |
+| PPL | pitchers | stuff / movement / control | -0.44 / -1.00 / -1.05 | 4.27 / 4.91 / 4.45 | 17.8 / 16.2 / 12.8 % | 1.5 / 2.7 / 1.9 % | 21.3 / 28.9 / 27.9 % |
+
+The mean change is negative for every tool in both leagues: potentials are cut more often than raised. The spread is widest at 19 and younger (hitter SD 3.4-4.2) and for Acc = L (vMLB hitter SD 4.4-5.2), smallest at 24-25. Cross-tool correlation of the changes: hitters +0.17 to +0.27, pitchers +0.10 to +0.16. No consecutive non-overlapping cycle pair exists for the same player in either league, so year-to-year independence cannot be tested. Full splits (age band, group, potential band, Acc) in `potchg.md`.
+
+3. **Reconstruction (research only).** Every prospect of the sub-pool draws a potential path year by year to age 27: each year a joint change vector resampled from the transitions of his age band and group (with probability w from his league, else from the pooled vMLB + PPL set; group pooled when a cell has fewer than 20), potentials capped at 80 and floored at the current rating, 40 draws. Hitters: the ceiling moves by the chain's own mapping (tool -> wOBA fit, runs at 600 PA, composite points per run); pitchers: the spine distribution is rebuilt at the new potentials. Star %, the floored mean (FV) and the mean (peak) are averaged over draws and the shift is applied to the stored values; the baseline is the same pipeline at the unchanged potentials (no FV penalties, so its Star % sum differs slightly from the stored one).
+
+| league | type | mode | Star % sum before -> after | fv_continuous mean change | peak_war mean change | FV 50+ / 55+ before -> after |
+|---|---|---|---|---|---|---|
+| vMLB | hitters | both | 1.27 -> 0.53 | -0.33 | -0.12 | 40 / 5 -> 35 / 6 |
+| vMLB | hitters | mean only / spread only | -> 0.23 / -> 2.51 | -0.51 / +0.31 | -0.17 / +0.06 | |
+| vMLB | starters | both | 0.73 -> 0.72 | +0.10 | +0.01 | 5 / 0 -> 5 / 0 |
+| PPL | hitters | both | 7.91 -> 2.37 | -1.36 | -0.38 | 26 / 2 -> 14 / 2 |
+| PPL | hitters | mean only / spread only | -> 0.63 / -> 16.71 | -1.80 / +0.64 | | |
+| PPL | starters | both | 15.32 -> 11.34 | -0.45 | -0.11 | 41 / 12 -> 27 / 5 |
+| eMLB (ref) | hitters / starters | both | 1.87 -> 1.34 / 1.14 -> 1.86 | -0.37 / +0.10 | | |
+
+**FV FALLS** for hitters in both primary leagues and for PPL starters: the measured mean change is negative, and it outweighs the spread. The spread alone lifts Star % (vMLB hitters 1.27 -> 2.51, PPL 7.91 -> 16.71), the mean alone cuts it. Gate (prospect sub-pool vs share-adjusted T_pro(4)): unmatched vMLB hitters 0.06 -> 0.03, starters 0.11 -> 0.10; PPL hitters 0.46 -> 0.14, starters 1.33 -> 0.98; horizon-matched vMLB 0.01 -> 0.00 / 0.04 -> 0.04, PPL 0.08 -> 0.03 / 0.29 -> 0.32.
+
+Named (fv_continuous, peak_war, Star %): Nance 53.2 -> 51.4, 2.58 -> 2.26, 13.7 -> 5.0 %; Vallejos 48.9 -> 44.8, 1.82 -> 1.18; Rosner 55.5 -> 55.2; Read 54.2 -> 54.0; Davis, Mead, Musser unchanged (no development gap to move). Top 20 per league in `recon.md`.
+
+4. **Modelling choices and their basis.** Independence across years: assumed (no consecutive non-overlapping pair exists to test it). Joint across tools: whole change vectors are resampled, so the measured cross-tool correlation is kept. Cap at 80 (the scale); floor at the current rating (a potential below the current ability is not a state the ratings take). Peak age 27 for every player. **Double counting:** the outcome distribution's closure table (`development_rates.json`) is the measured effective closure by 27 with potential revisions (cuts and raises) already included, so applying the potential changes again counts them twice; the reconstruction is an upper bound on the effect of adding a potential-change process on top of today's model, not an estimate of it. History depth: one season of cycles in vMLB, two in PPL, none in eMLB.
