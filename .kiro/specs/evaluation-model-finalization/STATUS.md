@@ -2,7 +2,7 @@
 
 Living handoff for the planning session and every dev session. Read this first, then `design.md`
 (model, decisions D1–D9), `architecture.md` (software design, A1–A5, rules 1–7) and `tasks.md`.
-Last updated: Session 122 (checkpoint scorecard run; pooled pitcher spine). **Next: the top-end value check (value side only; the pitcher development review, tasks.md Phase 4, follows it), then the hitter arbitration fit, then the rest of Phase 4** (order and reasons at the top of tasks.md Phase 4).
+Last updated: Session 122 (checkpoint scorecard, top-end check, hitter arbitration fit, usage factor, anchor reproduction and the pooled-anchor trial `bb882ca`; then the planning-session player breakdowns). **Next: tasks.md Phase 4 item 5, the MLB-history view bug (players assigned to a minor-league team lose their MLB stats; patch `main` and the branch), then re-run everything that read the `mlb_*` views, then the anchor build with item 6, then the star calibration check (item 7), then the shape fix with measured potential raises (item 8).** Order and reasons at the top of tasks.md Phase 4.
 
 ## 1. Where the work lives
 
