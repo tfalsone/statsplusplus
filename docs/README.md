@@ -95,8 +95,8 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (usage factor) |
 | `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (usage factor, hitters only; accuracy tables unchanged, still a baseline) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (usage factor, hitters only; value-grade findings concern ratings against WAR and are unaffected by arbitration pricing) |
-| `client_reference.md` | StatsPlus API client and fields | Session 118 |
-| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 118 |
+| `client_reference.md` | StatsPlus API client and fields | Session 122 (affiliate league ids stored from /lgdata; no client change) |
+| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (usage factor, hitters only) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
 

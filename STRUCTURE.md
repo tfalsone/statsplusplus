@@ -226,6 +226,7 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `prospect_fv` | fv_calc | View on player_evaluation (prospects only) |
 | `player_surplus` | fv_calc | View on player_evaluation (MLB only) |
 | `dev_speed` | fv_calc | Development-speed metric per player (separate axis; not blended into FV/surplus) |
+| `affiliate_leagues` | refresh | League ids of the primary league's own minor leagues; the `mlb_*` views keep the MLB history of a player currently assigned to one. |
 | `league_meta` | refresh | One row: `primary_league_id` (from `/lgdata`). Scopes `mlb_*` views to our MLB, excluding co-resident top-level leagues (e.g. NPB). Empty = no scoping. |
 
 | View | Description |
@@ -234,6 +235,6 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `prospect_fv` | player_evaluation filtered to prospects (sc < 0.5, age ≤ 25) |
 | `player_surplus` | player_evaluation filtered to MLB level |
 | `evaluated_player` | every stored evaluation (all levels, graded or not); the population view pages join instead of the base table |
-| `mlb_batting_stats` | Batting filtered to MLB: `league_id IS NULL` AND (when set) primary-league players only — see `league_meta` |
+| `mlb_batting_stats` | Batting filtered to MLB: `league_id IS NULL` AND (when set) players whose current league is the primary, none (NULL / 0), or one of its affiliates (`affiliate_leagues`) — see `league_meta` |
 | `mlb_pitching_stats` | Pitching filtered to MLB (primary-league-scoped) |
 | `mlb_fielding_stats` | Fielding filtered to MLB (primary-league-scoped) |

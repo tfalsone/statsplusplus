@@ -1089,6 +1089,11 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
                     "ON CONFLICT(id) DO UPDATE SET primary_league_id = excluded.primary_league_id",
                     (primary_lid,))
                 conn.commit()
+            # The primary league's own affiliates: the mlb_* views keep the MLB history of a player
+            # currently assigned to one of them (a veteran optioned to AAA).
+            conn.executemany("INSERT OR IGNORE INTO affiliate_leagues (league_id) VALUES (?)",
+                             [(int(l),) for l in milb_lids])
+            conn.commit()
             # Cumulative league_id → {name, level, abbr} map. Leagues get
             # reorganized over the years (renamed, promoted, removed), but
             # historical stat rows keep referencing the league_id they were

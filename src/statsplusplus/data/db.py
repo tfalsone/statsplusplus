@@ -16,6 +16,7 @@ Design:
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 from typing import Optional
@@ -424,6 +425,13 @@ CREATE TABLE IF NOT EXISTS arb_fit (
     a REAL, b REAL, c REAL, n INTEGER, w REAL, smear_sp REAL, smear_rp REAL
 );
 
+-- The primary league's own affiliates (the minor leagues under it, from /lgdata; backfilled for an
+-- existing DB from its settings file and its minor-league stat rows). The mlb_* views keep the MLB
+-- history of a player currently assigned to one of them.
+CREATE TABLE IF NOT EXISTS affiliate_leagues (
+    league_id INTEGER PRIMARY KEY
+);
+
 CREATE TABLE IF NOT EXISTS league_meta (
     id                INTEGER PRIMARY KEY CHECK (id = 1),
     primary_league_id INTEGER
@@ -436,14 +444,19 @@ CREATE TABLE IF NOT EXISTS league_meta (
 -- players via league_meta. Backward compatible: when no primary_league_id is
 -- set (single-top-league DBs), the NOT EXISTS branch makes this a no-op.
 --
--- The player_league_id allow-list is {NULL, 0, primary}: NULL = older/single-
--- league data where the field isn't populated; 0 = the API's free-agent/retired
--- sentinel (an unsigned player's league id is 0, NOT the league he last played
--- in) — without it the ENTIRE domestic free-agent pool is dropped from every
--- mlb_* view, since every FA carries player_league_id 0. Rostered foreign-league
--- players keep their real non-zero league id (e.g. NPB = 228) and stay excluded;
--- a foreign player who becomes a FA (id → 0) is still excluded by the
--- league_id IS NULL stat check (he has no stats in our top-level league).
+-- The player_league_id allow-list is {NULL, 0, primary, a primary-league
+-- affiliate}: NULL = older/single-league data where the field isn't populated;
+-- 0 = the API's free-agent/retired sentinel (an unsigned player's league id is
+-- 0, NOT the league he last played in) — without it the ENTIRE domestic
+-- free-agent pool is dropped from every mlb_* view, since every FA carries
+-- player_league_id 0; an affiliate id (affiliate_leagues, the minor leagues
+-- under the primary as refresh resolves them from /lgdata) = a veteran optioned
+-- to AAA, whose MLB rows (league_id IS NULL) are still our MLB history — his
+-- CURRENT league says where he plays now, not where the stats were earned.
+-- Rostered foreign-league players keep their real non-zero league id (e.g. NPB
+-- = 228), which is none of those, and stay excluded; a foreign player who
+-- becomes a FA (id → 0) is still excluded by the league_id IS NULL stat check
+-- (he has no stats in our top-level league).
 CREATE VIEW IF NOT EXISTS mlb_batting_stats AS
     SELECT b.* FROM batting_stats b
     WHERE b.league_id IS NULL
@@ -454,6 +467,7 @@ CREATE VIEW IF NOT EXISTS mlb_batting_stats AS
             WHERE p.player_league_id IS NULL
                OR p.player_league_id = 0
                OR p.player_league_id = (SELECT primary_league_id FROM league_meta WHERE id = 1)
+               OR p.player_league_id IN (SELECT league_id FROM affiliate_leagues)
         )
       );
 
@@ -467,6 +481,7 @@ CREATE VIEW IF NOT EXISTS mlb_pitching_stats AS
             WHERE p.player_league_id IS NULL
                OR p.player_league_id = 0
                OR p.player_league_id = (SELECT primary_league_id FROM league_meta WHERE id = 1)
+               OR p.player_league_id IN (SELECT league_id FROM affiliate_leagues)
         )
       );
 
@@ -480,6 +495,7 @@ CREATE VIEW IF NOT EXISTS mlb_fielding_stats AS
             WHERE p.player_league_id IS NULL
                OR p.player_league_id = 0
                OR p.player_league_id = (SELECT primary_league_id FROM league_meta WHERE id = 1)
+               OR p.player_league_id IN (SELECT league_id FROM affiliate_leagues)
         )
       );
 """
@@ -680,6 +696,7 @@ def init_schema(league_dir: Optional[Path] = None) -> None:
         if row and row[0] == "view":
             conn.execute(f"DROP VIEW {_v}")
     conn.executescript(SCHEMA)
+    _backfill_affiliate_leagues(conn)
     _migrate_players(conn)
     _migrate_stats_league_id(conn)
     _migrate_contracts(conn)
@@ -689,6 +706,29 @@ def init_schema(league_dir: Optional[Path] = None) -> None:
     _migrate_ratings_components(conn)
     conn.commit()
     conn.close()
+
+
+def _backfill_affiliate_leagues(conn: sqlite3.Connection) -> None:
+    """Fill ``affiliate_leagues`` for a DB whose refresh has not written it yet (idempotent; skipped once it has rows).
+
+    Sources, all of them the primary league's own minor leagues: ``config/league_settings.json`` (``minor_leagues`` and the
+    cumulative ``milb_league_map``) and the league ids of the DB's minor-league stat rows (``league_id IS NOT NULL``).
+    """
+    if conn.execute("SELECT 1 FROM affiliate_leagues LIMIT 1").fetchone() is not None:
+        return
+    ids: set[int] = set()
+    path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
+    settings = Path(path).parent / "config" / "league_settings.json" if path else None
+    if settings is not None and settings.exists():
+        try:
+            s = json.loads(settings.read_text())
+            ids |= {int(m["lid"]) for m in s.get("minor_leagues", []) if m.get("lid") is not None}
+            ids |= {int(k) for k in (s.get("milb_league_map") or {})}
+        except (ValueError, OSError):
+            pass
+    for tbl in ("batting_stats", "pitching_stats"):
+        ids |= {int(r[0]) for r in conn.execute(f"SELECT DISTINCT league_id FROM {tbl} WHERE league_id IS NOT NULL")}
+    conn.executemany("INSERT OR IGNORE INTO affiliate_leagues (league_id) VALUES (?)", [(i,) for i in sorted(ids)])
 
 
 def _migrate_ratings(conn: sqlite3.Connection) -> None:
