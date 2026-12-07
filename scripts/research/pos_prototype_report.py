@@ -22,6 +22,7 @@ SHORT = {"golden-i5": "i5", "golden-pos-T": "T", "golden-pos-F": "F", "golden-po
 LEAGUES = ("vmlb", "ppl", "emlb")
 BUCKETS = ("C", "SS", "2B", "3B", "CF", "COF", "1B")
 BANDS = ((-99, 1.0, "< 1"), (1.0, 2.0, "1-2"), (2.0, 3.0, "2-3"), (3.0, 4.0, "3-4"), (4.0, 99, ">= 4"))
+PER600 = False      # --per600: realized WAR per 600 PA (the chain's basis) instead of season WAR
 PBANDS = ((-99, 1.5, "< 1.5"), (1.5, 3.0, "1.5-3"), (3.0, 99, ">= 3"), (-99, 99, "all"))
 
 
@@ -35,7 +36,7 @@ def rows(d: dict[str, Any], season: int | None = None) -> list[dict[str, Any]]:
         p = d["players"].get(str(pid))
         if p is None or "chain" not in p or p["bucket"] not in BUCKETS or (season is not None and y != season):
             continue
-        out.append({"pid": pid, "b": p["bucket"], "war": war, "chain": p["chain"]})
+        out.append({"pid": pid, "b": p["bucket"], "war": war * 600.0 / pa if PER600 else war, "chain": p["chain"]})
     return out
 
 
@@ -45,20 +46,22 @@ def gap(rs: list[dict[str, Any]], lo: float, hi: float) -> tuple[int, float, flo
 
 
 def main() -> None:
-    global ARMS
+    global ARMS, PER600
     ap = argparse.ArgumentParser()
     ap.add_argument("--dumps", required=True)
     ap.add_argument("--gate", default=None, help="directory with star_gate_<tag>.md files")
     ap.add_argument("--out", required=True)
     ap.add_argument("--arms", nargs="+", default=list(ARMS), help="dump tags, the first is the baseline")
+    ap.add_argument("--per600", action="store_true", help="score against realized WAR per 600 PA (the chain's basis)")
     ap.add_argument("--fld-arm", default="golden-pos-F", help="arm for the fielding-run movers (section 8)")
     ap.add_argument("--dh-arm", default="golden-pos-TF", help="arm for the DH-listed moves (section 7)")
     a = ap.parse_args()
     ARMS = tuple(a.arms)
+    PER600 = a.per600
     for x in ARMS:
         SHORT.setdefault(x, x.replace("golden-pos-", "").replace("golden-", ""))
     D = {(arm, lg): json.loads((Path(a.dumps) / f"{arm}_{lg}.json").read_text()) for arm in ARMS for lg in LEAGUES}
-    out = ["# Positional prototype: " + " vs ".join(SHORT[x] for x in ARMS) + " (report only)\n", "Definitions in the header of `pos_prototype_report.py`.\n"]
+    out = ["# Positional prototype: " + " vs ".join(SHORT[x] for x in ARMS) + (" (realized WAR per 600 PA)" if PER600 else " (realized season WAR)") + " (report only)\n", "Definitions in the header of `pos_prototype_report.py`.\n"]
     verdict: dict[tuple[str, str], dict[str, Any]] = {}
 
     out.append("## 1. Population error (chain WAR vs realized WAR, hitter-seasons 300+ PA)\n")
@@ -76,6 +79,20 @@ def main() -> None:
             if season is not None:
                 for arm in ARMS:
                     verdict.setdefault((arm, lg), {})["mae"] = maes[arm]
+
+    out.append("\nWhole-population slope of realized season WAR on the chain WAR (OLS, seasons t-2..t; 1.0 = calibrated spread; reported, not tuned):\n")
+    out.append("| league | " + " | ".join(f"{SHORT[x]} slope (se)" for x in ARMS) + " |\n|---|" + "---|" * len(ARMS))
+    for lg in LEAGUES:
+        cells = []
+        for arm in ARMS:
+            rs = rows(D[(arm, lg)])
+            xs, ys = [r["chain"] for r in rs], [r["war"] for r in rs]
+            mx, my = st.mean(xs), st.mean(ys)
+            sxx = sum((x - mx) ** 2 for x in xs)
+            b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+            res = sum((y - my - b * (x - mx)) ** 2 for x, y in zip(xs, ys))
+            cells.append(f"{b:.2f} ({math.sqrt(res / (len(xs) - 2) / sxx):.2f})")
+        out.append(f"| {lg} | " + " | ".join(cells) + " |")
 
     out.append("\n## 2. All-hitter band calibration (realized - chain, bands on each arm's own chain; seasons t-2..t)\n")
     out.append("| league | band | " + " | ".join(f"{SHORT[x]} (n)" for x in ARMS) + " |\n|---|---|" + "---|" * len(ARMS))

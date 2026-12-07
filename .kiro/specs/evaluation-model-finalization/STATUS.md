@@ -860,3 +860,89 @@ Spread matching = OLS x r: with r below 1 the two disagree by 1 / r. Neither is 
 | eMLB (ref) | 1.545 -> 1.715 | 1.225 -> 1.340 | +0.30 | +1.38 | 0.22 -> 0.23 |
 
 5. **What a conditional-mean anchor implies.** A higher runs per win shrinks every hitter's WAR toward the replacement offset: hitter prospects FV 50+ / 55+ / 60+ T -> F-reg vMLB 82 / 16 / 1 -> 87 / 16 / 0, PPL 117 / 11 / 0 -> 122 / 18 / 2; the top-100 hitter prospects shift to SS and CF (vMLB CF 8 -> 17; PPL SS 17 -> 30) and away from 1B / COF (PPL 1B 6 -> 0); the star gate falls (vMLB hitters 0.20 -> 0.04, PPL 0.36 -> 0.15), because a regression anchor predicts the conditional mean, which pulls the top toward the middle. Starters unchanged. No decision rule; evidence only.
+
+## 3z. Anchor sample corrections, conditional-mean anchor, residual spread (Session 122, report only; nothing in `src/` changed; roots `scorecard/root_TS`, `root_Treg`; copies `golden-pos-TS`, `golden-pos-Treg`; reports `golden-pos-T/anchor_sample_fix.md`, `golden-pos-Treg/{report_season,report_per600,resid,top20,star_check_gate,star_check_gate_residual,named_players}.md`, `golden-pos-TS/{star_check_gate,named_players}.md`)
+
+**Decisions recorded (review of f34eb68).** T approved as committed. TE (error-term drop) held and bundled with the fielding curve; the 2a definition fix ships with the fielding change. F held until the anchor is settled. No anchor estimator change this round: F-reg mixed the fielding change with the OLS anchor, and the anchor sample has correctness faults.
+
+**Design framing (Thomas).** FV and surplus are linear expected values, so the natural anchor is the conditional mean E[WAR | ratings] (OLS on scouted ratings), and the upside spread belongs in the outcome distribution. Today the anchor carries the spread (spread matching), and established players carry no outcome distribution at all. This study measures whether "conditional-mean anchor + residual spread in the distribution" is coherent and what it does. Thomas decides.
+
+### Step 1: anchor sample corrections (spread-matched estimator, T build; cumulative)
+
+| league | sample | n | r | runs per win | replacement runs | sat_mid | sat_bot |
+|---|---|---|---|---|---|---|---|
+| vMLB | as calibrate | 283 | .84 | 9.68 | 13.47 | 1.92 | -1.15 |
+| vMLB | S1 (WAR per 600 PA) | 283 | .86 | 9.30 | 13.95 | 2.11 | -1.40 |
+| vMLB | S1 + S2 (stints summed) | 286 | .86 | 9.32 | 14.07 | 2.15 | -1.40 |
+| vMLB | S1 + S2 + S3 (evaluation bucket) | 286 | .86 | 9.57 | 14.20 | 2.15 | -1.40 |
+| PPL | as calibrate | 128 | .84 | 9.86 | 10.08 | 2.33 | -1.06 |
+| PPL | S1 | 128 | .85 | 9.85 | 12.71 | 2.62 | -1.32 |
+| PPL | S1 + S2 | 130 | .86 | 9.80 | 12.46 | 2.61 | -1.39 |
+| PPL | S1 + S2 + S3 | 130 | .86 | 10.43 | 12.61 | 2.61 | -1.39 |
+| eMLB (ref) | as calibrate -> S1 + S2 + S3 | 312 -> 319 | .92 -> .93 | 8.93 -> 8.98 | 11.31 -> 10.92 | 1.55 -> 1.79 | -1.50 -> -2.25 |
+
+On the S1 + S2 + S3 sample, three estimators (runs per win / replacement runs): vMLB spread 9.57 / 14.20, OLS 11.13 (se .39) / 17.38, reverse regression 8.23 / 11.45; PPL 10.43 / 12.61, 12.16 (.64) / 17.31, 8.94 / 8.57; eMLB 8.98 / 10.92, 9.66 (.21) / 12.29, 8.35 / 9.64. Spread matching sits between OLS and the reverse regression (it is their geometric mean).
+
+S1 moves sat_mid up (vMLB 1.92 -> 2.15, PPL 2.33 -> 2.61) because qualified seasons average about 530 PA; sat_top stays on full-time season WAR (500+ PA), so S1 leaves the saturation anchors on two bases. S3 matters in PPL (runs per win 9.80 -> 10.43). S2 adds 2-7 traded players per league.
+
+### Step 2: arms T-S (sample fix, spread matching) and T-reg (sample fix, OLS), real pipeline, against T
+
+Held-out season windows: vMLB t-2 = 2032 lies outside calibrate (curves 2033-34, anchor 2034); eMLB 2031 outside (curves 2032-33, anchor 2033); PPL 1953 is INSIDE the fielding-curve window (curves 1953-54, anchor 1954). The positional table (T) was measured on t-2..t (validated held-out in §3y).
+
+S1 changes the chain's basis: under T-S and T-reg the chain predicts WAR per 600 PA, under T season WAR at the anchor sample's mean PA (about 530). So realized WAR is scored on both bases; neither is like-for-like for every arm.
+
+| league | basis | held-out MAE T / T-S / T-reg | slope of realized on chain T / T-S / T-reg (se about .04-.06) |
+|---|---|---|---|
+| vMLB | season WAR | 1.295 / 1.275 / 1.250 | 0.83 / 0.81 / 0.90 |
+| vMLB | per 600 PA | 1.360 / 1.335 / 1.303 | 0.81 / 0.80 / 0.89 |
+| PPL | season WAR | 1.312 / 1.293 / 1.313 | 0.90 / 0.93 / 1.03 |
+| PPL | per 600 PA | 1.343 / 1.316 / 1.306 | 0.82 / 0.85 / 0.93 |
+| eMLB (ref) | season WAR | 1.545 / 1.568 / 1.558 | 1.03 / 1.02 / 1.08 |
+| eMLB (ref) | per 600 PA | 1.648 / 1.675 / 1.662 | 0.99 / 0.99 / 1.04 |
+
+Anchor (runs per win / replacement): vMLB T 9.68 / 13.5, T-S 9.57 / 14.2, T-reg 11.13 / 17.4; PPL 9.86 / 10.1, 10.43 / 12.6, 12.16 / 17.3; eMLB 8.93 / 11.3, 8.98 / 10.9, 9.66 / 12.3. sat_mid T-S / T-reg 2.15 (vMLB), 2.61 (PPL).
+
+Rule inputs (a)-(c) against T:
+
+| arm | basis | (a) error | (b) worst all-hitter band | (c) worst position band; C / 1B / COF abs gap | outcome |
+|---|---|---|---|---|---|
+| T-S | season | better vMLB / PPL, worse eMLB (1.545 -> 1.568) | +0.24 / +0.26 / +0.08 | +0.22 / +0.19; PPL C 0.14 -> 0.31 | fails (a) on eMLB and (c) on PPL C |
+| T-S | per 600 | better vMLB / PPL, worse eMLB | +0.06 / +0.25 / +0.08 | +0.17 / +0.19; all three shrink in both | fails (a) on eMLB only |
+| T-reg | season | better vMLB, PPL equal (1.312 -> 1.313), worse eMLB | +0.47 (vMLB) | +0.19 / +0.34; PPL C 0.14 -> 0.48 | fails (a), (b), (c) |
+| T-reg | per 600 | better vMLB / PPL, worse eMLB | +0.43 (vMLB) | +0.05 / +0.29; all three shrink in both | fails (a) on eMLB and (b) on vMLB |
+
+FV 50+ / 55+ / 60+ hitter prospects T / T-S / T-reg: vMLB 82 / 16 / 1, 97 / 18 / 1, 103 / 23 / 1; PPL 117 / 11 / 0, 136 / 15 / 1, 143 / 21 / 0; eMLB 21 / 7 / 1, 14 / 7 / 1, 14 / 6 / 1. Catcher prospects FV 50+: vMLB 8 -> 11 -> 16, PPL 4 -> 8 -> 14. Top-100 hitter prospects shift toward catchers (vMLB 11 / 13 / 16) and in PPL away from CF and 1B (T-reg 2 and 1).
+
+Named (T -> T-reg; composite, FV, fv_continuous, peak_war, surplus $M, prospect rank): Davis 57, 55, 55.5 -> 56.2, 3.02 -> 3.02, 124.6, 5 -> 5; Nance 47 -> 48, 55, 53.0 -> 53.8, 2.55 -> 2.69, 92.3 -> 97.8, 13 -> 12; Rosner 55, 55, 55.2 -> 55.7, 2.90 -> 3.01, 119.3 -> 123.7, 6; Read 54, 55, 53.7 -> 54.4, 2.64 -> 2.75, 111.4 -> 116.2, 11 -> 9; Mead 52, 50, 48.7 -> 49.9, 1.79 -> 1.98, 62.3 -> 69.4, 70 -> 57; Vallejos 43, 50, 48.5 -> 48.3, 1.76 -> 1.72, 62.0 -> 60.3, 81 -> 101; Musser 47 -> 48, 40 -> 45, 40.9 -> 43.7, 0.63 -> 1.02, 8.9 -> 21.1. T-S moves each by less (full lists in `named_players.md`).
+
+### Step 3: residual spread (T-reg build)
+
+1. Residual = realized WAR per 600 PA - chain WAR (T-reg anchor, tool-only, per 600 PA); starters: realized season WAR - stored spine `tool_war`. Season noise removed as in the `residual_spread.py` header (pooled within-player variance = season noise; talent residual variance = variance of the per-player mean minus the mean season-noise share).
+
+| league | type | seasons / players | mean residual | SD per season | SD of per-player mean | season-noise SD | talent residual SD |
+|---|---|---|---|---|---|---|---|
+| vMLB | hitters | 838 / 416 | +0.26 | 1.47 | 1.23 | 1.27 | 0.72 |
+| vMLB | starters | 360 / 168 | +0.75 | 1.42 | 1.14 | 1.29 | 0.58 |
+| PPL | hitters | 382 / 191 | +0.10 | 1.56 | 1.30 | 1.38 | 0.70 |
+| PPL | starters | 172 / 84 | +0.78 | 2.04 | 1.53 | 1.77 | 0.66 |
+| eMLB (ref) | hitters / starters | 914 / 382 | +0.36 / +0.57 | 1.62 / 1.38 | | | 0.66 / 0.45 |
+
+By prediction band the hitter residual SD is flat (1.36-1.71 per season), and the mean falls from about +0.4 at low predictions to about 0 or below at 3-4 WAR. Stat confidence cannot be banded: 99 % of qualified seasons sit at stat confidence >= .8. The mean residual is positive (+0.1 to +0.4 hitters, +0.6 to +0.8 starters): the anchor is fitted on observed-bat run totals while the chain uses the tool-only bat, so the OLS line is not exactly E[WAR | ratings] for the chain's input.
+
+2. **How the established-player distribution is built today.** The app builds none: `evaluation_run` sets `dist = None` for an established player (`ov.established`) and for MLB hitters past the rookie line, and surplus uses `compute_player_value` (no Star %, no outcome panel). The only established-player distribution is the research reconstruction inside the star check (`star_check_gate.py`, young MLB players): hitters get the prospect outcome distribution (floor = tool-only grade, ceiling, Beta over the development gap, bust mass faded by stat confidence) with its Beta mean set so the mean equals `peak_war`; a hitter with no development gap is a point mass at the FLOOR (the tool-only WAR), not at `peak_war`; starters get the pitcher path distribution shifted to `peak_war`. The only spread is development (ceiling minus floor). No ratings -> WAR residual is in it.
+
+3. **Arm T-reg + R.** The talent residual SD (hitters vMLB .72 / PPL .70 / eMLB .66; starters .58 / .66 / .45) is added as an independent normal term at peak to that reconstruction (young MLB players in the gate, and the top-20 table); prospects unchanged. It enters only the research gate, so FV, fv_continuous, peak_war and surplus are identical to T-reg by construction (same copy, no pipeline change). Top 20 MLB players by peak_war, expected stars (sum of Star %) without / with R: vMLB hitters 8.64 / 8.21, starters 7.42 / 7.81; PPL hitters 12.73 / 13.35, starters 14.40 / 13.49. The residual mostly lifts players stuck at 0 % by the floor point mass (vMLB Ben Ford peak 4.90: 0 -> 42 %; Mario Ortiz 4.80: 0 -> 42 %) and pulls certain stars below 100 % (Guerrero Jr. 97 -> 61 %).
+
+4. **Star gate** (definition (ii), horizon-matched against T(4)):
+
+| league | type | T | T-S | T-reg | T-reg + R |
+|---|---|---|---|---|---|
+| vMLB | hitters | 0.20 | 0.20 | 0.16 | 0.37 |
+| vMLB | starters | 0.07 | 0.07 | 0.07 | 0.16 |
+| PPL | hitters | 0.36 | 0.34 | 0.23 | 0.32 |
+| PPL | starters | 0.30 | 0.30 | 0.30 | 0.32 |
+| eMLB (ref) | hitters / starters | 0.22 / 0.08 | 0.22 / 0.08 | 0.21 / 0.08 | 0.21 / 0.11 |
+
+T-reg + R moves the gate closer to 1 than T in vMLB (hitters 0.20 -> 0.37, starters 0.07 -> 0.16) and for PPL starters (0.30 -> 0.32), but not for PPL hitters (0.36 -> 0.32); and T-reg does not meet (a)-(c) on either scoring basis. So the condition "T-reg + R closer to 1 in both primary leagues while T-reg meets (a)-(c)" does not hold.
+
+Reconstruction flaw found: a finished hitter (no development gap) is a point mass at his tool-only floor WAR, not at `peak_war`, so a player whose stats lift `peak_war` above 4.2 reads 0 % (Ford, Ortiz). Every gate number above, T included, carries this.

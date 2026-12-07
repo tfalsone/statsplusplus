@@ -105,6 +105,8 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 **Order after §3y (Session 122).** T DONE (`64280a9`, `7a0c344`, `173eb3b`; validated on a held-out table re-measure) -> anchor estimator decision (spread matching vs regression, its own scoped step; §3y Step 5 evidence) -> fielding curve (arm F, held behind the anchor) -> star-gate re-baseline (definition (ii), horizon-matched, T(4)) -> item 8. The error-term drop (arm TE) is measured and not committed (fails (c) in PPL by 0.02 in one cell). Expected PA by tier stays held.
 
+**Order after §3z (Session 122).** Anchor decision (sample corrections S1-S3; estimator: spread matching vs conditional mean; whether established players get an outcome distribution with a ratings -> WAR residual; its own scoped step, Thomas decides) -> fielding curve + error-term drop (arm F + TE, together) -> star-gate re-baseline (definition (ii), horizon-matched, T(4); fix the finished-hitter point mass first) -> item 8. Measured: T-S and T-reg each fail one rule input (eMLB error on both bases; T-reg also vMLB band +0.43); the residual term lifts the vMLB gate but not PPL hitters.
+
 The order is 5 → (anchor build, with 6) → 7 → 8 → the rest. Item 5 is the only code change before the anchor build.
 
 Kept as they are: the measured development rates, the pitcher spine and the middle-tier deflation (`main` graded 14 % of PPL hitter prospects FV 50+).

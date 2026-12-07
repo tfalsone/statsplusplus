@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import sqlite3
 import statistics as st
 import sys
@@ -64,8 +65,16 @@ def star_table(data: dict[int, dict[int, tuple[float, float]]], years: list[int]
     return out
 
 
-def pitcher_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> dict[int, float]:
-    """Star % of young MLB starters: the pitcher outcome distribution shifted so its mean equals peak_war."""
+def _p_star(points: list[tuple[float, float]], sd: float) -> float:
+    """P(peak >= STAR) of weighted points, each widened by an independent normal term N(0, sd) (sd = 0: the step)."""
+    if sd <= 0:
+        return sum(w for w, v in points if v >= STAR)
+    return sum(w * 0.5 * (1.0 + math.erf((v - STAR) / (sd * math.sqrt(2.0)))) for w, v in points)
+
+
+def pitcher_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, Any]], sd: float = 0.0) -> dict[int, float]:
+    """Star % of young MLB starters: the pitcher outcome distribution shifted so its mean equals peak_war; ``sd`` adds an
+    independent normal residual at peak (research only)."""
     from statsplusplus.evaluation import pitcher_dist as pdist
     from statsplusplus.evaluation.service import pitcher_path_tables, pitcher_run_space
     space = pitcher_run_space(ctx)
@@ -89,11 +98,11 @@ def pitcher_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, A
         d = pdist.pitcher_outcome(space, pdist.table_for(tables, int(r["age"])), sp=True, stamina=n(q["stm"]), cur=cur, pot=pot,
                                   pbabip=n(q["pbabip"]), bottom="shrunk")
         shift = float(r["peak_war"] or 0.0) - d.mean_war
-        out[int(r["player_id"])] = sum(w for w, v in zip(d.weights, d.values) if v + shift >= STAR)
+        out[int(r["player_id"])] = _p_star([(w, v + shift) for w, v in zip(d.weights, d.values)], sd)
     return out
 
 
-def hitter_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> dict[int, float]:
+def hitter_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, Any]], sd: float = 0.0) -> dict[int, float]:
     oc = outcome_context(ctx)
     tool_only = {int(p): t for p, t in conn.execute("SELECT player_id, tool_only_score FROM latest_ratings")}
     out: dict[int, float] = {}
@@ -101,20 +110,21 @@ def hitter_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, An
         pw = float(r["peak_war"] or 0.0)
         t0 = tool_only.get(int(r["player_id"]))
         if oc is None or t0 is None or r["ceiling"] is None:
-            out[int(r["player_id"])] = 1.0 if pw >= STAR else 0.0
+            out[int(r["player_id"])] = _p_star([(1.0, pw)], sd)
             continue
         d = outcome_distribution(float(t0), float(r["ceiling"]), float(r["age"]), level_key(str(r["level"])), r["bucket"],
                                  float(r["stat_confidence"] or 0.0), oc.prior, oc.comp_mapping, oc.run_anchor, oc.closure)
         span = d.ceiling_war - d.floor_war
         if d.is_point_mass or span <= 0:
-            out[int(r["player_id"])] = 1.0 if d.floor_war >= d.war_star else 0.0
+            out[int(r["player_id"])] = _p_star([(1.0, d.floor_war)], sd)
             continue
         m = max(0.02, min(0.98, (pw - d.floor_war) / (span * max(1e-9, 1.0 - d.bust_mass))))
-        out[int(r["player_id"])] = dataclasses.replace(d, closure_mean=m).star_prob
+        dd = dataclasses.replace(d, closure_mean=m)
+        out[int(r["player_id"])] = dd.star_prob if sd <= 0 else _p_star(dd.points(50), sd)
     return out
 
 
-def league(lg: str, tag: str, out: list[str], summary: list[str]) -> None:
+def league(lg: str, tag: str, out: list[str], summary: list[str], rsd: dict[str, float] | None = None) -> None:
     src = (eb.BASE / tag / lg).resolve()
     cur_year = int(json.loads((src / "config" / "state.json").read_text())["year"])
     conn = sqlite3.connect(f"file:{src / 'league.db'}?mode=ro", uri=True)
@@ -132,7 +142,8 @@ def league(lg: str, tag: str, out: list[str], summary: list[str]) -> None:
         pros = [r for r in recs if r["fv"] is not None and (r["stat_confidence"] or 0) < 0.5 and (r["age"] or 99) <= 25 and sel(r)]
         ymlb = [r for r in recs if str(r["level"]) == "MLB" and (r["age"] or 99) <= 25 and r["star_pct"] is None and sel(r)]
         sp_pro = {int(r["player_id"]): (r["star_pct"] or 0) / 100.0 for r in pros}
-        sp_y = hitter_dist_star(ctx, conn, ymlb) if kind == "H" else pitcher_dist_star(ctx, conn, ymlb)
+        sd = float((rsd or {}).get("H" if kind == "H" else "SP", 0.0))
+        sp_y = hitter_dist_star(ctx, conn, ymlb, sd) if kind == "H" else pitcher_dist_star(ctx, conn, ymlb, sd)
         sp_y_old = {int(r["player_id"]): (1.0 if float(r["peak_war"] or 0) >= STAR else 0.0) for r in ymlb}
         lines = data[kind]
         pa = {p: {y: v[1] for y, v in ys.items()} for p, ys in data["H"].items()}
@@ -205,11 +216,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="golden-i5")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--residual-json", default=None, help="{league: {H: sd, SP: sd}}: an independent normal residual at peak for young MLB players (research)")
     a = ap.parse_args()
     out = ["# Star check, corrected gate definitions (guardrail, report only)\n", "Definitions in the header of `star_check_gate.py`.\n"]
     summary: list[str] = []
+    rsd = json.loads(Path(a.residual_json).read_text()) if a.residual_json else {}
+    if rsd:
+        out.append("Young MLB players carry an independent normal residual at peak (sd per league and type): "
+                   + "; ".join(f"{lg} " + ", ".join(f"{k} {v:.2f}" for k, v in d.items()) for lg, d in rsd.items()) + ".\n")
     for lg in LEAGUES:
-        league(lg, a.tag, out, summary)
+        league(lg, a.tag, out, summary, rsd.get(lg))
     Path(a.out).write_text("\n".join(out) + "\n")
     print("wrote", a.out)
 
