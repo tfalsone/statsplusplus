@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (outcome points priced at the chain WAR, item 6)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (year path of an outcome point on the chain WAR)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -327,6 +327,10 @@ Each point is priced at its own chain WAR. The stat-confidence blend and the
 near-maxed blend toward the composite -> WAR table do not apply to a point, and the
 FV -> WAR round trip uses the league floor (`war_floor`). The stored `peak_war` is
 therefore the distribution mean after the penalty shift (9-point quadrature).
+A developing point (stat confidence > 0.1, gap left, before the end of development)
+projects its year path on the chain too: from the distribution's floor WAR
+(`floor_war`) toward the point's own WAR, by the league's closure. The
+composite -> WAR table projection is kept only for players without a distribution.
 
 - **The ladder goes below FV 40.** The industry role scale uses grades below 40 for
   bench, depth, and organizational players. The ladder now reaches 35, 30, 25, and

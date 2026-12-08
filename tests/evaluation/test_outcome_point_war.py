@@ -59,6 +59,33 @@ def test_the_single_path_call_is_unchanged():
     assert neutral["tool_war"] == pytest.approx(fv_war, abs=0.006)
 
 
+def _tables(scale: float) -> ModelWeights:
+    """Weights whose composite -> WAR table is the default one times ``scale`` (a second mapping the chain never reads)."""
+    tbl = {str(s): scale * (s - 40) / 10.0 for s in range(20, 81, 5)}
+    return ModelWeights(raw={"COMPOSITE_TO_WAR": {"SS": tbl}})
+
+
+def test_year_path_development_runs_on_the_chain():
+    # STATUS 3ee Step 1: a developing outcome point (stat confidence > 0.1) projects its years from its chain floor WAR
+    # toward its own WAR, so the composite -> WAR table does not move the year path or peak_war.
+    kw = dict(fv_continuous=52.0, bucket="SS", age=22, level="AAA", composite=50, ceiling=58, career_pa=150,
+              dpw=7_000_000, min_sal=840_000, neutralize_prospect_risk=True, floor_war=2.0)
+    a = compute_player_value(weights=_tables(1.0), **kw)
+    b = compute_player_value(weights=_tables(3.0), **kw)
+    assert a["stat_confidence"] > 0.1
+    assert [r["war"] for r in a["path"]] == [r["war"] for r in b["path"]]
+    assert a["peak_war"] == b["peak_war"]
+    # the projection is active: a lower floor lowers the early years, not peak_war
+    low = compute_player_value(weights=_tables(1.0), **{**kw, "floor_war": 1.5})
+    assert low["peak_war"] == a["peak_war"]
+    assert low["path"][0]["war"] < a["path"][0]["war"]
+    # without the chain floor the table projection is kept (single-path callers): the table then moves the years
+    single = {k: v for k, v in kw.items() if k != "floor_war"}
+    ta = compute_player_value(weights=_tables(1.0), **single)
+    tb = compute_player_value(weights=_tables(3.0), **single)
+    assert [r["war"] for r in ta["path"]] != [r["war"] for r in tb["path"]]
+
+
 @pytest.mark.parametrize("war", (-1.39, -1.0, -0.6, -0.2, 0.0, 0.3, 1.2, 2.9, 5.5, 9.0))
 @pytest.mark.parametrize("floor", (-1.39, -2.0, -2.25))
 def test_round_trip_is_exact_above_and_below_replacement(war, floor):

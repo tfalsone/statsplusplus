@@ -146,11 +146,16 @@ def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, 
     The "If it works" value of the draft board; the same engine as the batch (``compute_player_value``).
     """
     from statsplusplus.evaluation.player_value import compute_player_value
+    rs = ctx.run_space or {}
+    floor_war = None
+    if bucket not in ("SP", "RP") and rs.get("comp_mapping") and rs.get("anchor") and composite is not None:
+        from statsplusplus.evaluation.outcome_dist import score_to_war
+        floor_war = score_to_war(float(composite), bucket, rs["comp_mapping"], rs["anchor"])
     return compute_player_value(
         fv_continuous=float(fv), bucket=bucket, age=age, level=level, composite=composite, ceiling=ceiling,
         dpw=ctx.dollars_per_war, min_sal=ctx.league_minimum, weights=ctx.weights, neutralize_prospect_risk=True,
         development_rates=development_ages(ctx, "pitcher" if bucket in ("SP", "RP") else "hitter"),
-        war_floor=((ctx.run_space or {}).get("anchor") or {}).get("sat_bot"))
+        war_floor=(rs.get("anchor") or {}).get("sat_bot"), floor_war=floor_war)
 
 
 def aging_multiplier(ctx: EvaluationContext, age: float, bucket: str) -> float:

@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (outcome points priced at the chain WAR, item 6)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (year path of an outcome point on the chain WAR)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -146,7 +146,9 @@ off** — the distribution already holds that risk and upside. Scarcity, the tim
 discount, salary/arb, the ramp and aging still apply per point, and each point keeps
 the $0 floor. Each point is priced at its own WAR, the one FV reads: no blend toward
 the composite's WAR (stat confidence or near-maxed) and the league's FV-20 floor in
-the FV-to-WAR step, so the stored peak WAR is the distribution's mean. **The documented FV
+the FV-to-WAR step, so the stored peak WAR is the distribution's mean. A point still
+developing (some MLB time, gap left) climbs year by year from the WAR of its current
+ratings toward its own WAR on the same chain, not on the composite's WAR table. **The documented FV
 penalties reach surplus too:** an Acc=L or weak-platoon penalty becomes a WAR shift
 `mean_WAR − peak_war_from_fv(fv_from_peak_war(mean_WAR) − penalty)`, subtracted from
 every point before pricing, so FV and surplus tell the same story. One function

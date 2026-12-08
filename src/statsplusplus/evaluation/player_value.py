@@ -225,6 +225,7 @@ def compute_player_value(
     pitcher_war: Optional[PitcherWarPath] = None,
     arb_fit: Optional[ArbFit] = None,
     war_floor: Optional[float] = None,
+    floor_war: Optional[float] = None,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -265,6 +266,9 @@ def compute_player_value(
             distribution instead (``compute_prospect_expected_value``).
         war_floor: WAR at FV 20 (the league's run-space saturation bottom) for the FV -> WAR
             step; must match the floor the FV was read with. None = the default ladder floor.
+        floor_war: With ``neutralize_prospect_risk``: the outcome distribution's floor WAR (the chain WAR of the
+            current ratings). The year path's development projection then runs on the chain, from this WAR toward
+            the point's own peak WAR. None keeps the composite -> WAR table projection.
         point_war: Price this peak WAR directly (one point of a pitcher prospect's development-path distribution,
             pitcher evaluation step 5). It replaces the tool projection: no FV ladder, no composite blend, no
             near-maxed blend, no reliever tool-WAR cap and no composite development projection (the distribution
@@ -416,11 +420,16 @@ def compute_player_value(
     # This prevents the projection from dragging down prospects whose composite
     # is still low but whose FV correctly encodes their expected outcome.
     dev_gap = pitcher_war.gap if pitcher_war is not None else float(ceiling - composite)
+    # An outcome-distribution point with its chain floor (``floor_war``) develops on the chain: from the floor WAR
+    # toward the point's own WAR, so the year path reads the same WAR as peak_war and FV (STATUS 3ee Step 1). Without it
+    # (established players, single-path callers) the composite -> WAR table projection is kept.
+    chain_dev = neutralize_prospect_risk and floor_war is not None and pitcher_war is None
+    start_war = float(floor_war) if chain_dev and floor_war is not None else composite_war
     has_development_room = (
         dev_gap > 0
         and (age + years_out) < end_age
         and sc > 0.1  # Need some stat evidence to justify growth projection
-        and composite_war >= peak_war * 0.6  # Already producing meaningfully
+        and start_war >= peak_war * 0.6  # Already producing meaningfully
         and point_war is None  # a distribution point is already a peak outcome
     )
 
@@ -462,8 +471,11 @@ def compute_player_value(
                 projected_war = pitcher_war.at(player_age)
             else:
                 progress = min(1.0, closure_between(dev_ages, age + years_out, player_age) * dev_pace)
-                projected_composite = composite + (ceiling - composite) * progress
-                projected_war = peak_war_from_score(projected_composite, bucket, weights)
+                if chain_dev:
+                    projected_war = start_war + (peak_war - start_war) * progress
+                else:
+                    projected_composite = composite + (ceiling - composite) * progress
+                    projected_war = peak_war_from_score(projected_composite, bucket, weights)
             # Blend development projection with base peak_war projection
             dev_weight = (1.0 - sc) * min(1.0, dev_gap / 20.0)
             year_war = _lerp(peak_war, projected_war, dev_weight)
@@ -624,7 +636,8 @@ def compute_prospect_expected_value(
                                      **kwargs)
         else:
             fv_q = fv_from_peak_war(war - war_shift, bucket, weights, war_floor=war_floor)
-            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, war_floor=war_floor, **kwargs)
+            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, war_floor=war_floor,
+                                     floor_war=dist.floor_war, **kwargs)
         if not base:
             base = r
         for k in acc:
