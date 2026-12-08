@@ -44,7 +44,6 @@ class EvalEnv:
     bat_hist: Any
     pit_hist: Any
     two_way: set[int]
-    milb_averages: dict[Any, Any]
     dev_pace_map: dict[int, tuple[float, float]]
     draft_pool: frozenset[int] = frozenset()   # uploaded draft pool: unsigned members are amateurs, not free agents
     # (pitcher run spine, path tables per start age), built on the first pitcher prospect graded; None until then.
@@ -60,7 +59,6 @@ class EvalEnv:
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
     """Load the league-wide inputs of an evaluation run."""
-    from statsplusplus.data.milb import load_milb_averages
     from statsplusplus.evaluation.war import load_stat_history
 
     league_dir = Path(ctx.league_dir)
@@ -101,7 +99,7 @@ def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
         draft_pool=draft_pool,
         cfg=cfg, game_date=game_date, role_map={str(k): v for k, v in cfg.role_map.items()},
         use_custom_scores=use_custom_scores, bat_hist=bat_hist, pit_hist=pit_hist, two_way=two_way,
-        milb_averages=load_milb_averages(league_dir), dev_pace_map=dev_pace_map,
+        dev_pace_map=dev_pace_map,
     )
 
 

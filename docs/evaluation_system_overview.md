@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (inert PAC / stat-risk path removed)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (dead MiLB evaluation path removed)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -632,7 +632,6 @@ script and the whole web layer read these tables. They never recompute value.
 | wOBA from tools | `evaluation/woba.py` |
 | Composite and ceiling math | `evaluation/composite.py`, `evaluation/ceiling.py` |
 | FV grade and risk | `evaluation/fv.py` |
-| MiLB stat loading / normalization | `data/milb.py` |
 | Surplus, FV↔WAR ladder | `evaluation/surplus.py` |
 | Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
