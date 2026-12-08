@@ -149,7 +149,8 @@ def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, 
     return compute_player_value(
         fv_continuous=float(fv), bucket=bucket, age=age, level=level, composite=composite, ceiling=ceiling,
         dpw=ctx.dollars_per_war, min_sal=ctx.league_minimum, weights=ctx.weights, neutralize_prospect_risk=True,
-        development_rates=development_ages(ctx, "pitcher" if bucket in ("SP", "RP") else "hitter"))
+        development_rates=development_ages(ctx, "pitcher" if bucket in ("SP", "RP") else "hitter"),
+        war_floor=((ctx.run_space or {}).get("anchor") or {}).get("sat_bot"))
 
 
 def aging_multiplier(ctx: EvaluationContext, age: float, bucket: str) -> float:

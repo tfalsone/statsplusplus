@@ -224,6 +224,7 @@ def compute_player_value(
     point_war: Optional[float] = None,
     pitcher_war: Optional[PitcherWarPath] = None,
     arb_fit: Optional[ArbFit] = None,
+    war_floor: Optional[float] = None,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -258,9 +259,12 @@ def compute_player_value(
         def_rating: Defensive potential rating (for scarcity adjustment).
         scarcity_table: Override scarcity table.
         neutralize_prospect_risk: Skip the prospect development discount,
-            certainty multiplier and option premium (set to 1.0). Used when the
-            risk is carried by an outcome distribution instead
-            (``compute_prospect_expected_value``).
+            certainty multiplier and option premium (set to 1.0), and price the FV's
+            own ladder WAR (no stat-confidence lerp or near-maxed blend toward the
+            composite -> WAR table). Used when the risk is carried by an outcome
+            distribution instead (``compute_prospect_expected_value``).
+        war_floor: WAR at FV 20 (the league's run-space saturation bottom) for the FV -> WAR
+            step; must match the floor the FV was read with. None = the default ladder floor.
         point_war: Price this peak WAR directly (one point of a pitcher prospect's development-path distribution,
             pitcher evaluation step 5). It replaces the tool projection: no FV ladder, no composite blend, no
             near-maxed blend, no reliever tool-WAR cap and no composite development projection (the distribution
@@ -285,7 +289,7 @@ def compute_player_value(
     # For established players (high stat_confidence), composite-based projection
     # is more appropriate — it reflects current proven ability.
     # Blend the two tool projections by stat_confidence.
-    fv_war = peak_war_from_fv(fv_continuous, bucket, weights)
+    fv_war = peak_war_from_fv(fv_continuous, bucket, weights, war_floor=war_floor)
     composite_war = peak_war_from_score(composite, bucket, weights)
     # No FV (fv_continuous <= 0, established player): the ladder floor is not a
     # projection, so use composite WAR alone rather than blending it in.
@@ -293,15 +297,21 @@ def compute_player_value(
     # WAR table (no clamp; PBABIP and role included).
     if pitcher_war is not None and point_war is None:
         composite_war = pitcher_war.now
-    tool_war = _lerp(fv_war, composite_war, sc) if fv_continuous > 0 else composite_war
+    # An outcome-distribution point (neutralize_prospect_risk) is priced at its own chain WAR: the distribution already
+    # holds the development gap and the stat confidence (which fades p_bust), so neither the stat-confidence lerp nor the
+    # near-maxed blend toward the composite -> WAR table applies (finalization STATUS 3cc / 3dd, item 6).
+    if fv_continuous > 0 and neutralize_prospect_risk:
+        tool_war = fv_war
+    else:
+        tool_war = _lerp(fv_war, composite_war, sc) if fv_continuous > 0 else composite_war
     if point_war is not None:
         tool_war = float(point_war)
 
     # Near-maxed prospect blend: when a player has nearly reached their ceiling
     # (realization > 70%), blend FV-based peak WAR toward composite-based WAR.
     # This prevents near-maxed average players from projecting as if they have
-    # elite upside remaining.
-    if ceiling > 0 and sc < 0.5 and point_war is None:
+    # elite upside remaining. Not on an outcome-distribution point (see above).
+    if ceiling > 0 and sc < 0.5 and point_war is None and not neutralize_prospect_risk:
         _nm_threshold = weights.get_param("NEAR_MAXED_REALIZATION_THRESHOLD", NEAR_MAXED_REALIZATION_THRESHOLD) if weights else NEAR_MAXED_REALIZATION_THRESHOLD
         _nm_denom = weights.get_param("NEAR_MAXED_DENOMINATOR", NEAR_MAXED_DENOMINATOR) if weights else NEAR_MAXED_DENOMINATOR
         realization = composite / ceiling
@@ -316,7 +326,7 @@ def compute_player_value(
     # capped stat-WAR blend (below) now leaves even established RPs leaning
     # ~85% on tool_war, so the cap must apply at ALL stat_confidence.
     if bucket == "RP" and fv_continuous > 0 and point_war is None:
-        tool_war = min(tool_war, peak_war_from_fv(min(fv_continuous, 50.0), bucket, weights))
+        tool_war = min(tool_war, peak_war_from_fv(min(fv_continuous, 50.0), bucket, weights, war_floor=war_floor))
 
     # --- Step 2: Blend WAR projections ---
     # The noisy MLB WAR sample only MODESTLY overrides the tool projection — it
@@ -610,10 +620,11 @@ def compute_prospect_expected_value(
         if price_point_war:
             lw = war - war_shift
             fv_q = fv_from_peak_war(lw, ladder_bucket or bucket, None, war_floor=war_floor)
-            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, point_war=lw, **kwargs)
+            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, point_war=lw, war_floor=war_floor,
+                                     **kwargs)
         else:
             fv_q = fv_from_peak_war(war - war_shift, bucket, weights, war_floor=war_floor)
-            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, **kwargs)
+            r = compute_player_value(fv_continuous=fv_q, neutralize_prospect_risk=True, war_floor=war_floor, **kwargs)
         if not base:
             base = r
         for k in acc:

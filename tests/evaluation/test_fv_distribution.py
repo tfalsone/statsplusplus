@@ -80,7 +80,7 @@ def test_expected_value_is_the_weighted_point_prices():
     pts = dist.points(9)
     singles = [compute_player_value(
         fv_continuous=fv_from_peak_war(w, "SS", ModelWeights(), war_floor=ANCHOR["sat_bot"]),
-        neutralize_prospect_risk=True, **_KW)["surplus"] for _, w in pts]
+        neutralize_prospect_risk=True, war_floor=ANCHOR["sat_bot"], **_KW)["surplus"] for _, w in pts]
     assert exp["surplus"] == pytest.approx(sum(w * s for (w, _), s in zip(pts, singles)), abs=1)
     assert exp["dev_discount"] == 1.0 and exp["certainty_mult"] == 1.0 and exp["surplus"] > 0
     assert len(exp["breakdown"]) == 6

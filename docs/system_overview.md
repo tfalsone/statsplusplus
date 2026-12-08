@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (anchor sample on one PA basis)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (outcome points priced at the chain WAR, item 6)
 
 ## Purpose
 

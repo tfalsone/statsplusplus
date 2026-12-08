@@ -590,7 +590,7 @@ def _value_pass(
             if dist is not None and (out_ctx is not None or inp.is_pitcher) and (bucket in ("SP", "RP")) == inp.is_pitcher:
                 result = expected_prospect_value(dist, out_ctx, penalty=fv_pen, **cpv_kw)
             else:
-                result = compute_player_value(pitcher_war=pitcher_war, **cpv_kw)
+                result = compute_player_value(pitcher_war=pitcher_war, war_floor=war_floor, **cpv_kw)
         except Exception:
             errors += 1
             continue

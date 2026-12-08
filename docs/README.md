@@ -90,11 +90,11 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (anchor sample on one PA basis) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (anchor sample on one PA basis) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (usage factor) |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (usage factor, hitters only; accuracy tables unchanged, still a baseline) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (usage factor, hitters only; value-grade findings concern ratings against WAR and are unaffected by arbitration pricing) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (outcome points priced at the chain WAR, item 6) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (outcome points priced at the chain WAR, item 6) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (outcome points priced at the chain WAR, item 6) |
+| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (outcome points priced at the chain WAR, item 6) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (outcome points priced at the chain WAR, item 6) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (usage-basis gate, development coverage and item 6 research scripts) |

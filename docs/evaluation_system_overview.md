@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (anchor sample on one PA basis)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (outcome points priced at the chain WAR, item 6)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -323,6 +323,10 @@ computes the tables, report only, for one release).
 the expectation over the distribution points; the development, certainty and option
 multipliers are off for these players (Stage 4). The FV penalties shift every
 point down by their WAR equivalent, so a penalized FV also lowers surplus.
+Each point is priced at its own chain WAR. The stat-confidence blend and the
+near-maxed blend toward the composite -> WAR table do not apply to a point, and the
+FV -> WAR round trip uses the league floor (`war_floor`). The stored `peak_war` is
+therefore the distribution mean after the penalty shift (9-point quadrature).
 
 - **The ladder goes below FV 40.** The industry role scale uses grades below 40 for
   bench, depth, and organizational players. The ladder now reaches 35, 30, 25, and
@@ -752,8 +756,9 @@ simplification, in order of likely value. All of these are tracked in
    through the outcome distribution and skip the development, certainty and option
    multipliers. The RP discount was removed at the step 5 review.
 4. **Review the near-maxed blend in `player_value.py`.** The research trail shows it
-   was once over-firing. Confirm the current guard is correct and still needed now
-   that the hitter FV is a distribution mean.
+   was once over-firing. Since Session 122 it does not apply to an outcome-distribution
+   point (finalization item 6). It applies only on the single-path call (a prospect
+   without a distribution, or an FV what-if). Confirm it is still needed there.
 5. **Confirm the composite's role.** The composite now feeds the ranking and the
    WAR floor, but the hitter FV no longer reads off it. Make sure every remaining
    use of the composite is intentional.
