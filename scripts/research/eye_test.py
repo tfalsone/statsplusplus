@@ -92,6 +92,8 @@ def main() -> None:
     ap.add_argument("--new", required=True)
     ap.add_argument("--out")
     ap.add_argument("--my-org-all", action="store_true", help="my-organization section in every league, not vMLB only")
+    ap.add_argument("--ceilings", type=int, default=None,
+                    help="add a 'highest ceilings' section: prospects with potential at or above this")
     a = ap.parse_args()
     out_path = Path(a.out) if a.out else BASE / a.new / "eye_test.md"
     out = [f"# Eye test: {a.old} (old) → {a.new} (new)", "",
@@ -129,6 +131,16 @@ def main() -> None:
         out += ["### The 10 largest risers", "", HEAD_RANK]
         out += [f"| {ro.get(p, '-')} | {rn.get(p, '-')} | {_cells(old[p], new[p])} |" for p in rise]
         out.append("")
+        if a.ceilings is not None:
+            hi = sorted((p for p, r in new.items() if _prospect(r) and (r["ceiling"] or 0) >= a.ceilings),
+                        key=lambda p: (-(new[p]["ceiling"] or 0), rn.get(p, 10**6)))
+            out += [f"### Highest ceilings: prospects with potential {a.ceilings}+ (hitters and pitchers): {len(hi)}", "",
+                    HEAD_RANK]
+            out += [f"| {ro.get(p, '-')} | {rn.get(p, '-')} | {_cells(old.get(p), new[p])} |" for p in hi]
+            out.append("")
+        below = [p for p, r in new.items() if _prospect(r) and r["fv_if_works"] is not None
+                 and float(r["fv_if_works"]) < float(r["fv_continuous"] or 0) - 0.005]
+        out += [f"If it works check: prospects (hitters and pitchers) whose If it works is below fv_continuous: {len(below)}.", ""]
     out_path.write_text("\n".join(out) + "\n")
     print(out_path)
 

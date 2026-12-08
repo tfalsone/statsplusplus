@@ -1884,3 +1884,158 @@ The talent conditioning works as designed: a high-band regular's year-3 u exceed
 The §3ee Davis / Mead problem (cup-of-coffee hitters priced as bench players) is fixed by the rookie entry, but the design fails the band rule.
 
 **Closure.** The flat u is final for this release, on the evidence of §3dd (tiered u, T4b), §3ee (PA transitions, T5) and §3ff (talent-conditioned transitions, T6). The expected-PA-by-tier item is closed in tasks.md. The source is reverted; the patch (code, tests, `usage_conditioned_prior.py`, the gate's conditioned table) and the reports are kept with `golden-pos-T6`.
+
+## 3gg. 23+ match by age of year; If it works on P75 floored at FV; row scaling with gap; shipping configuration re-run (rule FAILED, eye test pending) (Session 122; research only on the model branch; wip `da7d08c` (prototype code + scripts, patch `golden-hp4/model.diff`); copies `golden-hp4` (Steps 1-3), `golden-hp3` (§3ff), `golden-pos-H2` (HEAD); as-of `scorecard/hp4asof`; reports in `data/baselines/golden-hp4/`)
+
+### Decisions recorded (Thomas, §3gg)
+
+- **Expected PA by tier CLOSED.** The flat u is final for this release (§3dd-§3ff evidence). It keeps the pre-S1 basis, because U ÷ 600 failed in §3cc; this is the known remaining usage inconsistency.
+- **vMLB development rate:** the shipping configuration keeps D1 (w = S/(S+2)). The vMLB rule (a) miss (18.5% on its own blended rows; 13.4% at its full measured rate) is accepted as D1's documented conservatism with one season. Re-check when vMLB has 2+ seasons. The full league rate is not applied.
+- **23+ mean match: kept**, but applied by the AGE OF EACH YEAR, not by start age (Step 1). The 20 largest risers in vMLB and PPL were all exactly 22, an artifact of the start-age rule.
+- **If it works (R-C3) is decided now (Step 2):** it never reads below FV. The row engine's upper tail had pushed it below FV (Nance 53.2 < 53.4, Schmitt 51.9 < 54.5, Kaden Jones 50.0 < 51.2, Zach Davis 53.8 < 54.0).
+- **Eye test deferred** until Steps 1-3 are in.
+
+### Step 1: 23+ match by the age of each year (wip `da7d08c`, `service.hitter_path_tables_with_shifts`)
+
+Every path year at age 23+ now draws the matched rows, whatever the start age; years at 22 and younger draw the rows as measured. The per-age shifts are unchanged (§3ff), because a start age of 23+ only passes through matched years.
+
+**FV effect, hitter prospects aged 19-22 (`golden-hp3` -> `golden-hp4`; `golden-hp4/iiw_age.md`):**
+
+| league | n | mean fv_continuous change (19 / 20 / 21 / 22) | rounded FV changes | largest moves |
+|---|---|---|---|---|
+| vMLB | 2,835 | -0.13 (-0.09 / -0.13 / -0.12 / -0.16) | 67 | Rosencrance 22 C 43.9 -> 42.3 (45 -> 40), Crockett -1.6, Jasso -1.5 |
+| PPL | 1,358 | -0.35 (-0.26 / -0.32 / -0.43 / -0.40) | 109 | Reynolds 22 3B 48.5 -> 46.4 (50 -> 45), Gallagher 21 2B -2.1 (50 -> 45), Hunt -2.1 |
+| eMLB (ref) | 1,948 | -0.18 | 66 | Deacon -2.1, Rivera -1.9, Murray -1.8 |
+
+Every one of the 10 largest moves per league is down: the young paths now pass through the matched 23+ years (the §3ff spill of .03-.06 in mean share).
+
+**Age of the 20 largest movers vs HEAD (hitter prospects):**
+
+| league | comparison | risers | fallers |
+|---|---|---|---|
+| vMLB | HEAD -> §3ff | 22: 19, 23: 1 | 18: 18, 19: 2 |
+| vMLB | HEAD -> Step 1 | 23: 20 | 17: 1, 18: 13, 19: 6 |
+| PPL | HEAD -> §3ff | 22: 20 | 16: 2, 17: 17, 19: 1 |
+| PPL | HEAD -> Step 1 | 23: 20 | 15: 4, 16: 5, 17: 10, 19: 1 |
+
+**Not confirmed: the riser list still concentrates at one age, now 23.** The size and the cause differ from the 22 artifact:
+- Mean change vs HEAD by age (vMLB / PPL): 17-21 all down (-0.11 to -1.14), 22 -0.01 / -0.01, 23 +0.05 / +0.13, 24 +0.02 / +0.03, 25 -0.02 / -0.07. Ages 22-24 are the only ones with any riser, so any riser list comes from there.
+- The largest risers are fringe bats (FV 36-38, current 30-41) up 0.6-1.2 (vMLB) and 0.6-0.8 (PPL); the §3ff 22-year-old risers moved up to +1.6-2.3.
+- At 23 the mean share closed equals the closure exactly (matched). The rise is spread through FV's replacement floor: the rows' spread at 23 is wider than the stall + Beta prior's, which lifts the floored mean of sub-replacement prospects (Bust % falls 3-6 points, peak_war unchanged).
+
+### Step 2: If it works (wip `da7d08c`; `golden-hp4/iiw_quantiles.md`)
+
+**Definition before (stated exactly).** `fv_if_works` = the ladder grade (the position ladder for hitters, the absolute ladder for pitchers; FV 20 at `sat_bot`) of `dist.nonbust_median_war`:
+- Hitters on the Beta engine: the median of the Beta part (the stall atom excluded).
+- Row-engine hitters and pitchers (`EmpiricalOutcomeDist`): the median of the outcomes at or above the FV-40 WAR, or the floor WAR if none reach it.
+
+FV is the ladder grade of the floored MEAN, E[max(W, replacement)], minus the documented penalties. It can read above If it works in two ways:
+- A long upper tail lifts the mean above the median of the non-bust part.
+- For a prospect whose outcomes all fall below the FV-40 WAR, If it works is the floor WAR, while FV counts busts as replacement.
+
+Before the change, 4,033 vMLB hitter prospects and 4,382 pitcher prospects read below FV (PPL 1,683 / 1,114).
+
+**Definition built.** If it works = the ladder grade of the outcome distribution's P75 peak WAR (`FV_IF_WORKS_QUANTILE = 0.75`, the whole distribution), floored at the player's fv_continuous. It is the same for hitters and pitchers (`evaluation_run._dist_cols`). Rows below FV: 0 in every league. FV, fv_continuous, odds, peak_war and surplus are unaffected.
+
+**Floor-binding shares** (prospects with a distribution; hitters rebuilt exactly, pitchers from the 64 stored points):
+
+| league | type | all prospects: binds at P75 / P80 / P90 | FV 50+: n, binds at P75 / P80 / P90 | FV 50+ with a gap | FV 50+ without a gap |
+|---|---|---|---|---|---|
+| vMLB | hitters | 87% / 85% / 80% | 82: **61%** / 61% / 54% | 38: 16% / 16% / 0% | 44: 100% |
+| vMLB | pitchers | 93% / 92% / 89% | 7: 0% / 0% / 0% | 7: 0% | – |
+| PPL | hitters | 61% / 56% / 45% | 48: 46% / 46% / 38% | 30: 13% / 13% / 0% | 18: 100% |
+| PPL | pitchers | 57% / 50% / 39% | 76: 3% / 0% / 0% | 76: 3% | – |
+| eMLB (ref) | hitters | 89% / 85% / 75% | 12: 25% / 25% / 25% | 9: 0% | 3: 100% |
+
+**P75 binds for more than 50% of FV 50+ prospects in vMLB (hitters, 61%), so P80 and P90 are reported side by side and the quantile is Thomas's choice.** 44 of the 50 binding vMLB players have no development gap (Davis, Mead, Musser: the distribution is one point, so every quantile equals the floor). No quantile changes them; among FV 50+ hitters with a gap, P75 binds for 6 of 38.
+
+**Mean If it works − fv_continuous by FV tier (P75 / P80 / P90):**
+
+| league | type | < 40 | 40-45 | 45-50 | 50-55 | 55-60 |
+|---|---|---|---|---|---|---|
+| vMLB | hitters | +0.14 / +0.22 / +0.53 | +1.83 / +2.43 / +4.12 | +1.69 / +2.16 / +3.53 | +0.28 / +0.36 / +0.61 | +0.64 / +0.80 / +1.39 |
+| vMLB | pitchers | +0.06 / +0.11 / +0.25 | +1.52 / +2.39 / +3.83 | +2.95 / +4.44 / +6.05 | +2.54 / +3.25 / +4.48 | – |
+| PPL | hitters | +0.99 / +1.34 / +2.47 | +3.16 / +4.19 / +6.99 | +3.13 / +4.07 / +6.51 | +1.77 / +2.29 / +3.85 | +0.00 (2) |
+| PPL | pitchers | +0.73 / +1.15 / +2.23 | +2.69 / +4.09 / +6.84 | +4.60 / +6.32 / +9.13 | +4.46 / +5.97 / +8.61 | +5.32 / +6.79 / +9.36 |
+
+**Named (fv_continuous; If it works before -> P75 / P80 / P90):**
+
+| player | FV | fv_continuous | before | P75 | P80 | P90 |
+|---|---|---|---|---|---|---|
+| Nance | 50 | 52.2 | 53.2 | 55.9 | 56.7 | 59.0 |
+| Curry | 55 | 56.2 | 56.8 | 58.4 | 58.9 | 60.9 |
+| Rosner | 55 | 55.3 | 55.4 | 56.3 | 56.6 | 57.5 |
+| Read | 55 | 54.0 | 54.0 | 55.1 | 55.4 | 56.2 |
+| Vallejos | 50 | 47.8 | 49.7 | 51.5 | 52.3 | 55.3 |
+| Davis, Mead, Musser | 55 / 50 / 40 | 55.8 / 49.3 / 41.6 | = FV | = FV | = FV | = FV |
+| Teeple (PPL) | 50 | 49.1 | 52.5 | 54.9 | 56.3 | 59.6 |
+
+### Step 3: row scaling with gap (report; no units fault found; `gap_scaling.py`, `golden-hp4/gap_scaling.md`)
+
+**How the rows are drawn and applied.**
+- **Hitters:** one rating, the bat unit (the wOBA of the four hitting tools from the league's tool -> wOBA fit). A row is `(g, r)`: the annual growth of current and the annual revision of potential, each as a SHARE of the gap at the start of the cycle (`joint_rows`: `grow / gap / years`, `cut / gap / years`).
+  - The rows are drawn by age band only (the year's age selects the band's rows, `rows_for_age`). Gap size does not enter the draw.
+  - Applied multiplicatively on the REMAINING gap (`build_path_table`): progress += g × keep, then keep ×= 1 + r − g. So the absolute change in a year is the share times the gap left.
+- **Pitchers:** the same with joint triples (stuff, movement tool, control), each share of that rating's own gap, drawn jointly by age band and applied on each rating's remaining gap.
+- The marginals are gap-weighted, so the mean share is Σ change / Σ gap.
+
+**Measured (clean D3 cycles, top 1% of growth shares per age dropped as in the rows; OLS with age fixed effects inside each band; 90% bootstrap CIs over players).** Ratio = absolute slope ÷ mean share: 1 means proportional to the gap, 0 means constant absolute change.
+
+| league | rating | ages | current: mean share / absolute slope / ratio | potential: mean share / ratio |
+|---|---|---|---|---|
+| vMLB | bat | 17-19 | +.045 / +.046 / **1.03 [0.78, 1.30]** | -.083 / 1.37 [1.14, 1.59] |
+| vMLB | bat | 20-22 | +.177 / +.128 / 0.72 [0.64, 0.79] | -.082 / 0.83 [0.67, 0.99] |
+| vMLB | bat | 23-24 | +.092 / +.110 / 1.19 [0.75, 1.72] | -.125 / 0.33 [0.08, 0.61] |
+| PPL | bat | 17-19 | +.043 / +.067 / 1.56 [1.33, 1.82] | -.061 / **2.51 [2.22, 2.78]** |
+| PPL | bat | 20-22 | +.131 / +.085 / 0.65 [0.49, 0.78] | -.085 / 1.13 [0.81, 1.44] |
+| PPL | bat | 23-24 | +.092 / +.110 / 1.20 [0.97, 1.47] | -.101 / 0.58 [0.25, 0.89] |
+| vMLB | stuff | 17-19 / 20-22 | ratio 1.39 / 1.24 | ratio **6.7 / 9.2** |
+| vMLB | hra / control | 20-22 | ratio 1.11 / 0.63 | ratio 2.3 / 0.65 |
+| PPL | stuff | 17-19 / 20-22 | ratio 0.92 / 0.23 | ratio **7.3 / 9.2** |
+| PPL | hra / control | 20-22 | ratio -0.67 / -0.04 | ratio **5.7 / 3.7** |
+
+At 25-26 the current mean share is near zero or negative, so the ratio is undefined there (full tables in the report). Subtracting the noise model's mean revision by gap band changes no slope by more than 0.01: those means are within ±.003 of zero.
+
+**Reading:**
+- **Hitters' growth of current is about proportional to the gap.** The absolute slope is clearly above zero in every band and league. The share slope is small: -0.010 per sd of gap at 20-22 in vMLB, against a mean share of .177. The ratio is 0.65-1.56, never near 0. The rows are measured and applied in share units, which matches. **No units fault for hitters.**
+- **Pitchers' growth of current is mixed.** vMLB young pitchers are at or above proportional (stuff 1.24-1.39); PPL 20-22 is close to a constant absolute change (stuff 0.23, hra -0.67, control -0.04). The data do not show one consistent alternative in both primary leagues, so this is not the defined fault, and nothing was changed.
+- **Potential cuts grow FASTER than the gap**, which is neither proportional nor constant. Large-gap pitchers lose a larger share of their potential per year (stuff ratio 6.7-9.2 at 17-22 in both leagues; PPL hra and control 3.7-5.7), and so do PPL hitters at 17-19 (2.5).
+  - The rows draw the cut share independent of gap, so large-gap players keep too much potential and small-gap players lose too much.
+  - This is a conditioning question (rows conditioned on gap as well as age), not a units mismatch. It is reported, not fixed. Pitchers stay byte-identical except If it works.
+
+**Ablation, highest ceilings (potential >= 70; HEAD / row engine §3ff / Steps 1-3; `golden-hp4/ceiling_ablation.md`):**
+
+| player | league | age | current / potential | fv_continuous | FV | If it works | Star % | Bust % |
+|---|---|---|---|---|---|---|---|---|
+| Bryce Curry | vMLB | 19 | 51 / 76 | 56.8 / 56.7 / 56.2 | 55 / 55 / 55 | 59.1 / 56.8 / 58.4 | 30.7 / 17.2 / 14.6 | 0 / 0 / 0 |
+| Chad Nance | vMLB | 20 | 47 / 70 | 53.2 / 53.4 / 52.2 | 55 / 55 / 50 | 56.4 / 53.2 / 55.9 | 13.7 / 9.2 / 6.6 | 0 / 0 / 0 |
+| Steve Ewing | vMLB | 15 | 40 / 78 | 51.0 / 50.6 / 49.5 | 50 / 50 / 50 | 53.7 / 51.9 / 54.8 | 12.5 / 5.9 / 4.1 | 22.8 / 14.5 / 18.2 |
+| Ethan Roll | vMLB | 16 | 39 / 76 | 50.6 / 50.0 / 48.8 | 50 / 50 / 50 | 53.5 / 51.5 / 54.2 | 11.4 / 5.7 / 3.7 | 24.9 / 16.4 / 20.1 |
+| Bobby Teeple | PPL | 17 | 28 / 77 | 52.1 / 50.7 / 49.1 | 50 / 50 / 50 | 55.6 / 52.5 / 54.9 | 21.6 / 12.1 / 8.8 | 27.4 / 19.3 / 26.2 |
+| Zach Davis | PPL | 21 | 45 / 71 | 53.7 / 54.0 / 52.2 | 55 / 55 / 50 | 56.9 / 53.8 / 56.5 | 19.8 / 17.4 / 12.5 | 0 / 0 / 0 |
+| Bryan Williams (SP) | PPL | 16 | 30 / 80 | 57.5 / 57.5 / 57.5 | 60 / 60 / 60 | 58.6 / 58.6 / 64.9 | 41.8 | 10.2 |
+
+- Every 70+ hitter falls about 1-1.5 points at each step, and Star % roughly halves at the row engine and falls again at Step 1. The row engine's end spread is narrower than the stall + Beta prior's (§3ff correction), and the matched 23+ years now apply to these young paths.
+- Pitchers move only in If it works (P75: e.g. Williams 58.6 -> 64.9).
+
+### Step 4: shipping configuration re-run (`golden-hp4`, `scorecard/hp4asof`; reports `golden-hp4/{hp4_report,hp4_report_blended,hp4_star,hp4_score}.md`)
+
+| league | > p90 held out / own-blended | < p10 held out / own-blended | pitchers differing (without fv_if_works) | FV 50+ full-tier drops |
+|---|---|---|---|---|
+| vMLB | **18.9** / **18.5** | 10.7 / 10.7 | 0 of 6,750 | 8 of 89 (9.0%) |
+| PPL | 7.5 / 11.5 | 10.1 / 10.8 | 0 of 3,279 | **50 of 95 (52.6%)** |
+| eMLB (ref) | – | – | 0 of 5,322 | 1 of 13 |
+
+- One-year coverage is unchanged from §3ff (the one-year rows of each age are the same; Step 1 changes which rows a multi-year path draws).
+- Pitchers: every pitcher prospect's fv_if_works changed by definition (Step 2: 5,086 / 2,431 / 3,822); FV, fv_continuous, odds, peak_war, surplus and risk are byte-identical.
+- Hitter prospects: fv_continuous mean 35.92 -> 35.79 (vMLB), 36.83 -> 36.25 (PPL), 35.06 -> 34.94 (eMLB). FV 50+: 89 -> 82, 95 -> 48, 13 -> 12. Surplus $21,241M -> $18,563M, $51.6M -> $38.9M, $5,940M -> $4,948M.
+- The 30 largest moves (in the report) are 18-19-year-old HS / Rookie bats down 2.1-2.5 in vMLB (Veith 47.0 -> 44.5) and draftees in PPL. The PPL full-tier drops are ages 15-21.
+- **Star gate** (hitter prospects vs T_sub at K = 3 / 4 / 5): vMLB 0.00 / 0.01 / 0.02 (HEAD) -> 0.01 / 0.01 / 0.02; PPL 0.01 / 0.08 / 0.10 -> 0.05 / 0.09 / 0.09. Expected stars (K = 5): 0.59 -> 0.47 and 2.25 -> 2.12.
+- **Guardrail** (scorecard section 2, hitters, `new18h` -> `hp4asof`; floor-only unchanged): vMLB org gap closed .116 -> .124 (floor .159), arrival .227 -> .227 (floor .250); vMLB amateur gap closed -.038 -> -.028 (floor .261); PPL org arrival .218 -> .223 (floor .241); eMLB org gap closed .188 -> .193 (floor .165).
+
+**Rule: FAIL.**
+- (a) fails in vMLB (18.9% / 18.5%), accepted per the D1 decision above; PPL passes.
+- (b) passes (pitchers byte-identical apart from the redefined If it works).
+- (c) fails in PPL (52.6%, up from 24.2% in §3ff because the matched 23+ years now apply to the young paths); vMLB passes (9.0%).
+
+**Eye test:** `data/baselines/golden-hp4/eye_test.md` (golden-hp3 format, plus "Highest ceilings: potential 70+", hitters and pitchers). If it works check: 0 rows below fv_continuous in every league. Nothing is committed to `model/outcome-distribution`.
