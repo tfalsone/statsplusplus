@@ -97,7 +97,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (usage factor, hitters only; value-grade findings concern ratings against WAR and are unaffected by arbitration pricing) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (affiliate league ids stored from /lgdata; no client change) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (anchor sample on one PA basis) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (usage-basis gate, development coverage and item 6 research scripts) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)

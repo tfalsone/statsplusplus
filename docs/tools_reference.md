@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (anchor sample on one PA basis)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (usage-basis gate, development coverage and item 6 research scripts)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -606,6 +606,9 @@ python3 scripts/research/pitcher_development.py [bands|perleague|closure|age|pre
 python3 scripts/research/pitcher_spine_report.py [fit|vs1|vs2|tails|all]   # the production pitcher run spine on the frozen leagues: calibrated terms, V-S1 held-out R2 vs a direct fit, V-S2 no-clamp bands (pass: within 0.10 runs/9), anchors with bootstrap ranges, tails vs the bottom anchor (league and shrunk)
 python3 scripts/research/pitcher_performance.py   # MiLB FIP above the ratings vs next-cycle growth and potential change (D8 for pitchers)
 python3 scripts/research/phase_compare.py p2-after p3-after   # phase gate tables: tiers, FV moves by age / level, surplus by level, hitter / pitcher ratio, farm, biggest movers
+python3 scripts/research/usage_basis_gate.py --before new14 --after new15 --golden-before golden-pos-Sc --golden-after golden-pos-U   # usage-factor change gate: held-out value-path WAR MAE / bias / band calibration (all and per position), u by prior-PA tier, surplus totals, arbitration fit and top-20 salaries, named players, FV-unchanged check (report only)
+python3 scripts/research/dev_coverage.py [--golden golden-pos-Sc]   # PIT coverage of realized one-year development against the model's own prediction (hitters: outcome distribution read through the one-year closure; pitchers: the joint rows), held out by league (leave-one-out prior) and as run, splits by age / level / Acc, realized vs implied one-year closure (report only)
+python3 scripts/research/fv_peak_divergence.py [--golden golden-pos-Sc]   # item 6: fv_from_peak_war(peak_war) vs fv_continuous, decomposed into floor / quadrature / ladder round trip / stat-confidence lerp / near-maxed blend / stat blend, by tier, named and top 20 (report only)
 ```
 
 `validate` reports, per player type and age band, how many of six coverage cells (growth / revision x P10 / P50 / P90 of
