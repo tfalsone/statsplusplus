@@ -1729,3 +1729,158 @@ PPL converges to about .38-.52 and eMLB to about .48-.59 (tables in the report).
 - Every state converges to the league's pooled usage (.52-.58 vMLB). So a 650+ regular is projected at .58 by year 6, and a good hitter with a cup of coffee is projected as a bench player: Davis (53 + 24 PA in 2033-34) is state `1-299`; Mead (10 PA in 2033, none in 2034) is `none` with MLB PA, so he gets no ramp exemption and starts at u .21.
 - Realized usage depends on how good the hitter is. The matrix pools good and bad hitters in the same PA band, so it under-projects every good hitter: all failures are under-projection, concentrated at 1.5+ WAR.
 - A next attempt would need the transitions conditioned on talent (e.g. projected WAR band × PA band), not PA alone.
+
+## 3ff. Dead MiLB path removed; display readers on the chain; row engine shipping configuration (rule FAILED, eye test pending); talent-conditioned usage (FAILED, flat u final) (Session 122; commits `1db75bf`, `3297d66`; wip `5fd1ec9` (merge), `967a957` (scripts); copies `golden-hp3` (shipping configuration), `golden-pos-T6` (conditioned u); as-of `scorecard/hp3asof`, `scorecard/new19t`; HEAD comparison copies `golden-pos-H2`, `scorecard/new18h`)
+
+### Decisions recorded (Thomas, §3ff)
+
+- **Correction to the §3ee framing.** The horizon result does NOT show that the old engine's end-of-development spread was too narrow. At ages 16-20 the stall + Beta(κ 4) prior is wider (sd .31) than the compounded measured rows (.23-.26). What was too narrow was the derived one-year step (X = r·F). The rows are the better-evidenced end spread; the stall / Beta shape was never validated at the end.
+- **The 23 PPL drops** are a spread effect through FV's replacement floor, not a definitional fault. They go to Thomas's eye test on the shipping configuration (Step 3), not the prototype.
+- **Ages 23+:** the closure means come from the measured backtest. The row engine keeps the per-path floor; its 23+ mean is matched to the measured closure, and the rows supply the spread. As built, the closure is `development.development_closure(ctx.development_rates, "hitter")` (DEVELOPMENT_PRIOR blended with the league's own seasons). OUTCOME_PRIOR no longer holds a closure table, because `closure_cap_by_age` was retired.
+- **Usage:** one more design (Step 4). If it fails the rule, the flat u is FINAL and the item closes. It failed; the item is closed.
+
+### Step 1: dead MiLB stat path removed (commit `1db75bf`)
+
+Removed `data/milb.py` (`load_milb_stat_seasons`), `EvalEnv.milb_averages`, and the engine's MiLB Step 2 blend with its `MILB_LEVEL_DISCOUNTS` reads (`evaluation_engine._load_milb_stat_seasons` / `_load_milb_averages`). Docs and STRUCTURE.md in the same commit.
+
+eval_baseline `eb-Y2` -> `eb-Y3`: 0 differing rows of 14,099 / 8,379 / 11,051; metrics identical. Rule: PASS.
+
+### Step 2: display readers on the chain WAR (commit `3297d66`; report `golden-pos-H2/display_moves.md`)
+
+- `service.chain_war_of_score`, `position_average_war`, `comp_war` replace `war_from_score`. Hitters read `outcome_dist.score_to_war`; pitchers read the run spine at 52 stuff / movement / control (marker) and the stored spine `tool_war` (comps).
+- `outcomes.hitter_outcome_probs` / `pitcher_outcome_probs` take `pos_avg_war`; `prospect_valuation.stored_outcome_display` passes it; `web/queries.get_prospect_comps` uses `comp_war`. Tests `tests/evaluation/test_display_chain.py`.
+- eval_baseline `eb-Y3` -> `eb-Y4`: 0 rows differ (FV, fv_continuous, odds, peak_war, surplus byte-identical). Suite 1570 in both orders. Rule: PASS.
+
+**Position-average marker (WAR), before (table at 52) -> after (chain at 52):**
+
+| league | hitters (every position) | SP | RP |
+|---|---|---|---|
+| vMLB | 2.1 -> 1.9 | 1.8 -> 2.6 | 0.6 -> 0.7 |
+| PPL | 2.1 -> 2.3 | 1.8 -> 3.4 | 0.6 -> 0.5 |
+| eMLB (ref) | 2.1 -> 1.5 | 1.8 -> 2.2 | 0.6 -> 0.5 |
+
+**Comp WAR, named (vMLB):** Mead 2.08 -> 1.88, Musser 1.40 -> 0.72, Rosner 2.20 -> 2.63, Vallejos 0.68 -> -0.01, Read 2.16 -> 2.38, Davis 2.60 -> 3.11, Nance 1.40 -> 0.72. The 10-player samples per league are in the report.
+
+**Remaining readers of `peak_war_from_score` / `COMPOSITE_TO_WAR` (all intended):** `player_value.compute_player_value` `composite_war` (the established-player projection, and the single-path call without a chain); the single-path development projection in the same function; `calibrate._calibrate_composite_to_war` (writes it); `war.py` (definition); the `surplus.py` re-export; tests.
+
+### Step 3: row engine, shipping configuration (wip branch; nothing committed to the model branch)
+
+**Configuration.** The league's D1-blended rows as the live build reads them; per-path floor kept; from 23 each age's growth is shifted by a constant so the mean share closed by 27 equals the measured closure; ages ≤ 22 unshifted (`service.hitter_path_tables_with_shifts`, `pitcher_dist.match_growth_to_closure`, `HITTER_ROW_MATCH_AGE = 23`). Model code is uncommitted on `wip/hitter-dev-paths`; patch `golden-hp3/row_match_model.diff`.
+
+- Matching runs oldest-first and is bounded by 1 + revision. A target of 0 (ages 25-26) cannot be reached by a constant shift, so positive growth is set to 0 there and declines are kept.
+- A path that STARTS before 23 draws the unmatched rows in every year. Applying matched rows inside young paths lowered young means by .03-.06 (`golden-hp3/row_match_spill.md`), which would have re-opened the 16-22 agreement.
+
+**Shifts (growth share of the gap per year):**
+
+| league | 23 | 24 | 25, 26 |
+|---|---|---|---|
+| vMLB | +0.0348 | -0.1054 | positive growth zeroed |
+| PPL | +0.0356 | -0.1401 | positive growth zeroed |
+| eMLB (ref) | +0.0491 | -0.1271 | positive growth zeroed |
+
+After matching, every start age 23+ equals the closure exactly (.156 / .047 / 0 / 0 vMLB); 16-22 are unchanged (`golden-hp3/row_match.md`).
+
+**FV effect of the 23+ choice alone** (`golden-hp2` unmatched vs `golden-hp3` matched; hitter prospects 23-25; `golden-hp3/row_match_fv.md`):
+
+| league | n | mean fv_continuous (i) -> (ii) | rounded FV changes | largest moves |
+|---|---|---|---|---|
+| vMLB | 1,174 | 37.22 -> 37.07 (-0.16) | 34 | Sorrell 43.5 -> 41.2 (45 -> 40), Vargas -2.3, Delgado -1.7 |
+| PPL | 722 | 37.62 -> 37.18 (-0.44) | 64 | Howard -3.0 (40 -> 35), Trainor 47.5 -> 44.7 (50 -> 45), McCullough -2.8 |
+| eMLB (ref) | 1,095 | 35.69 -> 35.42 (-0.27) | 52 | Ross -4.3, Cardenas -3.6, Dantignac -3.3 |
+
+Every one of the 10 largest moves per league is down: matching removes the per-path floor's 23+ excess.
+
+**§3dd Step 3 table, HEAD (`golden-pos-H2`) -> shipping configuration (`golden-hp3`)** (`golden-hp3/hp3_report.md` held out, `hp3_report_blended.md` on the league's own blended, matched rows):
+
+| league | > p90 held out / blended / vMLB-rate-scaled | < p10 held out / blended / scaled | mean PIT held out / blended | pitchers differing | FV 50+ full-tier drops |
+|---|---|---|---|---|---|
+| vMLB | **18.9** / **18.5** / 13.4 | 10.7 / 10.7 / 10.7 | .529 / .532 (scaled .500) | 0 of 6,750 | 2 of 89 (2.2%) |
+| PPL | 7.5 / 11.5 / – | 10.1 / 10.8 / – | .478 / .509 | 0 of 3,279 | **23 of 95 (24.2%)** |
+| eMLB (ref) | – | – | – | 0 of 5,322 | 0 of 13 |
+
+- Hitter prospects (fv_continuous mean, FV 50+): vMLB 35.92 -> 35.88, 89 -> 88; PPL 36.83 -> 36.54, 95 -> 75; eMLB 35.06 -> 35.06, 13 -> 14.
+- Hitter prospect surplus: vMLB $21,241M -> $20,357M; PPL $51.6M -> $44.9M; eMLB $5,940M -> $5,854M.
+- The 30 largest moves are in the report. In vMLB they are 18-19-year-old HS / Rookie bats down 1.3-1.5 (Kurzman 45.1 -> 43.6); in PPL 17-year-old draftees down about 1.5 and 22-year-old AA / AAA bats up about 1.6 (Rodriguez 40 -> 45).
+- The 23 PPL drops are the same players as in the prototype (ages 16-20, ceiling 60-66); the 23+ match does not touch them.
+
+**Star gate** (definition (ii), sub-pool split; hitter prospects, ratio vs T_sub at K = 3 / 4 / 5; `golden-hp3/hp3_star.md`, `H2_star.md`): vMLB 0.00 / 0.01 / 0.02 -> 0.01 / 0.02 / 0.02; PPL 0.01 / 0.08 / 0.10 -> 0.06 / 0.13 / 0.13; eMLB 0.06 / 0.05 / 0.05 -> 0.10 / 0.07 / 0.07. Expected stars (K = 5): 0.59 -> 0.60, 2.25 -> 2.95, 1.81 -> 2.39. Pitchers and young MLB unchanged.
+
+**Guardrail** (scorecard section 2, hitters, Spearman; `new18h` -> `hp3asof`; floor-only is the same in both):
+
+| league | pop | outcome | FV HEAD -> new | floor-only |
+|---|---|---|---|---|
+| vMLB | org | tool grade change | .101 -> .106 | -.021 |
+| vMLB | org | share of gap closed | .116 -> .125 | .159 |
+| vMLB | org | MLB arrival | .227 -> .226 | .250 |
+| vMLB | amateur | share of gap closed | -.038 -> -.026 | .261 |
+| PPL | org | MLB arrival | .218 -> .219 | .241 |
+| eMLB (ref) | org | share of gap closed | .188 -> .197 | .165 |
+
+Floor-only still leads FV on gap share and arrival in vMLB and PPL, as at HEAD; the new configuration does not widen the gap anywhere.
+
+**Rule: FAIL.**
+- (a) fails in vMLB (> p90 18.9% held out, 18.5% blended). It passes when the rows carry vMLB's own development rate (13.4%). PPL passes.
+- (b) passes.
+- (c) fails in PPL (24.2%); vMLB passes (2.2%).
+- Nothing is committed on the model branch. Eye test: `data/baselines/golden-hp3/eye_test.md` (TB top 10 hitter prospects plus the named players; top 20 per league with old and new rank; every FV 50+ full-tier drop; the 10 largest risers).
+
+### Step 4: usage by talent-conditioned transitions (FAILED; nothing committed; patch `golden-pos-T6/conditioned_u.diff`)
+
+**Model:**
+- Matrix: (origin-season PA tier, the T5 states) × (WAR band of that season: < 0.5 / 0.5-1.5 / 1.5-2.5 / 2.5-3.5 / ≥ 3.5) -> next-season PA tier, per league, last 8 complete seasons, zeros included. Each row shrinks toward the pooled three-league row with k = 300. Tier u = mean next-season PA ÷ 600, capped at 1.
+- **Band source, measured seasons:** season WAR per 600 PA regressed by PA, `600·war / (pa + 300)`, from the origin season only (never the outcome season). For state `none`, the last earlier season with a line. A cell with fewer than 30 pooled observations backs off to the nearest band of the same state with enough data, lower band first.
+- **Value path:** year t uses the band of that year's projected full-season `war_rate`.
+- **Prospects:** u = 1 during the debut ramp, then entry as `rookie` × the projected band. A hitter with < 130 MLB PA and a stored distribution uses the same rookie entry.
+
+**Projected u by year, vMLB (band held for six years; all leagues and cells in `golden-pos-T6/usage_cond_gate.md`):**
+
+| state | < 0.5: y1 / y3 / y6 | 0.5-1.5 | 1.5-2.5 | 2.5-3.5 | ≥ 3.5 |
+|---|---|---|---|---|---|
+| none | .19 / .35 / .38 | .21 / .46 / .52 | .29 / .61 / .68 | .29 / .66 / .80 | .29 / .67 / .84 |
+| rookie | .34 / .38 / .39 | .60 / .55 / .54 | .82 / .73 / .70 | .91 / .87 / .85 | .92 / .91 / .90 |
+| 1-299 | .31 / .38 / .39 | .39 / .50 / .53 | .49 / .65 / .69 | .49 / .71 / .81 | .49 / .73 / .85 |
+| 300-449 | .47 / .40 / .39 | .52 / .52 / .53 | .66 / .68 / .69 | .71 / .79 / .83 | .70 / .81 / .87 |
+| 450-599 | .59 / .42 / .39 | .70 / .57 / .54 | .76 / .70 / .70 | .87 / .85 / .85 | .93 / .90 / .89 |
+| 600-649 | .69 / .44 / .39 | .83 / .61 / .54 | .87 / .74 / .70 | .98 / .89 / .86 | 1.00 / .94 / .91 |
+| 650+ | .78 / .46 / .39 | .90 / .64 / .55 | .98 / .79 / .71 | 1.00 / .91 / .86 | 1.00 / .94 / .90 |
+
+The talent conditioning works as designed: a high-band regular's year-3 u exceeds a low-band regular's (650+, ≥ 3.5 vs < 0.5: .94 vs .46), and a high-band rookie's year-1 u exceeds a low-band rookie's (.92 vs .34).
+
+**Held-out (`new18h` -> `new19t`):**
+
+| league | section | MAE | worst all-hitter band | worst position band |
+|---|---|---|---|---|
+| vMLB | 1 (130+ PA) | 1.160 -> 1.139 | **+0.31** (≥ 4: -0.27 -> -0.59, over-projected) | **+0.34** (SS < 1.5: +0.13 -> +0.46, under) |
+| vMLB | 1b | 1.132 -> 0.997 | **+0.31** (≥ 4, over) | +0.26 |
+| PPL | 1 | 1.265 -> 1.147 | +0.26 | +0.20 |
+| PPL | 1b | 1.162 -> 0.943 | **+0.54** (3-4: +0.23 -> +0.77, under) | **+0.61** (COF ≥ 3: +0.27 -> +0.88, under) |
+| eMLB (ref) | 1 | 1.682 -> 1.604 | +0.16 | +0.91 (2B 1.5-3, under) |
+| eMLB (ref) | 1b | 1.240 -> 1.099 | +0.07 | +0.92 (2B 1.5-3, under) |
+
+**Rule: FAIL.**
+- (a) passes: MAE improves in every league and section.
+- (b) fails in vMLB (≥ 4, +0.31) and PPL (3-4, +0.54).
+- (c) fails in vMLB (SS < 1.5, +0.34) and PPL (COF ≥ 3, +0.61).
+- The failing bands go both ways: vMLB's top band is now OVER-projected, PPL's 3-4 band and COF ≥ 3 UNDER-projected. Several misses sit within one se of the threshold (vMLB ≥ 4 se .41-.49, n 16), and projected-WAR bands re-sort players between arms; the rule was applied as written.
+
+**Other effects (golden `golden-pos-H2` -> `golden-pos-T6`):** FV / fv_continuous 0 differences in every league; hitter arbitration coefficients unchanged.
+
+| league | hitter prospect surplus | MLB hitter surplus |
+|---|---|---|
+| vMLB | $22,356M -> $20,669M | $16,792M -> $14,480M |
+| PPL | $57M -> $51M | $13M -> $10M |
+| eMLB (ref) | $6,148M -> $5,444M | $7,914M -> $6,463M |
+
+| named (vMLB) | surplus $M |
+|---|---|
+| Davis | 128.6 -> 132.9 (rookie entry, band 2.5-3.5) |
+| Mead | 65.8 -> 63.5 (rookie entry, band 1.5-2.5) |
+| Rosner | 124.7 -> 128.8 |
+| Read | 116.4 -> 118.5 |
+| Nance | 93.4 -> 93.9 |
+| Vallejos | 64.1 -> 62.7 |
+| Musser | 10.6 -> 9.0 |
+
+The §3ee Davis / Mead problem (cup-of-coffee hitters priced as bench players) is fixed by the rookie entry, but the design fails the band rule.
+
+**Closure.** The flat u is final for this release, on the evidence of §3dd (tiered u, T4b), §3ee (PA transitions, T5) and §3ff (talent-conditioned transitions, T6). The expected-PA-by-tier item is closed in tasks.md. The source is reverted; the patch (code, tests, `usage_conditioned_prior.py`, the gate's conditioned table) and the reports are kept with `golden-pos-T6`.

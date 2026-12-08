@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (display readers on the chain WAR)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3ff research reports: eye test, 23+ row-match FV effect)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -609,6 +609,8 @@ python3 scripts/research/phase_compare.py p2-after p3-after   # phase gate table
 python3 scripts/research/usage_basis_gate.py --before new14 --after new15 --golden-before golden-pos-Sc --golden-after golden-pos-U   # usage-factor change gate: held-out value-path WAR MAE / bias / band calibration (all and per position), u by prior-PA tier, stored tiered or transition u (projected by year 1-6), surplus totals, arbitration fit and top-20 salaries, named players, FV-unchanged check, the list of bands worsening by more than 0.3 WAR with their direction (report only)
 python3 scripts/research/dev_coverage.py [--golden golden-pos-Sc]   # PIT coverage of realized one-year development against the model's own prediction (hitters: outcome distribution read through the one-year closure; pitchers: the joint rows), held out by league (leave-one-out prior) and as run, splits by age / level / Acc, realized vs implied one-year closure (report only)
 python3 scripts/research/display_chain_moves.py [--golden golden-pos-H2] [--out F]   # display readers before (composite -> WAR table) and after (chain WAR): the outcome panel's position-average marker per bucket, prospect comps' WAR for named and sample players (report only)
+python3 scripts/research/eye_test.py --old golden-pos-H2 --new golden-hp3 [--out F] [--my-org-all]   # eye-test file for a hitter model change (default <new>/eye_test.md): old -> new per player (age, level, position, current / potential, FV, fv_continuous, If it works, Star %, Bust %, peak_war, surplus) for my organization's top 10 hitter prospects + named players, the top 20 per league with old / new rank, every FV 50+ full-tier drop, the 10 largest risers (report only)
+python3 scripts/research/row_match_fv_effect.py --unmatched golden-hp2 --matched golden-hp3 [--out F]   # FV effect of the hitter rows' 23+ closure match alone: hitter prospects 23-25, n and mean FV / fv_continuous by age, the 10 largest moves per league (report only; the copies come from wip/hitter-dev-paths, where row_match_check.py, row_closure_recon.py and hitter_paths_report.py --blended also live)
 python3 scripts/research/eval_baseline_movers.py eb-S eb-I6 [--n 20] [--out F]   # per-player before / after of two eval_baseline snapshots: FV columns differing, prospect surplus totals, largest peak_war / surplus movers, named players (report only)
 python3 scripts/research/horizon_test.py [--golden golden-pos-I6]   # do rating changes accumulate or average out: Var(two periods) / Var(one period) and the autocorrelation of consecutive periods per tool and development unit, bootstrap CIs over players (report only)
 python3 scripts/research/fv_peak_divergence.py [--golden golden-pos-Sc]   # item 6: fv_from_peak_war(peak_war) vs fv_continuous, decomposed into floor / quadrature / ladder round trip / stat-confidence lerp / near-maxed blend / stat blend, by tier, named and top 20 (report only)
