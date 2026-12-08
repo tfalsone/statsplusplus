@@ -153,6 +153,9 @@ def golden(lg: str, before: str, after: str, out: list[str]) -> None:
     out.append(f"Stored hitter usage factor: u {ub.get('u')} -> {ua.get('u')} (raw {ub.get('raw')} -> {ua.get('raw')}, basis {ub.get('basis')} -> {ua.get('basis')} PA, "
                f"expected PA {ub.get('mean')}, n {ub.get('n')}, w {ub.get('w')}). u is one value per league and role, flat in age and tier; "
                "the realized usage of the ex-ante regulars (next-season PA / 600, zeros included) by prior-season PA tier:\n")
+    if ua.get("tiers"):
+        out.append("Stored tiered u (after; 600-PA basis; shrunk toward the pooled tier prior): " + ", ".join(
+            f"{t} {v.get('u')} (raw {v.get('raw')}, n {v.get('n')}, w {v.get('w')})" for t, v in ua["tiers"].items()) + ".\n")
     out.append("| prior-season PA | n | mean | p10 | p90 |\n|---|---|---|---|---|")
     for t, v in res["tiers"].items():
         if len(v) >= 10:
