@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (inert PAC / stat-risk path removed)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (usage gate: transition u and failing bands)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -606,7 +606,7 @@ python3 scripts/research/pitcher_development.py [bands|perleague|closure|age|pre
 python3 scripts/research/pitcher_spine_report.py [fit|vs1|vs2|tails|all]   # the production pitcher run spine on the frozen leagues: calibrated terms, V-S1 held-out R2 vs a direct fit, V-S2 no-clamp bands (pass: within 0.10 runs/9), anchors with bootstrap ranges, tails vs the bottom anchor (league and shrunk)
 python3 scripts/research/pitcher_performance.py   # MiLB FIP above the ratings vs next-cycle growth and potential change (D8 for pitchers)
 python3 scripts/research/phase_compare.py p2-after p3-after   # phase gate tables: tiers, FV moves by age / level, surplus by level, hitter / pitcher ratio, farm, biggest movers
-python3 scripts/research/usage_basis_gate.py --before new14 --after new15 --golden-before golden-pos-Sc --golden-after golden-pos-U   # usage-factor change gate: held-out value-path WAR MAE / bias / band calibration (all and per position), u by prior-PA tier, surplus totals, arbitration fit and top-20 salaries, named players, FV-unchanged check (report only)
+python3 scripts/research/usage_basis_gate.py --before new14 --after new15 --golden-before golden-pos-Sc --golden-after golden-pos-U   # usage-factor change gate: held-out value-path WAR MAE / bias / band calibration (all and per position), u by prior-PA tier, stored tiered or transition u (projected by year 1-6), surplus totals, arbitration fit and top-20 salaries, named players, FV-unchanged check, the list of bands worsening by more than 0.3 WAR with their direction (report only)
 python3 scripts/research/dev_coverage.py [--golden golden-pos-Sc]   # PIT coverage of realized one-year development against the model's own prediction (hitters: outcome distribution read through the one-year closure; pitchers: the joint rows), held out by league (leave-one-out prior) and as run, splits by age / level / Acc, realized vs implied one-year closure (report only)
 python3 scripts/research/eval_baseline_movers.py eb-S eb-I6 [--n 20] [--out F]   # per-player before / after of two eval_baseline snapshots: FV columns differing, prospect surplus totals, largest peak_war / surplus movers, named players (report only)
 python3 scripts/research/horizon_test.py [--golden golden-pos-I6]   # do rating changes accumulate or average out: Var(two periods) / Var(one period) and the autocorrelation of consecutive periods per tool and development unit, bootstrap CIs over players (report only)

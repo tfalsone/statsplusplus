@@ -79,12 +79,15 @@ def heldout(lg: str, before: str, after: str, out: list[str], verdict: dict[str,
         out.append(f"MAE {mae_b:.3f} -> {mae_a:.3f} ({mae_a - mae_b:+.3f}); bias {bias_b:+.2f} -> {bias_a:+.2f}; R2 {r2b:.3f} -> {r2a:.3f}.\n")
         out.append("| band | before: gap (se), n | after: gap (se), n | change in abs gap |\n|---|---|---|---|")
         worst = -9.0
+        fails: list[str] = []
         for lo, hi, lab in BANDS:
             nb, gb, sb = _gap(b, "p", lo, hi)
             na, ga, sa = _gap(a, "p", lo, hi)
             ch = abs(ga) - abs(gb) if not (math.isnan(ga) or math.isnan(gb)) else float("nan")
             if not math.isnan(ch):
                 worst = max(worst, ch)
+                if ch > 0.3:
+                    fails.append(f"all {lab} {gb:+.2f} -> {ga:+.2f} ({'under' if ga > 0 else 'over'}-projected after)")
             out.append(f"| {lab} | {gb:+.2f} ({sb:.2f}), {nb} | {ga:+.2f} ({sa:.2f}), {na} | {ch:+.2f} |")
         out.append("\n| position | band | before: gap (se), n | after: gap (se), n | change in abs gap |\n|---|---|---|---|---|")
         pworst = -9.0
@@ -98,8 +101,11 @@ def heldout(lg: str, before: str, after: str, out: list[str], verdict: dict[str,
                     continue
                 ch = abs(ga) - abs(gb)
                 pworst = max(pworst, ch)
+                if ch > 0.3:
+                    fails.append(f"{bk} {lab} {gb:+.2f} -> {ga:+.2f} ({'under' if ga > 0 else 'over'}-projected after)")
                 out.append(f"| {bk} | {lab} | {gb:+.2f} ({sb:.2f}), {nb} | {ga:+.2f} ({sa:.2f}), {na} | {ch:+.2f} |")
-        v[sec] = {"mae_b": mae_b, "mae_a": mae_a, "band": worst, "pos": pworst, "bias_b": bias_b, "bias_a": bias_a, "n": len(ids)}
+        v[sec] = {"mae_b": mae_b, "mae_a": mae_a, "band": worst, "pos": pworst, "bias_b": bias_b, "bias_a": bias_a, "n": len(ids),
+                  "fails": fails}
         out.append("")
     verdict[lg] = v
 
@@ -153,6 +159,16 @@ def golden(lg: str, before: str, after: str, out: list[str]) -> None:
     out.append(f"Stored hitter usage factor: u {ub.get('u')} -> {ua.get('u')} (raw {ub.get('raw')} -> {ua.get('raw')}, basis {ub.get('basis')} -> {ua.get('basis')} PA, "
                f"expected PA {ub.get('mean')}, n {ub.get('n')}, w {ub.get('w')}). u is one value per league and role, flat in age and tier; "
                "the realized usage of the ex-ante regulars (next-season PA / 600, zeros included) by prior-season PA tier:\n")
+    if ua.get("transitions"):
+        from statsplusplus.evaluation.player_value import usage_path
+        w = res[after]["ctx"].weights
+        tr = ua["transitions"]
+        out.append("Stored transition usage (after; 600-PA basis): projected u by year 1-6 from each state (raw year-1 u, n):\n")
+        out.append("| state | n | raw u | year 1 | 2 | 3 | 4 | 5 | 6 |\n|---|---|---|---|---|---|---|---|---|")
+        for s_ in tr["states"]:
+            pth = usage_path(w, s_, 6) or []
+            out.append(f"| {s_} | {tr['n'].get(s_)} | {tr['raw_u'].get(s_)} | " + " | ".join(f"{x:.3f}" for x in pth) + " |")
+        out.append("")
     if ua.get("tiers"):
         out.append("Stored tiered u (after; 600-PA basis; shrunk toward the pooled tier prior): " + ", ".join(
             f"{t} {v.get('u')} (raw {v.get('raw')}, n {v.get('n')}, w {v.get('w')})" for t, v in ua["tiers"].items()) + ".\n")
@@ -208,6 +224,11 @@ def main() -> None:
         for sec in ("1 (130+ PA)", "1b (all MLB hitters, zeros included)"):
             s = v[sec]
             out.append(f"| {lg} | {sec} | {s['n']} | {s['mae_b']:.3f} -> {s['mae_a']:.3f} ({s['mae_a'] - s['mae_b']:+.3f}) | {s['band']:+.2f} | {s['pos']:+.2f} |")
+    out.append("\nBands worsening by more than 0.3 WAR (gap = actual - projected; positive = under-projected):\n")
+    for lg, v in verdict.items():
+        for sec in ("1 (130+ PA)", "1b (all MLB hitters, zeros included)"):
+            for f_ in v[sec].get("fails", []):
+                out.append(f"- {lg} {sec}: {f_}")
     Path(a.out).write_text("\n".join(out) + "\n")
     print("wrote", a.out)
 

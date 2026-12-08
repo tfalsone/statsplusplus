@@ -1530,3 +1530,202 @@ Nothing is committed on `model/outcome-distribution` from this step.
 - The all-hitter error falls sharply: section 1b MAE -0.19 / -0.40, bias toward 0. But 130+ PA hitters who were low-tier the year before are now under-projected (PPL 2-3 WAR band gap -0.17 -> +1.41).
 - Tiering on last season's PA predicts next season's usage on average but penalises the part-timers who then play.
 - The tier also applies to every future year. A prospect with a call-up's 1-299 PA, or none, carries u .2-.4 over his whole path, which is why prospect surplus halves. This is a design question for the next attempt (tier for the next season only, then revert toward the regular value), not a fit.
+
+## 3ee. Year path on the chain; inert PAC removed; row engine reconciled; usage by tier transitions (failed) (Session 122; commits `07b0f0e`, `22427e6`; wip `c92d734`; copies `golden-pos-H2` (HEAD after Steps 1-2), `golden-pos-T5` (transition u); as-of `scorecard/new18h` / `new18t`; reports `eb-Y1/movers_Y1.md`, `golden-hp2/row_recon.md`, `golden-pos-T5/{usage_trans_gate.md,transition_u.diff,test_usage_transitions.py}`)
+
+### Decisions recorded (Thomas, §3ee)
+
+- **Item 6 CLOSED** (`d1f9e05`).
+- **Horizon result accepted.** Changes accumulate (Var ratio 1.8-2.2, autocorrelation -0.17 to +0.12). Independent compounding of yearly rows is supported, and the old closure engine's end-of-development spread is too narrow as well. This is recorded as a mechanism for the thin star tail. (Step 3 below qualifies it for the row engine as built: compounding ten independent measured years gives a NARROWER spread of the share closed than the stall atom + Beta(κ 4) at ages 16-20.)
+- **Hitter row engine** (`905ef20`): not committed and not yet eye-tested. Rules (a) and (c) stay as written. Step 3 first tests whether the mean drop is a definitional mismatch with the measured closure table.
+- **Tiered u (T4b): rejected as built.** The failure is structural: a one-season tier is applied to every future year. Step 4 replaces it with a measured tier-transition projection.
+
+### Step 1: year-path development on the chain (commit `07b0f0e`)
+
+`compute_player_value(floor_war=…)`: a developing outcome point (stat confidence > 0.1, gap left, before the end of development) projects its years from the distribution's floor WAR toward the point's own WAR, by the league closure. The composite -> WAR table is not read. The development gate (start WAR >= 0.6 peak) reads the same floor. `compute_prospect_expected_value` passes `dist.floor_war`; `service.price_fv_point` passes the chain WAR of the composite.
+
+Tests: the year path and peak_war do not move when the composite -> WAR table changes; a lower floor lowers the early years and not peak_war; without the floor the table projection is kept. Docs are in the same commit. The suite passes in both orders (1567), mypy and `check_docs --strict`. Allow-list 0.
+
+**eval_baseline `eb-I6` -> `eb-Y1`:**
+
+| league | FV / fv_continuous / odds / peak_war / risk differing | players moved | hitter prospect surplus $M | pitchers, non-prospects |
+|---|---|---|---|---|
+| vMLB | 0 / 0 / 0 / 0 / 0 | 6 | 21,277.5 -> 21,250.9 | unchanged |
+| PPL | 0 / 0 / 0 / 0 / 0 | 6 | 50.0 -> 49.9 | unchanged |
+| eMLB (ref) | 0 / 0 / 0 / 0 / 0 | 8 | 5,983.3 -> 5,950.1 | unchanged |
+
+Rule: PASS (only surplus moves). Every mover is listed (fewer than 20 per league), all down:
+- vMLB: Phil Vandegrift -$14.1M, Elias Fernandez -5.2, Mike Rose -2.4, Eric Markum -2.3, Kenneth Sutton -1.4, Steve Sommers -1.2.
+- eMLB: Druw Jones -9.7, Chris Hinojosa -6.5, Ben Pugh -6.0, Russell Mathis -5.3, Jamie Kluza -3.0, Rico Washington -1.8, Edgar Montes -0.7.
+- PPL: six players, each under $0.1M.
+
+Named (Nance, Davis, Rosner, Read, Mead, Vallejos, Musser): unchanged.
+
+**Remaining readers of `peak_war_from_score` / `COMPOSITE_TO_WAR`:**
+
+| reader | role | intended |
+|---|---|---|
+| `player_value.compute_player_value` `composite_war` | the established player's tool projection (fv_continuous 0), blended with stat_war by the capped stat weight | yes: the established-player stat blend |
+| same, on the single-path call | a prospect without a distribution (a league without run-space calibration, an FV what-if): stat-confidence lerp, near-maxed blend, development projection | yes: no chain exists there |
+| `outcomes.hitter_outcome_probs` `pos_avg_war` | the outcome panel's "position average" marker (score 52, default table) | display only, outside the stat blend; could move to the chain |
+| `web/queries.get_prospect_comps` (`service.war_from_score`) | MLB comps' WAR for the comp match | display only, outside the stat blend; could move to the chain |
+| `calibrate` | writes `COMPOSITE_TO_WAR` | feeds the rows above |
+
+### Step 2: inert PAC / stat-risk removal (commit `22427e6`)
+
+**Removed:** `fv.compute_performance_adjusted_ceiling`, `fv.compute_stat_risk_modifier`, the `stat_risk_modifier` argument of `calc_fv_with_dist` and its `_stat_risk_modifier` key, `evaluation_run._apply_milb_context`, and the `MILB_LEVEL_DISCOUNTS` / `MILB_NORM_AGES` reads of the FV pass. No test exercised them (none removed, none added).
+
+**eval_baseline `eb-Y1` -> `eb-Y2`:** 0 differing rows of 14,099 / 8,379 / 11,051; the metrics files are identical. Rule: PASS.
+
+D8 note added in tasks.md: the hitter performance-modifier question stays open, decided by the held-out pinball test as for pitchers.
+
+**Not removed (out of scope):**
+- `data.milb.load_milb_stat_seasons` and `EvalEnv.milb_averages` have no reader left.
+- The engine's own MiLB Step 2 blend (`evaluation_engine`, non-run-space players) also reads the never-written `MILB_LEVEL_DISCOUNTS` and is inert.
+
+### Step 3: row engine vs the closure table (wip `c92d734`, `row_closure_recon.py`, `golden-hp2/row_recon.md`)
+
+**Mean share of the gap closed by 27 (production, blended):**
+
+| start age | vMLB (i) closure / (ii) rows / diff | own-league diff [90% CI] | PPL (i) / (ii) / diff | own-league diff [90% CI] |
+|---|---|---|---|---|
+| 16-17 | .416 / .411 / -.006 | -.002 [-.045, +.038] | .424 / .410 / -.014 | -.005 [-.042, +.031] |
+| 18 | .433 / .424 / -.009 | +.006 [-.041, +.036] | .443 / .433 / -.009 | -.003 [-.040, +.033] |
+| 19 | .441 / .436 / -.005 | -.026 [-.047, +.031] | .455 / .445 / -.010 | -.044 [-.038, +.022] |
+| 20 | .418 / .426 / +.007 | -.002 [-.048, +.046] | .433 / .432 / -.001 | -.013 [-.040, +.042] |
+| 21 | .355 / .361 / +.005 | -.015 [-.035, +.067] | .368 / .378 / +.010 | -.011 [-.030, +.048] |
+| 22 | .268 / .299 / +.031 | +.048 [-.006, +.106] | .276 / .313 / +.037 | +.032 [-.010, +.077] |
+| 23 | .156 / .225 / +.068 | **+.106 [+.043, +.159]** | .158 / .235 / +.077 | **+.058 [+.018, +.106]** |
+| 24 | .047 / .143 / +.096 | **+.119 [+.071, +.164]** | .046 / .146 / +.100 | **+.103 [+.056, +.132]** |
+| 25 | .000 / .087 / +.087 | **+.083 [+.053, +.120]** | .000 / .084 / +.084 | **+.096 [+.064, +.131]** |
+
+- eMLB (prior only) follows the same pattern: -.002 to +.017 at 16-21, +.039 to +.105 at 22-25.
+- n per age: 540-1,745 (vMLB), 854-2,228 (PPL).
+- The bootstrap CI is over players (200 resamples). Each resample includes Monte Carlo noise of about ±.03 (128 paths), so a CI can sit off its point estimate (PPL 19).
+
+**Ages 16-21: no mean mismatch** (CI includes 0 everywhere). **Ages 23-25: the row engine closes more** (CI excludes 0).
+
+**Mechanisms (own-league engine, mean share at 23 / 24 / 25; vMLB, then PPL):**
+
+| switch | vMLB | PPL | effect |
+|---|---|---|---|
+| (i') chain | .159 / .042 / .000 | .159 / .052 / .000 | – |
+| (ii') rows as built | .290 / .162 / .078 | .231 / .152 / .098 | – |
+| (d) no bound at 0 on a path | .108 / -.082 / -.115 | .115 / -.020 / -.046 | **removes the whole excess** |
+| (c) raises ignored | .288 / .162 / .078 | .228 / .149 / .098 | ≤ .003 at 23+; -.02 to -.03 at 16-20 |
+| (e) gap-weighted draws | .266 / .159 / .076 | .235 / .146 / .087 | ≤ .03 |
+| (a) no top-1% trim | .304 / .176 / .096 | .255 / .169 / .111 | +.015 to +.03 at every age; both sources already trim |
+
+- **(b) frame / re-grade:** none. Both engines read the same `collect` observations (switch and gap exclusions, noise correction).
+
+**Cause: (d), the floor.**
+- The closure chain floors the per-age MEAN growth at 0 (`effective_closure`: max(0, growth)). The row engine floors each PATH's progress at 0 ("a path never ends below the current rating").
+- From 22 on, the measured mean growth is near or below zero (noise-corrected declines). The chain then counts nothing, while the paths keep the positive draws and cut the negative ones.
+- Neither floor is the measured unbounded mean (at 24-25 it is negative). This is a definitional difference in where the floor sits, not a bug in either engine.
+- I did not change it on the wip branch:
+  - The FV invariant needs a per-path floor.
+  - The (c) drops are at ages 16-20, where the means agree, so this change cannot fix them.
+
+**Spread (the real difference at 16-20):**
+
+| league | ages | row engine sd | stall atom + Beta(κ 4) sd, p_bust .25 | stall atom + Beta(κ 4) sd, p_bust 0 |
+|---|---|---|---|---|
+| vMLB | 16-20 | .23-.25 | .31-.32 | .22 |
+| PPL | 16-20 | .23-.26 | .31-.32 | .22 |
+
+- Row-engine p90 is .72-.78, and only 0.6-2.0% of paths close the whole gap.
+- At these ages most prospects carry a stall mass of .2-.35, so ten compounded independent years give a narrower end distribution than the hand-set prior. The FV floored mean is convex where the floor WAR is below replacement (tool 20-30 draftees), so the narrower spread lowers FV.
+
+**Ablation** (A rows as built / B rows with each start age's progress shifted additively, then bounded, until its mean equals the closure table / C closure table as now):
+
+| players | fv_continuous A / B / C | FV | Star % A / B / C |
+|---|---|---|---|
+| the 23 PPL FV-50 → 45 drops (ages 16-20, ceiling 60-66) | 46.0-47.4 / 46.5-47.9 / 47.5-49.0 | 3 of 23 back to 50 under B | 1.4-3.9 / 2.0-3.9 / 0.1-8.6 |
+| Nance | 53.4 / 53.2 / 53.2 | 55 / 55 / 55 | 9.2 / 8.6 / 13.7 |
+| Vallejos | 48.7 / 48.9 / 48.9 | 50 / 50 / 50 | 0 / 0 / 0 (Bust 11.3 / 10.5 / 16.4) |
+| Rosner | 55.7 / 55.5 / 55.5 | 55 | 0 |
+| Read | 54.4 / 54.2 / 54.2 | 55 | 0 |
+| Davis, Mead, Musser | identical (no gap) | – | – |
+
+- For the 23 drops, matching the mean recovers about 0.4 of the 1.1-1.6 point drop; the rest is the spread.
+- vMLB also has two drops (Sean Hodges, Dan Mendez: 47.5-47.6 -> 46.8-47.0, Bust % 29-28 -> 26-18).
+- The A column was rebuilt from stored inputs and reproduces the stored fv_continuous exactly.
+
+**vMLB rate check.** Each PPL-only row's growth share is multiplied by vMLB's own trimmed growth over the PPL-only prior's growth at that age (17 1.17, 18 0.82, 19 1.39, 20 1.36, 21 1.39, 22 1.33, 23 1.09, 24 0.86, 25-26 1.00), bounded by 1 + revision:
+
+| rows | > p90 | < p10 | mean PIT |
+|---|---|---|---|
+| as built | 18.9% | 10.7% | .529 |
+| growth scaled | **13.4%** | 10.7% | .500 |
+
+**The spread is calibrated; the vMLB miss of rule (a) is the league's development rate.**
+
+**No definitional fault was found** that explains the young-age FV drops, so the §3dd Step 3 table was not re-run. The drops come from the end-of-development spread (rows narrower than the stall + Beta prior) plus about 0.4 points of mean at 16-20.
+
+### Step 4: usage by measured tier transitions (FAILED; nothing committed; patch `golden-pos-T5/transition_u.diff`)
+
+**Model:**
+- **States:** `none` (no line in the last complete season; a hitter with no MLB PA also starts here), `rookie` (the last season was his debut), and the PA bands of T4b.
+- **Rows:** per origin state, the next-season state distribution and u = mean next-season PA ÷ 600 (capped at 1), over the last 8 complete seasons, zeros included. A row shrinks toward the pooled three-league row by n / (n + 300). Exits (no later line) are not counted.
+- **Projection:** year 1 is the state's u; year t is the state distribution after t − 1 transitions times the states' u.
+- **Ramp interaction:** a hitter with no MLB PA gets u = 1 while the debut ramp applies (the ramp alone carries his playing time), then the transitions from `none`. Everyone else gets the projected u in every year (the ramp also applies where stat confidence is low, as the flat u did). This avoids counting playing time twice for prospects.
+
+**Projected u by year (vMLB):**
+
+| state | n | year 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| none | 291 | .213 | .362 | .439 | .482 | .507 | .522 |
+| rookie | 671 | .510 | .534 | .539 | .541 | .542 | .542 |
+| 1-299 | 679 | .359 | .437 | .481 | .506 | .521 | .530 |
+| 300-449 | 377 | .541 | .524 | .529 | .534 | .537 | .539 |
+| 450-599 | 712 | .718 | .633 | .591 | .570 | .558 | .552 |
+| 600-649 | 363 | .861 | .732 | .654 | .609 | .582 | .566 |
+| 650+ | 431 | .972 | .825 | .720 | .651 | .608 | .582 |
+
+PPL converges to about .38-.52 and eMLB to about .48-.59 (tables in the report).
+
+**Held-out (new18h -> new18t) and golden (golden-pos-H2 -> golden-pos-T5):**
+
+| league | section | MAE | bias | worst all-hitter band | worst position band |
+|---|---|---|---|---|---|
+| vMLB | 1 (130+ PA) | 1.160 -> 1.203 (**+0.043**) | -0.45 -> +0.24 | +0.04 | **+0.85** (CF all) |
+| vMLB | 1b | 1.132 -> 0.960 | -0.72 -> -0.12 | -0.15 | +0.68 |
+| PPL | 1 | 1.265 -> 1.249 | +0.14 -> +0.87 | **+1.24** (2-3) | **+0.91** |
+| PPL | 1b | 1.162 -> 0.793 | -0.53 -> +0.17 | +0.75 | +1.08 |
+| eMLB (ref) | 1 | 1.682 -> 1.643 | -0.43 -> +0.24 | +1.28 (>= 4) | +1.72 |
+| eMLB (ref) | 1b | 1.240 -> 1.056 | -0.54 -> +0.03 | +0.80 | +1.46 |
+
+**Failing bands:** every one is UNDER-projection after.
+- vMLB SS (all bands) and CF.
+- PPL all-hitter 2-3 and 3-4; SS, 2B, 3B and COF at 1.5-3 and >= 3.
+- eMLB >= 4, and C / SS / CF >= 3.
+
+**Other effects:**
+- FV / fv_continuous: 0 differences. Hitter arbitration coefficients unchanged.
+
+| league | hitter prospect surplus | MLB hitter surplus |
+|---|---|---|
+| vMLB | $22,356M -> $17,617M | $16,792M -> $10,351M |
+| PPL | $57M -> $40M | $13M -> $6M |
+| eMLB (ref) | $6,148M -> $4,797M | $7,914M -> $4,226M |
+
+| named (vMLB) | surplus $M |
+|---|---|
+| Davis | 128.6 -> 62.8 |
+| Mead | 65.8 -> 26.3 |
+| Rosner | 124.7 -> 104.1 |
+| Read | 116.4 -> 96.5 |
+| Nance | 93.4 -> 76.5 |
+| Vallejos | 64.1 -> 52.1 |
+| Musser | 10.6 -> 8.5 |
+
+**Rule: FAIL.**
+- (a) fails in vMLB section 1.
+- (b) fails in PPL.
+- (c) fails in vMLB and PPL.
+- The source is reverted; the patch and its tests are kept with the copy.
+
+**Mechanism: the chain is quality-blind.**
+- Every state converges to the league's pooled usage (.52-.58 vMLB). So a 650+ regular is projected at .58 by year 6, and a good hitter with a cup of coffee is projected as a bench player: Davis (53 + 24 PA in 2033-34) is state `1-299`; Mead (10 PA in 2033, none in 2034) is `none` with MLB PA, so he gets no ramp exemption and starts at u .21.
+- Realized usage depends on how good the hitter is. The matrix pools good and bad hitters in the same PA band, so it under-projects every good hitter: all failures are under-projection, concentrated at 1.5+ WAR.
+- A next attempt would need the transitions conditioned on talent (e.g. projected WAR band × PA band), not PA alone.
