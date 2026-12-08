@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (eval_baseline movers and horizon test research scripts)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (inert PAC / stat-risk path removed)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -931,7 +931,7 @@ from statsplusplus.evaluation.fv import calc_fv_from_dict
 #   _norm_age, _is_pitcher, Acc, WrkEthic, Int (+ split tools for platoon penalty)
 fv_grade, risk = calc_fv_from_dict(player_dict, scale="1-100", ctx=eval_ctx)  # ctx: EvaluationContext, None = built-in defaults
 # Hitters (Session 115): grade of the outcome-distribution MEAN —
-#   dist = outcome_distribution(tool grade, PAC ceiling, age, level, ...)  # OUTCOME_PRIOR
+#   dist = outcome_distribution(tool grade, ceiling, age, level, ...)  # OUTCOME_PRIOR
 #   FV   = documented FV→WAR ladder⁻¹(dist.mean_war) − accuracy/platoon penalties
 #   sets player_dict["_fv_continuous"] and player_dict["_outcome_dist"] (OutcomeDist)
 # calc_fv_with_dist(...) returns (fv_grade, risk, fv_continuous, dist).

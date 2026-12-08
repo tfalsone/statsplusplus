@@ -176,9 +176,9 @@ def _stored_hitter_inputs(
     ip = float(conn.execute(
         "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
         (player_id,)).fetchone()[0] or 0.0)
-    # pe.ceiling is the evaluated (PAC-adjusted) ceiling, floored at the composite;
+    # pe.ceiling is the evaluated ceiling, floored at the composite;
     # fv_calc prices the FV's own distribution, whose ceiling skips that floor.
-    # The two differ only when a stat-blended composite exceeds the PAC ceiling.
+    # The two differ only when a stat-blended composite exceeds the ceiling.
     dist = prospect_dist(octx, r["tool_only_score"], pe["ceiling"],
                          pe["age"], pe["level"], pe["bucket"], pa, ip)
     return {"pe": pe, "r": r, "ctx": octx, "w": w, "pa": pa, "ip": ip, "dist": dist}

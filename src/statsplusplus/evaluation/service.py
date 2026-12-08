@@ -389,7 +389,8 @@ def milb_performance(conn: Any, ctx: EvaluationContext, player_id: int, *, is_pi
     (``hitter_performance``, OPS points). One level, one season, so no level discount table; display only.
 
     (Pitcher evaluation step 8 review: the old panel weighted seasons by ``MILB_LEVEL_DISCOUNTS``, a key no code
-    writes, so it never showed; PAC and the stat risk modifier read the same key and are inert.)"""
+    writes, so it never showed; the performance-adjusted ceiling and stat risk modifier read the same key, were inert
+    and are removed.)"""
     from statsplusplus.config.league_config import LeagueConfig
     from statsplusplus.data.pitcher_perf_data import perf_season
     po: Any = pitcher_performance(conn, ctx, player_id) if is_pitcher else hitter_performance(conn, ctx, player_id)

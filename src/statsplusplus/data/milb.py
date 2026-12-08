@@ -1,7 +1,8 @@
 """MiLB stat data loading for prospect evaluation.
 
 Pure data-access functions that load and normalize MiLB stat seasons
-for use in performance-adjusted ceiling and stat risk calculations.
+(the performance-adjusted ceiling and stat risk modifier that read them were removed in finalization
+Phase 4; the hitter performance-modifier question stays open, STATUS 3ee).
 """
 
 from __future__ import annotations

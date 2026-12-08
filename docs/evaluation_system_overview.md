@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (year path of an outcome point on the chain WAR)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (inert PAC / stat-risk path removed)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -208,8 +208,7 @@ does NOT blend minor-league stats into a prospect's current-ability composite. T
 tool ratings are the authoritative current-ability signal, and a minor-league stat
 line is a lagging hint about where the ratings are headed (an upside question), not
 evidence of present MLB-level ability. The prospect's minor-league performance
-instead feeds the **ceiling** (the age-gated PAC) and the **risk label**, described
-in Section 4.3 — never the current-ability composite.
+changes no grade today (Section 4.3) and never the current-ability composite.
 
 **Pitcher composite.** The pitcher composite uses the older grade-space method. It
 takes a weighted average of stuff, movement, and control (plus HRA and PBABIP when
@@ -239,13 +238,10 @@ The ceiling can never fall below the current composite.
 Minor-league stats change no grade today, for hitters or pitchers. The composite stays tool-only (Section 4.1; the
 Session 92 blend into it was removed in Session 97).
 
-- **PAC and the stat risk modifier (hitters; inert).** The code would adjust a hitter prospect's ceiling (at most ±6
-  points) and the risk label's development confidence (at most ±0.12) from his level-relative production against his
-  tools, weighting each season by `MILB_LEVEL_DISCOUNTS` from `model_weights.json`. No code writes that key, so every
-  season gets weight 0 and both adjustments change no prospect, on main too (pitcher spec §2.6 item 17). Finalization
-  Phase 4 removes the path after an `eval_baseline` check that it is a no-op, and decides separately whether to add a
-  performance modifier (D8). The code is in `evaluation/fv.py` (`compute_performance_adjusted_ceiling`,
-  `compute_stat_risk_modifier`) and `data/evaluation_run.py` (`_apply_milb_context`).
+- **Hitters.** The former performance-adjusted ceiling (PAC) and stat risk modifier read `MILB_LEVEL_DISCOUNTS`, a
+  key no code writes, so they changed no prospect. Session 122 removed them after an `eval_baseline` check that every
+  row of every league is byte-identical. Whether a hitter performance modifier belongs in the model stays open (D8); it
+  is decided by the held-out pinball test, as for pitchers.
 - **Pitchers.** PAC and the stat risk modifier were removed for pitchers at pitcher step 6. Their performance modifier
   (FIP residual on the spine, `data/pitcher_perf_data.py`) is measured each season and held: no evaluation applies it
   (Section 5.2).
@@ -270,7 +266,7 @@ with one documented role ladder. The steps are:
 ```
    HITTER FV (distribution mean)
 
-   tool grade ──► floor_WAR      ceiling (PAC-adjusted) ──► ceiling_WAR
+   tool grade ──► floor_WAR      ceiling ──► ceiling_WAR
                       │                                        │
                       └──────────── outcome distribution ──────┘
                         bust (prob. p_bust): stays at floor_WAR
@@ -372,7 +368,7 @@ rebuilds the distribution on that role's spine. The mapped development rows are 
 (`pitcher_rows`, fingerprinted; a stale cache is rebuilt, never read).
 
 **Performance modifier (step 6, held).** A pitcher's minor-league results do not change his FV or surplus. PAC and the
-stat risk modifier no longer apply to pitchers; hitters keep them until finalization Phase 4. Their replacement, the
+stat risk modifier no longer apply (pitchers since step 6, hitters since Session 122). Their replacement, the
 performance modifier, is measured but not applied, because it failed the held-out check (design §5.3 of the pitcher
 spec). The measurement: perf = −(FIP − the level's environment FIP) at the level the pitcher pitched most in the prior
 season (at least 40 innings). The residual is perf minus its least-squares fit on the spine's FIP from current ratings,
@@ -411,7 +407,7 @@ The pure code is `evaluation/pitcher_runs.py`; `data/pitcher_spine_data.py` load
 
 Prospects graded from an outcome distribution (hitters, and pitchers since step 4) show Bust % and *If it works* (section 5.4). The stored risk label is still computed for every prospect, and it is what hitters in a league that has not refreshed on the distribution model show. It is separate from the grade, but it uses the same inputs. The system
 computes a development-confidence number from the age, the tool gap, the measured closure
-(scaled by `RISK_CLOSURE_SCALE` to keep the label thresholds' meaning), and the character traits. (The hitters' stat risk modifier would adjust it, but it is inert; Section 4.3.)
+(scaled by `RISK_CLOSURE_SCALE` to keep the label thresholds' meaning), and the character traits.
 
 | Development confidence | Risk label |
 |---|---|

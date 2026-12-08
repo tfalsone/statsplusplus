@@ -8,7 +8,7 @@ Two passes, as the batch has always run them:
 
 1. FV pass: grade every rookie-eligible player from an outcome distribution (hitters:
    the stall-mass + Beta model; pitchers: the development paths through the pitcher run
-   spine), apply the MiLB stat context (PAC ceiling and stat-risk modifier).
+   spine).
 2. Value pass: per player, control years and salary schedule, then
    ``compute_player_value`` (or the expectation over the outcome distribution for
    hitter and pitcher prospects) into surplus and a per-year value path.
@@ -142,17 +142,14 @@ def evaluate_players(
 def _fv_pass(
     conn: Any, ctx: EvaluationContext, env: EvalEnv, inputs: list[PlayerInputs],
 ) -> tuple[dict[int, tuple[Any, ...]], dict[int, tuple[Any, ...]], dict[int, int]]:
-    """Grade rookie-eligible players. Returns (fv lookup, outcome dists, PAC-adjusted ceilings)."""
-    from statsplusplus.data.milb import load_milb_stat_seasons
+    """Grade rookie-eligible players. Returns (fv lookup, outcome dists, graded ceilings)."""
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
     from statsplusplus.evaluation.player_value import stat_confidence as stat_conf
 
     scale = ctx.ratings_scale
-    milb_discounts = ctx.weights.raw.get("MILB_LEVEL_DISCOUNTS", {})
-    milb_norm_ages = ctx.weights.raw.get("MILB_NORM_AGES", {})
     fv_lookup: dict[int, tuple[Any, ...]] = {}
     dists: dict[int, tuple[Any, ...]] = {}              # pid -> (hitter OutcomeDist, FV penalty points)
-    adjusted_ceilings: dict[int, int] = {}    # pid -> PAC-adjusted ceiling
+    adjusted_ceilings: dict[int, int] = {}    # pid -> the ceiling the FV was graded with (``Pot``)
 
     for inp in inputs:
         p = inp.to_dict()
@@ -200,11 +197,6 @@ def _fv_pass(
             if pdist is None:
                 continue                      # no calibrated pitcher spine, or ratings missing: no FV grade
             p["_pitcher_dist"] = pdist
-        else:
-            # PAC and the stat risk modifier: hitters only (pitcher evaluation step 6). The pitchers' replacement, the
-            # performance modifier, is measured but held (design 5.3): it failed the held-out check. Hitters keep PAC
-            # until finalization Phase 4.
-            _apply_milb_context(p, conn, pid, env.milb_averages, milb_discounts, milb_norm_ages, load_milb_stat_seasons)
         adjusted_ceilings[pid] = int(p.get("Pot") or 0)
         p["_stat_confidence"] = stat_conf(inp.career_pa, inp.career_ip)
         fv_base, fv_risk = calc_fv(p, scale=scale, ctx=ctx)
@@ -300,49 +292,6 @@ def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInpu
                                  cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk")
 
 
-def _apply_milb_context(
-    p: dict[str, Any], conn: Any, pid: int, milb_averages: dict[str, Any], milb_discounts: dict[str, Any], milb_norm_ages: dict[str, Any], load_fn: Any,
-) -> None:
-    """Apply MiLB stat context (PAC and risk modifier) to a player dict in-place."""
-    from statsplusplus.evaluation.fv import (
-        compute_performance_adjusted_ceiling,
-        compute_stat_risk_modifier,
-    )
-
-    if not milb_averages:
-        return
-    milb_s = load_fn(conn, pid, p["_is_pitcher"], milb_averages)
-    if not milb_s:
-        return
-
-    disc_key = "pitcher" if p["_is_pitcher"] else "hitter"
-    weighted_sum = 0.0
-    total_w = 0.0
-    for ms in milb_s[:3]:
-        lv = str(ms.get("level", 0))
-        disc = float(milb_discounts.get(disc_key, {}).get(lv, 0.0))
-        if disc <= 0:
-            continue
-        pa = ms.get("pa", 0) if not p["_is_pitcher"] else ms.get("ip", 0) * 4.3
-        w = pa * disc
-        weighted_sum += ms["stat_2080"] * w
-        total_w += w
-
-    if total_w > 0:
-        stat_2080 = weighted_sum / total_w
-        eff_pa = total_w
-        level_str = str(int(p.get("level", 2)))
-        norm_age_lv = int(milb_norm_ages.get(level_str, p["_norm_age"]))
-        tool_only = p.get("composite_score") or p.get("Ovr") or 0
-
-        p["Pot"] = compute_performance_adjusted_ceiling(
-            p["Pot"], stat_2080, p["Age"], norm_age_lv, eff_pa, tool_only
-        )
-        p["_stat_risk_modifier"] = compute_stat_risk_modifier(
-            stat_2080, p["Age"], norm_age_lv, eff_pa, tool_only
-        )
-
-
 # ---------------------------------------------------------------------------
 # Value pass
 # ---------------------------------------------------------------------------
@@ -391,14 +340,14 @@ def _value_pass(
         composite = inp.composite
         ceiling = inp.ceiling
 
-        # Use PAC-adjusted ceiling when available (from the prospect pipeline)
+        # Use the ceiling the FV was graded with when available (from the prospect pipeline)
         if adjusted_ceilings and pid in adjusted_ceilings:
             ceiling = adjusted_ceilings[pid]
 
         # Ceiling can never be below the composite — the composite reflects
         # realized/current ability (incl. observed stat blend), which is always a
-        # valid floor for the peak. PAC and the tool-projected ceiling are both
-        # computed without the observed-stat blend, so an over-performer's blended
+        # valid floor for the peak. The tool-projected ceiling is computed
+        # without the observed-stat blend, so an over-performer's blended
         # composite can exceed them; floor here as the final guarantee.
         if composite and ceiling and ceiling < composite:
             ceiling = composite

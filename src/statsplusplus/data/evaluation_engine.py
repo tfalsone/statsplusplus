@@ -566,8 +566,8 @@ def _observed_career_facets(conn, player_id, run_space):
 
 # NOTE: The former MiLB per-facet composite blend (`_observed_milb_facets` +
 # `_MILB_LEVEL_DISCOUNT`) was removed. A prospect's composite is now TOOL-ONLY —
-# MiLB production informs only the age-gated ceiling (PAC) and risk label, not
-# current-ability composite. See the `elif _run_space_hitter: pass` branch in the
+# MiLB production does not enter the current-ability composite (the age-gated ceiling and
+# risk-label adjustments that once read it were inert and are removed). See the `elif _run_space_hitter: pass` branch in the
 # hitter evaluation path for the rationale.
 
 
@@ -2401,13 +2401,11 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             # prospects moved up), which pushed prospects above actual MLB
             # regulars on current-ability rankings.
             #
-            # The MiLB performance signal instead flows ONLY through the FV path,
-            # where it belongs: the age-gated Performance-Adjusted Ceiling (PAC,
-            # `compute_performance_adjusted_ceiling`) credits a YOUNG outperformer
-            # with more upside and penalizes an over-scouted non-producer, and the
-            # stat-risk modifier adjusts the risk label. Both are age-weighted and
-            # bounded — verified to cover BOTH the upward (young masher) and
-            # downward (over-scouted bust) cases the old composite blend targeted.
+            # The MiLB performance signal does not enter the composite. The former
+            # performance-adjusted ceiling and stat-risk modifier read a weights key
+            # no code writes and were inert; they were removed (finalization Phase 4).
+            # Whether a hitter performance modifier belongs in the model is decided
+            # by the held-out test, as for pitchers.
             #
             # (The MLB branch above DOES blend observed CAREER facet runs into the
             # composite — a real MLB track record IS valid current-ability

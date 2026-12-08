@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (year path of an outcome point on the chain WAR)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (inert PAC / stat-risk path removed)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -62,7 +62,7 @@ MLB value. It answers: *how good could this player become if he develops?*
 
 **As of Session 115 (hitters), FV is the role grade of the EXPECTED peak WAR of the
 player's outcome distribution** (outcome-distribution spec Phase 4a). The
-distribution spans the owned floor (pure tool grade) to the PAC-adjusted ceiling:
+distribution spans the owned floor (pure tool grade) to the ceiling:
 
     floor_WAR    = WAR of the tool grade;  ceiling_WAR = WAR of the ceiling
                    (run-space spine, tail-saturated)
