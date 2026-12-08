@@ -15,24 +15,23 @@ The legacy 3-scenario engine (``career_outcome_probs``) was retired at pitcher e
 from __future__ import annotations
 
 from math import ceil
-from typing import Any
+from typing import Any, Optional
 
 from statsplusplus.models.outcome import OutcomeDist
 
-from statsplusplus.evaluation.war import peak_war_from_score
 
 
-def pitcher_outcome_probs(dist: Any, bucket: str) -> dict[str, Any]:
+def pitcher_outcome_probs(dist: Any, bucket: str, pos_avg_war: Optional[float] = None) -> dict[str, Any]:
     """Display payload for a pitcher prospect from his development-path distribution (``EmpiricalOutcomeDist``).
 
     The same shape and definitions as ``hitter_outcome_probs`` (design §8): Bust = P(peak < FV-40 WAR), Star =
     P(peak >= FV-60 WAR) on the one absolute ladder, for starters and relievers alike (a reliever's Bust % is against the
     absolute WAR floor, not the role).
     """
-    return hitter_outcome_probs(dist, bucket)
+    return hitter_outcome_probs(dist, bucket, pos_avg_war)
 
 
-def hitter_outcome_probs(dist: OutcomeDist, bucket: str) -> dict[str, Any]:
+def hitter_outcome_probs(dist: OutcomeDist, bucket: str, pos_avg_war: Optional[float] = None) -> dict[str, Any]:
     """Display payload for a hitter prospect from the shared outcome distribution.
 
     Templates read:
@@ -68,6 +67,8 @@ def hitter_outcome_probs(dist: OutcomeDist, bucket: str) -> dict[str, Any]:
         "star_capped": dist.ceiling_war < dist.war_star,
         "confidence": round(min(1.0, max(0.05, 1.0 - spread / 6.0)), 2),
         "likely_range": (round(lo, 1) + 0.0, round(hi, 1) + 0.0),   # + 0.0 turns -0.0 into 0.0
-        "pos_avg_war": round(peak_war_from_score(52, bucket), 1),
+        # The position-average marker: the chain WAR of an average (52) player at the position, from the caller
+        # (``service.position_average_war``); None draws no marker.
+        "pos_avg_war": round(pos_avg_war, 1) if pos_avg_war is not None else None,
         "bucket": bucket,
     }

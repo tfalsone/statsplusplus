@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (dead MiLB evaluation path removed)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (display readers on the chain WAR)
 
 ## Purpose
 

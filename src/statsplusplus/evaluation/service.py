@@ -331,16 +331,16 @@ def pitcher_outcome(ctx: EvaluationContext, tables: Any, *, age: int, sp: bool, 
     return _outcome(space, table_for(tables, age), sp=sp, stamina=stamina, cur=cur, pot=pot, pbabip=pbabip, bottom=bottom)
 
 
-def pitcher_outcome_probs(dist: Any, bucket: str) -> dict[str, Any]:
+def pitcher_outcome_probs(dist: Any, bucket: str, ctx: Optional[EvaluationContext] = None) -> dict[str, Any]:
     """Outcome odds of a pitcher prospect (``pitcher_outcome``'s distribution): the hitters' payload and definitions."""
     from statsplusplus.evaluation.outcomes import pitcher_outcome_probs as _probs
-    return _probs(dist, bucket)
+    return _probs(dist, bucket, position_average_war(ctx, bucket) if ctx is not None else None)
 
 
-def hitter_outcome_probs(dist: Any, bucket: str) -> dict[str, Any]:
+def hitter_outcome_probs(dist: Any, bucket: str, ctx: Optional[EvaluationContext] = None) -> dict[str, Any]:
     """Outcome odds of a hitter prospect from the shared outcome distribution."""
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs as _probs
-    return _probs(dist, bucket)
+    return _probs(dist, bucket, position_average_war(ctx, bucket) if ctx is not None else None)
 
 
 def development_ages(ctx: EvaluationContext, kind: str) -> Any:
@@ -453,7 +453,34 @@ def pitcher_performance(conn: Any, ctx: EvaluationContext, player_id: int) -> An
     return pop.get(int(player_id))
 
 
-def war_from_score(score: Any, bucket: str, weights: Any = None) -> float:
-    """Ratings-implied peak WAR for a 20-80 score (``war.peak_war_from_score``)."""
-    from statsplusplus.evaluation.war import peak_war_from_score
-    return peak_war_from_score(score, bucket, weights)
+def chain_war_of_score(ctx: EvaluationContext, score: Any, bucket: str) -> Optional[float]:
+    """A hitter's peak WAR for a 20-80 composite score on the league's run-space chain (the WAR FV and the outcome
+    distribution read: ``outcome_dist.score_to_war``); None for pitchers or a league without run-space calibration."""
+    rs = ctx.run_space or {}
+    if bucket in ("SP", "RP") or score is None or not rs.get("comp_mapping") or not rs.get("anchor"):
+        return None
+    from statsplusplus.evaluation.outcome_dist import score_to_war
+    return score_to_war(float(score), bucket, rs["comp_mapping"], rs["anchor"])
+
+
+def position_average_war(ctx: EvaluationContext, bucket: str) -> Optional[float]:
+    """The outcome panel's position-average marker: the chain WAR of an average (52) player at the position. Hitters: the
+    run-space chain at composite 52; pitchers: the pitcher run spine at 52 stuff / movement / control (no PBABIP, no
+    stamina term). None without the league's calibration."""
+    if bucket not in ("SP", "RP"):
+        return chain_war_of_score(ctx, 52, bucket)
+    space = pitcher_run_space(ctx)
+    if space is None:
+        return None
+    from statsplusplus.evaluation.development_paths import build_path_table
+    from statsplusplus.evaluation.pitcher_dist import TOOLS, pitcher_outcome
+    tools = {t: 52.0 for t in TOOLS}
+    table = build_path_table({}, 27, 26, k=3, n_paths=1)
+    return float(pitcher_outcome(space, table, sp=bucket == "SP", stamina=None, cur=tools, pot=tools, pbabip=None).floor_war)
+
+
+def comp_war(ctx: EvaluationContext, ev: PlayerEvaluation) -> float:
+    """An MLB comp's ratings WAR on the chain: hitters the run-space chain at his composite; pitchers his stored tool
+    WAR (the run spine at his current ratings)."""
+    w = chain_war_of_score(ctx, ev.composite, ev.bucket)
+    return float(w if w is not None else (ev.tool_war or 0.0))

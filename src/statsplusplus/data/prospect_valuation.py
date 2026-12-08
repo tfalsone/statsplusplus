@@ -197,11 +197,15 @@ def stored_outcome_display(
     None (no panel) for established players and for leagues or rows from before the upgrade.
     """
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs
-    pit = _stored_pitcher_display(conn, player_id)
+    from statsplusplus.evaluation.service import position_average_war
+    pit = _stored_pitcher_display(conn, player_id, ctx)
     if pit is not None:
         return pit
     inp = _stored_hitter_inputs(conn, ctx, player_id)
-    return hitter_outcome_probs(inp["dist"], inp["pe"]["bucket"]) if inp else None
+    if not inp:
+        return None
+    bucket = inp["pe"]["bucket"]
+    return hitter_outcome_probs(inp["dist"], bucket, position_average_war(ctx, bucket))
 
 
 ODDS_REFRESH_NOTE = "Run a refresh to compute odds"
@@ -222,7 +226,8 @@ def odds_refresh_note(conn: sqlite3.Connection, player_id: int) -> Optional[str]
     return ODDS_REFRESH_NOTE if get_outcome_points(conn, player_id) is None else None
 
 
-def _stored_pitcher_display(conn: sqlite3.Connection, player_id: int) -> Optional[dict[str, Any]]:
+def _stored_pitcher_display(conn: sqlite3.Connection, player_id: int,
+                            ctx: Optional[EvaluationContext] = None) -> Optional[dict[str, Any]]:
     from statsplusplus.data.evaluation_store import get_outcome_points
     from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L
     from statsplusplus.evaluation.outcomes import pitcher_outcome_probs
@@ -241,7 +246,8 @@ def _stored_pitcher_display(conn: sqlite3.Connection, player_id: int) -> Optiona
     floor, ceiling, q = pts
     vals = tuple(sorted(q))
     dist = EmpiricalOutcomeDist(floor, ceiling, vals, tuple([1.0 / len(vals)] * len(vals)), L[40], L[50], L[60])
-    out = pitcher_outcome_probs(dist, pe[0])
+    from statsplusplus.evaluation.service import position_average_war
+    out = pitcher_outcome_probs(dist, pe[0], position_average_war(ctx, pe[0]) if ctx is not None else None)
     out["bust"] = round(float(pe[1]) / 100.0, 3)
     out["thresholds"]["Contributor"] = round(1.0 - float(pe[1]) / 100.0, 3)
     if pe[2] is not None:

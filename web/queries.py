@@ -800,7 +800,7 @@ def get_prospect_comps(pid):
     Returns list of {tier, pct, comp_pid, comp_name, comp_team, comp_ovr, comp_war, comp_age}.
     """
     from math import sqrt
-    from statsplusplus.evaluation.service import war_from_score as peak_war_from_ovr
+    from statsplusplus.evaluation.service import comp_war
 
     conn = get_db()
     _abbr = team_abbr_map()
@@ -904,9 +904,14 @@ def get_prospect_comps(pid):
     # Build MLB player list with tool vectors and WAR
     n_tools = 3 if is_pit else 7
     mlb_players = []
+    _ctx = get_eval_ctx()
+    _evs = store.get_evaluations(conn, [row[0] for row in mlb_rows])
     for row in mlb_rows:
         tools = [row[5 + i] or 20 for i in range(n_tools)]
-        war = peak_war_from_ovr(row[2], bucket)
+        _ev = _evs.get(row[0])
+        if _ev is None:
+            continue
+        war = comp_war(_ctx, _ev)          # the chain WAR of his ratings (hitters: run-space chain; pitchers: spine)
         mlb_players.append({
             "pid": row[0], "name": row[1], "ovr": row[2], "age": row[3],
             "team": _abbr.get(row[4], "FA"), "tools": tools, "war": round(war, 2),
