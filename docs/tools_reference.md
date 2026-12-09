@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3jj round 2: draft-slot yardstick)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3kk: potential study, primary-league draft filter)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -471,7 +471,24 @@ through 27 / 25 / 23, the rate among those observed through 27 and a survival es
 evaluation of recent picks that have an entry ratings snapshot, on `--head` (closure-Beta) and `--rows` (row engine) copies: mean P(talent-peak WAR
 >= 4.2 / 2.0) from each outcome distribution, FV, If it works, Star %, the ratio realized / model with a CI, expected stars per draft class, the
 pre-declared reading and the place of a named prospect; `slots_model.md`) and `inside` (stars against non-stars inside slots 1-30; `slots_inside.md`).
-The row engine needs the wip code: run with `STAR_SRC=<wip src>`. Nothing is tuned.
+The row engine needs the wip code: run with `STAR_SRC=<wip src>`. Nothing is tuned. Since STATUS 3kk, both scripts count a draftee
+only when the drafting team belongs to a primary-league organization (`star_trace.primary_orgs`): co-resident leagues (Cuba, Mexico,
+South Africa in eMLB; NPB in PPL) run their own drafts with their own pick 1.
+
+### `scripts/research/potential_study.py`
+
+Where top-end potentials go (finalization STATUS 3kk Steps 2-5; report only, frozen copies; ratings through
+`development_rates._History` with the D3 exclusions; the game's own overall / potential columns are not used). Sections, one file each
+under `--out-dir`: `drift` (established MLB players 26-31 with >= 400 PA / 100 IP in both seasons: change in current and potential per
+tool and in the type's unit over adjacent snapshot pairs and one-year cycles, by age 24-33 to separate aging from a scale drift; the
+league-wide mean potential by age 18-24 per snapshot; the hitter revision rows re-measured with the MLB-regular frame subtracted and
+Griffin's projected potential at 27 under each), `profile` (players by age 18-30 with potential / current >= 55 / 60 / 65 / 70 in
+mean-tool points per snapshot, the age-23-25 high potentials split into already high, raised and later entrants, and the composite
+scale at the latest snapshot), `raises` (P(potential raised >= 3) and the mean change by one-year growth band x starting gap; PPL
+cross-year), `boundary` (draftees of the last two drafts: per-step potential change against age-matched undrafted prospects, the
+largest excess step, the post-step yearly revision against the chained rate, by slot band).
+
+    python3 scripts/research/potential_study.py --gold golden-pos-H2 --out-dir F [--sections drift profile raises boundary]
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 

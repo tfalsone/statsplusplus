@@ -193,7 +193,8 @@ def recent_picks(L: Any) -> tuple[list[int], dict[int, tuple[str, float, float]]
     ids = []
     years: set[int] = set()
     for pid, p in L.p.items():
-        if p["draft_year"] > 0 and p["ov"] > 0 and p["by"] is not None and pid in snaps and p["draft_year"] - p["by"] <= 21:
+        if (p["draft_year"] > 0 and p["ov"] > 0 and p["dprim"] and p["by"] is not None and pid in snaps
+                and p["draft_year"] - p["by"] <= 21):
             sy = int(snaps[pid][0][:4])
             if p["draft_year"] - 1 <= sy <= p["draft_year"]:
                 ids.append(pid)

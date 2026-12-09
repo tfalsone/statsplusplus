@@ -2198,6 +2198,8 @@ The floored rows reproduce the measured one-year fall rate at every band, within
 
 ## 3jj. Star trace-back (Session 122; report only; script `scripts/research/star_trace.py`; reports in `data/baselines/startrace/`)
 
+> **Downgraded in §3kk (league-evidence amendment): the draft-slot ratios in this section are supporting evidence only.** Their model side leans on eMLB, and the vMLB slot 1-5 cell holds 3 picks. They remain a checked top-end guardrail; no decision rests on them. The slot cohorts were re-run with a primary-league draft filter in §3kk Step 1 (results nearly unchanged).
+
 Thomas's top-end concern: ratings history is 1.5-2.5 years deep, so the 0.433 closure from age 18 compounds one to two seasons of rates over nine years. Stats and draft history are deeper (MiLB stats 2029+ vMLB, 2028+ eMLB, 1949+ PPL; MLB 17+ years; draft fields in `players`). This round traces how today's young stars became stars, against cohort base rates, and checks what the stored model said. It changes no model value. Steps 4 (stationarity) and 5 (Griffin decomposition, definition table) belong to the parallel Griffin session (§3ii).
 
 ### Step 1: young stars (definition (ii) at the latest complete season, age <= 27 there)
@@ -2490,3 +2492,195 @@ No definition short of an upper quantile puts Griffin above 56 on the row engine
 2. **eMLB's own revisions.** Griffin's league shows almost no 65+ potential cuts in its one window, while the prior it runs on cuts about 10-13% a year. The options are a measured eMLB revision term (it needs a usable eMLB hitter cycle) or an explicit statement that eMLB stays on the prior.
 3. **What a top-tail correction targets.** Stationarity fails on both engines, and the bound shows the gap lies in the potentials of today's young cohorts, not in closure. Changing closure alone cannot fix it. This waits on the §3jj star trace-back.
 4. **The row-engine commit** stays held until 1-3 are decided.
+
+## 3kk. Where the top-end potentials go: evaluation coverage, scale drift, age profile, raises, draft boundary (Session 122; report only, apart from a research-script fix; scripts `scripts/research/potential_study.py` (new) and `star_trace.py` / `star_slots.py` (primary-league draft filter); reports in `data/baselines/potential_study/` and `data/baselines/startrace/primary_draft/`)
+
+### Decisions recorded (Thomas, §3kk)
+
+- **The top-end shortfall is in POTENTIALS**, not in development speed or the shape of closure.
+  - Griffin's lost points are 83% projected potential cuts (73 -> 58.5).
+  - The 65+ band is cut 10-13% of the gap a year (vMLB, PPL).
+  - Today's 21-year-olds cannot produce today's stars even at full realization (vMLB: 3 of 446 with potential ≥ 60 vs 2.2 per age-year with composite ≥ 60 at 25-30).
+  - Recent vMLB top picks lost 13-17 potential points since entry (hitters 1-5: 69 -> 56; 6-15: 72 -> 55).
+  - Both engines agree, so neither closure shape is the issue.
+- **FV definition: unchanged for now.** No definition reaches 65 for Griffin while his potential is projected to 58.5.
+- **Realized star-by-27 rates by draft slot** (§3jj) join the star check and the stationarity test as stated top-end guardrails: checked, never fitted.
+- The row-engine commit and the FV definition stay held until this round.
+
+### League-evidence amendment (Thomas, §3kk; applies to every step below)
+
+- **Decisions and the Step 6 synthesis rest on vMLB and PPL only.** eMLB is reported in every evidence table in its own column and is excluded from every reading, rule and conclusion: CCP boosts and re-grades make its development unreliable as evidence.
+- A finding supported only by eMLB is labelled **"eMLB only"** and treated as unconfirmed.
+- **§3jj's draft-slot ratios are downgraded to supporting evidence.** Their model side leans on eMLB, and the vMLB slot 1-5 cell holds 3 picks. They stay a checked guardrail, but no decision rests on them. The core top-end evidence is:
+  - the vMLB / PPL stationarity test (§3ii Step 3);
+  - the 65+ potential-band revisions (§3ii Step 2: vMLB and PPL cut 10-13% of the gap a year);
+  - the vMLB top-pick potential drops (§3jj: 13-17 points for slots 1-15).
+- **eMLB and the revision rows.** eMLB runs on the vMLB + PPL prior by design (D1; it has no usable hitter cycle of its own). Its one window (scorecard window 2033-11-09 -> 2034-07-03) shows high potentials barely cut: 65+ band revision share **-.002 [-.019, +.011]** against -.10 to -.13 in the primary leagues (§3ii Step 2). Applying the vanilla (vMLB + PPL) revision rows to eMLB is therefore a **stated choice**, kept until eMLB has a clean season of its own. Griffin's 58.5 projected potential is a product of that choice.
+- Step 1 (eMLB coverage) is still in scope: it tests for a bug in a league Thomas uses, not development evidence.
+- Step 5 is read on vMLB first and PPL second; eMLB is reference only.
+
+### Step 1: eMLB evaluation coverage (not a bug; research-script fix)
+
+Probe on the frozen HEAD copies:
+
+| league | draft | drafted (all `draft_year` rows) | drafted by primary-league organizations | of those evaluated | drafted by co-resident leagues (evaluated) |
+|---|---|---|---|---|---|
+| eMLB | 2033 | 1,119 | 677 | **677** | 442 (7) |
+| eMLB | 2034 | 81 | 0 | - | 81 (0) |
+| vMLB | 2033 / 2034 | 588 / 584 | 588 / 584 | 588 / 583 | 0 |
+| PPL | 1953 / 1954 / 1955 | 400 / 697 / 500 | 379 / 601 / 400 | 360 / 596 / 400 | 21 / 96 / 100 |
+
+- **The "missing" eMLB rows are other leagues' drafts.** Cuban, Mexican and South African leagues (league ids 119-170: Ciego de Avila, Unión Laguna, Tabasco, Monterrey, Clocolan, Butterworth) co-reside in the eMLB universe and run their own drafts with their own pick 1, as NPB (league 228: Chunichi, Nankai) does in PPL.
+  - Their players sit at level 8 (international / foreign) or in those leagues' own minors. The evaluation skips them by design (`evaluation_run`: levels 7 / 8; their organizations are outside the primary league).
+  - Every primary-league top-5 pick of 2033 is evaluated (5 of 5).
+- **The remaining primary-league gaps are intended:**
+  - 18 + 3 PPL draftees left unsigned (level 0, free agent, no team; the free-agent skip, not draft-pool amateurs);
+  - one vMLB 2034 draftee and three PPL draftees with no current ratings row.
+- **Research bug fixed (not a model bug).** §3jj's slot cohorts counted every `draft_year` row, so a foreign league's pick 1 sat beside eMLB's pick 1. `star_trace.League` now flags draftees whose drafting team belongs to a primary-league organization (`primary_orgs`), and `cohort()` / `star_slots.recent_picks` keep only those.
+  - The rerun (`startrace/primary_draft/`) barely moves anything: the historical cohorts already needed primary-league MLB lines, and the model view only ever held evaluated players. Examples:
+    - eMLB hitters, slots 6-15: star rate 16.5% -> 17.8%; slots 1-5: 34.6% -> 35.4%.
+    - PPL hitters, slots 16-30: 3.3% unchanged.
+    - Model-view ratios unchanged to the first decimal.
+  - §3jj's conclusions stand. Its "8 of 10 top-5 picks have no evaluation" note was these foreign picks.
+
+### Step 2: scale drift (frame test; `potential_study/drift.md`)
+
+Established MLB players aged 26-31 at the cycle start with ≥ 400 PA (hitters) / ≥ 100 IP (pitchers) in both seasons; one-year cycles; mean-tool points (20-80) and the type's unit; 90% CI by player bootstrap. Engine-switch pairs are excluded as in D3: vMLB 2034-11-04 -> 2034-12-09, PPL 1953-05-04 -> 1954-02-08, eMLB 2033-09-05 -> 2033-11-09.
+
+One-year cycles, ages 26-31 (current / potential change a year):
+
+| measure | vMLB | PPL | eMLB (ref; excluded from the reading) |
+|---|---|---|---|
+| hitters, mean-tool points | -0.56 to -0.58 / -0.58 to -0.62 (CI excludes 0) | -0.70 to -1.30 / -0.81 to -1.39 | no clean one-year cycle; adjacent-pair chain 26-28: +0.0 to +0.3 / -0.0 to -0.7 per tool |
+| hitters, bat unit x 1000 | -5.7 to -5.8 / -5.7 to -6.0 | -3.6 to -8.9 / -4.9 to -9.2 | chain 26-28: +0.4 / -1.7 |
+| pitchers, mean-tool points | -0.50 to -0.70 / -0.70 to -0.78 | +0.18 to -0.92 / -0.28 to -0.77 | chain 26-28: +0.1 / -0.5 (unit) |
+
+**Aging expectation and the gradient (decisive).** The aging tables (`AGING_HITTER` / `AGING_PITCHER`) are flat through 28, so the expectation at 26-28 is 0, and the CI excludes 0 in vMLB and PPL. By age at the cycle start, the decline grows steadily (hitters, mean-tool current per year):
+
+| age | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| 24 | +0.03 | +0.56 | no qualified cycle |
+| 25 | -0.25 | -0.14 | - |
+| 26 | -0.43 | -0.80 | - |
+| 27 | -0.56 | -1.14 | - |
+| 28 | -0.76 | -1.20 | - |
+| 29 | -0.83 | -1.10 | - |
+| 30 | -0.94 | -1.33 | - |
+
+- A scale drift moves every age alike; this gradient is **ratings aging, starting at 25-26**.
+- The fixed-age prospect cross-section does not drift between engine switches either. vMLB mean potential at 18 is 46.0 (2033-07-29) -> 45.9 (2034-11-04), at 22 44.1 -> 43.6; PPL at 18 is 47.7 -> 46.7 over 2.5 years.
+- The engine switches themselves lower every age by 1.4-3.6 points (vMLB 2034-11 -> 12: 45.9 -> 43.2 at 18). They are one-time rescales, already excluded from the rows.
+
+**Reading: no scale drift in vMLB or PPL.** The pre-declared frame re-measurement was run anyway:
+
+| measure (as measured / framed) | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| 65+ band revision share | -.125 / -.085 | -.104 / -.074 | no learned hitter seasons (runs on the prior) |
+| all 17-21 revision share | -.079 / -.010 | -.065 / -.023 | - |
+| Griffin's potential composite at 27, chained on that league's rates | 58.4 / 69.6 | 58.7 / 68.3 | - |
+
+It is **not a valid correction**: the frame it subtracts is aging, not a rescale, so it would credit every prospect with growth that aging takes back. Nothing is wired in.
+
+**Side finding (its own item):** established hitters' ratings decline from 25-26 (vMLB -0.4 to -0.8 points a year at 26-28; PPL -0.8 to -1.2), while the WAR aging tables hold WAR flat through 28.
+
+### Step 3: age profile of high potentials (`potential_study/profile.md`)
+
+Mean-tool points; the universe is every rated player at the snapshot except those now in a co-resident league's organization (history keeps no team).
+
+**Players with potential ≥ 60 by age, hitters, latest snapshot:**
+
+| age | vMLB (2035-04-06) | PPL (1955-11-19) | eMLB (ref; 2034-07-03) |
+|---|---|---|---|
+| 18 | 4 | 24 | 27 |
+| 19 | 5 | 9 | 13 |
+| 20 | 3 | 15 | 14 |
+| 21 | 3 | 19 | 21 |
+| 22 | 2 | 13 | 19 |
+| 23 | 4 | 7 | 17 |
+| 24 | 4 | 5 | 11 |
+| 25 | 1 | 2 | 4 |
+
+- **On the tool potentials, high potentials do not rise between 21 and 25** at a fixed snapshot: flat in vMLB, falling in PPL (eMLB, reference: also falling).
+- The composite-scale contrast at the latest vMLB snapshot (`ceiling_score` ≥ 60: 0-2 a year at 18-22 vs 13 / 11 / 9 at 23-25) is largely an artifact. `ceiling_score` is the age-blended projected score (`ceiling.compute_ceiling`: potential × w(age) + current × (1 − w), w = 0.95 at 16 to 0.30 at 30+). At equal tool potentials it reads 17-21-year-olds 3-5 points below 25-30-year-olds (vMLB -3.8 to -4.4; PPL about -4.5; high-potential prospects -4 to -8; eMLB reference -2 to -3.4). This is a property of the formula, so it holds in every league.
+  - The engines develop toward the unblended true ceiling (`player_evaluation.ceiling`, e.g. Griffin 73 vs `ceiling_score` 70), so FV and the §3ii stationarity bound are unaffected.
+  - §3ii's potential bands (Step 2) used `ceiling_score`, so its 65+ band is the blended one.
+- **Where today's 23-25 high potentials came from** (state at the earliest snapshot):
+
+Each cell: aged 23-25 now / already ≥ T then / present but lower then, i.e. raised (mean then) / absent then (later entrants).
+
+| type, T | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| hitters, 60 | 9 / 4 / 5 (58.5) / 0 | 14 / 8 / 3 (57.9) / 3 | 32 / 20 / 10 (58.6) / 2 |
+| hitters, 65 | 3 / 2 / 1 (62.5) / 0 | 6 / 2 / 2 (61.9) / 2 | 9 / 7 / 1 (64.0) / 1 |
+| pitchers, 60 | 18 / 9 / 9 (55.7) / 0 | 12 / 6 / 5 (56.0) / 1 | 29 / 16 / 13 (58.2) / 0 |
+| pitchers, 65 | 3 / 3 / 0 / 0 | 3 / 0 / 3 (58.3) / 0 | 7 / 4 / 3 (60.8) / 0 |
+
+About half of today's high potentials at 23-25 in vMLB and PPL were raised from just below the line (exception: vMLB's three 65+ pitchers were all there already). Late entrants matter only in PPL.
+
+### Step 4: raises conditioned on growth (`potential_study/raises.md`)
+
+Clean one-year cycles, prospects 18-25, mean-tool points. P(potential raised ≥ 3) / mean potential change by one-year current change (all gaps):
+
+| type, growth band | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| hitters, ≤ 0 | 0.2% / -1.12 | 0.1% / -1.60 | no clean one-year cycle |
+| hitters, 0-3 | 0.9% / -0.62 | 1.4% / -1.09 | - |
+| hitters, 3-6 | 3.1% / -0.46 | 3.1% / -0.83 | - |
+| hitters, ≥ 6 | 8.3% / +0.34 | 14.8% / +0.17 | - |
+| hitters, correlation (growth, revision) | +0.23 (n 8,416) | +0.19 | - |
+| pitchers, ≤ 0 | 2.7% / -0.83 | 2.6% / -1.60 | - |
+| pitchers, 0-3 | 7.2% / -0.19 | 8.4% / -0.44 | - |
+| pitchers, 3-6 | 11.6% / +0.29 | 21.6% / +0.61 | - |
+| pitchers, ≥ 6 | 21.6% / +1.05 | 60.2% / +3.27 | - |
+| pitchers, correlation | +0.25 | +0.41 | - |
+
+Within a growth band, a small starting gap means more raises (vMLB hitters growing 3-6 with gap < 5: 13.5% raised, mean +1.72; gap ≥ 10: 1.7%, -0.96).
+
+**Cross-year (PPL, adjacent windows of ≥ 180 days):** year-1 growth predicts year-2 revision.
+- Hitters, year-2 mean potential change by year-1 growth band: -1.14 (≤ 0), -0.80 (0-3), -0.31 (3-6), +1.17 (≥ 6; n 16); correlation +0.12.
+- Pitchers: -0.55, -0.20, +0.34, +0.40; correlation +0.15.
+
+**Reading.** Revisions are not independent of growth. Within a year the rows already pair them: hitters draw (g, r) from one player-year, pitchers draw triples. Across years, the rows draw each year independently (D4), so the measured persistence (fast developers keep being raised) is missing.
+
+### Step 5: the draft boundary (`potential_study/boundary.md`)
+
+Primary-league draftees of the last two drafts with a pre-draft snapshot; mean-tool potential per adjacent step against age-matched undrafted prospects at the same step.
+
+Read in order: vMLB first, PPL second; eMLB reference only. Each cell: total excess change over all steps (draftees - undrafted); largest excess step (share of the total).
+
+| type | vMLB (2034 draft) | PPL (1954 / 1955 drafts) | eMLB (ref; 2033 draft) |
+|---|---|---|---|
+| hitters | -0.12; 2034-07-13 -> 08-04 -0.37 (no net excess) | -1.71 / -1.63; Jul -> Nov 1954 -0.68 (40%) / Aug -> Oct 1955 -0.89 (55%) | +0.80; none (draftees gain against undrafted) |
+| pitchers | +0.21; none | -2.15 / -2.31; Jul -> Nov 1954 -0.69 (32%) / Dec 1954 -> Feb 1955 -0.77 (33%) | +1.42; none |
+
+- **Post-step yearly revision**, gap-weighted unit share against the chained rate at the same age:
+  - vMLB: the post-step window runs through the excluded engine switch (-1.4 to -1.8 points for everyone), so only the excess column is meaningful.
+  - PPL hitters 1954: -.168 (slots 1-30) / -.195 (31-100) / -.113 (101+) vs -.09 to -.094.
+  - PPL pitchers 1954: -.186 / -.100 / -.062 vs -.04.
+  - eMLB (ref) hitters 2033: +.08 to +.09 vs -.088.
+- **Reading (vMLB and PPL).**
+  - vMLB, the first read, has no draftee-specific loss for hitters or pitchers.
+  - In PPL, draftees lose 1.6-2.3 points more than undrafted prospects over two seasons; the draft step holds 32-55% of it and the rest is spread over the following year.
+  - A one-time boundary step is therefore not supported as a general rule, and nothing in the primary leagues calls for one for undrafted pool players like Griffin.
+  - eMLB (reference, eMLB only, unconfirmed): draftees gain against undrafted prospects.
+
+### Step 6: synthesis
+
+Verdicts and evidence are vMLB and PPL only; the eMLB column is reference and carries no weight.
+
+| explanation | supported? (vMLB + PPL) | evidence (vMLB + PPL) | eMLB (ref) | minimal change (estimated, not built) | expected effect | what would falsify it |
+|---|---|---|---|---|---|---|
+| (a) scale drift in 2033-35 | **No** | The established decline has a monotone age gradient from 25 (aging); fixed-age prospect means are stable between switches; switches are one-time rescales already excluded | no qualified cycle | none (the framed rows would remove real aging) | - | a flat-by-age established decline in a later vMLB or PPL season, or the age-18 mean falling outside a switch |
+| (b) raises created during development that the rows miss | **Partly** | About half of today's 23-25 high potentials were raised from just below the line; raises rise steeply with growth (correlation +0.19 to +0.41); the within-year link is in the rows, the cross-year persistence (PPL +0.12 / +0.15) is not | no clean cycle | year-to-year rank persistence in the path draws (a measured correlation between a path's growth rank in year t and its row in year t + 1), marginals unchanged | mean closure unchanged, so FV moves little (Griffin about 0 to +1 through the floored mean); the upper tail widens (Star % and P75 up); the stationarity gap narrows, but only partly, because the potentials at 21 already bound the top (§3ii) | the persistence disappears in vMLB's second season, or two-year coverage is already calibrated without it |
+| (c) a one-time draft-boundary re-scout compounded as yearly cuts | **No as a general rule (PPL only)** | vMLB (first read) has no excess; PPL's excess is split between the draft step and the year after | draftees gain (eMLB only) | none, or a per-league measured step for PPL | lowers PPL top picks further; nothing changes in vMLB, or for Griffin | a vMLB draft class showing a PPL-sized excess |
+| (d) other | **Open** | On true ceilings, today's 21-year-olds bound the top below today's 25-30 composite currents (§3ii: 3 vs 2.2 a year at ≥ 60 in vMLB), while on tool potentials vMLB's 18-22 cohorts hold as many high potentials as 23-25 | - | decompose the 25-30 composite current against the young true ceilings by facet (bat / fielding / baserunning) to find which facet's potential is under-read | - | the facets reconcile (then the gap is cohort quality) |
+
+**The measured yearly cuts of high potentials are real** in vMLB and PPL (not drift, not a boundary artifact). Griffin's projected potential of about 58.5 stands under the current evidence, with one stated condition: it comes from applying the vMLB + PPL revision rows to eMLB, whose own single window barely cuts high potentials (-.002; eMLB only, unconfirmed). Only (b) and the open facet question (d) can still move the top tail in the primary leagues.
+
+### Decisions needed (Thomas)
+
+1. Whether to measure year-to-year persistence and prototype a persistence-aware path draw (b) on copies.
+2. Whether to run the facet decomposition (d) before anything else.
+3. Whether ratings aging from 25-26 against the WAR aging tables becomes its own item.
+4. Whether a PPL-only draft-boundary step is wanted (c), given that vMLB has none.
+5. Whether the stated choice of vanilla revision rows for eMLB stays as is until eMLB has a clean season of its own (the default recorded above).

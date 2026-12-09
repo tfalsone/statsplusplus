@@ -64,6 +64,21 @@ def wilson(x: int, n: int, z: float = 1.645) -> tuple[float, float]:
     return (max(0.0, c - h), min(1.0, c + h))
 
 
+def primary_orgs(conn: Any) -> set[int]:
+    """Organizations of the primary league: those with a rostered player in it (all organizations when the league has no
+    stored primary league id)."""
+    from statsplusplus.data.db import ORG_ID_SQL, primary_league_predicate
+    try:
+        row = conn.execute("SELECT primary_league_id FROM league_meta WHERE id = 1").fetchone()
+        plid = int(row[0]) if row and row[0] is not None else None
+    except sqlite3.OperationalError:
+        plid = None
+    clause, params = primary_league_predicate(plid, "p")
+    return {int(r[0]) for r in conn.execute(
+        f"SELECT DISTINCT {ORG_ID_SQL} FROM players p WHERE COALESCE(p.free_agent, 0) = 0 AND COALESCE(p.team_id, 0) != 0 "
+        f"AND {clause}", params) if r[0] is not None}
+
+
 class League:
     def __init__(self, gold: str, lg: str) -> None:
         self.lg = lg
@@ -80,7 +95,16 @@ class League:
             dob = r["date_of_birth"]
             by = int(str(dob)[:4]) if dob else None
             self.p[int(r["player_id"])] = dict(name=r["name"], by=by, pos=r["pos"], draft_year=r["draft_year"] or 0,
-                                                rnd=r["draft_round"] or 0, pick=r["draft_pick"] or 0, ov=r["draft_overall_pick"] or 0)
+                                                rnd=r["draft_round"] or 0, pick=r["draft_pick"] or 0, ov=r["draft_overall_pick"] or 0,
+                                                dprim=False)
+        # A co-resident league (Cuba, Mexico, South Africa in eMLB; NPB in PPL) runs its own draft with its own pick 1, and its
+        # draftees never appear in the primary league's MLB lines. Only picks by the primary league's organizations are this
+        # league's draft (finalization STATUS 3kk Step 1).
+        orgs = primary_orgs(self.conn)
+        team_org = {int(t): int(par) if par else int(t) for t, par in self.conn.execute("SELECT team_id, parent_team_id FROM teams")}
+        for r in self.conn.execute("SELECT player_id, draft_team_id FROM players WHERE COALESCE(draft_team_id, 0) != 0"):
+            if int(r["player_id"]) in self.p:
+                self.p[int(r["player_id"])]["dprim"] = team_org.get(int(r["draft_team_id"]), int(r["draft_team_id"])) in orgs
         self.rat: dict[int, Any] = {int(r["player_id"]): r for r in self.conn.execute(
             "SELECT player_id, wrk_ethic, int_, lead, acc FROM latest_ratings")}
         self._load_lines()
@@ -353,6 +377,8 @@ def cohort(L: League, min_last_age: int = 24) -> list[dict[str, Any]]:
         if not ys:
             continue
         drafted = p["draft_year"] > 0 and p["ov"] > 0
+        if drafted and not p["dprim"]:
+            continue                       # another league's draft (STATUS 3kk Step 1)
         E = p["draft_year"] if drafted else ys[0]
         if drafted and E < L.years[0] + 1:
             continue
