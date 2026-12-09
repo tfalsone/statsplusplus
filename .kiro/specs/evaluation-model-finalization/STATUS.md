@@ -2415,6 +2415,8 @@ Annual shares of the bat-unit gap, gap-weighted (the rows' mean); clean one-year
 
 **Reading.** In both primary leagues the 65+ band grows at about half the population's share and is cut harder. The engines draw age-only rows (the population), so for a 65+ prospect they are, if anything, generous, and conditioning on potential would lower Griffin further. The exception is eMLB, Griffin's league: in its one scorecard window (0.65 years, reference only) the 65+ band was not cut at all and grew at about twice the vMLB / PPL rate. eMLB runs on the vMLB + PPL prior, whose 65+ band cuts about 10-13% a year.
 
+> **Corrected in §3ll (band on the unblended ceiling).** The bands above use `ratings_history.ceiling_score`, the age-blended projected score with the peak-tool bonus; the engines develop toward the unblended `true_ceiling`. Re-read on the unblended ceiling recomputed at each cycle start (`persistence_study.py bands`; the stored-score column reproduces this table exactly), the 65+ band is smaller and cut harder: vMLB +.030 / **-.196** [-.256, -.138] (25 players; was +.041 / -.125, 140), PPL +.018 / **-.150** [-.172, -.133] (67; was +.033 / -.104, 335). The reading is unchanged in direction (the 65+ band grows at well under half the population's share and is cut harder) and stronger in size. The other bands move by at most .035. Research scripts band by the unblended ceiling from §3ll on.
+
 ### Step 3: talent stationarity (`station.md`)
 
 - **Universe:** rostered players (MLB and minors) of the primary league's organizations.
@@ -2684,3 +2686,106 @@ Verdicts and evidence are vMLB and PPL only; the eMLB column is reference and ca
 3. Whether ratings aging from 25-26 against the WAR aging tables becomes its own item.
 4. Whether a PPL-only draft-boundary step is wanted (c), given that vMLB has none.
 5. Whether the stated choice of vanilla revision rows for eMLB stays as is until eMLB has a clean season of its own (the default recorded above).
+
+## 3ll. Defensive development (not measurable from the frozen copies), facet breakdown, persistence, unblended-ceiling bands (Session 122; report only; scripts `scripts/research/defense_development.py` and `scripts/research/persistence_study.py` (new); reports in `data/baselines/defense_dev/{provenance,facets}.md` and `data/baselines/persistence/{persist,spread,bands}.md`)
+
+### Decisions recorded (Thomas, §3ll)
+
+- Scale drift and a draft-boundary re-scout are ruled out (vMLB, PPL). The yearly cuts of high potentials are real. No PPL-only draft step. eMLB stays on the vMLB + PPL rows (the stated choice of §3kk).
+- New lead (planning session): OOTP fielding ratings have no potentials, and the development paths hold defense flat at the current rating. The cross-section of the frozen copies shows mean fielding ratings rising about 8-12 points from 17-18 to 25-27 at SS, CF and C in vMLB and PPL. If that is development, every up-the-middle prospect's ceiling and path omit about 1 WAR. Cross-sections mix development with selection; a longitudinal test decides.
+- Ratings aging from 25-26 against the WAR aging tables (flat through 28) becomes a new Phase 4 item, reported later.
+- Persistence (§3kk (b)): measured in this round, prototyped later, after defense.
+- Research scripts use the unblended ceiling the engines use (`true_ceiling`), not the age-blended `ceiling_score`; the §3ii 65+ band is re-read on it (correction note under §3ii Step 2).
+- League evidence as in §3kk: readings rest on vMLB and PPL; eMLB in its own column, excluded.
+
+### Step 1: defensive development, longitudinal (`provenance.md`): NOT MEASURABLE from the frozen copies
+
+| measure | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| as-of copy: ratings date / its last game | 2033-09-16 / 2035-04-12 | 1953-04-10 / 1955-10-05 | 2033-11-09 / 2034-07-09 |
+| later copy (baseline-s112): ratings date | 2035-04-13 | 1955-11-19 | 2034-07-10 |
+| players rated in both | 12,960 | 5,157 | 14,977 |
+| all ten fielding tools identical at both dates | **12,960 (100.0%)** | **5,157 (100.0%)** | 14,977 (100.0%) |
+| four hitting tools identical | 4,170 (32.2%) | 1,581 (30.7%) | 4,171 (27.8%) |
+| listed position changed | 0 of 70,095 | 0 of 32,084 | 0 of 45,537 |
+| fielding columns in `ratings_history` | none | none | none |
+
+- **The as-of copies are rebuilds, not snapshots.** Each holds games through the later date, and its hitting tools differ from the later copy's (they match `ratings_history` at the as-of date), so its ratings row was evidently rebuilt from `ratings_history`. `ratings_history` stores the hitting and pitching tools but no fielding tool, so the rebuild carried the later copy's fielding (and listed position) into the as-of date. Every as-of fielding rating is the later one; the identity is exact for every player in every league.
+- **Consequence:** the frozen copies hold one fielding observation per player. No longitudinal change can be measured, so the per-tool / per-age table, the dependence on the starting rating, the released-as-stalled variant and the engine-switch check on fielding (all as briefed) cannot be computed. Development and selection cannot be separated with these data. Nothing was fitted or substituted.
+- **Side finding (the scorecard):** every as-of prospect evaluation (the checkpoint scorecard and the Phase 4 guardrail runs, `scorecard/*asof`, `new*`) used the later fielding ratings and listed positions, so its fielding facet and positional bucket carry information from 1.5-2.6 seasons later. Size unknown until a second fielding observation exists; if OOTP's fielding ratings do change with age, the scorecard's prospect sections are optimistic for up-the-middle prospects.
+- **Where a second observation can come from:** (a) store the ten fielding tools in `ratings_history` from the next refresh (a schema and refresh change; one season of history gives the first one-year measurement); (b) a third frozen date taken from the live leagues now, if their game dates have moved past the baseline-s112 dates (reading live data needs Thomas's permission; not done); (c) an indirect, noisy test: the same MLB players' observed fielding runs (ZR, framing per inning) by age in `fielding_stats`.
+
+### Step 2: facet breakdown (`facets.md`; closure-Beta copies `golden-pos-H2`)
+
+Runs per facet (600-PA basis) from the chain's facet functions; the recomputed composite matches the stored one within 1 point for 70-90% of players (mean differences ≤ +0.25, mean absolute difference 0.4-1.1). Universe: rostered players of the primary league's organizations.
+
+| measure | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| today: tool composite ≥ 60, ages 25-30: n; bat / baserunning / fielding / positional | 13; +17.1 / +0.2 / **+8.7** / +0.7 | 18; +20.2 / +0.2 / **+14.3** / +4.0 | 52; +25.8 / +0.1 / +8.9 / +2.9 |
+| cohorts 18-21, ceiling ≥ 60 (full realization) | 13; +28.9 / +0.3 / **+2.2** / -3.6 | 16; +39.2 / +0.1 / **+2.6** / -1.3 | 32; +25.1 / -0.3 / +2.0 / +1.7 |
+| difference (today - young) | -11.8 / -0.0 / **+6.5** / **+4.4** | -18.9 / +0.1 / **+11.7** / **+5.3** | +0.7 / +0.4 / +6.9 / +1.1 |
+| buckets, today ≥ 60 | 2B 2, C 1, CF 4, COF 4, SS 2 | 2B 4, 3B 2, COF 1, SS 11 | 1B 2, 2B 5, 3B 3, C 11, CF 11, COF 4, SS 16 |
+| buckets, young ceiling ≥ 60 | 1B 4, 2B 2, 3B 1, CF 1, COF 5 | 1B 2, 2B 3, 3B 2, COF 6, SS 3 | 1B 2, 2B 7, C 8, CF 2, COF 7, SS 6 |
+
+- **§3kk (d) answered in vMLB and PPL:** today's 60+ hitters are glove-and-position players (fielding +6.5 / +11.7 runs and positional +4.4 / +5.3 runs above the young top group); the young cohorts' 60+ ceilings are bat-first corner and first-base profiles with 12-19 more bat runs. Few young up-the-middle players reach a 60 ceiling (vMLB: 2B 2, CF 1 of 13): with fielding held flat at today's lower ratings, their bat potentials do not carry them there.
+
+**Cross-sectional fielding rise, 17-18 -> 25-27 (bucket; selection and development mixed):**
+
+| bucket, tools | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|
+| SS: ifr / ifa / ife | +9.6 / +10.8 / +5.3 | +12.9 / +11.3 / +14.4 | +9.5 / +8.7 / +16.3 |
+| CF: ofr / ofa / ofe | +28.0 / +12.4 / +22.8 | +15.0 / -1.4 / +9.6 | -1.1 / +4.4 / +9.8 |
+| C: c_frm / c_blk / c_arm | +15.2 / +10.3 / +7.8 | +7.3 / +4.4 / +6.2 | +11.5 / +9.4 / +8.8 |
+
+**Upper bound (not a measurement): the whole cross-sectional rise taken as development to 27,** added to each young player's fielding and, for the projection, to every path (closure-Beta distributions as stored). Ratio = projected count at 27 / today per age-year.
+
+| cohort | measure | vMLB | PPL | eMLB (ref) |
+|---|---|---|---|---|
+| 18-21 | composite points gained at the ceiling: cohort mean / up-the-middle (C, SS, 2B, CF) | +1.0 to +2.3 / +2.2 to +4.6 | +0.9 to +1.7 / +1.3 to +2.9 | +0.6 to +1.7 / +0.9 to +2.9 |
+| 19 | ratio ≥ 60: before -> after | .12 -> .21 | .02 -> .14 | .03 -> .09 |
+| 20 | ratio ≥ 60 | .01 -> .48 | .01 -> .07 | .04 -> .14 |
+| **21** | **ratio ≥ 60** | **.02 -> .07** | **.06 -> .07** | .05 -> .07 |
+| **21** | **ratio ≥ 65** | **.00 -> .01** | **.01 -> .02** | .01 -> .02 |
+
+Named prospects (bound, closure-Beta rebuilt; the rebuild reproduces the stored fv_continuous): vMLB Joe Read (SS, 22) 54.2 -> 58.6 (Star % 0 -> 7.1), Chad Nance (C, 20) 53.2 -> 55.6 (13.7 -> 22.0), Noel Rosner (CF, 22) 55.5 -> 57.2, Rusty Davis (C, 24) 55.8 -> 56.7; eMLB (ref) Konnor Griffin (SS, 18) 52.3 -> 55.4 (20.7 -> 33.7).
+
+**Reading.** At its upper bound, defensive development adds 1-3 composite points to the average young ceiling (2-5 for up-the-middle) and closes little of the stationarity gap at cohort 21 (≥ 60: +.05 in vMLB, +.01 in PPL; ≥ 65: +.01). It does not explain the top-end shortfall on its own; the gap stays upstream, in the young up-the-middle players' bat potentials (the §3kk cuts). It would still move individual up-the-middle prospects by 2-4 FV points, which matters for ranking even if not for stationarity.
+
+### Step 3: persistence (`persist.md`, `spread.md`; report only)
+
+Spearman rank correlation of a player's share in one window with the next (hitters' bat unit; prospects 17-25 with a positive gap). PPL: windows ≥ 180 days (1954-02-08 -> 1954-11-08, then 1954-11-08 -> 1955-06-06 adjacent, or 1954-12-05 -> 1955-06-06 separated). vMLB: one half-year chain before its engine switch (2033-07-29 -> 2034-03-17 -> 2034-10-07), adjacent only (no separated pair). Adjacent windows share the middle snapshot, whose scouting noise biases the growth correlation down.
+
+| measure | PPL (primary): separated [90%] (adjacent) | vMLB (support): adjacent [90%] | eMLB (ref) |
+|---|---|---|---|
+| hitters, growth t vs t+1, all 17-25 | **+.12 [+.09, +.15]** (+.11), n 3,063 | -.04 [-.06, -.01], n 4,836 | no window pair |
+| by age 17-19 / 20-22 / 23-25 | +.16 / +.08 / -.04 | +.02 / -.07 / -.21 | - |
+| hitters, revision t vs t+1, all | **+.13 [+.09, +.16]** (+.12) | -.11 [-.13, -.09] | - |
+| by age 17-19 / 20-22 / 23-25 | +.13 / +.20 / +.03 | -.06 / -.09 / -.18 | - |
+| growth, by unblended potential < 50 / 50-59 / 60-64 / 65+ | +.10 / +.11 / +.20 / -.05 (n 56; CI ±.25) | -.04 / -.04 / +.06 / -.03 (n 26) | - |
+| revision, by potential band | +.12 / +.14 / +.33 / +.25 | -.10 / -.16 / -.33 / +.44 | - |
+| pitchers, growth / revision (all) | +.07 / +.19 | -.08 / -.06 | - |
+
+- **PPL persistence is small and positive** (+.12 growth, +.13 revision), concentrated at 17-22, gone by 23-25. vMLB's only chain reads negative; it shares its middle snapshot (a preseason snapshot at 2034-03-17), and vMLB has no separated pair before its engine switch, so vMLB cannot confirm or refute until it has a second season. No clear difference by potential band (the 60+ cells hold 26-85 players).
+
+**What a persistence-aware draw would change** (paths from the clean one-year rows with the growth rank carried at rho = +.12, marginals unchanged; not built). For a 65+ prospect at the band's mean current / ceiling:
+
+| start age | measure | PPL (own rho) | vMLB (PPL's rho; support) |
+|---|---|---|---|
+| 18 | SD of F: rho 0 -> .12 | .278 -> .303 | .331 -> .377 |
+| 18 | P(composite ≥ 60 at 27) / P(≥ 65) | 5.5% -> 6.3% / 2.2% -> 2.5% | 21.7% -> 22.3% / 8.2% -> 8.6% |
+| 21 | P(≥ 60) / P(≥ 65) | 12.1% -> 13.0% / 4.0% -> 4.6% | 19.0% -> 19.3% / 10.8% -> 11.2% |
+| 18-21 | mean F | -.01 (the cap at 1 binds more often) | -.02 |
+
+At the measured rho, the top tail of a 65+ prospect grows by about 5-15% relative (under 1 point of probability); the stationarity ratio would move from .07 to about .08. Persistence is real in PPL but small.
+
+### Step 4: defensive-development prototype: NOT RUN
+
+The prototype's input, the Step 1 measured fielding development per age, does not exist in the frozen copies (Step 1). Building it from the cross-section would put a selection-confounded number into the evaluation path, and the brief makes the longitudinal test the decider. No wip branch, golden copy or as-of copy was made. The Step 2 upper bound gives the largest effect the change could have on the stationarity ratios and on Griffin and the named list (closure-Beta). The row engine, coverage, guardrail, slot-ratio and established-player checks wait for a measured input; the as-of guardrail would in any case score against copies that carry the later fielding (Step 1 side finding).
+
+### Decisions needed (Thomas)
+
+1. The source of a second fielding observation: (a) store the fielding tools in `ratings_history` from the next refresh (code change; first measurement after one season); (b) freeze the live leagues now as a third date (needs permission to read live data); (c) the indirect test on MLB fielding runs by age.
+2. Whether to run the defense prototype now on the cross-sectional upper bound as a labelled sensitivity, or hold it for a measurement.
+3. How to treat the scorecard's prospect sections given the as-of copies' later fielding and positions (a caveat now; a rebuild needs a real earlier fielding snapshot).
+4. Persistence: the PPL rho (+.12) moves the 65+ tail by 5-15% relative. Prototype it next as planned, or deprioritize it.
+5. With defense blocked, the next item: the persistence prototype, the new ratings-aging item, or the held row-engine commit.

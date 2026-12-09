@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3kk: potential study, primary-league draft filter)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3ll: defense development, persistence study)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -489,6 +489,32 @@ cross-year), `boundary` (draftees of the last two drafts: per-step potential cha
 largest excess step, the post-step yearly revision against the chained rate, by slot band).
 
     python3 scripts/research/potential_study.py --gold golden-pos-H2 --out-dir F [--sections drift profile raises boundary]
+
+### `scripts/research/defense_development.py`
+
+Defensive development (finalization STATUS 3ll Steps 1-2; report only, frozen copies; stored evaluations through `evaluation_store`).
+Sections: `provenance` (whether the as-of and baseline-s112 frozen copies hold two fielding observations: per league the as-of copy's
+ratings date against its last game, the players with all ten fielding tools identical at both dates, the hitting tools identical,
+listed positions changed, and fielding columns in `ratings_history`; `provenance.md`) and `facets` (on `--gold`: run totals split into
+bat, baserunning, fielding and positional runs for today's tool composite >= 60 hitters aged 25-30 and the cohorts 18-21 at full
+realization, with the recompute checked against the stored scores; the cross-sectional fielding rise 17-18 -> 25-27 by bucket; that
+rise applied as an UPPER BOUND to the young ceilings, with the counts reaching 60 / 65 at full realization and projected at 27 on the
+stored closure-Beta distributions; the named prospects' rebuilt fv_continuous and Star % before and after; `facets.md`).
+
+    python3 scripts/research/defense_development.py --gold golden-pos-H2 --out-dir D [--sections provenance facets]
+
+### `scripts/research/persistence_study.py`
+
+Year-to-year persistence of development and the unblended-ceiling potential bands (finalization STATUS 3ll Step 3; report only, frozen
+copies; ratings through `development_rates._History` with the D3 exclusions). Sections: `persist` (Spearman rank correlation of a
+player's growth share and of his revision share in one window with the next, adjacent windows sharing a snapshot and separated windows
+not, by age band and unblended potential band; PPL windows >= 180 days, vMLB half-year chains >= 150 days; `persist.md`), `spread`
+(paths from the clean one-year rows with the growth rank carried at the measured rho against independent years, marginals unchanged:
+F and the composite at 27 for a 65+ prospect; `spread.md`) and `bands` (the §3ii Step 2 growth / revision shares by potential band on
+the stored age-blended `ceiling_score` and on the unblended ceiling recomputed at the cycle start; `bands.md`). Research scripts band
+by the unblended ceiling (the engines' `true_ceiling`), not by `ceiling_score`.
+
+    python3 scripts/research/persistence_study.py --gold golden-pos-H2 --out-dir D [--sections persist spread bands]
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
