@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3ll: defense development, persistence study)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3mm: defense longitudinal, aging study, scorecard caveat)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -367,7 +367,10 @@ scores both runs against the following season (`data/baselines/baseline-s112/fro
 `data/baselines/scorecard/report.md` (`--new <dir>` picks the new engine's run): established players (next-season WAR R², bias, by stat-confidence band), prospects
 (Spearman of FV, surplus and the floor-only composite with share of gap closed and MLB arrival), calibration of the new
 engine's development distribution, hitter : pitcher consistency, the pitcher role / age split, the top-end cohort and
-relievers. Reports only; nothing is tuned toward it. Calibration cells are coverage RANGES (realized shares tie at "no change"); the level
+relievers. Reports only; nothing is tuned toward it. **Caveat (STATUS 3ll / 3mm, printed in every report as `ASOF_CAVEAT`):**
+the as-of copies were rebuilt from `ratings_history`, which held no fielding then, so the as-of prospect evaluations used
+fielding ratings and listed positions from 1.5-2.6 seasons later; the hitter prospect results (sections 2, C, A) carry this
+bias, and a clean rebuild needs a real earlier fielding snapshot (stored from 2035-07-20 vMLB / 1956-05-21 PPL on). Calibration cells are coverage RANGES (realized shares tie at "no change"); the level
 is met when it lies inside the range. `scorecard_insample.py` re-scores vMLB's calibration with the outcome rebuilt as the rates measure it, one
 difference at a time, plus the per-age quantiles of the scored observations themselves (calibrated by construction) as the metric's own check.
 
@@ -515,6 +518,27 @@ the stored age-blended `ceiling_score` and on the unblended ceiling recomputed a
 by the unblended ceiling (the engines' `true_ceiling`), not by `ceiling_score`.
 
     python3 scripts/research/persistence_study.py --gold golden-pos-H2 --out-dir D [--sections persist spread bands]
+
+### `scripts/research/defense_longitudinal.py`
+
+Defensive development measured on the same players (finalization STATUS 3mm Step 2; report only). Pairs the frozen baseline-s112
+latest ratings with read-only snapshot copies of the live leagues (`data/baselines/live-2035-07/vmlb`, `live-1956-05/ppl`), whose
+ratings carry fielding. Writes `switch.md` (the D3 switch rule on the later copy's history and the median rule on the pair for every
+fielding and hitting tool, all players and 28-33) and `long.md` (annualised change per fielding tool and starting-age band for
+all hitters with and without released players, the same-position group and one position, the dependence on the starting rating,
+development against the cross-sectional rise per position, and the pre-declared gate for the defense prototype).
+
+    python3 scripts/research/defense_longitudinal.py --out-dir D
+
+### `scripts/research/aging_study.py`
+
+Ratings aging against WAR aging (finalization STATUS 3mm Step 4; report only, golden copy). Within-player realized MLB WAR rate by
+age 24-33 over the player's own 25-26 rate (hitters per 600 PA, pitchers per role innings) three ways (survivors only, drop-outs at
+replacement, delta method), the model's aging tables rebased to 25-26 (`AGING_HITTER` / `AGING_PITCHER`, the hitter facet curves
+and the established hitters' blend), the bat-rating decline through the chain, and the estimated change of established players'
+stored value paths if aging followed the measured curve (not built). Writes `aging.md`.
+
+    python3 scripts/research/aging_study.py --gold golden-pos-H2 --out-dir D
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 

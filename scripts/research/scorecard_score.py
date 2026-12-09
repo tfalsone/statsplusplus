@@ -39,6 +39,11 @@ CFG: dict[str, dict[str, Any]] = {
     "ppl": dict(out_year=1953, k=0, d0="1953-04-10", d1="1954-03-08", scaled=False, loo="PPL"),
 }
 MIN_PA, MIN_IP = {False: 130, True: 80}, {False: 30.0, True: 15.0}
+# Finalization STATUS 3ll / 3mm: the as-of copies are rebuilds from ratings_history, which held no fielding then.
+ASOF_CAVEAT = ("> **Caveat (STATUS 3ll / 3mm):** the as-of prospect evaluations used fielding ratings and listed positions from "
+               "1.5-2.6 seasons later: the as-of copies were rebuilt from `ratings_history`, which held no fielding then, so the "
+               "later fielding and positions were carried in. The hitter prospect results (sections 2, C and A) carry this bias; a clean rebuild "
+               "needs a real earlier fielding snapshot, which `ratings_history` stores from 2035-07-20 (vMLB) / 1956-05-21 (PPL) on.\n")
 FULL_PA, FULL_IP = 600.0, {"SP": 180.0, "RP": 65.0}
 SC_BANDS = ((0.0, 0.3), (0.3, 0.7), (0.7, 0.95), (0.95, 1.01))
 ORG_LEVELS = ("Rookie", "A-Short", "A", "AA", "AAA")
@@ -342,6 +347,7 @@ def rho_row(sel: list[dict[str, Any]], outcome: str) -> list[Optional[float]]:
 
 def section_prospects(Ls: dict[str, League], pops: dict[tuple[str, str], list[dict[str, Any]]], whys: dict[str, Optional[str]], w: list[str]) -> None:
     w.append("\n## 2. Prospects: rank correlation of FV / surplus / floor-only with later outcomes\n")
+    w.append(ASOF_CAVEAT)
     w.append("Population: non-MLB players graded by both engines with stat confidence < 0.5 (the `prospect_fv` rule); org = Rookie..AAA, "
              "amateur = Draft / HS / College. FV = the shared prospect ranking key `(fv_continuous, peak_war)` as one score (`evaluation_store.prospect_rank_score`); floor-only = the engine's as-of `composite` (current ratings, no "
              "development). (a) progress = change in tool-only current grade (hitters: batting wOBA from the tools; pitchers: mean "
@@ -674,7 +680,7 @@ def main() -> None:
     a = ap.parse_args()
     NEW = a.new
     Ls = {lg: League(lg) for lg in a.leagues}
-    w: list[str] = ["# Checkpoint scorecard: old engine (`main` f38bd0c) vs new engine (branch 1612901)\n"]
+    w: list[str] = ["# Checkpoint scorecard: old engine (`main` f38bd0c) vs new engine (branch 1612901)\n", ASOF_CAVEAT]
     est = {lg: established_rows(L) for lg, L in Ls.items()}
     section_established(Ls, est, w)
     pops: dict[tuple[str, str], list[dict[str, Any]]] = {}

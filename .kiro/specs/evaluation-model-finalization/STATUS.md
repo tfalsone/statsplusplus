@@ -87,6 +87,9 @@ Old = `main` f38bd0c, new = this branch, each built in its own code root and dat
 leave-one-out development prior (vMLB: PPL seasons only; PPL: vMLB only; eMLB: full prior). PPL has one as-of snapshot: its 1953-04-10 -> 1954-03-08
 window is excluded (280-day gap), so PPL prospects are scored on MLB arrival only. Decisions (Thomas, Session 122):
 
+> **Caveat (§3ll / §3mm):** the as-of prospect evaluations used fielding ratings and listed positions from 1.5-2.6 seasons later (the as-of copies were rebuilt from `ratings_history`, which held no fielding then). Every prospect-section result of the scorecard and of the guardrail runs built on as-of copies (section 2, C, A; hitters) carries this bias. A clean rebuild needs a real earlier fielding snapshot, available from 2035-07-20 (vMLB) / 1956-05-21 (PPL) on.
+
+
 - **Relievers (question B): no fix.** The new engine is close on established relievers (next-season actual / old projection / new projection:
   vMLB 0.67 / 1.25 / 0.55, eMLB 0.43 / 1.22 / 0.36, PPL 0.54 / 1.80 / 0.54); the old engine was about 2x high. Top-end development (question A): the
   high-ceiling young cohort realized 0.62-0.94 of expected development, so development speed is not a top-end candidate; the top-end value check
@@ -2789,3 +2792,122 @@ The prototype's input, the Step 1 measured fielding development per age, does no
 3. How to treat the scorecard's prospect sections given the as-of copies' later fielding and positions (a caveat now; a rebuild needs a real earlier fielding snapshot).
 4. Persistence: the PPL rho (+.12) moves the 65+ tail by 5-15% relative. Prototype it next as planned, or deprioritize it.
 5. With defense blocked, the next item: the persistence prototype, the new ratings-aging item, or the held row-engine commit.
+
+## 3mm. Live snapshot copies, defensive development measured (not supported by the rule), scorecard caveat, ratings aging against WAR aging (Session 122; report only; scripts `scripts/research/defense_longitudinal.py` and `scripts/research/aging_study.py` (new), `scorecard_score.py` (caveat); reports in `data/baselines/defense_dev/long3mm/{switch,long}.md` and `data/baselines/aging/aging.md`)
+
+### Decisions recorded (Thomas, §3mm)
+
+- Second fielding observation: read-only snapshot copies of the live leagues (Thomas's main checkout at `39e03c9` stores fielding in `ratings_history`), paired with the frozen baseline-s112 latest ratings.
+- The defense prototype waits for that measurement; no upper-bound candidate.
+- Scorecard caveat added now (Step 3).
+- Persistence (§3ll): measured and small (PPL +.12, gone by 23-25, top-tail lift 5-15%); deprioritised, revisit when vMLB has a second season. Not built.
+- Next independent item: ratings aging against WAR aging (Step 4).
+
+### Step 1: live snapshot copies (read-only)
+
+| league | source | copy | copied at | ratings / fielding snapshot |
+|---|---|---|---|---|
+| vMLB | `data/vmlb/league.db` + `config/` | `data/baselines/live-2035-07/vmlb` | 2026-12-09T16:16:43 | 2035-07-20 (fielding in `ratings_history` for 15,246 players at that date only) |
+| PPL | `data/ppl/league.db` + `config/` | `data/baselines/live-1956-05/ppl` | 2026-12-09T16:16:43 | 1956-05-21 (10,632 players, that date only) |
+| eMLB | - | not copied | - | no fielding in history yet |
+
+The live databases were opened only as `file:...?mode=ro` and copied with sqlite3's online backup API (`scorecard/jobs/live_copy.py`); config files with `shutil.copy2`. No `init_schema`, calibrate, refresh or app ran against them or against the copies.
+
+### Step 2: defensive development, longitudinal (`long3mm/switch.md`, `long3mm/long.md`)
+
+**Switch check (D3 rule, hitting and fielding over the same pair):**
+
+| measure | vMLB 2035-04-13 -> 2035-07-20 (98 days) | PPL 1955-11-19 -> 1956-05-21 (184 days) | eMLB (ref) |
+|---|---|---|---|
+| D3 on the later copy's history (snapshots inside the window) | 04-06, 05-04, 06-01, 07-20: no switch, no exclusion | 11-19, 02-08, 04-30, 05-21: no switch, no exclusion | no pair |
+| median change on the pair, every fielding and hitting tool (current and potential), all players and established 28-33 | 0 raw points everywhere (means -0.6 to +0.3) | 0 everywhere (means -1.1 to +0.5) | - |
+| verdict | no switch | no switch. The fielding pair is 184 days, 4 days over the 180-day rule (hitting snapshots inside it are 21-82 days apart): **an explicit exception** (Thomas, §3mm) | - |
+
+**Longitudinal change, mean 20-80 points a year** (window change x 365.25 / window days; 3- and 6-month windows, vMLB in season, PPL offseason into spring, so possibly seasonal; ratings move in display steps of 5, so a cell is mostly the share of players moving one step). Population (D) = same listed position at both dates, released dropped; (A) = all hitters, released carried as stalled. Full tables (populations A-D, all ten tools, ages to 31) in `long3mm/long.md`.
+
+| tool (position) | vMLB (D) 17-18 / 19-20 / 21-22 [90%] | PPL (D) 17-18 / 19-20 / 21-22 | vMLB (A) 19-20 / 21-22 | PPL (A) 19-20 / 21-22 |
+|---|---|---|---|---|
+| ifr (SS) | -1.72 [-3.15, -0.29] / +1.55 [+0.31, +3.11] / +0.00 [-0.54, +0.54] | +0.47 [+0.16, +0.95] / +0.70 [+0.28, +1.12] / +0.24 [-0.48, +0.97] | +0.81 / +0.25 | +0.27 / +0.14 |
+| ifa (SS) | -0.86 / +0.93 / -0.27 (CIs span 0) | +0.32 [+0.00, +0.79] / -0.14 / -0.24 | +0.22 / +0.08 | -0.02 / +0.10 |
+| ife (SS) | +0.29 / +0.93 / +2.16 [+1.08, +3.51] | +0.16 / +0.56 / +0.24 (CIs reach 0) | +0.20 / +0.29 | +0.05 / +0.17 |
+| ofr (CF) | +0.00 / +0.76 / +1.14 [+0.00, +2.47] | +0.11 / +0.52 [+0.13, +0.90] / +0.16 | +0.34 / +0.52 | +0.32 / +0.24 |
+| c_frm (C) | +0.00 / +1.12 [+0.16, +2.25] / +0.75 [+0.00, +1.51] | +0.39 / +0.37 / +0.46 [+0.15, +0.92] | +0.03 / -0.02 | -0.02 / +0.05 |
+| c_blk (C) | -1.18 / +0.32 / +0.00 | +0.26 / +0.00 / +0.76 [+0.31, +1.37] | -0.28 / -0.17 | +0.00 / +0.10 |
+| n per (D) cell | 53-173 | 41-92 | 666 / 961 | 435 / 415 |
+
+- **Older ages decline.** Fielding ratings fall from 25: vMLB (A) 25-27 -0.79 to -1.40 a year (ifr, ifa, ife, ofr), 28-31 -0.35 to -1.28; PPL (A) 25-27 -0.19 to -0.39. Fielding ages like the hitting tools (§3kk), in vMLB within one season.
+- **Released players** change little: 144 (vMLB) and 106 (PPL) released; (A) and (B) differ by ≤ .05 a year in every young cell.
+- **Dependence on the starting rating:** positive within age band, strong in vMLB (D: ifr +0.27, ife +0.21, ofr +0.17 a year per point of gap to the age-27 mean), weak in PPL (+0.01 to +0.05). Part of this is regression to the mean from scouting noise in the first rating.
+
+**Development against selection** (cross-sectional rise per year between adjacent age bands at the first date, listed position, against the longitudinal (D) rate in the lower band; share = development):
+
+| position, tool | vMLB: 17-18 -> 19-20 / 19-20 -> 21-22 / 21-22 -> 23-24 | PPL | eMLB (ref) |
+|---|---|---|---|
+| SS ifr | cs +1.40, long -1.72 / cs +1.86, long +1.55 (83%) / cs +2.03, long +0.00 (0%) | cs -0.24 / cs +2.60, long +0.70 (27%) / cs +0.39, long +0.24 (62%) | no pair |
+| SS ife | 54% / 464% / 71% (cs +0.53 / +0.20 / +3.03) | 12% / 23% / - | - |
+| CF ofr | 0% / 39% / 43% (cs +0.21 / +1.94 / +2.68) | 8% / 53% / 28% (cs +1.44 / +0.98 / +0.57) | - |
+| C c_frm | 0% / 42% / 58% (cs +0.90 / +2.65 / +1.31) | 67% / 25% / 40% (cs +0.57 / +1.48 / +1.15) | - |
+| C c_blk | - / 12% / 0% | 42% / 0% / 40% | - |
+
+**Reading.** Fielding ratings do develop at 17-22 (most young cells positive, a few with CIs above 0), and they decline from 25. The development is small: where positive, about +0.2 to +2.2 points a year at the position (most cells under +1) against a cross-sectional rise of +1 to +3, so development carries roughly a quarter to a half of the cross-sectional rise where the cross-section rises at all, and selection the rest. The per-cell precision is low (one 3- or 6-month window, 40-170 players per cell, 5-point display steps).
+
+**Gate (pre-declared: in BOTH vMLB and PPL, population (D)'s 90% CI excludes 0 at 17-18, 19-20 and 21-22 for SS ifr / ifa / ife, CF ofr, C c_frm / c_blk): NOT SUPPORTED.** Passes: vMLB 3 of 18 cells (ifr 19-20, ife 21-22, c_frm 19-20), PPL 5 of 18 (ifr 17-18 and 19-20, ofr 19-20, c_frm 21-22, c_blk 21-22). No prototype was run, as briefed.
+
+### Step 3: scorecard caveat (docs)
+
+Added where the as-of prospect results are read:
+- `data/baselines/scorecard/report.md` (the checkpoint scorecard report): under the title and at the top of section 2.
+- `scripts/research/scorecard_score.py` (`ASOF_CAVEAT`): every future scorecard and guardrail report prints it under the title and in section 2.
+- STATUS §3a (the scorecard's entry) and `docs/tools_reference.md` (the scorecard scripts' entry).
+
+Text: the as-of prospect evaluations used fielding ratings and listed positions from 1.5-2.6 seasons later (the as-of copies were rebuilt from `ratings_history`, which held no fielding then); the hitter prospect results (sections 2, C, A) carry this bias; a clean rebuild needs a real earlier fielding snapshot, which `ratings_history` stores from 2035-07-20 (vMLB) / 1956-05-21 (PPL) on.
+
+### Step 4: ratings aging against WAR aging (`aging/aging.md`; report only)
+
+Within-player realized MLB WAR rate (hitters per 600 PA, ≥ 200 PA a season; pitchers blended WAR per 180 IP SP / 65 IP RP) at age a over the player's own 25-26 rate (≥ 400 PA / 100 IP SP / 40 IP RP over those two seasons), ratio of means, complete seasons (vMLB 2018-2034, PPL 1938-1955). Survivorship handled three ways, which bracket the truth:
+- **(S) survivors only**: a player counts at an age only with a counting season (biased high: those who decline leave);
+- **(R) drop-outs at replacement**: after 26, a based player with no counting season in a complete season counts at 0 (biased low: some leave for other reasons or play less but well);
+- **(D) delta method**: the same player's change between adjacent ages, chained (no base-season selection, but survivors only and regression to the mean from the selected year t).
+
+The model rebased to 25-26 = 1: `AGING_HITTER` / `AGING_PITCHER` (flat through 28) and the hitter facet curves the value path uses (established hitters age by the run-weighted blend of `AGING_BAT` / `AGING_DEFENSE` / `AGING_BASERUNNING`). Chain = the established hitters' (≥ 400 PA both seasons) yearly bat-rating change by age through the tool -> wOBA fit and the run spine, cumulated onto the mean base.
+
+**Hitters:**
+
+| age | vMLB R(S) / R(R) / delta | vMLB chain (bat ratings) | PPL R(S) / R(R) / delta | PPL chain | model blend (established hitter) | AGING_BAT | AGING_HITTER | eMLB (ref) R(S) / R(R) / delta |
+|---|---|---|---|---|---|---|---|---|
+| 24 | 1.16 / 1.16 / 1.20 | 1.11 | 1.07 / 1.07 / 1.09 | 0.95 | 1.00 | 0.95 | 1.00 | 1.11 / 1.11 / 1.16 |
+| 26 | 0.92 / 0.92 / 0.91 | 0.94 | 0.97 / 0.97 / 0.96 | 0.99 | 1.00 | 1.02 | 1.00 | 0.95 / 0.95 / 0.95 |
+| 27 | 0.82 / 0.73 / 0.78 | 0.81 | 0.90 / 0.62 / 0.93 | 0.90 | 0.97-0.98 | 1.03 | 1.00 | 0.78 / 0.69 / 0.75 |
+| 28 | 0.77 / 0.64 / 0.57 | 0.69 | 0.79 / 0.52 / 0.84 | 0.81 | 0.94 | 1.03 | 1.00 | 0.77 / 0.59 / 0.58 |
+| 29 | 0.65 / 0.49 / 0.29 | 0.50 | 0.69 / 0.40 / 0.70 | 0.74 | 0.89-0.90 | 1.01 | 0.97 | 0.71 / 0.48 / 0.44 |
+| 30 | 0.73 / 0.49 / 0.19 | 0.50 | 0.65 / 0.32 / 0.57 | 0.67 | 0.83-0.84 | 0.96 | 0.92 | 0.61 / 0.35 / 0.19 |
+| 31 | 0.57 / 0.37 / -0.11 | 0.22 | 0.63 / 0.26 / 0.44 | 0.46 | 0.76-0.77 | 0.91 | 0.84 | 0.51 / 0.26 / 0.01 |
+| 33 | 0.49 / 0.25 / - | 0.22 | 0.49 / 0.16 / - | 0.44 | 0.60-0.62 | 0.78 | 0.68 | 0.47 / 0.17 / - |
+
+Bases: vMLB 604 hitters (mean 2.00 WAR / 600), PPL 336 (3.14). The chain's vMLB inputs past 28 rest on 8-18 hitters a year; eMLB has no clean cycle (no chain).
+
+**Pitchers (SP; RP in `aging.md`, noisier):** vMLB R(S) / R(R) / delta at 28: 0.62 / 0.50 / 0.67, at 30: 0.51 / 0.33 / 0.32; PPL at 28: 0.74 / 0.50 / 0.82, at 30: 0.58 / 0.26 / 0.65; `AGING_PITCHER` 1.00 and 0.93.
+
+**Reading (vMLB and PPL).**
+- Realized WAR declines from 26-27 in every estimate, in both leagues, for hitters and pitchers. At 28 the bracket is 0.57-0.77 (vMLB) and 0.52-0.84 (PPL) against the model's 0.94 (blend) to 1.03 (`AGING_BAT`); at 30 it is 0.19-0.73 and 0.32-0.65 against 0.84-0.96.
+- The rating decline through the chain (vMLB 0.81 / 0.69 / 0.50 at 27 / 28 / 30; PPL 0.90 / 0.81 / 0.67) lies inside the realized bracket, close to the survivors-only line, in both leagues. The ratings and the realized WAR tell the same story; the model's WAR aging tables do not.
+- **The value path should follow the ratings' aging** (the measured decline from 25-26), not the flat-through-28 tables. A rating-based curve can be measured per league from the D3 cycles and needs no survivorship choice.
+- The realized curves also peak earlier (R above 1 at 24-25), but that part mixes selection (only good players play at 24) and is not a finding.
+
+**Size if the tables followed the measured curve** (estimated, not built: each established player's stored path re-shaped from its first year by R(a) / R(a0) instead of M(a) / M(a0), at the stored value per WAR; salaries unchanged; before the yearly floor at 0):
+
+| measure | vMLB hitters (n 451; path 2,535 WAR, $27.1B) | vMLB pitchers (n 468; 1,297 WAR, $14.2B) | PPL hitters (n 252; 1,196 WAR) | PPL pitchers (n 195; 635 WAR) | eMLB (ref) hitters / pitchers |
+|---|---|---|---|---|---|
+| R(S) | -235 WAR (-9%), -$2.3B (-$5.1M each) | -107 WAR (-8%), -$1.1B | -53 WAR (-4%) | -32 WAR (-5%) | -256 / -81 WAR |
+| R(R) | -427 WAR (-17%), -$4.2B (-$9.3M each) | -254 WAR (-20%), -$2.5B | -199 WAR (-17%) | -116 WAR (-18%) | -732 / -199 WAR |
+| delta | -867 WAR (-34%), -$8.5B | -468 WAR (-36%), -$4.7B | -111 WAR (-9%) | -104 WAR (-16%) | -1,534 / -345 WAR |
+| where (R(S), $) | first-path age ≤ 27: -$2.25B of -$2.32B | ≤ 27: -$1.35B; 28+: +$0.29B | ≤ 27 most of it | - | - |
+
+PPL's dollar figures are near 0 because its money scale is small (path value $24M for hitters); the WAR columns carry the size. The change falls almost entirely on established players aged ≤ 27 at the path start (the years 27-30 the tables hold flat); 31+ is nearly unchanged, since the tables already decline there.
+
+### Decisions needed (Thomas)
+
+1. Defense: development is real but small, and the gate failed. Options: (a) hold the prototype and re-measure on a full season of fielding history (the live leagues store it from now on); (b) relax the gate to pooled 17-22 per tool (one cell per tool and league), which needs a new pre-declared rule; (c) drop defensive development (selection explains most of the cross-section).
+2. Aging: whether the established value path should follow a ratings-based aging curve (measured per league from the D3 cycles, by facet), replacing the flat-through-28 tables. This is a model change for established players' surplus (vMLB hitters about -9% to -17% of path WAR on the survivor and replacement bounds). If yes, as its own scoped step with the anchor and arbitration checks.
+3. Which realized estimate is the reference for that step (S, R, delta, or the ratings chain itself, which needs no survivorship choice).
+4. Fielding ratings decline from 25 as well (vMLB -0.8 to -1.4 a year at 25-27): include fielding and baserunning in the ratings aging chain, or bat only.
