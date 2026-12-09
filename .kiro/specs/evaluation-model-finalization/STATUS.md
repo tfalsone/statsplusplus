@@ -2194,3 +2194,91 @@ The floored rows reproduce the measured one-year fall rate at every band, within
 ### Step 4: eye test
 
 `data/baselines/golden-hp5/eye_test.md`: HEAD -> base configuration in the golden-hp4 format, with an arm column block (fv_continuous, FV, Star %) on every row, the "Highest ceilings: potential 70+" section (hitters and pitchers), and the If it works check (0 rows below fv_continuous in every league). Nothing is committed to `model/outcome-distribution` apart from research scripts and docs.
+
+
+## 3jj. Star trace-back (Session 122; report only; script `scripts/research/star_trace.py`; reports in `data/baselines/startrace/`)
+
+Thomas's top-end concern: ratings history is 1.5-2.5 years deep, so the 0.433 closure from age 18 compounds one to two seasons of rates over nine years. Stats and draft history are deeper (MiLB stats 2029+ vMLB, 2028+ eMLB, 1949+ PPL; MLB 17+ years; draft fields in `players`). This round traces how today's young stars became stars, against cohort base rates, and checks what the stored model said. It changes no model value. Steps 4 (stationarity) and 5 (Griffin decomposition, definition table) belong to the parallel Griffin session (§3ii).
+
+### Step 1: young stars (definition (ii) at the latest complete season, age <= 27 there)
+
+| league | latest season | stars: hitters / pitchers | young regulars (mean WAR 2.0-4.2): hitters / pitchers |
+|---|---|---|---|
+| vMLB | 2034 | 14 / 8 | 78 / 31 |
+| PPL | 1955 | 8 / 8 | 17 / 9 |
+| eMLB (ref) | 2033 | 20 / 6 | 39 / 31 |
+
+Path cards: `data/baselines/startrace/vmlb_paths.md`, `ppl_paths.md`, `emlb_paths.md` (counts in `counts.md`). Every card lists acquisition, first age and seasons per level, the best level-qualified line per level against the level-league-year average, MLB debut, first qualified season, personality, all ratings snapshots and the stored model view. Limits of the data: vMLB and eMLB MiLB stats begin in 2029 / 2028, so stars who debuted earlier have no minor-league line (Gorski, drafted 2030 pick 1, debuted in MLB at 20 with none). Ratings snapshots are 1.5-2.5 years deep and Acc exists only in the latest ratings. Most stars' earliest snapshot is already MLB-level.
+
+### Step 2: signals against cohort base rates
+
+Cohort: drafted (draft year after the first stats year, overall pick known) or undrafted with a first stat row after the first minor-league season; entry age 14-21; at least two seasons before the latest complete season; age >= 24 at that season. Players with no stat row are excluded (a draftee who never played). Outcome: best status at any season at age <= 27. Players aged 24-26 at the end are right-censored, so base rates are lower bounds.
+
+| league | type | n | entry years | drafted | stars | regulars |
+|---|---|---|---|---|---|---|
+| vMLB | H / P | 2,336 / 988 | 2020-2031 | 96% / 93% | 40 / 10 | 106 / 50 |
+| PPL | H / P | 226 / 229 | 1949-1952 | 60% / 48% | 1 / 2 | 1 / 0 |
+| eMLB (ref) | H / P | 1,304 / 1,066 | 2019-2030 | 94% / 93% | 60 / 20 | 117 / 65 |
+
+**PPL cannot serve as the hold-out partner.** Its draft record starts in 1949 and its MiLB stats in 1949, so the cohort has 3 stars in total. The PPL pair is run as required but scores almost no positives; the eMLB pair is the operative second test (reference). Coverage of draft information: vMLB 8,583 of 70,095 players carry a draft year (96% of the cohort), PPL 2,745 of 32,084 (drafts 1949-1955 only).
+
+**Draft slot is the strongest signal and the model already holds it only through ratings.** P(star by 27 | overall pick), hitters (S = star, with the base rate 1.7% vMLB / 4.6% eMLB):
+
+| pick band | vMLB n | vMLB S | eMLB n | eMLB S |
+|---|---|---|---|---|
+| 1-5 | 27 | 44% (12) | 28 | 36% (10) |
+| 6-10 | 24 | 17% (4) | 23 | 13% (3) |
+| 11-30 | 89 | 7% (6) | 99 | 20% (20) |
+| 31-100 | 242 | 2.9% (7) | 263 | 8.0% (21) |
+| 101-300 | 730 | 1.2% (9) | 411 | 1.2% (5) |
+| 301+ | 1,128 | 0.09% (1) | 406 | 0.25% (1) |
+| undrafted | 96 | 1.0% (1) | 74 | 0% (0) |
+
+Pitchers: picks 1-30 star 8.3% (vMLB) / 7.9% (eMLB) against bases 1.0% / 1.9%; picks 1-10 produced 0 of 18 in vMLB and 5 of 31 in eMLB. P(star or regular) for hitters at picks 1-30: 49% / 53% against 6.3% / 13.6%.
+
+**Hold-out** (band table fitted on one league, scored on the other; gain = base-rate log loss minus band-table log loss, positive helps; `signals.md`). A signal holds if the gain is positive both ways.
+
+| signal | outcome | PPL pair | eMLB pair (ref) |
+|---|---|---|---|
+| draft slot | hitters S and SR | no (PPL has 1 star) | holds, +0.051 / +0.029 (S), +0.130 / +0.092 (SR) |
+| draft slot | pitchers S and SR | holds (+0.019 / +0.004; PPL 2 stars) | holds (+0.005 / +0.006; SR +0.049 / +0.052) |
+| level-adjusted production at 20 (hitters) | S and SR | holds (n 67 / 234) | holds (+0.085 / +0.034) |
+| level-adjusted production at 19 and 21 (hitters) | S, SR | no | holds |
+| playing time at 21 (hitters) | S | holds, small | holds, small (+0.018 / +0.005) |
+| work ethic (pitchers) | S | holds, +0.0004 | holds, +0.006 / +0.001 |
+
+Production at 20 and 21 is level-qualified: the hitters who were at AA or higher at 20-21 are the signal (vMLB prod20 at AA+: 2 of 6 high and 3 of 8 mid became stars; prod21 hi at AA+: 17% of 53, mid at AA+ 28% of 29; eMLB prod21 high at AA+ 19 of 21), and it overlaps with draft slot and promotion speed (a high pick is promoted fast), so its lift is not independent.
+
+**Added over the baseline (draft band x entry age; held out; eMLB pair operative).** Hitters: production at 19 and 20 add for S; production at 20 and 21 and relative age at 19 and 20 add for SR. Nothing adds for pitchers. Potential and current composite at entry cannot be the baseline: ratings history starts 2033 (vMLB, eMLB) and 1953 (PPL), so no cohort member who has finished developing has an entry snapshot. This is the limit on testing any ratings signal against stars, and it is the same limit as the 1.5-2.5-year closure window.
+
+**The 3 strongest holding signals:** (1) draft slot (not new: the model reads it only through ratings; the tool ratings of top picks are not on file at entry); (2) level-adjusted hitter production at 20-21 at AA or higher (new, stats-based; adds over draft slot in the eMLB pair, not testable in PPL); (3) hitter playing time at 21 (small gain, overlaps with the outcome). Personality and Acc do not hold for hitters; work ethic is a small positive for pitchers (gain under 0.01).
+
+### Step 3: did the model see them coming?
+
+The as-of copies are 1.5-2 seasons before the latest complete season, and definition (ii) needs two qualified MLB seasons, so by construction every vMLB and eMLB star and every regular was already MLB-level at the as-of snapshot: **0 of 22 vMLB stars, 0 of 26 eMLB stars have a prospect-era evaluation** (also 0 of 109 and 70 regulars). The earliest model view of a vMLB or eMLB star is its MLB-level row; the question cannot be answered for those leagues with the data on file. PPL's as-of is 2 seasons earlier:
+
+| PPL | stars with a prospect row | FV >= 55 | FV >= 50 | FV < 45 | mean Star % stars / other prospects |
+|---|---|---|---|---|---|
+| hitters, HEAD and rows | 2 of 8 | 2 of 2 | 2 of 2 | 0 | 50.0 / 0.8 |
+| pitchers, HEAD and rows | 4 of 8 | 4 of 4 | 4 of 4 | 0 | 47.1 / 1.0 |
+| young regulars, hitters | 10 of 17 | 9 of 10 | 10 of 10 | 0 | 7.0 / 0.8 |
+
+The six PPL stars with prospect rows were all graded FV 55 or higher and ranked 1, 2, 4, 10, 15 and 20 of their pools; Mark Joseph (FV 58.4) had Star % 0.0 in both builds. Non-star prospects at FV >= 50 are 12% (hitters) and 7% (pitchers) of the pool. With n = 6 this says the model did not miss the stars that were visible; it does not test the top end.
+
+### Griffin's nearest analogues among stars and regulars
+
+Griffin (eMLB 57516) has no stat row: he is a draft-pool prospect, undrafted so far, composite 42 / potential 70 in the golden copy (the stored ceiling score; the brief's 73 was not found in the copy). The cohort evidence for the draft-slot terms: top-5 picks became stars by 27 in 44% (vMLB, 12 of 27) and 36% (eMLB, 10 of 28) of cases among hitters, against the model's Star % of 13.9 for him. The definitions differ (the model's Star % is P(peak WAR >= 4.2); the cohort's is a 3-season mean >= 4.2 by age 27), the cohorts' entry ratings are unknown, and Griffin's draft slot is not yet known, so this is context and not a calibration of his FV.
+
+Nearest star/regular snapshots at age <= 23 (distance on age, current and potential; `model_view.md`): Lonnie Beckwith (PPL, regular, 21, 50/73, drafted round 5), David Moreno (PPL, regular, 21, 50/70), Mike Bachelder (vMLB, regular, 20, 50/59, pick 4), Micah Bozeman (PPL, regular, 22, 47/69, pick 9), Mark Joseph (PPL, star, 22, 47/67, drafted round 17, pick 272, signed at 19), Isaiah Cook (vMLB, regular), Josh Conde (vMLB, regular, 22, 56/76, pick 1), Bobby Willison (vMLB, star, 22, 57/57, pick 9). No star snapshot exists at age 18-19 with a potential of 70 or more, so there is no close analogue for Griffin's age.
+
+### What the evidence says about the top end (no model change)
+
+* Against the objection: draft slot alone separates stars from the cohort by a factor of 5-9 at picks 1-30; top-5 hitter picks reach star in 36-44% of cases, which is above the model's Star % for a top prospect (13.9% for Griffin, 7-19% for the 70+ hitters in the §3hh ablation). The measure differs, but the direction agrees with Thomas.
+* For the model: the draft-pick band is a selection on pre-draft ratings, so the cohort rate is not a conditional rate given Griffin's 42 / 70; a 42-current top pick is not the typical top-5 pick.
+* The ratings history cannot settle it. The stats and draft record can supply base rates but not the rating at entry.
+
+### Decisions needed
+
+1. Whether a draft-slot term (or the entry ratings of draftees) should enter the evaluation, or whether the draft slot stays a base-rate check only.
+2. Whether to rebuild an earlier as-of for vMLB and eMLB: none exists with ratings from before the stars' debuts, so this needs the ratings-history source rather than a new build.
+3. Whether the cohort definition (star by 27, 3-season mean) or the model's Star % (peak WAR) should be the common yardstick for the top-end check.

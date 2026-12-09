@@ -452,6 +452,17 @@ bend (`sat_top` against the league's real top seasons, cohort FV without the ben
 value paths; the $ per WAR the league's own contracts pay by WAR band; and the draft-boundary potential cut applied to 17-19-year-old hitters.
 Writes `data/baselines/<tag>/top_end_report.md`. Nothing is tuned toward it.
 
+### `scripts/research/star_trace.py`
+
+Star trace-back (finalization STATUS 3jj; report only, frozen copies). `--gold <golden tag>` supplies stats, players and ratings (stats are identical
+across golden copies); `--head-asof` / `--rows-asof` name the as-of builds under `scorecard/<tag>/root/data/<lg>` whose stored evaluations are read
+through `evaluation_store`. Sections: `cards` (stars = definition (ii) at the latest complete season, age <= 27, and young regulars with mean WAR 2.0-4.2;
+one line per player in `data/baselines/startrace/<lg>_paths.md`: acquisition, first age and seasons per level, best level-qualified line per level
+against the level-league-year average, MLB debut, first qualified season, personality, ratings snapshots, stored model view; `counts.md`), `signals`
+(entry cohort, P(star) and P(star or regular) by signal band with Wilson intervals and lift against the cohort base rate, hold-out in both directions
+between leagues by log loss, add-over-baseline test; `signals.md`, `holding.json`) and `model` (stored FV, fv_continuous, Star %, If it works and rank
+of the stars at the as-of snapshot beside same-tier non-stars, and the nearest star analogues of a named prospect; `model_view.md`). Nothing is tuned.
+
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
 Measurement of prospect development from `ratings_history` (Phases 1-2 of
