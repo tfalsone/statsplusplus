@@ -2911,3 +2911,104 @@ PPL's dollar figures are near 0 because its money scale is small (path value $24
 2. Aging: whether the established value path should follow a ratings-based aging curve (measured per league from the D3 cycles, by facet), replacing the flat-through-28 tables. This is a model change for established players' surplus (vMLB hitters about -9% to -17% of path WAR on the survivor and replacement bounds). If yes, as its own scoped step with the anchor and arbitration checks.
 3. Which realized estimate is the reference for that step (S, R, delta, or the ratings chain itself, which needs no survivorship choice).
 4. Fielding ratings decline from 25 as well (vMLB -0.8 to -1.4 a year at 25-27): include fielding and baserunning in the ratings aging chain, or bat only.
+
+## 3nn. Aging curves measured from ratings; aging prototype on copies (rule FAILED) (Session 122; scripts `scripts/research/aging_curves.py`, `scripts/research/aging_gate.py` (new); prototype code on `wip/aging-curves` (worktree `statsplusplus-wt-aging`); reports `data/baselines/aging3nn/{aging_curves,gate}.md`, curves `aging3nn/curves{,_loo}/<league>.json`)
+
+### Decisions recorded (Thomas, §3nn)
+
+- **Defensive development: NOT added.** The gate is not loosened after the result. Measured bound (§3mm): development carries about a quarter to a half of the cross-sectional rise, +0.3 to +2 points a year at 17-22 where positive; at most about +1 FV for Griffin. Re-measure on a full season of fielding history (storage is on main). Persistence stays deprioritised.
+- **Aging: approved as a scoped model step,** prototype on copies first. Reference curve = the ratings decline per facet (bat, baserunning, fielding; pitcher spine tools), measured within player, pooled vMLB + PPL with the D1 shrink (w = S / (S + 2)) toward the pooled curve, eMLB on the pooled curve; monotone non-increasing from the measured peak age; ages ≤ 24 unchanged unless the measurement says otherwise.
+- The row-engine commit and the FV definition stay held; the FV definition comes to Thomas with this result.
+
+### Step 1: aging curves from ratings (`aging_curves.md`)
+
+Population: players established in MLB at the window start (≥ 130 PA / 30 IP in that season or the one before), 24-34. A player with no rating row at the window end counts as stalled (change 0, R-C1); since leaving MLB usually follows decline, this understates it. Windows: hitting, speed and pitching tools over the clean one-year cycles (D3; vMLB 2 cycles in 2033-34, PPL 4 in 1954-55); fielding over the §3mm pair (3-6 months, annualised). eMLB has no clean cycle and no fielding pair. Runs per 600 PA through the chain: bat = tool -> wOBA fit, baserunning = speed curve (steal held), fielding = `fielding_runs` at the stored bucket; pitchers in 20-80 points a year per tool, into WAR through the spine.
+
+**Mean yearly change, pooled vMLB + PPL [90% CI] (per league in the report):**
+
+| age | bat (runs / 600) | baserunning | fielding (3mm pair) | SP / RP tools: stuff / movement / control (points) | eMLB (ref) |
+|---|---|---|---|---|---|
+| 24 | -0.50 [-1.09, +0.04] (n 206) | +0.05 | +1.31 [+0.50, +2.34] (69) | -0.20 / +0.37 / +0.22 (175) | not measurable |
+| 25 | -1.44 [-1.81, -0.99] (282) | +0.02 | +0.08 (93) | -0.16 / +0.11 / -0.54 | - |
+| 26 | -2.08 [-2.47, -1.72] (313) | +0.00 | -0.06 (75) | +0.02 / +0.07 / -0.27 | - |
+| 27 | -2.21 [-2.53, -1.86] (273) | +0.01 | -0.09 (97) | -0.31 / -0.79 / -0.28 | - |
+| 28 | -2.20 [-2.64, -1.72] (168) | +0.00 | -0.14 (70) | -0.36 / -0.47 / -0.65 | - |
+| 29 | -3.01 [-3.60, -2.48] (105) | +0.01 | -0.25 (51) | -0.34 / -0.91 / -0.51 | - |
+| 30 | -2.75 [-3.65, -1.89] (76) | -0.01 | -0.10 (27) | -0.59 / -0.90 / -0.48 | - |
+| 32 | -3.16 [-3.95, -2.46] (63) | -0.03 | n 11 | -0.58 / -0.64 / -1.03 | - |
+| 34 | -3.34 [-4.19, -2.53] (49) | -0.09 | n 6 | -0.86 / -1.11 / -0.34 | - |
+
+- vMLB declines faster than PPL at 24-28 (bat: vMLB -1.40 / -2.83 / -4.32 at 24 / 26 / 28, PPL +0.78 / -1.36 / -1.37).
+- **Measured peak ages** (D1-blended): bat vMLB 24 / PPL 25; baserunning 27 / 30 (speed ratings barely move before 32); fielding 26 / 27; SP 25 / 25; RP 25 / 25.
+
+**Multipliers (1 = the value at the peak age):**
+
+| age | whole hitter: vMLB / PPL | current facet blend (reference shares) | AGING_HITTER | SP: vMLB / PPL | RP: vMLB / PPL | AGING_PITCHER | eMLB (ref) hitter / SP |
+|---|---|---|---|---|---|---|---|
+| 26 | 0.89 / 0.96 | 0.97 | 1.00 | 0.99 / 0.96 | 0.98 / 0.92 | 1.00 | 0.93 / 0.99 |
+| 28 | 0.69 / 0.83 | 0.93 | 1.00 | 0.94 / 0.89 | 0.86 / 0.76 | 1.00 | 0.76 / 0.93 |
+| 30 | 0.40 / 0.67 | 0.83-0.84 | 0.92 | 0.80 / 0.77 | 0.54 / 0.51 | 0.93 | 0.55 / 0.80 |
+| 32 | 0.13 / 0.49 | 0.69-0.70 | 0.76 | 0.65 / 0.67 | 0.20 / 0.27 | 0.76 | 0.33 / 0.68 |
+| 33 | 0.05 (floor) / 0.39 | 0.61-0.62 | 0.68 | 0.56 / 0.61 | 0.05 / 0.13 | 0.66 | 0.20 / 0.61 |
+
+- Beside them, the §3mm realized-WAR brackets (survivors / drop-outs at replacement / delta): hitters at 28, vMLB 0.57-0.77 and PPL 0.52-0.84; at 30, 0.19-0.73 and 0.32-0.65. The measured whole-hitter curve lies inside them through 30 and below them after (vMLB reaches the 0.05 floor at 33).
+- **The per-facet form does not carry the measurement.** The measured change is additive in runs (a rating point costs every player the same runs). A multiplier on a facet's share is exact only at the reference shares (established hitters 26-28, ≥ 400 PA: vMLB bat / baserunning / fielding 0.41 / 0.17 / 0.42 of positive runs, mean peak_war 2.34; PPL 0.42 / 0.13 / 0.46, 3.06), and would age a bat-only hitter about 2.4x too fast (the bat facet alone reaches 0.05 by 29 in vMLB). The prototype therefore applies one whole-hitter curve, 1 + sum of the facets' cumulative run change / (W_ref x runs per win), per league. Pitchers: spine WAR of the reference tools plus the cumulative change, per role.
+
+### Step 2: prototype (`wip/aging-curves`, off `c93d45d`; `gate.md`)
+
+**Code on the wip branch:** `EvaluationContext.aging_curves` (read from `config/aging_curves.json` by `load_evaluation_context`; one source, absent = HEAD); `war.curve_aging_mult` (the whole-hitter curve or the pitcher role curve; for an established player, stat confidence ≥ 0.5, whose path starts at 25 or later, aging from his current age, M(a) / M(a0), because the curve measures change from the current ratings; others read M(a)); `compute_player_value(aging_curves=)`; `evaluation_run._value_pass` passes it. Development, the FV ladder, the anchor and usage are untouched.
+
+**Arms** (golden copies from baseline-s112, real pipeline init_schema -> calibrate -> engine -> fv_calc; as-of copies through `scorecard_build.py`, leave-one-out curves): H = HEAD; C = the current tables applied from the current age (isolates the application); A = the measured curves applied from the current age.
+
+**Consumers of aging and whether they move (A vs H):**
+
+| consumer | reads | moves? |
+|---|---|---|
+| value path (`compute_player_value`), stored path WAR / war_rate | the multiplier per path year | yes (wired) |
+| surplus (MLB and prospects) | the path | yes: vMLB MLB -$2,766M (-11%), prospects -$3,790M (-14%); PPL +$0.0M / -$3.3M; eMLB (ref) -$1,350M / -$823M |
+| FV / fv_continuous | outcome distribution, FV ladder | no: 0 of 14,099 (vMLB), 8,379 (PPL), 11,051 (eMLB) changed |
+| arbitration fit and awards | `peak_war x u` (no aging) | no in vMLB / eMLB (0 of 11,293 / 8,734 pre-arb and arb paths differ); PPL is perpetual-arbitration, its salaries follow the yearly WAR, 1,305 of 6,752 paths differ (thousandths of $M) |
+| depth chart | stored `war_rate` | yes (reads the path) |
+| trade calculator / trade tab | stored surplus | yes |
+| team projection, spring builder | `peak_war x service.aging_multiplier`, `slot_facets.facet_aging_mult` | not wired in the prototype (would move with the same curve) |
+| FA recommended contract | `finance_settings.recommended_contract` (`aging_mult` via weights) | not wired (would move) |
+
+**Pre-declared rule: FAIL** (a fail, b fail, c fail, d pass).
+
+Held-out next-season WAR (as-of copies; vMLB scores path year 1, PPL year 0, because PPL's scored season is the as-of season; §3a caveat: the as-of copies carry the later fielding and positions). R² / bias (actual - projected), H -> C -> A:
+
+| league, role | 24-26 | 27-29 | 30-32 | 33+ | all |
+|---|---|---|---|---|---|
+| vMLB H | .404 / .393 / .416; -0.55 / -0.59 / -0.54 (n 58) | -.613 / -.686 / -.402; -1.11 / -1.26 / -1.02 (28) | .651 / .495 / .638; -0.26 / -0.72 / -0.25 (9) | **-.350 / -2.761 / -5.035**; -0.51 / -1.31 / -1.62 (15) | .354 / .269 / .259; -0.45 / -0.60 / -0.54 (152) |
+| vMLB SP | .330 / .330 / .264; +0.54 / +0.54 / +0.72 (19) | .221 / .225 / .242; -0.22 / -0.26 / -0.13 (18) | n 6 | -.002 / -.886 / -.969; -0.18 / -1.14 / -1.18 (11) | .455 / .392 / .376; +0.02 / -0.17 / -0.09 (69) |
+| vMLB RP | .061 / .061 / .054 (34) | .091 / .093 / .114; -0.14 / -0.15 / +0.01 (22) | .352 / .396 / .146; +0.10 / +0.04 / +0.29 (15) | n 7 | .135 / .131 / .086 (90) |
+| PPL H | .348 / .355 / .355; +0.04 / -0.01 / +0.00 (75) | .503 / .519 / .519; +0.26 / +0.07 / +0.07 (40) | .418 / .468 / .468; **+0.26 / -0.57 / -0.57** (13) | n 5 | .418 / .436 / .437 (139) |
+| PPL SP | .437 (all arms; 32) | .593 / .602 / .604; **-0.53 / -0.58 / -0.58** (12) | n 6 | n 1 | .471 / .492 / .493 (56) |
+| PPL RP | -.175 (22) | -.066 / -.066 / -.054 (12) | n 4 | n 1 | .101 / .097 / .103 (42) |
+| eMLB (ref) H | .249 / .239 / .259 | .664 / .661 / .645 | .312 / .205 / .281 | .207 / -.363 / -.692 | .494 / .456 / .454 |
+
+- (a) |bias| shrinks for vMLB H 27-29 (1.11 -> 1.02), H 30-32 (0.26 -> 0.25), SP 27-29 (0.22 -> 0.13), PPL H 27-29 (0.26 -> 0.07); it does not for PPL H 30-32 (0.26 -> 0.57) or PPL SP 27-29 (0.53 -> 0.58); SP 30-32 has under 8 players in both leagues.
+- (b) R² worse by more than .02: vMLB H 33+ (-.350 -> -5.035) and all (.354 -> .259), SP 24-26, 33+ and all (.455 -> .376), RP 30-32 and all.
+- (c) crossing zero beyond its magnitude: PPL H 30-32 (+0.26 -> -0.57), vMLB SP all (+0.02 -> -0.09).
+- (d) FV unchanged: 0 changes in every league.
+
+**Why it fails (diagnosis, not a fix):**
+1. **Applying aging from the current age is the larger part, and it hurts.** Arm C (current tables, applied from the current age) already moves the old bands the wrong way: vMLB H 33+ bias -0.51 -> -1.31, SP 33+ -0.18 -> -1.14, PPL H 30-32 +0.26 -> -0.57. HEAD multiplies a player's current-tool WAR by the absolute M(current age), which counts past decline a second time; that double count offsets an overprojection of old players' current tool WAR. Removing it exposes the overprojection.
+2. **The measured hitter curve floors in vMLB.** It reaches 0.05 at 33, so the ratio M(a + 1) / M(a) is 1 from 33 on and the 33+ hitters get no decline at all (the R² collapse). This is an artifact of a multiplier carrying an additive decline: 2-3 runs a year against a 22-run reference player.
+3. **PPL cannot see the curve.** Its scored season is path year 0, where both relative arms give M(a0) / M(a0) = 1. C and A are identical in PPL; every PPL difference is the application.
+4. Where the curve itself acts (vMLB year 1, A against C), it helps the 24-32 bands (H 27-29 bias -1.26 -> -1.02, R² -.686 -> -.402; H 30-32 -0.72 -> -0.25; SP 27-29 -0.26 -> -0.13).
+
+**Effects (A vs H):**
+- Surplus: see the consumer table. The 20 largest MLB moves are young established hitters (vMLB Eric Elwood SS 25: $276M -> $146M, Josh See COF 25: $112M -> $17M, Kris Williamson 3B 27: $132M -> $61M); prospects lose their late control years (vMLB Yutaro Nakamura 3B 30: $83M -> $2M, Brad Hilliard SS 26: $83M -> $31M).
+- Mean team WAR (first projected season, MLB-level players): vMLB 36.9 -> 39.6 (C 39.7), PPL 47.7 -> 52.2 (C 52.3), eMLB (ref) 36.2 -> 40.1: the application raises year-1 WAR for players past 27.
+- Named list (vMLB; fv_continuous and peak_war unchanged): surplus Chad Nance $93.4M -> $92.1M, Joe Read $116.4M -> $108.8M, Noel Rosner $124.7M -> $113.6M, Rusty Davis $128.6M -> $95.6M, Kevin Mead $65.8M -> $43.0M, Victor Vallejos $64.1M -> $63.3M, Jim Musser $10.6M -> $6.7M; eMLB (ref) Konnor Griffin $51.8M -> $49.6M.
+- Arbitration awards: unchanged (above).
+
+**Commits:** none proposed (the rule failed). The prototype code is committed on `wip/aging-curves` only.
+
+### Decisions needed (Thomas)
+
+1. **Form of the aging change.** (a) An additive form: the year's WAR = the current WAR plus the facets' cumulative measured run change from the current age / runs per win (no floor, no reference player, the same runs for every player, the way a rating decline works); prototype it next. (b) Keep HEAD's absolute application and only swap the table values (the measured curve then also counts past decline twice). (c) Hold aging.
+2. **The current-age application.** Arm C shows HEAD's double count is offsetting an overprojection of old players' current tool WAR (vMLB H 33+, SP 33+, PPL H 30-32). Whether to look at that overprojection directly (tool WAR against next-season WAR by age, a separate item) before choosing 1.
+3. **Prospects' late control years.** They read the absolute curve (development path first, then aging); the measured curve cuts vMLB prospect surplus by 14%. Keep that, or age prospects from their arrival only.
+4. The row-engine commit and the FV definition stay held; the FV definition is unaffected by aging (0 FV changes).

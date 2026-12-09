@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3mm: defense longitudinal, aging study, scorecard caveat)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3nn: aging curves, aging gate)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -539,6 +539,27 @@ and the established hitters' blend), the bat-rating decline through the chain, a
 stored value paths if aging followed the measured curve (not built). Writes `aging.md`.
 
     python3 scripts/research/aging_study.py --gold golden-pos-H2 --out-dir D
+
+### `scripts/research/aging_curves.py`
+
+Per-facet aging curves measured from ratings, within player (finalization STATUS 3nn Step 1; report and prototype input).
+Established MLB players 24-34 (stalled when they have no rating row at the window end); bat (tool -> wOBA fit) and baserunning
+(speed curve) runs per 600 PA and the pitcher tools over the clean one-year cycles, fielding runs over the §3mm frozen / live
+snapshot pair; pooled vMLB + PPL with the D1 blend per league, eMLB pooled, leave-one-out for the as-of copies; peak age per
+facet; multipliers per facet, the whole-hitter curve (1 + cumulative facet run change / (reference WAR x runs per win)) and
+the pitcher role curves through the spine. Writes `aging_curves.md`, `curves/<league>.json` and `curves_loo/<league>.json`
+(the `config/aging_curves.json` the `wip/aging-curves` prototype reads).
+
+    python3 scripts/research/aging_curves.py --gold golden-pos-H2 --out-dir D
+
+### `scripts/research/aging_gate.py`
+
+The aging prototype's report and pre-declared rule (STATUS 3nn Step 2; report only). Golden arms (FV changes, surplus totals
+for MLB and prospects, the 20 largest movers, the named list, mean team WAR from the stored path, arbitration-eligible path
+salaries) and as-of arms (held-out next-season WAR R² and bias by role and age band through `scorecard_score`'s established
+rows; the §3a as-of caveat applies).
+
+    python3 scripts/research/aging_gate.py --golden golden-agH golden-agC golden-agA --asof agH agC agA --out F
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
