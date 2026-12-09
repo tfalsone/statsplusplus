@@ -2282,3 +2282,138 @@ Nearest star/regular snapshots at age <= 23 (distance on age, current and potent
 1. Whether a draft-slot term (or the entry ratings of draftees) should enter the evaluation, or whether the draft slot stays a base-rate check only.
 2. Whether to rebuild an earlier as-of for vMLB and eMLB: none exists with ratings from before the stars' debuts, so this needs the ratings-history source rather than a new build.
 3. Whether the cohort definition (star by 27, 3-season mean) or the model's Star % (peak WAR) should be the common yardstick for the top-end check.
+
+## 3ii. Top-end objection: Konnor Griffin; closure by potential band; talent stationarity; FV definitions (Session 122; report only; both engines: closure-Beta on `golden-pos-H2`, wip row engine `0fcf314` on `golden-hp5`; script `scripts/research/griffin_top_end.py` on `wip/hitter-dev-paths` (`879d648`); reports in `data/baselines/griffin/top_end/{decomp,bands,station,fvdef}.md`)
+
+### Thomas's objection
+
+eMLB Konnor Griffin (pid 57516, SS, 18, Draft, current 42 / evaluated ceiling 73): FV 51.9, peak_war 2.30, If it works 56.5, Star 13.9 %, Bust 14.3 % (row engine; HEAD: FV 52.3, Star 20.7 %, Bust 25.9 %).
+- Full realization is about 6.0 WAR (FV about 67). The model expects about 13 of his 31-point gap (closure from 18 = .433).
+- Under mean FV with about .43 closure, no raw prospect can reach FV 60+, so "high-end prospect" requires already being a good player. Thomas: he is "an easy 65+".
+- The row-engine commit is held until this is answered.
+
+### Step 1: where Griffin's points go (`decomp.md`)
+
+Composite at 27 = current tool grade + F × (ceiling − current), F = the engine's share of the gap closed. (a) + (b) + (e) is exact: (a) net potential revision, (b) growth shortfall against the revised potential, (e) progress beyond the potential (cap at 1). (c) and (d) are separate views of the same loss.
+
+| engine | mean F | expected composite at 27 | not closed | (a) revision | (b) growth | (e) cap | (c) outcomes < 50: share / points | (d) release-as-stall, vMLB / PPL evidence | stall atom |
+|---|---|---|---|---|---|---|---|---|---|
+| closure-Beta | .433 | 55.4 | 17.6 | **14.5 (83%)** | 3.1 | 0.0 | 31.0% / 9.1 | -0.1 / -0.3 | 22.5% |
+| row engine | .435 | 55.5 | 17.5 | **14.4 (82%)** | 3.1 | 0.0 | 21.7% / 6.1 | -0.1 / -0.3 | - |
+
+- Expected potential falls 73 -> 70.7 (19) -> 66.5 (21) -> 63.8 (23) -> 61.9 (25) -> 58.5 (27); expected current rises 42 -> 49.3 (21) -> 53.9 (23) -> 55.4 (25-27).
+- The chain cuts about 7-10% of the remaining gap a year through 24, then 29-33% a year at 25-26, where potential converges on current.
+- Release-as-stall is negligible (released players are 0-0.2% of the vMLB 17-21 observations, 0% in PPL above potential 50).
+- The 10 highest-ceiling hitter prospects aged ≤ 21 per league show the same split on both engines: (a) is 73-86% of the points not closed, (b) 2.8-6.2 points, (e) ≤ 0.3. Ages 15-21, Acc mostly H / VH in vMLB and eMLB; in PPL 6 of 10 are Acc L.
+
+**Evidence behind the rows at 18-21** (own stored cycles; eMLB has no usable hitter cycle and runs on the prior built from these):
+
+| league | ages 18 / 19 / 20 / 21: observations | players | seasons | players with potential >= 65 at the cycle start |
+|---|---|---|---|---|
+| vMLB | 994 / 1,003 / 1,448 / 1,745 | 556 / 557 / 802 / 964 | 2034 only | 26 / 7 / 11 / 14 |
+| PPL | 1,916 / 1,729 / 1,509 / 1,417 | 909 / 814 / 707 / 655 | 1954, 1955 | 90 / 70 / 57 / 41 |
+
+**Answer to Step 1:** potential revision takes his points, not growth. The 0.43 is 0.43 because the measured potentials are cut every year; growth against the revised potential is close to complete (only 3 points short).
+
+### Step 2: one-year development by starting potential, ages 17-21 (`bands.md`)
+
+Annual shares of the bat-unit gap, gap-weighted (the rows' mean); clean one-year cycles of the D3 measurement; 90% CI by player bootstrap. Band = composite ceiling at the cycle start.
+
+| league | band | n (players) | growth share [90%] | revision share [90%] |
+|---|---|---|---|---|
+| vMLB | < 50 | 5,844 (3,067) | +.102 [+.098, +.106] | -.070 [-.073, -.065] |
+| vMLB | 50-59 | 571 (405) | +.093 [+.083, +.104] | -.134 [-.145, -.120] |
+| vMLB | 60-64 | 101 (98) | +.077 [+.060, +.095] | -.106 [-.130, -.082] |
+| vMLB | **65+** | 177 (140) | **+.041 [+.029, +.052]** | **-.125 [-.146, -.102]** |
+| vMLB | all | 6,693 (3,445) | +.098 | -.079 |
+| PPL | < 50 | 6,592 (2,051) | +.074 [+.070, +.078] | -.051 [-.055, -.047] |
+| PPL | 50-59 | 941 (443) | +.071 [+.063, +.080] | -.087 [-.098, -.080] |
+| PPL | 60-64 | 432 (241) | +.052 [+.042, +.061] | -.093 [-.107, -.083] |
+| PPL | **65+** | 834 (335) | **+.033 [+.028, +.039]** | **-.104 [-.113, -.094]** |
+| PPL | all | 8,799 (2,690) | +.067 | -.065 |
+| eMLB (ref; scorecard window 2033-11-09 -> 2034-07-03) | 65+ | 78 (78) | +.077 [+.062, +.095] | **-.002 [-.019, +.011]** |
+| eMLB (ref) | all | 2,678 (2,678) | +.107 | -.037 |
+
+- **65+ by Acc:** vMLB L / VL +.00 / -.03 (13 obs), A / H / VH +.045 / -.134 (164); PPL L / VL +.022 / -.081 (64), A / H / VH +.034 / -.106 (770).
+- **Released-as-stalled:** 0% of the 65+ band in every league; removing released players moves the population mean by ≤ .001.
+- **Top-1% trim:** drops 0 (vMLB) and 1 (PPL) of the 65+ observations; it lowers the population mean by .003 and leaves the 65+ mean unchanged.
+
+**Reading.** In both primary leagues the 65+ band grows at about half the population's share and is cut harder. The engines draw age-only rows (the population), so for a 65+ prospect they are, if anything, generous, and conditioning on potential would lower Griffin further. The exception is eMLB, Griffin's league: in its one scorecard window (0.65 years, reference only) the 65+ band was not cut at all and grew at about twice the vMLB / PPL rate. eMLB runs on the vMLB + PPL prior, whose 65+ band cuts about 10-13% a year.
+
+### Step 3: talent stationarity (`station.md`)
+
+- **Universe:** rostered players (MLB and minors) of the primary league's organizations.
+- **Snapshots:** vMLB 2035-04-13, PPL 1955-11-19, eMLB 2034-07-10.
+- **Today:** hitters aged 25-30 with tool composite (`latest_ratings.tool_only_score`) ≥ T, per age-year (count / 6).
+- **Projection:** cohort sum of P(composite at 27 ≥ T). Players without a distribution count at their current value.
+- **Bound:** the count of cohort players whose potential (evaluated ceiling) reaches T, i.e. full realization.
+
+**Hitters, projected / today per age-year / ratio (bound):**
+
+| league | cohort | n | ≥ 60: beta | ≥ 60: rows | ≥ 65: beta | ≥ 65: rows |
+|---|---|---|---|---|---|---|
+| vMLB | 18 | 79 | 0.0 / 2.2 / .00 (0) | .00 (0) | 0.0 / 0.3 / .00 (0) | .00 (0) |
+| vMLB | 19 | 242 | 0.3 / 2.2 / .12 (7) | .12 | 0.0 / 0.3 / .09 (1) | .08 |
+| vMLB | 20 | 323 | 0.0 / 2.2 / .01 (3) | .03 | 0.0 / 0.3 / .00 (0) | .00 |
+| vMLB | **21** | 446 | 0.0 / 2.2 / .02 (3) | .07 | 0.0 / 0.3 / **.00** (1) | **.11** |
+| PPL | 18 | 136 | 0.2 / 3.0 / .08 (4) | .07 | 0.1 / 1.3 / .05 (1) | .05 |
+| PPL | 19 | 172 | 0.1 / 3.0 / .02 (5) | .04 | 0.0 / 1.3 / .00 (0) | .00 |
+| PPL | 20 | 183 | 0.0 / 3.0 / .01 (2) | .03 | 0.0 / 1.3 / .00 (1) | .01 |
+| PPL | **21** | 174 | 0.2 / 3.0 / .06 (5) | .11 | 0.0 / 1.3 / **.01** (2) | **.05** |
+| eMLB (ref) | 21 | 296 | 0.4 / 8.7 / .05 (8) | .08 | 0.0 / 5.2 / .01 (4) | .03 |
+
+At ≥ 70: today 0.0 (vMLB), 0.2 (PPL), 3.2 (eMLB) per age-year; projected ≈ 0 everywhere.
+
+Pitchers (spine WAR ≥ the absolute-ladder WAR of FV 60 = 4.2, cohort 21): projected / today 0.2 / 1.0 (vMLB), 0.4 / 1.2 (PPL), 0.2 / 1.0 (eMLB). The engines are the same for pitchers.
+
+**Caveats:**
+- Later draftees and signings join after 18, so cohort 21 is the primary comparison.
+- Today's counts are small (vMLB ≥ 65: 0.3 a year).
+- The projection develops toward the evaluated ceiling, which is 2.6-3.1 points above `ceiling_score` on average for these cohorts.
+- Today's 25-30-year-olds were rated under the same scale snapshot, but they may have been rated under different engine settings when they were 21 (eMLB CCP).
+
+**Pre-declared reading (hitters, cohort 21, ≥ 65):** closure-Beta .00 (vMLB) / .01 (PPL): **top tail too thin in absolute terms**. Row engine .11 / .05: **too thin**.
+
+**What the bound adds:** today's 21-year-olds' potentials cannot supply today's counts even at full realization.
+- vMLB: 3 have potential ≥ 60 against 2.2 per age-year today; 1 has ≥ 65 against 0.3.
+- PPL: 5 against 3.0 at ≥ 60; 2 against 1.3 at ≥ 65.
+
+No closure below 1 reproduces today's stars from these potentials. So the shortfall sits upstream of closure: in where today's stars' potentials came from (raises after 21, entry after 21, or the rating scale of earlier cohorts). The measured cycles show net cuts in every potential band, so the stars cannot be today's top-potential 21-year-olds developing normally. This is the question of the §3jj star trace-back.
+
+### Step 4: FV definitions (`fvdef.md`; no change)
+
+Rebuild check: the ladder grade of the floored mean minus penalties reproduces every stored fv_continuous on both engines (0 of 5,325 / 3,682 / 3,903 off by > .05). Median and non-bust median carry the FV penalties; P75 is If it works as built (floored at FV).
+
+Cells are closure-Beta / row engine:
+
+| player | league | current / ceiling | FV as now | median outcome | non-bust median | P75 (If it works) | Star % | Bust % |
+|---|---|---|---|---|---|---|---|---|
+| **Konnor Griffin** | eMLB | 42 / 73 | 52.3 / 51.9 | 52.9 / 51.5 | 56.1 / 53.0 | 59.0 / 56.5 | 20.7 / 13.9 | 25.9 / 14.3 |
+| Bryce Curry | vMLB | 51 / 76 | 56.8 / 56.8 | 57.4 / 56.9 | 59.1 / 56.9 | 60.7 / 59.2 | 30.7 / 18.8 | 0.0 / 1.0 |
+| Steve Ewing | vMLB | 40 / 78 | 51.0 / 50.9 | 51.2 / 50.5 | 53.7 / 52.2 | 57.2 / 56.0 | 12.5 / 6.4 | 22.8 / 13.5 |
+| Chad Nance | vMLB | 47 / 70 | 53.2 / 53.5 | 54.1 / 53.6 | 56.4 / 54.1 | 58.2 / 56.9 | 13.7 / 10.0 | 0.0 / 6.1 |
+| Bobby Teeple | PPL | 28 / 77 | 52.1 / 51.3 | 52.0 / 50.7 | 55.6 / 52.9 | 59.1 / 56.4 | 21.6 / 14.3 | 27.4 / 16.6 |
+| Zach Davis | PPL | 45 / 71 | 53.7 / 54.2 | 54.0 / 54.7 | 56.8 / 55.1 | 59.0 / 58.7 | 19.8 / 19.7 | 0.0 / 9.0 |
+| Leon Carter | eMLB | 53 / 69 | 55.5 / 55.5 | 55.2 / 55.6 | 55.2 / 55.8 | 57.6 / 58.3 | 9.0 / 15.4 | 0.0 / 3.7 |
+| Rusty Davis, Mead, Musser | vMLB | no gap | = FV | = FV | = FV | = FV | 0 | 0 |
+
+The 20 highest-ceiling hitter prospects per league and the named list are in the report.
+
+**FV 60+ hitter prospects (grade ≥ 57.5) under each definition, beta / rows:**
+
+| league | FV as now | median | non-bust median | P75 |
+|---|---|---|---|---|
+| vMLB | 1 / 1 | 1 / 1 | 2 / 1 | 3 / 2 |
+| PPL | 1 / 1 | 1 / 1 | 1 / 1 | 16 / 7 |
+| eMLB (ref) | 1 / 1 | 1 / 1 | 1 / 1 | 3 / 2 |
+
+No definition short of an upper quantile puts Griffin above 56 on the row engine or 59 on HEAD. Reaching FV 65 needs about 5.5 WAR, at the far end of his distribution (Star % 14-21 is the share above FV 60).
+
+### Decisions needed (Thomas)
+
+1. **The FV definition.**
+   - Mean (as now), median, non-bust median and P75 differ by at most about 7 points for Griffin, and none reaches 60.
+   - "An easy 65+" corresponds to near-full realization. That is a different quantity from any of the definitions above, unless the development itself changes.
+2. **eMLB's own revisions.** Griffin's league shows almost no 65+ potential cuts in its one window, while the prior it runs on cuts about 10-13% a year. The options are a measured eMLB revision term (it needs a usable eMLB hitter cycle) or an explicit statement that eMLB stays on the prior.
+3. **What a top-tail correction targets.** Stationarity fails on both engines, and the bound shows the gap lies in the potentials of today's young cohorts, not in closure. Changing closure alone cannot fix it. This waits on the §3jj star trace-back.
+4. **The row-engine commit** stays held until 1-3 are decided.
