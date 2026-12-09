@@ -2283,6 +2283,79 @@ Nearest star/regular snapshots at age <= 23 (distance on age, current and potent
 2. Whether to rebuild an earlier as-of for vMLB and eMLB: none exists with ratings from before the stars' debuts, so this needs the ratings-history source rather than a new build.
 3. Whether the cohort definition (star by 27, 3-season mean) or the model's Star % (peak WAR) should be the common yardstick for the top-end check.
 
+### Round 2: draft slot as an absolute calibration yardstick (script `scripts/research/star_slots.py`; reports `slots_realized.md`, `slots_model.md`, `slots_inside.md` in `data/baselines/startrace/`)
+
+**Decisions (Thomas, after `070dd91`).** Draft slot is NOT a model input: it is the AI teams' scouted reading of the same ratings, so adding it would layer a market signal on the ratings. It is an absolute calibration yardstick for the top end. No earlier ratings source exists, so Step 3's vMLB / eMLB model view is closed as not answerable; the top end is judged on draft-slot base rates and the §3ii stationarity check. Yardstick: definition (ii), star by 27; the model side is P(talent-peak WAR >= 4.2 by 27) from each player's outcome distribution. Griffin's frozen-copy rating is 42 / 70 (OOTP 35 / 72); live is 73.
+
+**Definitional differences (model P against realized rate).** (1) The model is the distribution of talent-peak WAR at the end of development (age 27), one level, no season noise. The realized star is a 3-season mean over qualified seasons (300 PA / 100 IP) at any age <= 27, so it includes luck and playing-time selection. (2) The realized window is every season to 27; the model's is the value at 27. (3) The model's players are the 2033-34 picks (PPL 1953-55) aged 18-22 and evaluated now; the realized ones are the 2020-2031 drafts, whose entry ratings are not on file. (4) Both engines read the same current ratings. (5) The WAR scale is OOTP's for realized and the league anchor for the model. (6) A pick without a distribution (promoted players) counts at his expected peak WAR as a point; a pick without an evaluation row drops out.
+
+**Step 1: realized by slot** (cohort: drafted, age <= 21 at entry, at least one stat row, observed through age >= 21; survival = hazard by age 19-27 among players observed at that age, 90% bootstrap CI; `simple` = rate among players observed through 27). Hitters, star by 27:
+
+| slot | vMLB n / observed 27 | vMLB simple | vMLB survival [CI] | eMLB n / observed 27 | eMLB simple | eMLB survival [CI] |
+|---|---|---|---|---|---|---|
+| 1-5 | 33 / 12 | 42% (5/12) | 43.4% [28.8-58.5] | 30 / 23 | 43% (10/23) | 34.6% [20.0-50.7] |
+| 6-15 | 61 / 26 | 4% (1/26) | 18.2% [10.0-28.0] | 61 / 31 | 26% (8/31) | 16.5% [8.2-27.0] |
+| 16-30 | 82 / 33 | 3% (1/33) | 1.5% [0.0-4.2] | 89 / 53 | 23% (12/53) | 21.4% [13.7-29.8] |
+| 31-60 | 137 / 56 | 4% (2/56) | 4.3% [1.2-8.6] | 167 / 87 | 11% (10/87) | 9.3% [5.1-13.8] |
+| 61-150 | 417 / 165 | 2% (4/165) | 2.9% [1.5-4.7] | 364 / 160 | 6% (9/160) | 3.4% [1.8-5.4] |
+| 151-300 | 748 / 335 | 1% (3/335) | 0.7% [0.2-1.3] | 408 / 100 | 3% (3/100) | 1.6% [0.3-3.1] |
+| 301+ | 1,473 / 659 | 0.2% | 0.1% [0.0-0.4] | 700 / 98 | 1% | 0.2% [0.0-0.7] |
+
+Star or regular by 27 for hitters in slots 1-5: 73% [60-88] vMLB, 85% [73-96] eMLB; 6-15: 51% and 58%. Pitchers, star by 27: vMLB 1-5 0 of 9 (survival 0%), 6-15 25% [7-43] (n 23), 16-30 and below 0-3%; eMLB 1-5 23% [8.5-39.7] (n 24), 6-15 3%, 16-30 3%, 31-150 6-7%. The vMLB hitter slot 6-15 survival (18%) rests on 1 observed-through-27 star because most of that band is still young; the survival estimate carries the early hazards. PPL: 0 stars observed through 27 in any band (drafts start in 1949), reported in the file and not read.
+
+**Step 2: the model's view of recent picks.** Draft years with an entry ratings snapshot: vMLB 2033, 2034 (771 picks); eMLB 2033, 2034 (749); PPL 1953-55 (788; no OOTP overall, so its grades are composite / ceiling). Entry = earliest snapshot's OOTP overall / potential (older composite rows sit on older model scales).
+
+| league | type | slot | picks (with P) | entry ovr / pot -> now | model mean P(star) HEAD / rows | FV / If it works (rows) | realized survival | ratio HEAD / rows |
+|---|---|---|---|---|---|---|---|---|
+| vMLB | H | 1-5 | 3 (3) | 28 / 69 -> 34 / 56 | 0.0% / 0.0% | 41.7 / 45.3 | 43.4% | >= 87 / >= 87 |
+| vMLB | H | 6-15 | 13 (13) | 31 / 72 -> 34 / 55 | 7.7% / 7.7% | 34.6 / 36.1 | 18.2% | 2.4 / 2.4 |
+| eMLB | H | 1-5 | 10 (2) | 30 / 60 -> 33 / 54 | 0.7% / 1.6% | 42.5 / 48.5 | 34.6% | 51 / 22 |
+| eMLB | H | 6-15 | 15 (3) | 26 / 50 -> 28 / 48 | 0.0% / 0.0% | 36.7 / 40.3 | 16.5% | >= 33 / >= 33 |
+| vMLB | P | 1-5 | 1 (1) | 32 / 75 -> 33 / 52 | 0.0% | 40.0 | 0.0% | 0.0 |
+| vMLB | P | 6-15 | 3 (3) | 30 / 65 -> 34 / 48 | 0.0% | 36.7 | 25.1% | >= 50 |
+| eMLB | P | 1-5 | 9 (2) | 29 / 62 -> 32 / 57 | 6.2% | 47.5 | 23.1% | 3.7 |
+| eMLB | P | 6-15 | 19 (3) | 23 / 50 -> 25 / 46 | 2.1% | 40.0 | 3.4% | 1.7 |
+
+Ratio CIs are in `slots_model.md` (for example vMLB hitters 1-5 [56-116], eMLB hitters 1-5 HEAD [20-87]); a model mean under 0.5% is floored at 0.5% and the ratio is then a lower bound. The pitcher and the eMLB top-slot cells have 1-3 players with a distribution.
+
+**Pre-declared reading.** Hitters, both engines: ratio >= 2 in vMLB (87 and 2.4) and >= 1.5 in eMLB (51 / 22 and 33): **top tail too thin for elite entrants**. Pitchers, both engines (identical): mixed (vMLB 0.0 and >= 50, eMLB 3.7 and 1.7). Read this with the limits: the vMLB 1-5 hitter cell is 3 players; the eMLB top bands have 2-3 evaluated players of 10-15 (8 of 10 and 12 of 15 have no stored evaluation row: the eMLB evaluation covers 684 of the 1,119 players drafted in 2033); the realized cohort's entry ratings are unknown.
+
+**All bands together** (expected stars per draft class; model = sum of P(star) over the recent picks per draft year, realized-equivalent = picks x survival rate per class):
+
+| league | type | model HEAD / rows | realized-equivalent | ratio HEAD / rows |
+|---|---|---|---|---|
+| vMLB | H | 0.50 / 0.52 | 3.95 | 7.9 / 7.6 |
+| eMLB (ref) | H | 0.02 / 0.04 | 5.80 | 244 / 156 |
+| PPL | H | 0.05 / 0.14 | 0.67 | 13.6 / 4.9 |
+| vMLB | P | 0.00 / 0.00 | 1.10 | >100 |
+| eMLB (ref) | P | 0.12 / 0.12 | 2.42 | 21 |
+| PPL | P | 0.29 / 0.29 | 1.07 | 3.7 |
+
+The model expects 3.7 to 244 times fewer stars per draft class than the earlier classes produced, in every league and both types. The two engines give nearly the same numbers: the gap is not in the closure shape.
+
+**Where the potential goes.** The recent picks' potential falls between the earliest snapshot and now by 6-17 points for the top bands (vMLB hitters 1-5: 69 -> 56, 6-15: 72 -> 55; eMLB 1-5: 60 -> 54, 6-15: 50 -> 48), and their current potential is what the model develops from. Griffin is pre-draft with potential 72 and has not been through that fall.
+
+**Griffin.** Frozen copy: composite 42 / ceiling 70 (OOTP 35 / 72). HEAD: FV 50, fv_continuous 52.3, If it works 56.1, Star % 20.7 (P(star) 20.9% from the distribution, P(SR) 57.8%); rows: fv_continuous 51.9, If it works 56.5, Star % 13.9 (P(SR) 57.2%). Entry snapshots nearest 35 / 72 among eMLB hitter picks were taken at slots 1, 3, 3, 4, 4, 7, 12, 20, 22, 54, 89, 98 (median 10); their current Star % is 0-1.4% (Roman Anthony 28 / 80 -> 34 / 61, 1.4%). Realized rate for those slots: 35% (1-5), 17% (6-15). So his pre-draft Star % of 14-21% sits between the model's post-draft value for similar picks (about 0-1%) and the realized slot rates (17-35%): which of these his potential becomes after the draft decides what the model will say.
+
+**Step 3: what separates the stars inside slots 1-30** (hitters; difference stars minus non-stars, 90% CI; `slots_inside.md`).
+
+| measure | vMLB (22 stars of 140) | eMLB (33 of 150) |
+|---|---|---|
+| at AA or higher at 20 | 67% vs 14%: +53 [+19, +87] | 71% vs 8%: +64 [+33, +94] |
+| at AA or higher at 21 | 88% vs 59%: +29 [+12, +46] | 100% vs 29%: +71 [+57, +85] |
+| production band "hi" at 21 | 59% vs 59%: 0 [-23, +22] | 59% vs 36%: +23 [+1, +46] |
+| full-time at 21 | 68% vs 39%: +29 [+11, +47] | 42% vs 14%: +29 [+14, +44] |
+| work ethic H | 23% vs 39%: -16 [-33, +1] | 47% vs 35%: +12 [-5, +28] |
+| entry age (years) | 19.32 vs 19.64: -0.33 [-0.74, +0.09] | 19.45 vs 19.58: -0.13 [-0.43, +0.17] |
+| slots 1-5 share | 55% vs 13%: +42 [+24, +60] | 30% vs 15%: +15 [+1, +29] |
+
+Inside the top 30 the stars are the picks who were promoted fast and played early (AA or higher at 20-21, full-time at 21, same sign in both leagues); production relative to the level, work ethic and entry age do not separate them consistently. Promotion speed and playing time are partly the outcome, so they are context, not a predictor. Pitchers (5 and 6 stars) are too few to read: AA or higher at 21 favors stars in both leagues, work ethic favors them in eMLB (+42 [+5, +79]) and not in vMLB (-16 [-48, +16]).
+
+**Decisions needed.**
+1. Whether the potential fall of 6-17 points that top picks show between entry and now (the draft-boundary cut, `draft_boundary_revision.py`) is the source of the gap, since the model develops from the post-cut potential while the realized top picks became stars at 17-43%. This sits with the §3ii potential-revision work.
+2. Whether the realized slot rates become a stated calibration target for the top end (as a guardrail, not a fit), given that both engines match each other and miss it by the same factor.
+3. Which pre-draft potential should be compared with realized slot rates for players still in the draft pool (Griffin), since no pre-draft potential exists for the realized cohorts.
+
 ## 3ii. Top-end objection: Konnor Griffin; closure by potential band; talent stationarity; FV definitions (Session 122; report only; both engines: closure-Beta on `golden-pos-H2`, wip row engine `0fcf314` on `golden-hp5`; script `scripts/research/griffin_top_end.py` on `wip/hitter-dev-paths` (`879d648`); reports in `data/baselines/griffin/top_end/{decomp,bands,station,fvdef}.md`)
 
 ### Thomas's objection

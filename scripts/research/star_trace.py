@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sqlite3
 import statistics as st
 import sys
@@ -29,7 +30,13 @@ from typing import Any, Optional
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+if os.environ.get("STAR_SRC"):
+    sys.path.insert(0, os.environ["STAR_SRC"])
 import star_check as sc  # noqa: E402
+if os.environ.get("STAR_SRC"):      # star_check's imports put this tree's src first again: restore the wip code tree
+    for _m in [m for m in sys.modules if m == "statsplusplus" or m.startswith("statsplusplus.")]:
+        del sys.modules[_m]
+    sys.path.insert(0, os.environ["STAR_SRC"])
 from statsplusplus.data import evaluation_store as store  # noqa: E402
 
 BASE = ROOT / "data" / "baselines"
@@ -335,7 +342,7 @@ def cmd_cards(a: Any, Ls: dict[str, League]) -> None:
 # Step 2: cohort and signals
 # ---------------------------------------------------------------------------
 
-def cohort(L: League) -> list[dict[str, Any]]:
+def cohort(L: League, min_last_age: int = 24) -> list[dict[str, Any]]:
     first_milb = min(L.lvl and (y for p in L.bat.values() for y, ls in p.items() if any(i != -1 for i in ls)) or [L.years[0] + 1])
     first_milb = min((y for p in L.bat.values() for y, ls in p.items() if any(i != -1 for i in ls)), default=L.years[0] + 1)
     rows: list[dict[str, Any]] = []
@@ -352,16 +359,23 @@ def cohort(L: League) -> list[dict[str, Any]]:
         if not drafted and E < first_milb + 1:
             continue
         ea = E - p["by"]
-        if ea > 21 or ea < 14 or L.last - p["by"] < 24 or E > L.last - 2:
+        if ea > 21 or ea < 14 or L.last - p["by"] < min_last_age or E > L.last - 2:
             continue
         k = L.typ(pid)
         best = "N"
+        age_s: Optional[int] = None
+        age_r: Optional[int] = None
         for t, s in L.status[k].get(pid, {}).items():
+            at = L.age(pid, t) or 99
+            if at <= 27 and s == "S":
+                age_s = at if age_s is None else min(age_s, at)
+            if at <= 27 and s in ("S", "R"):
+                age_r = at if age_r is None else min(age_r, at)
             if (L.age(pid, t) or 99) <= 27 and s == "S":
                 best = "S"
             elif (L.age(pid, t) or 99) <= 27 and s == "R" and best != "S":
                 best = "R"
-        row: dict[str, Any] = dict(pid=pid, k=k, E=E, ea=ea, drafted=drafted, out=best)
+        row: dict[str, Any] = dict(pid=pid, k=k, E=E, ea=ea, drafted=drafted, out=best, ageS=age_s, ageR=age_r, obs=L.last - p["by"], ov=p["ov"])
         ov = p["ov"]
         row["draft"] = "undrafted" if not drafted else ("pk1-30" if ov <= 30 else "pk31-100" if ov <= 100 else "pk101-300" if ov <= 300 else "pk301+")
         row["entry"] = "<=17" if ea <= 17 else str(ea)

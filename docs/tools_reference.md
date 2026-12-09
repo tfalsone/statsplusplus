@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3ii research report: top end of hitter development)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3jj round 2: draft-slot yardstick)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -462,6 +462,16 @@ against the level-league-year average, MLB debut, first qualified season, person
 (entry cohort, P(star) and P(star or regular) by signal band with Wilson intervals and lift against the cohort base rate, hold-out in both directions
 between leagues by log loss, add-over-baseline test; `signals.md`, `holding.json`) and `model` (stored FV, fv_continuous, Star %, If it works and rank
 of the stars at the as-of snapshot beside same-tier non-stars, and the nearest star analogues of a named prospect; `model_view.md`). Nothing is tuned.
+
+### `scripts/research/star_slots.py`
+
+Draft slot as a calibration yardstick for the top end (finalization STATUS 3jj round 2; report only, frozen copies; imports `star_trace.py`).
+Sections: `realized` (slot bands 1-5, 6-15, 16-30, 31-60, 61-150, 151-300, 301+; stars and star-or-regular by 27 per band with players observed
+through 27 / 25 / 23, the rate among those observed through 27 and a survival estimate with bootstrap CIs; `slots_realized.md`), `model` (the stored
+evaluation of recent picks that have an entry ratings snapshot, on `--head` (closure-Beta) and `--rows` (row engine) copies: mean P(talent-peak WAR
+>= 4.2 / 2.0) from each outcome distribution, FV, If it works, Star %, the ratio realized / model with a CI, expected stars per draft class, the
+pre-declared reading and the place of a named prospect; `slots_model.md`) and `inside` (stars against non-stars inside slots 1-30; `slots_inside.md`).
+The row engine needs the wip code: run with `STAR_SRC=<wip src>`. Nothing is tuned.
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
