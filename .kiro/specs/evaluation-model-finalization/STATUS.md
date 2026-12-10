@@ -3900,3 +3900,73 @@ Within each role the new engine is within .02 of the old (or better) in every vM
 1. **PPL SP R² under season-level scoring** (-.051, CI [-.096, -.004]): accept as the season-shift side effect (the pitcher factor 1.176 for PPL 1953), or treat it as a release blocker.
 2. **The pitcher prospect deficit is role mix**: accept the within-role reading for the release gate (rule (2) then read within role), or keep the pooled rule.
 3. **Fix candidates 2 and 3** (composite tie-break within role; larger own-league weight in the gap cells): scope either, or leave for after the release.
+
+## 4c. Hitter potential at 24-26 and fv_calc runtime (Session 122; commit `9c09bea`; reports `data/baselines/aging3nn/pot2426_4c.md`, profiles `data/baselines/scorecard/jobs/fvcalc_profile_{head,3}.txt`; copies of `golden-final` and the gate's as-of copies `scorecard/gate4asof` only)
+
+### Decisions recorded (Thomas, §4c)
+- Gate V1 misses are recorded as known, except vMLB hitter potential at 24-26 (< p10 22.6 % / 37.8 %), which got the targeted check below.
+- The PPL hitter R² drop in the §4a scorecard is a scoring gap: the scorecard did not use the §3uu season-level scoring. The gate session fixes the scorecard (§4b); the release rule is unchanged.
+- The pitcher-prospect ranking deficit (predates the package; §3ss) is the open Phase 4 "pitcher development review" item and must be investigated before release (gate session, §4b). It is back on the remaining list.
+- Display fixes (draft board risk letter and missing Upper tail, the prospect-list header "Bust / Risk", the farm page) go to the Phase 5 consumer audit, draft board first.
+- fv_calc over its R-E2 budget (21.5 s vs 15.2 s, eMLB) is a Phase 4 item (Step 2 below).
+
+### Step 0: cleanup
+Removed `-wt-devpkg` (re-checked: its 37 changed files are byte-identical to `153d85f`), `-wt-cliff`, `-wt-perf`, `-wt-perf0` (no tracked changes; their ignored `data/` held only marked snapshot copies). Branches kept. New: `-wt-fvperf` (`wip/fvcalc-perf`).
+
+### Step 1: hitter potential at 24-26 (`pot2426.py`, `pot_tail.py`, report `pot2426_4c.md`)
+Shares per player-year of the bat gap. Observed = the league's own clean one-year cycles (the V1 population). Rows = what V1 draws: the as-of copy's hitter rows (leave-one-out prior, i.e. the other primary league's measurement; the as-of copies have no usable own cycle). Chain = the blended rates the yearly mean floor mirrors (growth floored at `max(0, g)`, revision at `min(0, r)`).
+
+| league | age | n (players) | observed growth / revision | rows raw growth / revision | chain growth / revision | floor shift growth / revision | rows after the floor |
+|---|---|---|---|---|---|---|---|
+| vMLB | 23 | 823 (467) | +.143 / -.129 | +.113 / -.100 | +.116 / -.094 | +.003 / +.006 | +.116 / -.094 |
+| vMLB | 24 | 642 (366) | +.037 / -.182 | +.045 / -.115 | +.049 / -.111 | +.004 / +.004 | +.049 / -.111 |
+| vMLB | 25 | 540 (332) | -.043 / -.329 | -.018 / -.291 | -.011 / -.284 | +.019 / +.007 | +.000 / -.284 |
+| vMLB | 26 | 369 (224) | -.052 / -.439 | -.019 / -.287 | -.016 / -.280 | +.019 / +.007 | +.000 / -.280 |
+| PPL | 23 | 1248 (577) | +.120 / -.099 | +.124 / -.116 | +.128 / -.114 | +.004 / +.002 | +.128 / -.114 |
+| PPL | 24 | 1028 (501) | +.037 / -.141 | +.037 / -.141 | +.041 / -.141 | +.004 / +.000 | +.041 / -.141 |
+| PPL | 25 | 854 (409) | -.017 / -.308 | -.029 / -.311 | -.029 / -.311 | +.030 / +.000 | +.000 / -.311 |
+| PPL | 26 | 608 (297) | -.013 / -.279 | -.048 / -.439 | -.049 / -.438 | +.057 / +.002 | +.000 / -.438 |
+
+Held-out potential coverage (< p10 / > p90 %), with the committed floor ("head"), without any floor at 24-26 ("off"), and the candidate (no revision floor from `development_end_age`, 25 in both as-of chains; growth floor kept):
+
+| cell | vMLB head | vMLB off | vMLB candidate | PPL head | PPL off | PPL candidate |
+|---|---|---|---|---|---|---|
+| age 24-25 | 22.6 / 9.0 | 22.5 / 11.0 | 22.5 / 11.0 | 10.1 / 11.6 | 9.3 / 11.8 | 10.1 / 11.6 |
+| age 26 | 37.8 / 6.5 | 37.3 / 10.7 | 37.3 / 10.7 | 11.0 / 9.7 | 7.7 / 9.7 | 11.0 / 9.7 |
+| age 24-26 | 26.2 / 8.4 | 26.1 / 10.9 | 26.1 / 10.9 | 10.3 / 11.1 | 8.9 / 11.3 | 10.3 / 11.1 |
+
+**The floor is not the cause.** Its revision shift at 24-26 is +.004 to +.007 (vMLB) and 0 to +.002 (PPL); removing it moves vMLB's lower tail by at most half a point (it only re-centres the upper tail). The candidate therefore fails its rule (24-26 stays at 26.1 % below p10, and vMLB potential at 25 > p90 moves 9.4 -> 14.0, more than 2 points further from 10 %). Not committed; no FV run.
+
+**What is the cause: vMLB's potential-reset tail.** Share of player-years whose potential is cut by at least 95 % of the gap in the year (potential reset to current):
+
+| league | age | observed | held-out rows (other league) | own production rows (golden-final) |
+|---|---|---|---|---|
+| vMLB | 23 | 8.5 % | 1.6 % | 2.3 % |
+| vMLB | 24 | 14.0 % | 3.9 % | 5.5 % |
+| vMLB | 25 | 16.1 % | 6.2 % | 7.0 % |
+| vMLB | 26 | 24.7 % | 9.4 % | 12.5 % |
+| PPL | 24 | 7.1 % | 7.8 % | 5.5 % |
+| PPL | 25 | 10.2 % | 9.4 % | 7.8 % |
+| PPL | 26 | 11.2 % | 19.5 % | 13.3 % |
+
+vMLB resets a hitter's potential to his current rating about twice as often as PPL from 24 on, and its mean cut is deeper (-.18 / -.33 / -.44 at 24 / 25 / 26 against the rows' -.12 / -.29 / -.29). The held-out test draws vMLB from PPL's measurement, which cannot carry that; vMLB's own production rows carry part of it (the D1 blend gives the own seasons only part of the weight: 5.5-12.5 % against 14-25 % observed). Stopped here as the brief directs. A fix would act on the rows' reset tail (per-league weight or a reset mass at 24+), not on the floor; it is a decision for Thomas.
+
+### Step 2: fv_calc runtime
+**Profile** (eMLB copy, code `bd3df8a`, cProfile; shares of the profiled run): building the gap-band path tables about 35 % (234 tables; 3.9 M calls of the cell-draw closure, each formatting a cell key string, counting the gap band and looking the key up); the outcome-point expectation about 30 % (8,144 prospects x 9 points of `compute_player_value`; the pricing itself, about 22 %, unchanged); `EmpiricalOutcomeDist.quantile` linear scans about 8 % (325,000 calls); the FV ladder rebuilt (with a dict-key sort per rung) 159,000 times, about 8 %; the closure tables rebuilt per prospect (16,288 calls), about 5 %.
+
+**Fix (no output change).** (1) The gap-cell draws: each (age, rating, band) cell's values with the age's shift added are computed once per table set (the same `float(q) + shift` per value), the band found by bisection on the sorted edges (the old count for unsorted edges or a NaN gap), and the path loop's per-year lookups hoisted (`h if h > x else x` for `max(x, h)`, same ties). (2) `quantile` bisects the running weights (the same sequential sums; the scan is kept when a weight is negative). (3) `_ladder_points` is kept per its full key (league floor and the contents of the two ladder constants; bucket and weights are not read). (4) `calc_fv_from_dict` builds the league's two closure tables once per evaluation context (`ctx.memo`) and copies them per call.
+
+**Budget** R-E2: fv_calc <= 2x ~7.6 s = **15.2 s** (eMLB). Timings interleaved on the same machine (the machine's speed varied by up to 1.7x over the session, so before and after were always run back to back):
+
+| league | before (`bd3df8a`) | after (`9c09bea`) |
+|---|---|---|
+| eMLB | 22.7 s, 22.4 s, 22.6 s | 13.6 s, 13.9 s, 14.0 s |
+| vMLB | 29.4 s | 16.4 s |
+| PPL | 20.7 s | 11.3 s |
+
+**Byte-identical:** every table of the league DB after fv_calc (22 tables, including `player_evaluation`, `player_value_path`, `player_outcome_points`, `arb_fit`, `dev_speed`) has 0 rows differing in each of the three leagues.
+
+**Commit `9c09bea`** (cherry-picked onto the gate's `804a46e`, no shared files): `pitcher_dist.gap_revision_tables` draw, `development_paths.build_gap_path_table` loop, `models.outcome.EmpiricalOutcomeDist.quantile` / `_cumulative`, `surplus._ladder_points`, `fv.calc_fv_from_dict`; docs `evaluation_system_overview.md`, `system_overview.md` (fv_calc runtime), changelog, verified lines. Tests `tests/evaluation/test_fvcalc_perf_invariants.py` (3: the bisected quantile equals the running scan on random and equal weights at 220 quantiles; a negative weight falls back to the scan; the kept ladder equals a fresh build at four floors and follows a changed table). Checks: full suite forward and reverse 1625 passed, 1 skipped (on `wip/fvcalc-perf` and again on `9c09bea`); mypy clean; `check_docs --strict` clean; allow-list 0.
+
+### Remaining Phase 4
+Pitcher development review (gate session §4b, awaiting Thomas's three decisions); vMLB hitter potential reset tail at 24-26 (open, a decision to scope); the upstream top-tail item; starter decline beyond the spine at 27+ (scoped later); the league-season term (model side). fv_calc runtime DONE. Then Phase 5 (consumer audit: old stored risk column readers, draft board first, the prospect-list header, the farm page).
