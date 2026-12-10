@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (item 1: hitters' tool WAR on the chain)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: shared development rows)
 
 ## Purpose
 

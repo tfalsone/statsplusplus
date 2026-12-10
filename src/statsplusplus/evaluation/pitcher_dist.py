@@ -42,19 +42,33 @@ def path_tables(rates: PitcherToolRates, *, last_age: int = DEVELOPMENT_LAST_AGE
 
     The rows drawn in a year are ``rows_for_age`` (the age band's rows). An age without rows develops nothing.
     """
+    return tables_from_rows(rows_by_age_of(rates, last_age=last_age), last_age=last_age, n_paths=n_paths)
+
+
+def rows_by_age_of(rates: PitcherToolRates, *, last_age: int = DEVELOPMENT_LAST_AGE) -> dict[int, Sequence[Row]]:
+    """The rows drawn at each age 17 .. ``last_age`` (``rows_for_age``); ages without rows are absent."""
     rows_by_age: dict[int, Sequence[Row]] = {}
     for a in range(MIN_START_AGE, last_age + 1):
         rows = rows_for_age(rates, a)
         if rows:
             rows_by_age[a] = rows
-    return {a: build_path_table(rows_by_age, a, last_age, k=3, n_paths=n_paths) for a in range(MIN_START_AGE, last_age + 1)}
+    return rows_by_age
+
+
+def tables_from_rows(rows_by_age: Mapping[int, Sequence[Row]], *, last_age: int = DEVELOPMENT_LAST_AGE,
+                     n_paths: int = N_PATHS, path_floor: bool = True) -> dict[int, PathTable]:
+    """The path table of every start age 17 .. ``last_age`` from the rows drawn at each age (``path_floor``: see
+    ``build_path_table``). Shared by both player types: pitchers' rows hold 3 ratings, hitters' 1 (the bat unit)."""
+    k = next((len(r[0]) // 2 for r in rows_by_age.values() if r), 3)
+    return {a: build_path_table(rows_by_age, a, last_age, k=k, n_paths=n_paths, path_floor=path_floor)
+            for a in range(MIN_START_AGE, last_age + 1)}
 
 
 def table_for(tables: Mapping[int, PathTable], age: int) -> PathTable:
-    """The table of a pitcher aged ``age``: clamped to the measured start ages (older than the last age: no development)."""
+    """The table of a player aged ``age``: clamped to the measured start ages (older than the last age: no development)."""
     first, last = min(tables), max(tables)
     if age > last:
-        return build_path_table({}, age, last, k=3, n_paths=tables[last].n)
+        return build_path_table({}, age, last, k=tables[last].k, n_paths=tables[last].n)
     return tables[max(first, age)]
 
 

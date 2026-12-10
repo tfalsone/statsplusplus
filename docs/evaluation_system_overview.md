@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (item 1: hitters' tool WAR on the chain)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3yy: shared development rows)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -650,7 +650,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
-| Development paths (generic engine) and the pitcher outcome distribution (pitcher FV and odds since step 4) | `evaluation/development_paths.py`, `evaluation/pitcher_dist.py`, `EmpiricalOutcomeDist` in `models/outcome.py`, `evaluation.service.pitcher_outcome` / `pitcher_outcome_probs`; graded in `data/evaluation_run._fv_pass` |
+| Development paths (generic engine, shared by both player types since finalization STATUS 3yy: the row reader `development_tools.rating_rates`, the table builder `pitcher_dist.tables_from_rows`) and the pitcher outcome distribution (pitcher FV and odds since step 4) | `evaluation/development_paths.py`, `evaluation/pitcher_dist.py`, `EmpiricalOutcomeDist` in `models/outcome.py`, `evaluation.service.pitcher_outcome` / `pitcher_outcome_probs`; graded in `data/evaluation_run._fv_pass` |
 | Pitcher evaluation role (usage, else label, else listed position) | `evaluation/pitcher_role.py`; usage loaded by `data.player_inputs.load_pitcher_usage` |
 | Pitcher development by tool: joint (stuff, movement, control) player-year samples, the prior by tool with both movement definitions, the per-league reader (step 2 of the pitcher-evaluation spec; the pitcher distribution reads it) | `evaluation/development_tools.py`, `evaluation/development_prior_tools.py` (generated), `PitcherToolRates` in `models/development.py`, `evaluation.service.pitcher_tool_rates`; measurement in `data/development_rates.py` |
 | Development-rate measurement, common prior and per-league blend (Phases 1-2 of the model finalization; the FV / surplus path does not read them yet) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py`, `DEVELOPMENT_PRIOR` in `evaluation/constants.py`. Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the prior). Rates are per season; the prior pools vMLB and PPL seasons with equal weight per season; a league blends with it at `w = S / (S + 2)`; read through `evaluation.service.development_rates`. See `tools_reference.md`. |

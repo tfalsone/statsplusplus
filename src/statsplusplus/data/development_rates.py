@@ -613,21 +613,22 @@ def collect_tool(conn: sqlite3.Connection, tool: str, *, scale: str, cycles: Seq
     return obs, noise
 
 
-def joint_rows(stuff: Sequence[DevObs], movement: Sequence[DevObs], control: Sequence[DevObs]
-               ) -> list[tuple[int, int, int, tuple[float, ...]]]:
-    """Player-years present in all three tools: ``(pid, cycle, age, (g_S, r_S, g_M, r_M, g_C, r_C))``.
+def joint_rows(*ratings: Sequence[DevObs]) -> list[tuple[int, int, int, tuple[float, ...]]]:
+    """Player-years present in every rating: ``(pid, cycle, age, (g_1, r_1, ..., g_k, r_k))`` (pitchers: stuff, movement,
+    control; hitters: the one bat unit).
 
-    Shares are annual shares of each tool's own gap. A player-year enters only when every tool had a gap of at least the
-    minimum (a tool with no gap has no share), so the sample describes players still developing in all three tools.
+    Shares are annual shares of each rating's own gap. A player-year enters only when every rating had a gap of at least the
+    minimum (a rating with no gap has no share), so the sample describes players still developing in all of them.
     """
-    idx = [{(x.pid, x.cycle): x for x in obs} for obs in (stuff, movement, control)]
+    idx = [{(x.pid, x.cycle): x for x in obs} for obs in ratings]
     out: list[tuple[int, int, int, tuple[float, ...]]] = []
     for key, s in idx[0].items():
-        m, c = idx[1].get(key), idx[2].get(key)
-        if m is None or c is None:
+        xs = [s] + [d.get(key) for d in idx[1:]]
+        if any(x is None for x in xs):
             continue
         row: list[float] = []
-        for x in (s, m, c):
+        for x in xs:
+            assert x is not None
             row += [x.grow / x.gap / x.years, x.cut / x.gap / x.years]
         out.append((s.pid, s.cycle, s.age, tuple(row)))
     return out
@@ -682,16 +683,25 @@ def season_marginals(obs: Sequence[DevObs], season: int, spec: MeasureSpec) -> l
     return out
 
 
+def _pitcher_joint_defs() -> dict[str, tuple[str, ...]]:
+    return {mt: ("stuff", mt, "control") for mt in PITCHER_MOVEMENT_TOOLS}
+
+
 def tool_rates_from_obs(obs: Mapping[str, Sequence[DevObs]], noises: Mapping[str, NoiseModel],
                         cycles: Sequence[tuple[str, str]], seasons_of: Sequence[int],
-                        spec: MeasureSpec) -> tuple[dict[str, ToolRates], tuple[JointBand, ...]]:
-    """Per-tool rates and joint samples from observations already collected (``DevObs.cycle`` indexes ``cycles``).
+                        spec: MeasureSpec, *, tools_list: Sequence[str] = PITCHER_TOOLS,
+                        joint_defs: Optional[Mapping[str, Sequence[str]]] = None,
+                        ) -> tuple[dict[str, ToolRates], tuple[JointBand, ...]]:
+    """Per-rating rates and joint samples from observations already collected (``DevObs.cycle`` indexes ``cycles``).
 
     Split out of ``measure_pitcher_tools`` so the validation can rebuild the stored shape from a subset of the
-    observations (one season, one half of the players) without a database.
+    observations (one season, one half of the players) without a database. ``tools_list`` / ``joint_defs`` name the ratings
+    and, per joint key, the ratings of its rows (pitchers by default: each movement definition with stuff and control;
+    hitters: ``tools_list = ("bat",)``, ``joint_defs = HITTER_JOINT_DEFS``).
     """
+    defs = dict(joint_defs) if joint_defs is not None else _pitcher_joint_defs()
     tools: dict[str, ToolRates] = {}
-    for tool in PITCHER_TOOLS:
+    for tool in tools_list:
         o, noise = list(obs.get(tool, ())), noises.get(tool, NoiseModel.none())
         if not o:
             tools[tool] = ToolRates(tool, "absent", 0, NoiseModel.none(), {}, ())
@@ -707,10 +717,10 @@ def tool_rates_from_obs(obs: Mapping[str, Sequence[DevObs]], noises: Mapping[str
                 margs += season_marginals(so, season, spec)
         tools[tool] = ToolRates(tool, "learned", len(o), noise, rates_by_age(o, spec, noise), tuple(by_season), tuple(margs))
     joint: list[JointBand] = []
-    for mt in PITCHER_MOVEMENT_TOOLS:
-        if not (obs["stuff"] and obs[mt] and obs["control"]):
+    for mt, members in defs.items():
+        if not all(obs.get(t) for t in members):
             continue
-        rows = joint_rows(obs["stuff"], obs[mt], obs["control"])
+        rows = joint_rows(*(obs[t] for t in members))
         for lo, hi in PITCHER_JOINT_BANDS:
             sel = [r for r in rows if lo <= r[2] <= hi]
             if len(sel) < DEVELOPMENT_MIN_PLAYERS:

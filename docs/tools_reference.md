@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3uu: season-level scoring, pitcher aging; item 1: hitters' tool WAR on the chain)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: shared development rows)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -735,7 +735,11 @@ where a Pearson correlation then misses the real rows' by more than `REPAIR_MISS
 (`PitcherToolRates.joint`) and per age on the age's marginals, the band's where an age has none (`joint_age`,
 `age_source`). `evaluation/pitcher_dist.rows_for_age` returns the age's rows. `evaluation/development_paths.py` (generic in the rating vector) builds 512 deterministic paths
 per start age (every row drawn equally often each year, years paired by a seeded shuffle) and folds them into per-path
-progress `F` (bounded to [0, 1]). `pitcher_dist.pitcher_outcome` takes a pitcher's current and potential stuff / movement /
+progress `F` (bounded to [0, 1]; `path_floor=False` bounds it above only). The machinery is shared by both player types
+(finalization STATUS 3yy): `development_tools.rating_rates(node, prior, slots, joint_key, kind, ...)` /
+`rating_ages(...)` read any type's stored node (`pitcher_tool_rates` / `pitcher_tool_ages` are the pitcher calls),
+`development_rates.joint_rows(*ratings)` and `tool_rates_from_obs(..., tools_list=, joint_defs=)` measure any rating set, and
+`pitcher_dist.rows_by_age_of(rates)` / `tables_from_rows(rows_by_age, path_floor=)` build the tables from any type's rows. `pitcher_dist.pitcher_outcome` takes a pitcher's current and potential stuff / movement /
 control and fixed PBABIP through the spine to an `EmpiricalOutcomeDist` (`models/outcome.py`, the `OutcomeDist` members).
 Service: `pitcher_run_space`, `pitcher_path_tables`, `pitcher_outcome` (shrunk bottom anchor by default, `bottom="league"`).
 

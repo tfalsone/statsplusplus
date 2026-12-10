@@ -80,11 +80,13 @@ def _balanced_slots(m: int, n: int, seed: int) -> list[int]:
 
 
 def build_path_table(rows_by_age: Mapping[int, Sequence[Row]], start_age: int, last_age: int, *, k: int,
-                     n_paths: int = N_PATHS) -> PathTable:
+                     n_paths: int = N_PATHS, path_floor: bool = True) -> PathTable:
     """``n_paths`` deterministic paths from ``start_age`` through ``last_age`` (inclusive; no years when start > last).
 
     ``rows_by_age[a]`` are the equal-weight rows drawn in the year the player is ``a`` (an age without rows contributes
-    no development that year). Rows must have ``2 * k`` coordinates with ``g <= 1 + r``.
+    no development that year). Rows must have ``2 * k`` coordinates with ``g <= 1 + r``. Progress is bounded above at 1;
+    with ``path_floor`` (pitchers) also below at 0, so a path never ends below the current rating. Without it (hitters,
+    whose rows carry the yearly mean floor instead, finalization STATUS 3hh / 3yy) a path may end below the current rating.
     """
     ages = [a for a in range(start_age, last_age + 1) if rows_by_age.get(a)]
     slots = [_balanced_slots(len(rows_by_age[a]), n_paths, _seed(a, y)) for y, a in enumerate(ages)]
@@ -106,7 +108,7 @@ def build_path_table(rows_by_age: Mapping[int, Sequence[Row]], start_age: int, l
                 keep[t] *= 1.0 + r - g
         growth.append(tuple(f))
         revision.append(tuple(r_tot))
-        progress.append(tuple(min(1.0, max(0.0, v)) for v in f))
+        progress.append(tuple(min(1.0, max(0.0, v)) if path_floor else min(1.0, v) for v in f))
     return PathTable(start_age, last_age, k, tuple(growth), tuple(revision), tuple(progress), tuple(tuple(d) for d in draws))
 
 

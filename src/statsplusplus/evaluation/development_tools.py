@@ -46,7 +46,11 @@ def band_of(age: int, bands: Sequence[tuple[int, int]]) -> Optional[str]:
 
 
 def _key(row: Row) -> tuple[float, Row]:
-    return (row[0] + row[2] + row[4], row)
+    """Summed growth shares of every rating (the strata order), then the row."""
+    tot = row[0]
+    for v in row[2::2]:     # a left fold, not ``sum``: Python 3.12's compensated ``sum`` rounds differently and reorders ties
+        tot += v
+    return (tot, row)
 
 
 class _Moments:
@@ -192,9 +196,12 @@ def _pearson(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def correlations(rows: Sequence[Row]) -> tuple[dict[str, float], dict[str, float]]:
-    """Growth and revision correlations between stuff, movement and control (NaN when undefined)."""
-    g = {name: _pearson([r[GROWTH[i]] for r in rows], [r[GROWTH[j]] for r in rows]) for name, i, j in PAIRS}
-    v = {name: _pearson([r[REVISION[i]] for r in rows], [r[REVISION[j]] for r in rows]) for name, i, j in PAIRS}
+    """Growth and revision correlations between the ratings of the rows (pitchers: stuff, movement and control; NaN when
+    undefined). Rows of one rating (hitters' bat unit) have no pair: both are empty."""
+    k = len(rows[0]) // 2 if rows else 0
+    pairs = PAIRS if k == 3 else tuple((f"{i}-{j}", i, j) for i in range(k) for j in range(i + 1, k))
+    g = {name: _pearson([r[2 * i] for r in rows], [r[2 * j] for r in rows]) for name, i, j in pairs}
+    v = {name: _pearson([r[2 * i + 1] for r in rows], [r[2 * j + 1] for r in rows]) for name, i, j in pairs}
     return g, v
 
 
@@ -390,28 +397,39 @@ def _prior_joint(prior: Mapping[str, Any], movement_tool: str, band: str, exclud
     return out if isinstance(out, Mapping) else None
 
 
+def pitcher_slots(movement_tool: str) -> tuple[tuple[str, str], ...]:
+    """(slot, rating) of the pitchers' three tools; ``movement`` is the league's movement tool."""
+    return (("stuff", "stuff"), ("movement", movement_tool), ("control", "control"))
+
+
 def pitcher_tool_ages(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any], movement_tool: str, *, s0: float,
                       min_players: int, break_sds: float, leave_out: Optional[str] = None) -> dict[str, LeagueRates]:
     """The league's blended per-age rates of each tool (``stuff``, ``movement`` = the league's movement tool,
     ``control``): the per-tool part of ``pitcher_tool_rates`` without the joint rows (cheap; established pitchers'
     development reads it, pitcher evaluation step 7)."""
-    node = (raw or {}).get("pitchers") or {}
+    return rating_ages((raw or {}).get("pitchers") or {}, prior, pitcher_slots(movement_tool), "pitcher", s0=s0,
+                       min_players=min_players, break_sds=break_sds, leave_out=leave_out)
+
+
+def rating_ages(node: Mapping[str, Any], prior: Mapping[str, Any], slots: Sequence[tuple[str, str]], kind: str, *,
+                s0: float, min_players: int, break_sds: float, leave_out: Optional[str] = None) -> dict[str, LeagueRates]:
+    """Blended per-age rates of each rating of one player type's stored node (``pitchers`` or ``hitters``)."""
     learned = node.get("status") == "learned"
     src = leave_out if leave_out is not None else (source_league(node, prior) if learned else None)
     ver = int(prior["version"])
     tools: dict[str, LeagueRates] = {}
-    for slot, tool in (("stuff", "stuff"), ("movement", movement_tool), ("control", "control")):
+    for slot, tool in slots:
         tnode = (node.get("tools") or {}).get(tool) or {}
         seasons = season_rates_from_json(tnode) if learned and tnode.get("status") == "learned" else []
         pages, spread = _prior_tool(prior, tool, src)
         if not seasons:
             ages, w = blend_league(pages, [], s0, min_players)
-            why = "the league has no learned pitcher seasons" if not learned else f"no measured {tool} seasons"
-            tools[slot] = LeagueRates("pitcher", "prior_only", 0, w, ver, ages, spread, (), (f"{why}; runs on the prior",))
+            why = f"the league has no learned {kind} seasons" if not learned else f"no measured {tool} seasons"
+            tools[slot] = LeagueRates(kind, "prior_only", 0, w, ver, ages, spread, (), (f"{why}; runs on the prior",))
             continue
         ages, w = blend_league(pages, [r for _, r in seasons], s0, min_players)
         flags = season_break_flags(seasons, pages, spread, break_sds)
-        tools[slot] = LeagueRates("pitcher", "blended", len(seasons), w, ver, ages, spread, flags, ())
+        tools[slot] = LeagueRates(kind, "blended", len(seasons), w, ver, ages, spread, flags, ())
     return tools
 
 
@@ -433,14 +451,23 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
     ``a``'s own blended marginals (each league season's and the prior's marginal at that age, the band's where the age had
     too few players); paths draw ``joint_age``.
     """
-    node = (raw or {}).get("pitchers") or {}
+    return rating_rates((raw or {}).get("pitchers") or {}, prior, pitcher_slots(movement_tool), movement_tool, "pitcher",
+                        bands=bands, s0=s0, min_players=min_players, break_sds=break_sds, joint_n=joint_n,
+                        joint_min_obs=joint_min_obs, leave_out=leave_out)
+
+
+def rating_rates(node: Mapping[str, Any], prior: Mapping[str, Any], slots: Sequence[tuple[str, str]], joint_key: str,
+                 kind: str, *, bands: Sequence[tuple[int, int]], s0: float, min_players: int, break_sds: float,
+                 joint_n: int, joint_min_obs: int, leave_out: Optional[str] = None) -> PitcherToolRates:
+    """``pitcher_tool_rates`` for any player type's stored node: the ratings ``slots`` (``(slot, rating)``) and the joint
+    samples stored under ``joint_key`` (pitchers: the movement tool; hitters: ``bat``), blended with ``prior``."""
+    movement_tool = joint_key
     learned = node.get("status") == "learned"
     src = leave_out if leave_out is not None else (source_league(node, prior) if learned else None)
     notes: list[str] = []
     if src:
         notes.append(f"source league of the prior: blended against the prior built without its own seasons ({src})")
-    tools = pitcher_tool_ages(raw, prior, movement_tool, s0=s0, min_players=min_players, break_sds=break_sds,
-                              leave_out=leave_out)
+    tools = rating_ages(node, prior, slots, kind, s0=s0, min_players=min_players, break_sds=break_sds, leave_out=leave_out)
 
     joint: dict[str, tuple[Row, ...]] = {}
     joint_raw: dict[str, tuple[Row, ...]] = {}
@@ -470,7 +497,6 @@ def pitcher_tool_rates(raw: Optional[Mapping[str, Any]], prior: Mapping[str, Any
             source[label] = "prior"
         else:
             notes.append(f"no joint sample for ages {label}")
-    slots = (("stuff", "stuff"), ("movement", movement_tool), ("control", "control"))
     for lo, hi in bands:
         label = band_label(lo, hi)
         if label not in joint:
@@ -517,7 +543,7 @@ def _map_rows(raw: Sequence[Row], margs: Sequence[Optional[Sequence[float]]]) ->
     tp, _ = correlations(raw)
     mp, _ = correlations(mapped)
     tr, mr = _rev_corr(raw), _rev_corr(mapped)
-    miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr])
+    miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr], default=0.0)
     rep = miss > REPAIR_MISS
     return (restore_dependence(mapped, raw) if rep else mapped), missing, rep
 
