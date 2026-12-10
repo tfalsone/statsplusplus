@@ -59,23 +59,29 @@ def peak_war_from_score(
     score: int | float,
     bucket: str,
     weights: Optional[ModelWeights] = None,
+    *,
+    composite_table: bool = True,
 ) -> float:
     """Project peak WAR/season from a composite score and positional bucket.
 
-    Uses COMPOSITE_TO_WAR tables when available (from calibrated weights),
-    falls back to OVR_TO_WAR tables, then to the hardcoded default table.
+    Uses COMPOSITE_TO_WAR tables when available (from calibrated weights) and
+    ``composite_table`` is True, falls back to OVR_TO_WAR tables, then to the
+    hardcoded default table. The valuation path (``compute_player_value``) passes
+    ``composite_table=False``: COMPOSITE_TO_WAR is calibrate report output only
+    (finalization STATUS 3ww, item 1); research tools read it with the default.
 
     Args:
         score: Composite score or OVR on the 20-80 scale.
         bucket: Positional bucket (e.g., "SS", "SP", "RP").
         weights: Calibrated model weights. If None, uses defaults only.
+        composite_table: Read the COMPOSITE_TO_WAR tables first.
 
     Returns:
         Projected peak WAR per season.
     """
     if weights is not None:
-        # Prefer COMPOSITE_TO_WAR
-        comp_war = weights.composite_to_war
+        # Prefer COMPOSITE_TO_WAR (report readers only)
+        comp_war = weights.composite_to_war if composite_table else None
         if comp_war and bucket in comp_war:
             return _interp_dict(comp_war[bucket], score)
         # Fall back to calibrated OVR_TO_WAR

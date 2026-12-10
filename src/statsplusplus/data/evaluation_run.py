@@ -20,7 +20,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.player_inputs import (
@@ -203,6 +203,21 @@ def _fv_pass(
         fv_continuous = p.get("_fv_continuous", fv_base)
         fv_lookup[pid] = (pid, fv_base, str(fv_base), fv_continuous, level_label, bucket, fv_risk)
     return fv_lookup, dists, adjusted_ceilings
+
+
+def chain_score_war(ctx: EvaluationContext, bucket: str) -> Optional[Callable[[float], float]]:
+    """A hitter's score -> WAR on the league's anchor chain at ``bucket`` (``outcome_dist.score_to_war``: the mapping FV
+    and the outcome points use), or None without the run-space calibration (the value path then keeps the default
+    OVR -> WAR table). Finalization STATUS 3ww, item 1."""
+    rs = ctx.run_space or {}
+    cm, anchor = rs.get("comp_mapping"), rs.get("anchor")
+    if not cm or not anchor:
+        return None
+    from statsplusplus.evaluation.outcome_dist import score_to_war
+
+    def f(score: float) -> float:
+        return float(score_to_war(float(score), bucket, cm, anchor))
+    return f
 
 
 def pitcher_dist_inputs(inp: PlayerInputs, movement_tool: str, scale: str) -> Optional[dict[str, Any]]:
@@ -527,6 +542,13 @@ def _value_pass(
                 dev_pace=dev_pace,
                 development_rates=dev_ages["pitcher" if bucket in ("SP", "RP") else "hitter"],
             )
+            if bucket not in ("SP", "RP"):
+                # Item 1 (finalization STATUS 3ww): hitters' tool WAR on the anchor chain at the current tool ratings.
+                _sw = chain_score_war(ctx, bucket)
+                if _sw is not None:
+                    cpv_kw["score_war"] = _sw
+                    _to = inp.row.get("ToolOnly")
+                    cpv_kw["tool_score"] = float(_to) if _to is not None else None
             cpv_kw["arb_fit"] = (pitcher_arb_fit_for(conn, ctx, env) if bucket in ("SP", "RP")
                                  else hitter_arb_fit_for(conn, ctx, env))
             # Prospects with an outcome distribution (hitters: outcome-distribution Phase 4b; pitchers: pitcher

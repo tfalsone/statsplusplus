@@ -13,7 +13,7 @@ Public API:
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from statsplusplus.evaluation.arb import arb_salary, arb_salary_perpetual
 from statsplusplus.evaluation.development import (
@@ -226,6 +226,8 @@ def compute_player_value(
     arb_fit: Optional[ArbFit] = None,
     war_floor: Optional[float] = None,
     floor_war: Optional[float] = None,
+    score_war: Optional[Callable[[float], float]] = None,
+    tool_score: Optional[float] = None,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -279,6 +281,11 @@ def compute_player_value(
         arb_fit: The league's arbitration fit for this player's type (``data.arb_fit``: pitchers, step 7 review, one curve for
             starters and relievers; hitters, Phase 4): his arbitration years are priced on his peak WAR with it. None
             (perpetual-arbitration leagues, a league without contracts) keeps ``arb.arb_salary``.
+        score_war: Hitters: the league's anchor chain from a 20-80 score to WAR (``outcome_dist.score_to_war`` at the
+            player's bucket; the mapping FV and the outcome points use). The tool WAR then comes from ``tool_score`` (the
+            current tool ratings) through it, and the development projection grows the composite on it (finalization
+            STATUS 3pp-3ww, item 1). None (no run-space calibration) keeps the default OVR -> WAR table. Pitchers ignore it.
+        tool_score: The hitter's current tool-only score (``tool_only``); None uses ``composite``.
 
     Returns:
         Dict with stat_confidence, tool_war, stat_war, peak_war, surplus,
@@ -294,7 +301,15 @@ def compute_player_value(
     # is more appropriate — it reflects current proven ability.
     # Blend the two tool projections by stat_confidence.
     fv_war = peak_war_from_fv(fv_continuous, bucket, weights, war_floor=war_floor)
-    composite_war = peak_war_from_score(composite, bucket, weights)
+    hitter_chain = score_war if bucket not in ("SP", "RP") else None
+    if hitter_chain is not None:
+        # Item 1 (finalization STATUS 3ww): a hitter's tool WAR from his current tool ratings through the anchor chain
+        # (composite_to_runs -> runs_to_war -> saturate_war), not the survivor-fitted COMPOSITE_TO_WAR table.
+        composite_war = float(hitter_chain(tool_score if tool_score is not None else composite))
+    else:
+        # No chain (pitchers, a league without run-space calibration): the OVR -> WAR table. COMPOSITE_TO_WAR is
+        # calibrate report output only and is not read on the valuation path.
+        composite_war = peak_war_from_score(composite, bucket, weights, composite_table=False)
     # No FV (fv_continuous <= 0, established player): the ladder floor is not a
     # projection, so use composite WAR alone rather than blending it in.
     # Established pitchers (pitcher evaluation step 7): the run spine at the current ratings replaces the composite ->
@@ -475,7 +490,8 @@ def compute_player_value(
                     projected_war = start_war + (peak_war - start_war) * progress
                 else:
                     projected_composite = composite + (ceiling - composite) * progress
-                    projected_war = peak_war_from_score(projected_composite, bucket, weights)
+                    projected_war = (float(hitter_chain(projected_composite)) if hitter_chain is not None
+                                     else peak_war_from_score(projected_composite, bucket, weights, composite_table=False))
             # Blend development projection with base peak_war projection
             dev_weight = (1.0 - sc) * min(1.0, dev_gap / 20.0)
             year_war = _lerp(peak_war, projected_war, dev_weight)

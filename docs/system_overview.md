@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (display readers on the chain WAR)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (item 1: hitters' tool WAR on the chain)
 
 ## Purpose
 
@@ -40,7 +40,7 @@ evaluation_engine.py ───────────────────�
      ▼                                                                          │
 calibrate.py (pass 2) ──────────────────────────────────────────────────────── │
   Reads:  ratings (composite_score), batting_stats, pitching_stats              │
-  Writes: model_weights.json (COMPOSITE_TO_WAR tables)                          │
+  Writes: model_weights.json (COMPOSITE_TO_WAR tables, report output only)      │
      │                                                                          │
      ▼                                                                          │
 fv_calc.py ─────────────────────────────────────────────────────────────────── │

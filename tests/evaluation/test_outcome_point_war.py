@@ -79,11 +79,12 @@ def test_year_path_development_runs_on_the_chain():
     low = compute_player_value(weights=_tables(1.0), **{**kw, "floor_war": 1.5})
     assert low["peak_war"] == a["peak_war"]
     assert low["path"][0]["war"] < a["path"][0]["war"]
-    # without the chain floor the table projection is kept (single-path callers): the table then moves the years
+    # without the chain floor (single-path callers) the years still do not read the COMPOSITE_TO_WAR table: since item 1
+    # (finalization STATUS 3ww) it is calibrate report output only, the fallback is the OVR -> WAR table
     single = {k: v for k, v in kw.items() if k != "floor_war"}
     ta = compute_player_value(weights=_tables(1.0), **single)
     tb = compute_player_value(weights=_tables(3.0), **single)
-    assert [r["war"] for r in ta["path"]] != [r["war"] for r in tb["path"]]
+    assert [r["war"] for r in ta["path"]] == [r["war"] for r in tb["path"]]
 
 
 @pytest.mark.parametrize("war", (-1.39, -1.0, -0.6, -0.2, 0.0, 0.3, 1.2, 2.9, 5.5, 9.0))

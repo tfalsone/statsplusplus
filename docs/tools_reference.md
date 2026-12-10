@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3rr: archetype signals; 3ss: arm G; 3tt: stat weight within league; 3uu: season-level scoring, pitcher aging)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3uu: season-level scoring, pitcher aging; item 1: hitters' tool WAR on the chain)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -985,7 +985,7 @@ spp-calibrate                                      # (after pip install -e .)
 
 Two-pass execution during refresh:
 - **Pass 1** (before evaluation engine): tool weight regression (hitting→WAR, baserunning→SB metrics, fielding→ZR, pitching→FIP) + OVR_TO_WAR. Hitting regression uses WAR as target (not OPS+) and excludes `avoid_k` (collinear with contact) and `speed` (contributes via baserunning only). Min weight floor: 0.18 for hitters, 0.15 for pitchers. Calibrated weights are blended with defaults proportional to R² (`final = R² × calibrated + (1-R²) × default`).
-- **Pass 2** (after evaluation engine): COMPOSITE_TO_WAR regression using freshly computed composite scores
+- **Pass 2** (after evaluation engine): COMPOSITE_TO_WAR regression using freshly computed composite scores (report output only since item 1; the value path does not read it)
 
 ---
 
@@ -1143,7 +1143,9 @@ WAR projection and stat history loading.
 
 ```python
 from statsplusplus.evaluation.war import peak_war_from_score, aging_mult, stat_peak_war
-peak_war_from_score(60, 'SS')         # → float (uses COMPOSITE_TO_WAR when available, falls back to OVR_TO_WAR; pitchers price on the run spine, no SP / RP composite table)
+peak_war_from_score(60, 'SS')         # → float (uses COMPOSITE_TO_WAR when available, falls back to OVR_TO_WAR; research readers only)
+peak_war_from_score(60, 'SS', w, composite_table=False)   # the valuation path's fallback: OVR_TO_WAR / default table only
+# Hitters' tool WAR on the value path: compute_player_value(score_war=evaluation_run.chain_score_war(ctx, bucket), tool_score=tool_only)
 aging_mult(33, 'SP')                  # → float (multiplier on peak WAR)
 war = stat_peak_war(pid, 'SP', bat_hist, pit_hist)
 ```

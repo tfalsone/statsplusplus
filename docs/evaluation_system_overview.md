@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (display readers on the chain WAR)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (item 1: hitters' tool WAR on the chain)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -325,8 +325,9 @@ FV -> WAR round trip uses the league floor (`war_floor`). The stored `peak_war` 
 therefore the distribution mean after the penalty shift (9-point quadrature).
 A developing point (stat confidence > 0.1, gap left, before the end of development)
 projects its year path on the chain too: from the distribution's floor WAR
-(`floor_war`) toward the point's own WAR, by the league's closure. The
-composite -> WAR table projection is kept only for players without a distribution.
+(`floor_war`) toward the point's own WAR, by the league's closure. Players without
+a distribution project on the chain at their current tool ratings (hitters, item 1)
+or on the run spine (pitchers); the composite -> WAR table is no longer read.
 
 - **The ladder goes below FV 40.** The industry role scale uses grades below 40 for
   bench, depth, and organizational players. The ladder now reaches 35, 30, 25, and
@@ -507,6 +508,18 @@ there against its own best. Before the spine the cap was 0.15. (Because the WAR 
 RP, the RP tool-WAR cap — which keeps the composite blend from inflating RP
 projections — now applies at all sample sizes, not just for prospects.)
 
+**Established hitters on the anchor chain (finalization STATUS 3ww, item 1).** For a hitter without a prospect
+distribution, the composite tool projection is the anchor chain at his current tool ratings: the tool-only score through
+`outcome_dist.score_to_war` (composite_to_runs -> runs_to_war -> saturate_war at his bucket), the mapping FV and the
+outcome points use (`evaluation_run.chain_score_war`, `compute_player_value(score_war=, tool_score=)`). His development
+years grow the composite on the same chain. The survivor-fitted `COMPOSITE_TO_WAR` table is not read on the valuation
+path: calibrate still writes it to `model_weights.json` as report output for one release, and only research tools read
+it (`war.peak_war_from_score` with its default `composite_table=True`). A league without the run-space calibration uses
+the OVR -> WAR table. Aging stays on the `AGING_*` tables for every player. The measured additive curve (finalization
+STATUS 3nn-3uu) is kept for a later release, and the double count it removes is a known issue (the tables multiply a peak
+built from current, already aged ratings). Held out under season-level scoring (STATUS 3uu), vMLB hitter R² goes from
+.252 to .477.
+
 **Established pitchers on the run spine (pitcher evaluation step 7).** For a pitcher without a prospect distribution
 (MLB veterans, minor-league veterans), the tool projection is the pitcher run spine at his current ratings:
 `pitcher_runs.war_path`, the saturated spine WAR in his role with fixed PBABIP, and no clamp. It replaces the composite
@@ -602,7 +615,8 @@ because later stages read the output of earlier stages.
        │
        ▼
    calibrate — pass 2
-       Regress composite against WAR. Write COMPOSITE_TO_WAR (hitter buckets) to model_weights.json.
+       Regress composite against WAR. Write COMPOSITE_TO_WAR (hitter buckets) to model_weights.json
+       (report output only since item 1; the value path does not read it).
        │
        ▼
    fv_calc.run()

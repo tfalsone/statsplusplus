@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (display readers on the chain WAR)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (item 1: hitters' tool WAR on the chain)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -239,11 +239,15 @@ actual contract cost over remaining team control.
 - **Stat-based WAR**: recent performance, weighted toward the most recent season
   (3yr weighted average with 60/30/10 splits). Pitcher WAR blends standard WAR
   with RA9-WAR for stability.
-- **Ratings-based WAR**: maps current Ovr to expected WAR using a position-specific
-  table. Each position bucket (C, SS, 2B, 3B, CF, COF, 1B, SP, RP) has its own
-  regression-derived curve. For example, an Ovr 60 SS produces ~4.4 WAR while an
-  Ovr 60 C produces ~3.7 WAR. These tables are calibrated from the league's own
-  data via `calibrate.py`. **Pitchers** (since pitcher evaluation step 7) use the
+- **Ratings-based WAR**: **hitters** (since item 1, finalization STATUS 3ww) take
+  their current tool ratings through the league's anchor chain: the tool-only score
+  to runs above average at the bucket, runs to WAR, and the saturation at both tails.
+  This is the same mapping the FV grade and the outcome points use. The older
+  position-specific composite -> WAR regression (`COMPOSITE_TO_WAR`) was fitted on
+  surviving regulars and over-projected established hitters (vMLB next-season
+  bias −0.54 WAR; held-out R² .252, now .477). `calibrate.py` still writes it as
+  report output for one release, but valuation does not read it. A league without the
+  run-space calibration falls back to the OVR -> WAR table. **Pitchers** (since pitcher evaluation step 7) use the
   pitcher run spine instead: their current stuff, movement and control go through the
   league's rate fits to runs and WAR in their role. A young pitcher's later years grow
   each tool toward its potential at the league's measured per-tool rates.
@@ -276,6 +280,11 @@ market value, the player is assumed to be non-tendered (control truncated).
 **Aging curve** projects WAR decline year by year, calibrated from league data (Session 37).
 OOTP aging is more aggressive than IRL. Hitters decline ~5%/yr at 29-30, ~10%/yr 31-32,
 ~12%/yr 33-35. Pitchers decline slightly faster from 31+ due to injury and velocity risk.
+Known issue (finalization STATUS 3oo-3uu): the tables multiply a peak that is already
+built from current (aged) ratings, so part of the decline is counted twice. A measured
+additive curve that removes the double count was tested and is held for a later
+release. For starters, the tables land near the realized decline: surviving starters
+lose WAR faster than their ratings imply.
 
 **Scarcity premium** adjusts market value by position. Premium positions (SS +10%, CF/SP +6%,
 C/2B/3B +3%) are harder to replace on the open market, so their WAR is worth more.
