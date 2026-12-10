@@ -3335,7 +3335,7 @@ Hitters MLB-level at the as-of date with ≥ 130 PA in the scored season; projec
 3. **Pitcher spine aging re-measure** is recorded as a new item; it waits for 1 or 2.
 4. The 24-26 stat-weight cell (the only candidate cell improving both ways) is not adopted as a band rule; whether to look at it again once 1 is settled.
 
-## 3rr. Real-life archetypes: advancement and elite tools as conditioning signals for development rows (Session 122; IN PROGRESS; parallel to §3qq)
+## 3rr. Real-life archetypes: advancement and elite tools as conditioning signals for development rows (Session 122; report only: no advancement or elite-tool signal holds, the gap holds; scripts `scripts/research/archetype_signals.py` (model branch), `archetype_grid.py` (wip/archetype-rows `d3f8606`); reports `data/baselines/archetypes/{step1,step2}.md`)
 
 Setup (this section is edited only by the archetype session):
 - Prototype worktree `/home/thomas/projects/statsplusplus-wt-archetype`, branch `wip/archetype-rows`, created from `0fcf314` (the row engine). The shared worktrees are never switched.
@@ -3348,8 +3348,6 @@ Setup (this section is edited only by the archetype session):
   - per archetype cell and per Bust % band (< 1, 1-10, 10-20, 20-30, 30+): mean and p90 of (P75 - FV) and (P90 - FV), HEAD vs prototype;
   - for prospects with no development gap: P90 - FV with the §3z talent residual (0.6-0.7 WAR SD, mean zero) added to their distribution, and the effect on their surplus (research reconstruction only).
 
-### Progress
-- Worktree created. Step 1 script `scripts/research/archetype_signals.py` written and run on `golden-hp5` (`data/baselines/archetypes/step1.md`); reading and Step 2 pending.
 
 ### Correction recorded (Thomas, 2026-12-10; recorded here in §3rr, the archetype section)
 - The FV definition stays SETTLED as the mean. The upside DISPLAY is NOT settled: If it works stays P75 floored at fv_continuous for now; whether the shown "upper tail" is P75 or P90, and whether a risk label derived from the distribution sits beside FV, is decided after this round. tasks.md keeps "Decide the If it works definition (R-C3)" open with that pointer. The FV-definition hold in the Phase 4 order block is left for the aging session to close (that block is not edited here).
@@ -3388,3 +3386,17 @@ Golden copy `golden-hp5` (ratings history is engine-independent); one-year windo
 1. **Close the signal question as measured:** the gap holds (the 3hh arm, better both ways for hitters and pitchers); advancement and the elite-tool flag do not. Leave the archetype spread to the gap arm, or define "advanced" differently (for example level-for-age, which needs a level per snapshot; not stored).
 2. **Gap-conditioned rows:** the 3hh arm is the only conditioning that holds on both leagues. Bring it forward with the row-engine commit decision, or keep it held.
 3. **Upper-tail display and risk:** the gap by Bust % band above, and the no-gap residual (P90 - FV 0.03 -> about 1.4), are the inputs for the P75 / P90 and risk-label decision (R-C3).
+
+## 3ss. Arm G: development rows conditioned on age band x gap tercile (growth AND revision) (Session 122; IN PROGRESS; scripts `scripts/research/archetype_signals.py` (model branch), `gap_revision_prepare.py` (growth cells), `arg_asof.py` (wip/archetype-rows); prototype on `wip/archetype-rows` (worktree `statsplusplus-wt-archetype`, from `0fcf314`); copies `golden-arG`, `scorecard/arGasof`; reports `data/baselines/archetypes/`)
+
+### Decisions recorded (Thomas, §3ss)
+- Advancement and elite-tool signals: closed as NOT SUPPORTED in OOTP data (advanced prospects are cut MORE; the leagues disagree). Thomas's "raw" archetype is a large gap in OOTP terms (Teeple's 28 at 17 is the 99th age percentile).
+- The gap holds (the tercile beats age-only in both directions, hitters and pitchers). It comes into the row engine as a gated arm G.
+- Arm G: BOTH growth and revision rows by age band x gap tercile (the §3rr bands), hitters and pitchers through the same code path, D1-blended toward the pooled vMLB + PPL rows; cells under 40 players fall back to the age-only row; yearly mean floor as in §3hh.
+- Rule (pre-declared): (a) coverage of growth and potential holds or improves in vMLB AND PPL for both types (within 6-14 % at both tails); (b) the guardrail rank correlation does not fall by more than .02 in vMLB or PPL; (c) pitchers' FV moves of one tier or more are listed and explained. Nothing is committed to `model/outcome-distribution` apart from research scripts and docs.
+- Full suite on the model branch before committing `archetype_signals.py`: 1570 passed, 1 skipped, both orders; mypy and `check_docs --strict` clean. The `0fcf314` architecture failure (`potential_coverage.py`, `development_rates.json`) is a wip-base issue and does not apply to the model branch.
+
+### Arm G build (`wip/archetype-rows`)
+- `development_paths.build_gap_path_table` gains `growth_q`: each year's growth share is drawn from the cell at the drawn row's growth rank (the revision draw is unchanged); a replaced revision is raised to `g - 1` where needed. `pitcher_dist.gap_revision_tables` reads `growth_cells` from the arm node and adds the hitters' yearly mean-floor shift per age (`mean_floor_rows`) to the drawn cell values; pitchers have no yearly floor. `DEVELOPMENT_GAP_REVISION_ARM` is True on the branch (the node carries both cell sets).
+- Gap bands: the existing arm's units (hitters: composite gap, ceiling minus composite at the cycle start; pitchers: each tool's own gap), tertiles of the pooled vMLB + PPL starting gaps, age bands 17-19 / 20-22 / 23-24 / 25-26. The §3rr hold-out used the bat unit's gap with age bands 17-19 / 20-22; the units differ, the tercile idea is the same.
+- As-of copies for the guardrail (`arg_asof.py`): `hp5asof` copied, cells measured on the OTHER primary leagues only (leave-one-out), fv_calc re-run.
