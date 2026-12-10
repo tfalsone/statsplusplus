@@ -3758,3 +3758,59 @@ Surplus: vMLB hitters .087 / .083 / .248, pitchers .036 / .081 / .287; PPL arriv
 1. **V1 rule failed on cells, not on the aggregates' direction.** Accept the gate with the listed cells as known (the large misses are hitter potential cuts at 24+ in vMLB and PPL pitcher potential at 20-21), or scope a fix for the 24+ hitter potential cuts first.
 2. **Scorecard pass rule failed** on PPL hitters' established R² (item 1, §3tt) and pitcher prospect ranking in vMLB and PPL (predates the package). Record both as release blockers for Phase 5, or as accepted with cause.
 3. **Displays still on the old risk column:** the draft board notes and pool payload, the prospect-list header and the farm page (no Upper tail / label). Fix in Phase 5's consumer audit, or before.
+
+## 3zz. Graduation cliff and team-page performance (Session 122; commits `32f8816` (cliff), `f915a6e` (team page); reports `data/baselines/aging3nn/cliff_3zz.md`, `data/baselines/scorecard/jobs/perf_{before,after3}_<lg>.json`; copies of `golden-final` only)
+
+### Step 0: cleanup
+Removed `statsplusplus-wt-aging`, `-wt-archetype`, `-wt-proto` (clean; branches kept). **Not removed: `statsplusplus-wt-devpkg`**: it holds 37 uncommitted changes (the §3yy reference tree). Every one of them is byte-identical to the file at `153d85f` (checked file by file), so nothing in it is unique, but per the rule it is reported, not removed. `-wt-outcome-dist-phase5` and `-wt-outcome-distribution` untouched. New this round: `-wt-cliff` (`wip/grad-cliff`), `-wt-perf` (`wip/team-perf`), `-wt-perf0` (detached at `32f8816`, the before-code copy for the page comparison); their `data/` dirs hold only snapshot copies of `golden-final` (marked) and a `baselines` link.
+
+### Step 1: graduation cliff
+**The switch.** `player_value.compute_player_value`, Step 5: `has_development_room` required `sc > 0.1` (stat confidence; 0.1 = about 77 PA or 23 IP), together with a gap left, an age before the end of development, a start WAR >= 60 % of peak WAR, and no distribution point. Below the switch every control year uses `year_war = peak_war` (ramp and aging only). Above it, `year_war = lerp(peak_war, projected_war, (1 - sc) * min(1, gap / 20))`, where `projected_war` grows the player toward his ceiling by the league's closure on the same chain or spine as his peak: hitters without a distribution on the anchor chain at the grown composite (item 1), hitter distribution points from the distribution's floor WAR toward the point's WAR on the chain, established pitchers on the run spine (`pitcher_war.at(age)`); pitcher distribution points never (`point_war`). Both sides therefore already read one chain; only the weight stepped from 0 to `(1 - sc) * min(1, gap / 20)`. `peak_war` and FV do not read the switch.
+
+**Measured on golden-final copies** (four in-memory runs per league, no store: old step, development on everywhere, off everywhere, the new ramp; the old step reproduces the stored rows, 0 differ in each league). The jump at a player = surplus(on) - surplus(off) at his own stat confidence.
+
+| league | within ±0.05 of 0.1 (prospects / no FV) | non-zero jumps | largest jump | peak_war jump |
+|---|---|---|---|---|
+| vMLB | 61 / 18 | 6 prospects, all negative; 0 no-FV | -$2.15M (COF, 23, MLB, sc .126) | 0 |
+| PPL | 51 / 7 | 3 prospects (<= $0.01M on PPL's scale); 0 no-FV | -$0.01M | 0 |
+| eMLB (ref) | 85 / 20 | 5 prospects, all negative; 0 no-FV | -$1.79M (CF, 23, MLB, sc .116) | 0 |
+
+The cliff is real but small and rare: most players near 0.1 fail another condition (no gap, start WAR under 60 % of peak, or a pitcher distribution point). The jump is negative: the projection starts the early years from the current WAR, below the peak. Binned tables by stat confidence in `cliff_3zz.md`.
+
+**The change** (window stated before the run): the development weight is multiplied by `development_room_weight(sc)`: 0 up to `DEVELOPMENT_ROOM_SC_LO`, 1 from `DEVELOPMENT_ROOM_SC_HI`, linear between. No fitted constant: the window opens where stat confidence first registers (the existing minimum-signal sample, 50 PA / 15 IP: `(50/400)^1.4 = 0.054`) and closes the same distance above the switch (0.146, about 105 PA / 32 IP), so it is centred on the old switch and outside it the weight equals the old step.
+
+**Rule result: PASS.**
+
+| league | outside the window: rows differing (surplus, peak_war, surplus_yr1, FV, fv_c, year path) | in the window / moved | moved by more than its jump | FV or fv_c changed | peak_war changed | surplus total $M |
+|---|---|---|---|---|---|---|
+| vMLB | 0 of 14,029 | 70 / 4 | 0 | 0 | 0 | 49,863.9 -> 49,864.3 |
+| PPL | 0 of 8,326 | 53 / 3 | 0 | 0 | 0 | 105.4 -> 105.4 |
+| eMLB (ref) | 0 of 10,952 | 99 / 5 | 0 | 0 | 0 | 19,435.4 -> 19,435.6 |
+
+Movers (head -> new, jump): vMLB 64221 COF $55.80M -> $56.27M (-2.15), 62947 C $48.17M -> $47.72M (-1.85), 45866 C $87.60M -> $88.05M (-1.24), 64460 COF $94.68M -> $94.70M (-0.76); PPL three at <= $0.01M; eMLB 49971 CF $57.14M -> $57.72M (-1.79), 47261 SS $47.83M -> $47.66M (-1.62) and three under $0.4M. FV is unchanged because the switch sits in the year path only (FV reads the distribution / ladder, not the path).
+
+**Commit `32f8816`**: `DEVELOPMENT_ROOM_SC`, `_LO`, `_HI` (`constants.py`), `player_value.development_room_weight`; docs `evaluation_system_overview.md` (the developing-point paragraph), changelog, verified lines on the five owning living docs. Tests `tests/evaluation/test_graduation_cliff.py` (5): the window comes from the stat-confidence constants and is centred on 0.1; the weight is a monotone ramp equal to the old step outside the window; on a fixture whose old step moves surplus by $2.24M between 77 and 78 PA, no one-PA step across the window (51-110 PA) moves it by more than 5 % of that; outside the window surplus and the year path equal the old step's; inside, surplus lies between the two sides. Checks: full suite forward and reverse 1620 passed, 1 skipped; mypy clean; `check_docs --strict` clean; allow-list 0.
+
+**Seen, not changed** (other steps in surplus near graduation, not the 0.1 switch): stat confidence itself enters at 50 PA (0 -> 0.054, so every stat-confidence lerp steps there; +$0.29M on the fixture), and the arbitration grade's integer rounding (`int(peak_war / 0.19 + 50)`) steps salaries (+$1.05M on the fixture at 113 PA).
+
+### Step 2: team-page performance
+**Profile** (Flask test client against the snapshot copies; `render_template` replaced by a capture of its context, so HTML is not timed; code `32f8816`). The 6.3 s in tasks.md predates arm G; at `32f8816` the median page was vMLB 7.99 s, PPL 15.07 s, eMLB 7.71 s. vMLB (team 57, cProfile): 95 % in `get_depth_chart` -> `_role_war_at` -> `service.evaluate` per re-priced pitcher -> `_pitcher_prospect_dist` -> `service.pitcher_path_tables` -> `pitcher_dist.gap_revision_tables`, which built every gap-band path table on every request (pitchers 10 start ages x 27 band combinations, hitters 10 x 3 for the outcome context: 300 tables, about 4.7 M cell draws) while the page reads a few. PPL also spent 4.4 s in `get_payroll_summary` and 4.6 s in `get_org_overview`: 866 `service.projected_arb_salary` calls, each re-reading the player's stored evaluation and (perpetual arbitration) his career WAR (two SUM queries on the `mlb_*` views).
+
+**Fix: computation within the request** (not a per-refresh precompute in fv_calc): (1) `GapTables` builds each table on first read (`_LazyCombos`); a table depends only on its own start age and band combination (the path seeds are per age and year), so the values are identical by construction, every other per-player `evaluate` caller (spring page, player-page what-ifs, trade calculator) gains too, and there is no new table, schema or refresh step; the batch builds every table it reads once, as before. (2) `projected_arb_salary` reads each player's stored evaluation and career WAR once per evaluation context (`ctx.memo`; a web request gets a fresh context). The depth chart still re-prices each pitcher in its chart role.
+
+**Budget.** R-E2 is written for fv_calc (<= 2x its runtime); applied to the team page: <= 2x `main`'s 1.0 s = **2.0 s**.
+
+| league | teams | payloads differing | median page before -> after | max after | depth chart median before -> after |
+|---|---|---|---|---|---|
+| vMLB | 30 | 0 | 7.99 s -> 1.38 s | 1.75 s | 7.11 s -> 0.68 s |
+| PPL | 16 | 0 | 15.07 s -> 1.71 s | 1.97 s | 7.70 s -> 0.93 s |
+| eMLB | 34 | 0 | 7.71 s -> 1.40 s | 1.71 s | 6.97 s -> 0.80 s |
+
+Every team page in all three leagues is under 2.0 s and its data payload (the full template context, canonical JSON) is byte-identical to `32f8816`'s. fv_calc on the eMLB copy: 22.5 s -> 21.5 s with identical `player_evaluation`, `player_value_path`, `player_outcome_points` and `arb_fit` rows. **Finding:** fv_calc is over its own R-E2 budget (15.2 s = 2x ~7.6 s) at `32f8816` already; added to the remaining Phase 4 list.
+
+**Commit `f915a6e`**: `pitcher_dist._LazyCombos` / `GapTables` (now a read-only mapping), `service.projected_arb_salary` memo, `EvaluationContext.memo` comment; docs `evaluation_system_overview.md` (arm G paragraph), changelog, verified lines. Tests: `test_cross_path_consistency.py::test_a_pitcher_re_priced_in_his_own_role_equals_the_stored_path` (each pitcher prospect and established pitcher of the synthetic league re-priced through `service.evaluate` with his stored bucket reproduces the stored year path exactly); `test_gap_cells.py::test_tables_built_on_first_read_equal_tables_built_directly_in_any_order`; `test_projected_arb_salary.py`'s fake context gains `memo` (one test clears it where it swaps the stored row). Checks (on `wip/team-perf` and again on `f915a6e` after the cherry-pick onto the gate commit `647caba`): full suite forward and reverse 1622 passed, 1 skipped; mypy clean; `check_docs --strict` clean; allow-list 0. (`tools_reference.md` was not touched: the gate session was editing it.)
+
+**Process note.** The cliff change sat uncommitted in the model worktree for about a minute (about 15:21) while the gate session's `gate4_coverage.py --engine final` started; it was reverted and re-landed as `32f8816` once the gate processes were idle. That script runs its engine from a clean `git archive` root (`PYTHONPATH=<root>/src`), not the worktree's files, and the ramp touches only year paths (not the development draws coverage reads), so §4a is unaffected. The perf commit was cherry-picked onto the gate's `647caba` (no shared files) and re-checked there.
+
+### Remaining Phase 4
+Phase 4 gate (run, §4a `647caba`; awaiting Thomas on its two decisions); fv_calc runtime over R-E2 (21.5 s eMLB vs 15.2 s); the upstream top-tail item; starter decline beyond the spine at 27+ (scoped later); the league-season term (model side; scoring side done §3uu). Graduation cliff and team-page performance DONE. Then Phase 5 (including the old risk column consumer audit).
