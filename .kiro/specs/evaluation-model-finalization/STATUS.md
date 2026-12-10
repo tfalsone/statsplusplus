@@ -3231,3 +3231,160 @@ PPL's scored season (1953) has no midseason ratings snapshot (1953-04-10 and 05-
 2. **PPL year 0 in the rule.** Year 0 is the season already under way at the as-of date. Keep it as a readable horizon for (b) and (e) (then item 1 cannot pass), or read it as report-only like the vMLB second season, since the rule's (a) already names PPL years 1-2 as the aging horizon.
 3. **The year-0 gap itself:** whether the current season should keep part of the stat-blended composite (an in-season horizon term) or stay tool-based (ratings-first principle); a separate item either way.
 4. Item 1 alone also moves arbitration for established hitters (vMLB top-20 hitter awards -$3.5M to -$3.7M) and lowers team year-1 WAR by 3-4 a team; with the double-count removal team WAR returns to HEAD's level.
+
+## 3qq. PPL 1953 diagnosed under item 1; arm RH (item 1 + hitter-only additive aging; rule FAILED) (Session 122; scripts `scripts/research/prior_pa_diag.py` (new), `aging_gate2.py` (`--rule qq`, pitcher byte-identity); prototype on `wip/aging-curves` (`"hitters_only"`, arm RH); reports `data/baselines/aging3nn/{prior_pa,overproj_R_1953,gate_qq}.md`; copies `golden-agRH`, `scorecard/agRH`)
+
+### Decisions recorded (Thomas, §3qq)
+
+- **Correction to §3pp:** PPL 1953 is NOT a season in progress. The PPL as-of copy's ratings are 1953-04-10 and its MLB batting stops at 1952 (checked read-only; vMLB's as-of copy holds 2033 to 2033-09-16 only), so 1953 is a full next season with no survivorship and no leakage: PPL's equivalent of vMLB 2034 and its cleanest cell. It stays read under (b) and (e). The §3pp reading "the season already under way" is withdrawn.
+- **Rule flaw corrected:** under §3pp (a), a pitcher cell left unchanged by an arm that does not touch pitchers counted as "does not shrink". It now counts as passing. On that reading R failed §3pp only on PPL hitters (1953 all: bias +0.13 -> +0.54, R² .427 -> .305; 1954 H 27-29 R² .523 -> .494).
+- **Pitcher aging:** pitchers keep HEAD aging; re-measuring the spine aging becomes its own item. This round's aging arm is hitters only.
+- **No year-0 in-season term** (its premise was wrong).
+- Item 1's arbitration and team-WAR side effects are accepted if the rule passes.
+
+### Step 1: PPL 1953 under item 1 (`prior_pa.md`; as-of copies, §3a caveat)
+
+Hitters MLB-level at the as-of date with ≥ 130 PA in the scored season; projection = the captured per-year WAR; u = the league's usage factor (vMLB 0.91, PPL 0.88); bias = usage + rate. Prior PA = the as-of copy's last season (vMLB 2033 scaled to a full season by the 2032 / 2033 league PA ratio; PPL 1952).
+
+| cell | arm | n | bias | usage | rate | share / u | per-600 rate realized / projected | season WAR realized / projected |
+|---|---|---|---|---|---|---|---|---|
+| vMLB 2034 all | H / R | 267 | -0.49 / +0.03 | -0.04 / +0.01 | -0.46 / +0.02 | 0.83 / 0.91 | 1.84 / 2.48 -> 1.91 | 1.77 / 2.27 -> 1.74 |
+| vMLB prior PA < 300 | H / R | 36 | -0.33 / -0.02 | -0.28 / -0.18 | -0.05 / +0.16 | 0.64 / 0.91 | 1.33 / 1.66 -> 1.32 | 1.19 / 1.52 -> 1.21 |
+| vMLB prior PA 300-449 | H / R | 50 | -0.50 / -0.04 | -0.19 / -0.10 | -0.31 / +0.06 | 0.72 / 0.91 | 1.46 / 2.00 -> 1.50 | 1.33 / 1.83 -> 1.37 |
+| vMLB prior PA 450+ | H / R | 181 | -0.53 / +0.06 | +0.06 / +0.07 | -0.58 / -0.01 | 0.90 / 0.91 | 2.04 / 2.78 -> 2.14 | 2.01 / 2.54 -> 1.95 |
+| PPL 1953 all | H / R | 125 | +0.13 / **+0.54** | -0.05 / -0.03 | +0.18 / +0.57 | 0.80 / 0.88 | 3.07 / 2.98 -> 2.52 | 2.77 / 2.63 -> 2.23 |
+| PPL prior PA < 300 | H / R | 37 | -0.64 / -0.40 | -0.59 / -0.53 | -0.05 / +0.13 | 0.58 / 0.88 | 1.93 / 2.13 -> 1.85 | 1.24 / 1.88 -> 1.64 |
+| PPL prior PA 300-449 | H / R | 21 | -0.64 / -0.10 | -0.57 / -0.41 | -0.08 / +0.31 | 0.65 / 0.88 | 2.42 / 2.75 -> 2.14 | 1.79 / 2.43 -> 1.89 |
+| PPL prior PA 450+ | H / R | 67 | +0.80 / **+1.26** | +0.41 / +0.37 | +0.40 / **+0.89** | 0.97 / 0.88 | **3.89** / 3.52 -> **3.01** | 3.92 / 3.11 -> 2.66 |
+| PPL 1953 24-26 / 27-29 | R | 64 / 40 | +0.45 / +0.62 | -0.02 / +0.10 | +0.47 / +0.52 | 0.79 / 0.85 vs 0.88 | 3.07 / 2.61; 3.06 / 2.58 | |
+| eMLB (ref) all | H / R | 337 | -0.43 / +0.11 | +0.12 / +0.09 | -0.55 / +0.02 | 1.00 / 0.95 | 1.82 / 2.37 -> 1.80 | |
+
+- **The PPL 1953 miss is PPL's full-time regulars.** Players with 450+ PA the season before produce 3.89 WAR per 600 PA against the chain's 3.01 at their current tools, and play 97% of a season against u = 0.88. vMLB's regulars match the chain (2.04 / 2.14) and their u (0.90 / 0.91). Part-time players are close under R in both leagues.
+- HEAD's table credited PPL's regulars more (3.52), which is why §3u found it fit PPL regulars; it is still short by 0.37 there.
+- The ratings change over 1953 cannot be measured (the later copy's history jumps from 1953-05-04 to 1954-02-08). For vMLB under R (§3oo decomposition, `overproj_R_1953.md`): all-ages rate +0.03 after a realized ratings decline of -0.12 and a built-in aging of -0.15 (the remaining +0.15 is HEAD's double count, removed in RH).
+
+**Candidates under R, held out vMLB 2034 <-> PPL 1953 both ways** (a candidate passes when the two leagues' estimates agree within their 90% CIs AND held-out loss improves both ways; read at the all-ages level, the band cells being too small to stand alone):
+
+| candidate | vMLB estimate [90%] | PPL estimate [90%] | agree | vMLB loss -> PPL's value | PPL loss -> vMLB's value | verdict |
+|---|---|---|---|---|---|---|
+| (a) stat weight, all ages | 0.35 [0.20, 0.45] | 0.65 [0.45, 0.90] | yes (overlap at 0.45) | 1.61 -> 1.76 | 3.23 -> 3.12 | **fails** (worse in vMLB) |
+| (a) 24-26 / 27-29 | 0.55 [0.45, 0.70] / 0.25 [0.00, 0.75] | 0.40 [0.15, 0.65] / 0.45 [0.10, 0.80] | yes / yes | 1.51 -> 1.44 / 1.90 -> 1.94 | 2.93 -> 2.89 / 2.58 -> 2.59 | 24-26 alone improves both ways; not adopted as a band rule (one band of four, 27-29 fails) |
+| (b) prior-season PA slope (per-600 residual per 100 PA), all ages | -0.033 [-0.137, +0.065] | +0.185 [+0.037, +0.319] | yes (barely) | 1.61 -> 1.66 | 3.26 -> 3.35 | **fails** |
+| (b) 2-season mean PA, all ages | -0.071 [-0.155, +0.000] | +0.148 [+0.009, +0.291] | no | 1.61 -> 1.68 | 3.26 -> 3.44 | **fails** |
+| (c) usage factor by prior-PA tier (< 300 / 300-449 / 450+) | 0.70 / 0.79 / **0.98 [0.95, 1.01]** | 0.66 / 0.74 / **1.09 [1.05, 1.14]** | no (450+) | 1.61 -> 1.72 | 3.26 -> 3.23 | **fails** |
+
+- (c) agrees for part-time players (< 450 prior PA: 0.70 vs 0.66, 0.79 vs 0.74) but not for regulars, and the regulars carry the PPL miss.
+- **Unexplained remainder:** PPL's established regulars out-produce the anchor chain at their current tools by about +0.9 WAR per 600 PA (and out-play u by 0.09 of a season); vMLB's do not. No measured candidate transfers. It is a league-level difference in what the chain says a regular-grade tool set is worth (the run-space anchor / saturation at the top of PPL's composite range), not playing time, aging or the stat weight.
+
+### Step 2: arm RH (`wip/aging-curves`; `gate_qq.md`)
+
+**Code (wip only):** `aging_curves.json` `"hitters_only": true` (with `"aging": "none"`) passes the additive aging function to hitters only; pitchers take neither the additive nor the relative curve and run HEAD's code path. RH = item 1 (`"tool_chain": true`) + hitter-only additive aging (double count removed for hitters). No RH+X arm: no Step 1 candidate passed.
+
+**Held out (§3a caveat; PPL 1954-55 hold survivors only; cells with n < 15 reported, not read):**
+
+| horizon, hitters (n) | bias H / R / RH | R² H / R / RH |
+|---|---|---|
+| vMLB 2034 24-26 (120) | -0.57 / -0.02 / -0.00 | .257 / .423 / .423 |
+| vMLB 2034 27-29 (43) | -0.89 / -0.16 / -0.09 | -.525 / .161 / .220 |
+| vMLB 2034 30-32 (17) | -0.39 / +0.00 / -0.13 | .316 / .621 / .689 |
+| vMLB 2034 33+ (21) | -0.38 / +0.00 / -0.22 | .280 / .326 / .381 |
+| vMLB 2034 all (267) | **-0.49 / +0.03 / +0.00** | **.277 / .474 / .492** |
+| PPL 1953 24-26 (64) | +0.03 / +0.45 / +0.39 | .361 / .336 / .356 |
+| PPL 1953 27-29 (40) | +0.26 / +0.62 / +0.46 | .503 / .444 / **.478** |
+| PPL 1953 all (125) | **+0.13 / +0.54 / +0.35** | **.427 / .305 / .358** |
+| PPL 1954 24-26 (59) | -0.33 / +0.08 / +0.18 | .370 / .532 / .530 |
+| PPL 1954 27-29 (35) | -0.16 / +0.13 / +0.13 | .523 / .494 / **.485** |
+| PPL 1954 all (117) | -0.21 / +0.18 / +0.14 | .389 / .439 / .452 |
+| PPL 1955 24-26 (56) | -0.28 / +0.01 / +0.28 | .139 / .340 / .325 |
+| PPL 1955 27-29 (34) | -0.28 / -0.02 / +0.18 | .506 / .495 / **.475** |
+| PPL 1955 all (110) | -0.23 / +0.05 / +0.17 | .290 / .352 / .329 |
+| not read: PPL 30-32 (11-14), 33+ (5-6) | PPL 1954 30-32: -0.07 / +0.52 / +0.04 | |
+| eMLB (ref) 2034 all (337) | -0.43 / +0.11 / ... (in `gate_qq.md`) | |
+
+**Pitchers: byte-identical.** Golden: 0 of 15,351 pitchers differ in any stored evaluation column or value-path year (all three leagues, R and RH). Held out: every pitcher projection identical (max difference 0.000000); every SP and RP cell equals H.
+
+**Golden effects (H / R / RH):**
+- FV / fv_continuous: 0 changes (14,099 vMLB, 8,379 PPL, 11,051 eMLB).
+- Surplus: vMLB MLB $24,922M / $23,110M / $21,881M (RH -12%), prospects $26,450M / $26,450M / $22,418M (RH -15%; the hitter prospects' control years past 27); PPL MLB $20.3M / $18.1M / $18.8M, prospects $91.0M / $91.0M / $87.8M; eMLB (ref) MLB $10,805M / $8,180M / $7,728M.
+- Largest MLB moves (vMLB): bat-first young corner hitters, nearly all at item 1 (Josh See COF 25 $112M -> $50M -> $4M, Tim Hutto COF 25 $125M -> $41M -> $26M, Chris Christensen COF 24 $142M -> $63M -> $46M, Kris Williamson 3B 27 $132M -> $69M -> $47M, Xavier Belmontes COF 28 $70M -> $0). Largest prospect moves: RH only (Jeff Smith COF 26 $56M -> $28M, Joe Turner 2B 25 $97M -> $71M, Nate Gray COF 25 $78M -> $51M).
+- Named list (vMLB, surplus H -> RH; FV and peak_war unchanged): Chad Nance $93.4M -> $96.6M, Joe Read $116.4M -> $114.4M, Noel Rosner $124.7M -> $121.2M, Rusty Davis $128.6M -> $110.0M, Kevin Mead $65.8M -> $44.9M, Victor Vallejos $64.1M -> $65.8M, Jim Musser $10.6M -> $2.4M; eMLB (ref) Konnor Griffin $51.8M -> $52.0M.
+- Arbitration: vMLB 223 of 11,293 controlled paths change (all hitters); top-20 hitter awards fall (Pat Dunn $19.4M -> $15.9M, Mike White $17.6M -> $13.9M, Ben Ford $16.4M -> $12.7M), pitcher awards unchanged; PPL (perpetual) 854 of 6,752 by thousandths of $M.
+- Team projection (mean first-season team WAR, MLB-level players): vMLB 36.9 / 34.0 / 35.6, PPL 47.7 / 43.8 / 47.6, eMLB (ref) 36.2 / 30.6 / 32.6.
+- V-5 (hitter : pitcher prospect surplus at FV 45): vMLB 0.82 / 0.82 / 0.60; PPL 0.96 / 0.96 / 0.86 (FV 50 0.75 / 0.75 / 0.69, FV 55 0.67 / 0.67 / 0.67); eMLB (ref) 0.97 / 0.97 / 0.82. Pitcher prospect surplus unchanged.
+
+**Rule (STATUS 3qq):**
+
+| part | R | RH |
+|---|---|---|
+| (a) hitter \|bias\| shrinks at 27-29 / 30-32, vMLB 2034 and PPL 1954-55 (readable) | pass (0.89 -> 0.16, 0.39 -> 0.00; 0.16 -> 0.13; 0.28 -> 0.02) | pass (0.89 -> 0.09, 0.39 -> 0.13; 0.16 -> 0.13; 0.28 -> 0.18) |
+| (b) hitter R² not worse by more than .02 (readable, PPL 1953 included) | **fail**: PPL 1953 24-26 (.361 -> .336), 27-29 (.503 -> .444), all (.427 -> .305); PPL 1954 27-29 (.523 -> .494) | **fail**: PPL 1953 27-29 (.503 -> .478), all (.427 -> .358); PPL 1954 27-29 (.523 -> .485); PPL 1955 27-29 (.506 -> .475) |
+| (c) no bias crossing zero beyond its magnitude | pass | pass |
+| (d) FV unchanged | pass | pass |
+| (e) all-ages hitter bias toward 0, vMLB 2034 and PPL 1953 | **fail**: vMLB -0.49 -> +0.03; PPL 1953 +0.13 -> +0.54 | **fail**: vMLB -0.49 -> 0.00; PPL 1953 +0.13 -> +0.35 |
+| (f) pitchers byte-identical | pass | pass |
+| **result** | **FAIL** | **FAIL** |
+
+**Reading.** Everything fails in one place: PPL hitters, and through one mechanism. The chain values PPL's established regulars about 0.9 WAR per 600 PA below what they produce (Step 1), so moving PPL's hitters onto the chain under-projects its best players in every PPL horizon at 27-29 and overall in 1953. In vMLB the same change removes the over-projection at every age and the additive aging adds R² in every band. The hitter aging is not the problem: RH improves on R in PPL 1953 (+0.54 -> +0.35, R² .305 -> .358) and the vMLB bands, and moves PPL 1955 24-29 from about 0 to +0.2.
+
+**Commits:** none proposed (neither arm passes).
+
+### Decisions needed (Thomas)
+
+1. **The PPL chain level for regulars** (the unexplained remainder): a scoped measurement of what PPL's anchor chain gives a regular-grade tool set against realized WAR (the run-space anchor and saturation at the top of PPL's composite range), held out across PPL seasons, before item 1 can pass. Item 1 and the hitter aging stay on `wip/aging-curves` until then.
+2. **Or a per-league chain recalibration** as the fix (a calibration change of its own, re-baselined against both leagues).
+3. **Pitcher spine aging re-measure** is recorded as a new item; it waits for 1 or 2.
+4. The 24-26 stat-weight cell (the only candidate cell improving both ways) is not adopted as a band rule; whether to look at it again once 1 is settled.
+
+## 3rr. Real-life archetypes: advancement and elite tools as conditioning signals for development rows (Session 122; IN PROGRESS; parallel to §3qq)
+
+Setup (this section is edited only by the archetype session):
+- Prototype worktree `/home/thomas/projects/statsplusplus-wt-archetype`, branch `wip/archetype-rows`, created from `0fcf314` (the row engine). The shared worktrees are never switched.
+- Outputs `data/baselines/archetypes/`; build copies and helpers `data/baselines/scorecard/jobs/archetypes/` (tags `golden-ar*`).
+- Frozen copies only; eMLB in its own column, excluded from readings; real-life grades are structure to test as hypotheses, never targets.
+
+### Decisions recorded (Thomas, §3rr)
+- Raw young prospects grade low and very advanced ones much higher, because early advancement signals continued advancement. Tested as hypotheses on OOTP data. FV stays the mean (confirmed separately).
+- Addition (real-life list as structure, never a target): in that list the gap from FV to "Upper tail" grows with risk (Low/Medium +5, High +10, Very High +10 to +15, Extreme +15). Our golden-hp5 gap (If it works P75 - FV) is 0.3-5 and does not grow with Bust % (vMLB 30 %+ bust: FV 41.7, gap 3.0). Added to the Step 2 and Step 3 reports, report only, not part of the rule, nothing fitted to it:
+  - per archetype cell and per Bust % band (< 1, 1-10, 10-20, 20-30, 30+): mean and p90 of (P75 - FV) and (P90 - FV), HEAD vs prototype;
+  - for prospects with no development gap: P90 - FV with the §3z talent residual (0.6-0.7 WAR SD, mean zero) added to their distribution, and the effect on their surplus (research reconstruction only).
+
+### Progress
+- Worktree created. Step 1 script `scripts/research/archetype_signals.py` written and run on `golden-hp5` (`data/baselines/archetypes/step1.md`); reading and Step 2 pending.
+
+### Correction recorded (Thomas, 2026-12-10; recorded here in §3rr, the archetype section)
+- The FV definition stays SETTLED as the mean. The upside DISPLAY is NOT settled: If it works stays P75 floored at fv_continuous for now; whether the shown "upper tail" is P75 or P90, and whether a risk label derived from the distribution sits beside FV, is decided after this round. tasks.md keeps "Decide the If it works definition (R-C3)" open with that pointer. The FV-definition hold in the Phase 4 order block is left for the aging session to close (that block is not edited here).
+
+### Step 1 result: no signal holds (`data/baselines/archetypes/step1.md`; script `scripts/research/archetype_signals.py`)
+Golden copy `golden-hp5` (ratings history is engine-independent); one-year windows of prospects 17-22 with a gap, D3 exclusions; eMLB has no clean one-year window (empty column, not read). Level-for-age was not measured: the history holds no level per snapshot. Signals are measured on the bat unit (hitters) and mean stuff / movement / control (pitchers), tools only.
+- **Advancement** (percentile among same-age players): hitters' growth rises a little with advancement in vMLB (17-19: +.05 -> +.08, 20-22: +.16 -> +.24) but not in PPL (17-19 90+: +.02; 20-22: +.16 -> +.14). Revision runs the OTHER way: advanced prospects are cut more as a share of the gap (vMLB 90+: -.17 / -.19, PPL 90+: -.10 / -.12, against -.06 / -.04 and -.05 / -.06 below 50). The two leagues' 90+ estimates do not agree within their CIs (vMLB -.17 [-.19, -.15] vs PPL -.10 [-.11, -.09] at 17-19). Advanced players have the smallest gaps, so a share of the gap is the noisiest here.
+- **Elite tool** (max potential >= 70) inside a ceiling band: elite hitters grow less and are cut more in both leagues (< 55: growth +.09 vs +.14 vMLB, +.08 vs +.10 PPL), but the cells disagree between leagues (65+ elite revision -.28 vMLB, -.14 PPL) and the non-elite cells at 60+ hold 1 to 28 players. Pitchers' ceiling-band cells are too thin (491 and 18,931 rows fell back to the age row), so unreadable.
+- **Hold-out** (pinball P10 / P50 / P90, fit -> score; lower is better; growth / revision):
+
+| hitters | vMLB -> PPL | PPL -> vMLB |
+|---|---|---|
+| age only (HEAD) | .0354 / .0413 | .0540 / .0576 |
+| gap tercile (3hh arm) | **.0342 / .0406** | **.0525 / .0559** |
+| advancement | .0356 / .0411 | .0542 / .0565 |
+| elite tool x ceiling | .0353 / .0413 | .0538 / .0570 |
+| gap + advancement | .0345 / .0405 | .0534 / .0559 |
+
+| pitchers | vMLB -> PPL | PPL -> vMLB |
+|---|---|---|
+| age only (HEAD) | .0412 / .0556 | .0441 / .0526 |
+| gap tercile | **.0397 / .0542** | **.0432 / .0511** |
+| advancement | .0416 / .0552 | .0445 / .0533 |
+| gap + advancement | .0404 / .0537 | .0428 / .0512 |
+
+- **Reading (rule: better both ways AND estimates agree within CIs):** advancement fails for growth (worse both ways, hitters and pitchers) and for pitcher revision (worse PPL -> vMLB); hitter revision improves both ways by under 1% and 2% but the leagues' estimates disagree and the direction is opposite to the hypothesis (more cuts). Elite tool improves hitter growth by under 1% both ways with the cells disagreeing; pitchers worse. Advancement adds nothing over the gap (gap + advancement is no better than the gap tercile alone for growth in either league, equal for revision). **The gap is the signal that holds**, already measured in §3hh/§3kk (the 3hh arm). No Step 3 prototype is built (no signal held).
+- **Definition note:** by the brief's definition (current tool score percentile among same-age players) Teeple (PPL, 17, 28 / 77) is at the 99th percentile for his age, not raw: most 17-year-olds grade lower. Thomas's "raw" is a large gap (28 against 77), which is the gap tercile, not advancement. The RAW cell (advancement < 50, ceiling 65+) holds 0 vMLB hitters and 1-2 PPL hitters (and 7 PPL pitchers).
+
+### Step 2 result: archetype grid and upper-tail gap (`data/baselines/archetypes/step2.md`; script `archetype_grid.py` on `wip/archetype-rows`; HEAD = `golden-pos-H2`, rows = `golden-hp5`)
+- Grid per league and type (age 17-18 / 19-20 / 21-22 x advancement x ceiling band): count, mean FV, fv_continuous, If it works, Star %, Bust %, both engines side by side, RAW and ADVANCED cells marked. ADVANCED cells (advancement 90+, ceiling 60+) hold 4-30 hitters per league and 2-17 pitchers per age band; RAW cells are nearly empty (above).
+- **Gap by Bust % band** (P75 - fv_continuous, floored; vMLB hitters, HEAD / rows): < 1: 1.20 / 0.54 (n 51 / 18); 1-10: 3.00 / 2.14 (n 2 / 22); 10-20: 2.26 / 3.07 (n 6 / 29); 20-30: 4.09 / 3.51 (n 28 / 35); 30+: 0.41 / 0.30 (n 3,538 / 3,521). P90 - FV mean: 2.45 / 1.08, 5.50 / 4.28, 3.98 / 6.09, 6.69 / 6.90, 0.93 / 0.91. The gap rises with Bust % up to 30 % and falls back in the 30+ band, where most prospects are low-ceiling and the floor at fv_continuous binds (83 to 93 % of prospects bind at P75, §3gg). The row engine widens the gap in the 10-30 % bands and narrows it below 10 %. Per-archetype rows and PPL / pitcher tables are in `step2.md`. Report only; nothing fitted.
+- **No-gap prospects with the §3z talent residual** (vMLB hitters, 166, both engines identical): P90 - FV 0.03 now -> 1.23 / 1.42 / 1.63 at SD 0.60 / 0.65 / 0.70 WAR; change in expected floored peak WAR +0.030 / +0.036 / +0.043, about +$0.35M / +0.43M / +0.51M per prospect (one control year at the league $/WAR; a research reconstruction, not the surplus model). The residual has mean zero, so FV moves only through the replacement floor.
+- Named (HEAD / rows): Curry (vMLB, 19, 99th percentile, ceiling 76) FV 55, fv_continuous 56.8 / 56.8, Star % 31 / 19; Teeple (PPL, 17, ceiling 77) 52.1 / 51.3, P90 - FV 11.2 / 9.6; Nance 53.2 / 53.5; Rosner 55.5 / 55.5. Griffin and every other 70+ ceiling prospect aged <= 22 are in the `named players` blocks (Griffin is not in the table: outside the 17-22 prospect set in the frozen eMLB copy).
+
+### Decisions needed (Thomas)
+1. **Close the signal question as measured:** the gap holds (the 3hh arm, better both ways for hitters and pitchers); advancement and the elite-tool flag do not. Leave the archetype spread to the gap arm, or define "advanced" differently (for example level-for-age, which needs a level per snapshot; not stored).
+2. **Gap-conditioned rows:** the 3hh arm is the only conditioning that holds on both leagues. Bring it forward with the row-engine commit decision, or keep it held.
+3. **Upper-tail display and risk:** the gap by Bust % band above, and the no-gap residual (P90 - FV 0.03 -> about 1.4), are the inputs for the P75 / P90 and risk-label decision (R-C3).

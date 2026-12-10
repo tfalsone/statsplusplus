@@ -86,6 +86,9 @@ def heldout(runs: list[str], labels: list[str]) -> tuple[list[str], dict[tuple[A
                     continue
                 act = ln["war"] * (ss.FULL_IP[role] / ln["ip"]) if scaled else ln["war"]
             rows.append({"role": role, "age": int(e["age"]), "act": act, "proj": [y[pid][k] for y in y1]})
+        for i, a in enumerate(labels):
+            d = max((abs(r["proj"][i] - r["proj"][0]) for r in rows if r["role"] != "H"), default=0.0)
+            res[(a, lg, year, "pitcher_maxdiff", "")] = (d, d, 0)
         out += [f"### {label} {year} (path index {k})", "", "| role | band | n | bias: " + " / ".join(labels) + " | R^2: "
                 + " / ".join(labels) + " |", "|---|---|---|---|---|"]
         for role in ROLES:
@@ -125,7 +128,7 @@ def rule(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_ok: 
                 ok = abs(n[1]) < abs(h[1])
                 a_ok = a_ok and ok
                 out.append(f"- (a) {lg} {year} {role} {lab}: |bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f} {'shrinks' if ok else 'DOES NOT shrink'}")
-    for key in [k for k in res if k[0] == "H" and k[1] in ("vmlb", "ppl")]:
+    for key in [k for k in res if k[0] == "H" and k[1] in ("vmlb", "ppl") and k[3] in ROLES]:
         _, lg, year, role, lab = key
         h, n = res[key], res[(arm, lg, year, role, lab)]
         if h[2] < MIN_READ or h[0] != h[0]:
@@ -147,6 +150,73 @@ def rule(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_ok: 
             f"**Rule for {arm}: {'PASS' if a_ok and not b_bad and not c_bad and fv_ok and e_ok else 'FAIL'}** "
             f"((a) {'pass' if a_ok else 'fail'}, (b) {'pass' if not b_bad else 'fail'}, (c) {'pass' if not c_bad else 'fail'}, "
             f"(d) {'pass' if fv_ok else 'fail'}, (e) {'pass' if e_ok else 'fail'}).", ""]
+    return out
+
+
+def golden_pitchers_identical(tags: list[str], arm_idx: int) -> tuple[bool, str]:
+    """Every pitcher's stored evaluation record and value path identical between H (tags[0]) and the arm (STATUS 3qq (f))."""
+    diffs, n = 0, 0
+    first = ""
+    for lg, _ in ag.LEAGUES:
+        ch, ca = ag._ro(ag.BASE / tags[0] / lg / "league.db"), ag._ro(ag.BASE / tags[arm_idx] / lg / "league.db")
+        rh = {int(r["player_id"]): r for r in store.evaluation_records(ch)}
+        ra = {int(r["player_id"]): r for r in store.evaluation_records(ca)}
+        for p, r in rh.items():
+            if r["bucket"] not in ("SP", "RP"):
+                continue
+            n += 1
+            o = ra.get(p)
+            same = o is not None and all(r[k] == o[k] for k in r.keys() if k != "eval_date")
+            if same:
+                ph, pa = store.get_path(ch, p), store.get_path(ca, p)
+                same = [(y.season, y.war, y.salary, y.value, y.surplus, y.war_rate) for y in ph] == \
+                    [(y.season, y.war, y.salary, y.value, y.surplus, y.war_rate) for y in pa]
+            if not same:
+                diffs += 1
+                if not first:
+                    first = f"{lg} {p}"
+    return diffs == 0, f"{diffs} of {n} pitchers differ" + (f" (first: {first})" if first else "")
+
+
+def rule_qq(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_ok: bool, pit: tuple[bool, str]) -> list[str]:
+    """STATUS 3qq rule: hitters for (a), (b) and (e); every role for (c); (f) pitchers byte-identical."""
+    out = [f"### Rule (STATUS 3qq) for {arm} against H", ""]
+    a_ok, b_bad, c_bad, e_lines = True, [], [], []
+    for lg, year in RULE_H:
+        for lab in ("27-29", "30-32"):
+            h, n = res[("H", lg, year, "H", lab)], res[(arm, lg, year, "H", lab)]
+            if h[2] < MIN_READ:
+                out.append(f"- (a) {lg} {year} H {lab}: n {h[2]}, not read"
+                           + ("" if h[1] != h[1] else f" (|bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f})"))
+                continue
+            ok = abs(n[1]) < abs(h[1])
+            a_ok = a_ok and ok
+            out.append(f"- (a) {lg} {year} H {lab}: |bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f} {'shrinks' if ok else 'DOES NOT shrink'}")
+    for key in [k for k in res if k[0] == "H" and k[1] in ("vmlb", "ppl") and k[3] in ROLES]:
+        _, lg, year, role, lab = key
+        h, n = res[key], res[(arm, lg, year, role, lab)]
+        if h[2] < MIN_READ or h[0] != h[0]:
+            continue
+        if role == "H" and n[0] < h[0] - 0.02:
+            b_bad.append(f"{lg} {year} {lab} {h[0]:.3f} -> {n[0]:.3f}")
+        if h[1] * n[1] < 0 and abs(n[1]) > abs(h[1]):
+            c_bad.append(f"{lg} {year} {role} {lab} {h[1]:+.2f} -> {n[1]:+.2f}")
+    e_ok = True
+    for lg, year in (("vmlb", 2034), ("ppl", 1953)):
+        h, n = res[("H", lg, year, "H", "all")], res[(arm, lg, year, "H", "all")]
+        ok = abs(n[1]) < abs(h[1])
+        e_ok = e_ok and ok
+        e_lines.append(f"{lg} {year} {h[1]:+.2f} -> {n[1]:+.2f}{'' if ok else ' (away)'}")
+    held = max(res[(arm, lg, y, "pitcher_maxdiff", "")][0] for lg, _, y, _ in HORIZONS)
+    f_ok = pit[0] and held == 0.0
+    out += ["", f"- (b) hitter R^2 worse by more than .02: {', '.join(b_bad) if b_bad else 'none'}",
+            f"- (c) bias crossing zero by more than its magnitude: {', '.join(c_bad) if c_bad else 'none'}",
+            f"- (d) FV unchanged: {'yes' if fv_ok else 'NO'}",
+            f"- (e) all-ages hitter bias toward 0 (vMLB 2034, PPL 1953): {'; '.join(e_lines)}",
+            f"- (f) pitchers byte-identical: golden {pit[1]}; held-out pitcher projections max |difference| {held:.6f}", "",
+            f"**Rule for {arm}: {'PASS' if a_ok and not b_bad and not c_bad and fv_ok and e_ok and f_ok else 'FAIL'}** "
+            f"((a) {'pass' if a_ok else 'fail'}, (b) {'pass' if not b_bad else 'fail'}, (c) {'pass' if not c_bad else 'fail'}, "
+            f"(d) {'pass' if fv_ok else 'fail'}, (e) {'pass' if e_ok else 'fail'}, (f) {'pass' if f_ok else 'fail'}).", ""]
     return out
 
 
@@ -176,13 +246,19 @@ def main() -> int:
     ap.add_argument("--asof", nargs="+", required=True)
     ap.add_argument("--golden", nargs=3, required=True)
     ap.add_argument("--labels", nargs="+", default=["H", "R", "RA"])
+    ap.add_argument("--rule", choices=("pp", "qq"), default="pp")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     g, fv_ok = ag.golden(dict(zip(ag.ARMS, a.golden)))
     h, res = heldout(a.asof, a.labels)
-    rules: list[str] = ["## Pre-declared rule (STATUS 3pp)", ""]
-    for arm in a.labels[1:]:
-        rules += rule(res, arm, fv_ok)
+    if a.rule == "qq":
+        rules: list[str] = ["## Pre-declared rule (STATUS 3qq)", ""]
+        for i, arm in enumerate(a.labels[1:], start=1):
+            rules += rule_qq(res, arm, fv_ok, golden_pitchers_identical(a.golden, min(i, 2)))
+    else:
+        rules = ["## Pre-declared rule (STATUS 3pp)", ""]
+        for arm in a.labels[1:]:
+            rules += rule(res, arm, fv_ok)
     g_head = [f"## Golden effects (columns: H = {a.golden[0]}, C = {a.golden[1]}, A = {a.golden[2]})", ""]
     txt = ["# Item 1 + additive aging: " + ", ".join(f"{l} = {r}" for l, r in zip(a.labels, a.asof)), ""] + rules + h \
         + v5(a.golden, ["H", "C", "A"]) + g_head + g

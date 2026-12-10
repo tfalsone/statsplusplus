@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3pp: item 1 + aging held out over PPL years 0-2)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3qq: PPL 1953 diagnosis + hitter-only aging)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -519,6 +519,17 @@ by the unblended ceiling (the engines' `true_ceiling`), not by `ceiling_score`.
 
     python3 scripts/research/persistence_study.py --gold golden-pos-H2 --out-dir D [--sections persist spread bands]
 
+### `scripts/research/archetype_signals.py`
+
+Advancement and elite-tool signals for development (finalization STATUS 3rr Step 1; report only, one golden copy per league, `mode=ro`;
+ratings through `development_rates._History` with the D3 exclusions). One-year windows of prospects 17-22 with a positive gap: growth and
+revision shares by age band x advancement band (percentile of the tool score among same-age players; < 50, 50-75, 75-90, 90+) and by
+ceiling band x elite tool (max single-tool potential >= 70), with 90% CIs by player; and a vMLB <-> PPL hold-out (pinball loss at P10 / P50 /
+P90, both directions) of age-only, gap-tercile, advancement, elite-tool and combined cell models. eMLB has no clean one-year window and is
+empty. The prototype for the conditioning (archetype grid, `archetype_grid.py`) lives on `wip/archetype-rows`.
+
+    python3 scripts/research/archetype_signals.py --gold golden-hp5 --out F
+
 ### `scripts/research/defense_longitudinal.py`
 
 Defensive development measured on the same players (finalization STATUS 3mm Step 2; report only). Pairs the frozen baseline-s112
@@ -585,6 +596,21 @@ three years), bias and R² by role and age band (n < 15 reported, not read); the
 V-5 (hitter : pitcher prospect surplus at equal FV) and the golden effects through `aging_gate.golden`.
 
     python3 scripts/research/aging_gate2.py --asof agH agR agRA --golden golden-agH golden-agR golden-agRA --out F
+
+`--rule qq` applies the STATUS 3qq rule instead: hitter cells only for (a)-(c) and (e), PPL 1953 readable under (b) and (e),
+and (f) pitchers byte-identical between the arms' golden copies (`golden_pitchers_identical`, with the held-out pitcher maximum
+difference reported).
+
+### `scripts/research/prior_pa_diag.py`
+
+Diagnosis of the PPL 1953 hitter miss (finalization STATUS 3qq; report only). Per arm, the over-projection decomposition (STATUS 3oo)
+for PPL 1953 and vMLB 2034 hitters by age band and by prior-season PA tier (< 300, 300-449, 450+): realized vs chain WAR per 600 PA
+and realized share vs usage u. Then three candidates, each estimated per league with bootstrap CIs and held out both ways
+(fit on one league, score on the other): (a) stat weight per band, (b) prior PA or a 2-season PA mean as a predictor of the per-600
+residual, (c) usage factors by PA tier. A candidate passes only if held-out loss improves both ways and the two leagues' estimates
+agree within their CIs.
+
+    python3 scripts/research/prior_pa_diag.py --arms agH agR --out F
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 
