@@ -12,8 +12,9 @@ a database connection and delegates to ``data.evaluation_run``.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Optional, cast
+from typing import Any, Iterable, Mapping, Optional, cast
 
 from statsplusplus.models.evaluation import EvaluationContext
 from statsplusplus.models.player_evaluation import Overrides, PlayerEvaluation, YearValue
@@ -281,6 +282,64 @@ def pitcher_rows_cache(ctx: EvaluationContext) -> dict[str, Any]:
     validation step, so ``fv_calc`` does not rebuild them)."""
     from statsplusplus.evaluation.development_tools import rows_cache
     return rows_cache(pitcher_tool_rates(ctx), pitcher_rows_fingerprint(ctx))
+
+
+def hitter_row_rates(ctx: EvaluationContext, leave_out: Optional[str] = None, own: bool = True) -> Any:
+    """The hitters' per-year rows a league runs on (``PitcherToolRates`` of the one rating ``bat``): the hitter row prior
+    blended with the league's own measured rows, on the pitchers' reader (``development_tools.rating_rates``). ``own=False``
+    reads the prior alone (``leave_out`` names a source league to drop; the held-out coverage test)."""
+    return _hitter_row_rates_from(ctx.development_rates, leave_out=leave_out, own=own)
+
+
+def _hitter_row_rates_from(raw: Optional[Mapping[str, Any]], *, leave_out: Optional[str] = None, own: bool = True) -> Any:
+    from statsplusplus.evaluation.constants import HITTER_ROW_TOOL
+    from statsplusplus.evaluation.development_prior_hitters import HITTER_ROW_PRIOR
+    from statsplusplus.evaluation.development_tools import rating_rates
+    p = _pitcher_reader_params()
+    node = ((raw or {}).get("hitters") or {}) if own else {}
+    return rating_rates(node, HITTER_ROW_PRIOR, ((HITTER_ROW_TOOL, HITTER_ROW_TOOL),), HITTER_ROW_TOOL, "hitter",
+                        bands=p["bands"], s0=p["s0"], min_players=p["min_players"], break_sds=p["break_sds"],
+                        joint_n=p["joint_n"], joint_min_obs=p["joint_min_obs"], leave_out=leave_out)
+
+
+def hitter_path_tables(ctx: EvaluationContext) -> Any:
+    """The hitters' development path table of every start age (``{age: PathTable}``, one rating), built from
+    ``hitter_row_rates`` by the shared path builder (``pitcher_dist.tables_from_rows``). Built once per context
+    (``ctx.memo``), so a page that shows many prospects builds it once."""
+    tables = ctx.memo.get("hitter_paths")
+    if tables is None:
+        tables = ctx.memo["hitter_paths"] = hitter_path_tables_with_shifts(ctx)[0]
+    return tables
+
+
+def hitter_path_tables_with_shifts(ctx: EvaluationContext, rates: Any = None) -> tuple[Any, dict[int, tuple[float, float]]]:
+    """``hitter_path_tables`` and the (growth, revision) shift applied per age."""
+    return hitter_tables_from(ctx.development_rates, rates)
+
+
+def hitter_tables_from(raw: Optional[Mapping[str, Any]], rates: Any = None) -> tuple[Any, dict[int, tuple[float, float]]]:
+    """The hitter path tables of a stored ``development_rates.json`` (None: the common prior alone) and the (growth,
+    revision) shift applied per age.
+
+    Yearly mean floor (finalization STATUS 3hh / 3yy): each age's rows are shifted so that year's mean growth and mean
+    revision are at least the closure chain's floored values (``pitcher_dist.mean_floor_rows``, mirroring
+    ``development.effective_closure`` on the league's blended rates, ``development_ages``); there is no per-path floor, so a
+    single path may end below the current rating (pitchers keep the per-path floor: a measured difference between the two
+    types within one engine). One rule at every age."""
+    from statsplusplus.evaluation.development import development_ages
+    from statsplusplus.evaluation.pitcher_dist import mean_floor_rows, rows_by_age_of, tables_from_rows
+    rows_raw = rows_by_age_of(rates if rates is not None else _hitter_row_rates_from(raw))
+    ages = development_ages(raw, "hitter")
+    rows, shifts = mean_floor_rows(rows_raw, {a: r.growth for a, r in ages.items()},
+                                   {a: r.revision for a, r in ages.items()})
+    return tables_from_rows(rows, path_floor=False), shifts
+
+
+@lru_cache(maxsize=1)
+def default_hitter_path_tables() -> Any:
+    """The hitter path tables of the common prior alone (no league rates): the tables a caller without a league context
+    grades on (``fv.calc_fv_with_dist`` without ``hitter_paths``). A constant of the code, built once."""
+    return hitter_tables_from(None)[0]
 
 
 def pitcher_run_space(ctx: EvaluationContext) -> Any:

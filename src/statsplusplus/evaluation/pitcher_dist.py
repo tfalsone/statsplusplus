@@ -64,6 +64,55 @@ def tables_from_rows(rows_by_age: Mapping[int, Sequence[Row]], *, last_age: int 
             for a in range(MIN_START_AGE, last_age + 1)}
 
 
+def _mean_shift(rs: Sequence[Row], target: float, coord: int) -> tuple[tuple[Row, ...], float]:
+    """``rs`` with coordinate ``coord`` (0 growth, 1 revision of a one-rating row) shifted by one constant so its equal-weight
+    mean is ``target``, every row kept within ``g <= 1 + r`` (growth capped at ``1 + r``; a revision shift is upward only,
+    so it never breaks the bound). Returns the rows and the shift."""
+    def apply(d: float) -> tuple[Row, ...]:
+        if coord == 0:
+            return tuple((min(r[0] + d, 1.0 + r[1]), *r[1:]) for r in rs)
+        return tuple((r[0], r[1] + d, *r[2:]) for r in rs)
+
+    def mean(rows: Sequence[Row]) -> float:
+        return sum(r[coord] for r in rows) / len(rows)
+    lo, hi = 0.0, 2.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if mean(apply(mid)) < target else (lo, mid)
+    d = (lo + hi) / 2
+    return apply(d), d
+
+
+def mean_floor_rows(rows_by_age: Mapping[int, Sequence[Row]], growth: Mapping[int, float], revision: Mapping[int, float]
+                    ) -> tuple[dict[int, Sequence[Row]], dict[int, tuple[float, float]]]:
+    """Hitter rows with the closure chain's yearly mean floor (STATUS 3hh Step 1; one rating, the bat unit).
+
+    ``development.effective_closure`` (the chain behind ``development_closure``) closes, in the year the player is ``a``,
+    ``max(0, growth[a])`` of the remaining gap, and shrinks the remaining gap by that and by ``max(0, -revision[a])``
+    (a potential raise is not counted). The mirror on the rows of age ``a``: their mean growth is at least
+    ``max(0, growth[a])``, and their mean revision is at least ``min(0, revision[a])`` (the chain's counted revision; a
+    mean raise is kept, as the chain leaves the gap where it is). Each is a constant shift of that age's draws, upward
+    only; draws already at or above the floor are not touched. Ages without a chain rate are floored at 0 / unshifted.
+    Returns the rows and the (growth, revision) shift per age."""
+    out: dict[int, Sequence[Row]] = {}
+    shifts: dict[int, tuple[float, float]] = {}
+    for a, rs in rows_by_age.items():
+        if not rs:
+            continue
+        rows: Sequence[Row] = rs
+        dg = dr_ = 0.0
+        g_floor = max(0.0, float(growth[a])) if a in growth else 0.0
+        if sum(r[0] for r in rows) / len(rows) < g_floor:
+            rows, dg = _mean_shift(rows, g_floor, 0)
+        if a in revision:
+            r_floor = min(0.0, float(revision[a]))
+            if sum(r[1] for r in rows) / len(rows) < r_floor:
+                rows, dr_ = _mean_shift(rows, r_floor, 1)
+        out[a] = rows
+        shifts[a] = (dg, dr_)
+    return out, shifts
+
+
 def table_for(tables: Mapping[int, PathTable], age: int) -> PathTable:
     """The table of a player aged ``age``: clamped to the measured start ages (older than the last age: no development)."""
     first, last = min(tables), max(tables)

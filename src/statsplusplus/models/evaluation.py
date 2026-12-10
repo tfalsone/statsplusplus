@@ -130,6 +130,9 @@ class EvaluationContext:
     finance: Mapping[str, Any]                   # finance_settings.json (defaults when absent)
     development_rates: Optional[Mapping[str, Any]] = None  # development_rates.json (per-season rates, blend, regime)
     experimental_development: Mapping[str, Any] = field(default_factory=dict)   # hidden OOTP development settings (markers only)
+    # Per-context memo of values derived from the fields above (the hitter development path tables; finalization STATUS
+    # 3yy). Not an input: ``dataclasses.replace`` starts an empty one, so a derived value never outlives its inputs.
+    memo: dict[str, Any] = field(default_factory=dict, init=False, compare=False, repr=False)
 
     @property
     def run_space(self) -> Optional[Mapping[str, Any]]:

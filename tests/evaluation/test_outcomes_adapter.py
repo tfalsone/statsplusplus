@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from statsplusplus.evaluation.outcome_dist import outcome_distribution
+from statsplusplus.evaluation.outcome_dist import hitter_outcome
+from statsplusplus.evaluation.service import default_hitter_path_tables
 from statsplusplus.evaluation.outcomes import hitter_outcome_probs
 
 MAPPING = {
@@ -17,7 +18,7 @@ ANCHOR = {"runs_per_win": 9.214, "replacement_runs": 14.28,
 
 
 def _dist(floor=35.0, ceil=62.0, age=20, level="A"):
-    return outcome_distribution(floor, ceil, age, level, "SS", 0.0, None, MAPPING, ANCHOR)
+    return hitter_outcome(floor, ceil, age, "SS", default_hitter_path_tables(), None, MAPPING, ANCHOR)
 
 
 def test_thresholds_are_the_distribution_probabilities():

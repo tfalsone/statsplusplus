@@ -55,6 +55,16 @@ class EvalEnv:
     pitcher_arb: Optional[tuple[Any]] = None
     # The league's hitter arbitration fit (``data.arb_fit.hitter_arb_fit``), built on first use; (fit or None,).
     hitter_arb: Optional[tuple[Any]] = None
+    # Hitter development path tables (prototype, STATUS 3dd Step 3), built on the first hitter prospect graded.
+    hitter_paths: Optional[Any] = None
+
+
+def hitter_paths_for(ctx: EvaluationContext, env: EvalEnv) -> Any:
+    """The league's hitter path tables (``service.hitter_path_tables``), built once per run."""
+    if env.hitter_paths is None:
+        from statsplusplus.evaluation.service import hitter_path_tables
+        env.hitter_paths = hitter_path_tables(ctx)
+    return env.hitter_paths
 
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
@@ -195,6 +205,8 @@ def _fv_pass(
             if pdist is None:
                 continue                      # no calibrated pitcher spine, or ratings missing: no FV grade
             p["_pitcher_dist"] = pdist
+        else:
+            p["_hitter_paths"] = hitter_paths_for(ctx, env)
         adjusted_ceilings[pid] = int(p.get("Pot") or 0)
         p["_stat_confidence"] = stat_conf(inp.career_pa, inp.career_ip)
         fv_base, fv_risk = calc_fv(p, scale=scale, ctx=ctx)

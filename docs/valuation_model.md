@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: shared development rows)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: hitters on the development rows)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -66,9 +66,10 @@ distribution spans the owned floor (pure tool grade) to the ceiling:
 
     floor_WAR    = WAR of the tool grade;  ceiling_WAR = WAR of the ceiling
                    (run-space spine, tail-saturated)
-    F            = realized share of the gap:  0 with P(bust)  (stall at the floor)
-                   else Beta(mean = measured closure / (1 − P(bust)), kappa 4)
-    mean_WAR     = floor_WAR + closure × (ceiling_WAR − floor_WAR)
+    F            = realized share of the gap on one of 512 development paths, drawn year by
+                   year from the league's measured development rows (since finalization
+                   STATUS 3yy; a path may end below the floor, never above the ceiling)
+    mean_WAR     = floor_WAR + mean(F) × (ceiling_WAR − floor_WAR)
     FV           = documented FV→WAR ladder⁻¹(mean_WAR) − documented penalties
 
 - **One ladder for every hitter position** — `FV_TO_PEAK_WAR_DEFAULT` (40 = 0.5,
@@ -77,11 +78,9 @@ distribution spans the owned floor (pure tool grade) to the ceiling:
   per-league, per-position OVR-derived ladders (`FV_TO_PEAK_WAR_BY_POS`, which let
   some FVs exceed the ceiling) are retired for hitters. `calibrate` no longer writes
   hitter FV tables, and since pitcher evaluation step 8 no SP / RP tables either (one ladder for pitchers too).
-- **P(bust)** is a documented provisional prior (`OUTCOME_PRIOR`): level base
-  (Draft/Rookie .225, A-short .20, A .175, AA .125, AAA .075), +.015 per year older
-  than the level norm, × min(1, gap / 15), × (1 − stat confidence). Not fitted:
-  ratings history is too short to identify development rates. The ×1.1
-  `FV_CEILING_STRENGTH` upside knob is retired.
+- **A bust is a development path** that ends near or below the floor. The former
+  provisional bust prior and the closure Beta are retired (finalization STATUS 3yy).
+  The ×1.1 `FV_CEILING_STRENGTH` upside knob is retired.
 - **Penalties** (Scouting accuracy L: −5; weak platoon split: −5) apply after the
   distribution-mean grade, exactly as before.
 - **Outcome columns** from the same distribution: *If it works* (`fv_if_works`, ladder
@@ -331,7 +330,7 @@ loaded from `config/model_weights.json` when present:
 - `PITCHER_*` — the pitcher run spine's shrinkage targets and filters (beta, starter offset, runs per hit on a ball in play,
   innings volume priors, pooled saturation anchors by role and the shrinkage constant `PITCHER_SAT_SHRINK_K` for each
   league's bottom anchor); the spine is calibrated per league and prices every pitcher (pitcher evaluation steps 4-7)
-- `OUTCOME_PRIOR` — provisional outcome-distribution prior (bust base by level, kappa)
+- `OUTCOME_PRIOR` — outcome-distribution settings (`gap_point_mass`; the bust and Beta keys are no longer read)
 - `SCARCITY_MULT` — scarcity curve by Pot grade
 - `OVR_TO_WAR` / `OVR_TO_WAR_CALIBRATED` — Ovr to WAR mapping (position-specific when calibrated)
 - `DEVELOPMENT_DISCOUNT` — bust probability by level (AAA 0.88, AA 0.78, A 0.68, Rookie 0.45, Intl 0.35)

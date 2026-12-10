@@ -145,7 +145,7 @@ class OutcomeContext:
     prior: dict[str, Any]     # ModelWeights.outcome_prior
     comp_mapping: dict[str, Any]  # tool_weights.json run_space.comp_mapping
     run_anchor: dict[str, float]  # tool_weights.json run_space.anchor
-    closure: Optional[dict[int, float]]   # league effective closure by 27 per age (development rates); None = prior
+    hitter_paths: Any             # the league's hitter development path tables (``service.hitter_path_tables``)
     war_floor: Optional[float]    # run_anchor["sat_bot"]: WAR at FV 20
 
 

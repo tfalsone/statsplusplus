@@ -42,7 +42,7 @@ from statsplusplus.config.ratings import norm_continuous, raw_point_grade
 from statsplusplus.evaluation.constants import (
     DEVELOPMENT_BLEND_S0, DEVELOPMENT_BREAK_SDS, DEVELOPMENT_MIN_PLAYERS, DEVELOPMENT_PRIOR, PITCHER_JOINT_BANDS,
     PITCHER_JOINT_N, PITCHER_MOVEMENT_TOOLS, PITCHER_TOOLS, SWITCH_MAX_DAYS, SWITCH_MIN_RAW_POINTS,
-    UNOBSERVABLE_GAP_DAYS,
+    UNOBSERVABLE_GAP_DAYS, HITTER_ROW_TOOL,
 )
 from statsplusplus.evaluation.development_tools import MARGINAL_N, band_label, correlations, joint_sample, weighted_marginal
 from statsplusplus.evaluation.development import (
@@ -652,6 +652,18 @@ def measure_pitcher_tools(conn: sqlite3.Connection, *, scale: str, cycles: Seque
     return tool_rates_from_obs(obs, noises, cycles, seasons_of, spec)
 
 
+def hitter_rows(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[Sequence[float]],
+                cycles: Sequence[tuple[str, str]], switch_pairs: Optional[Collection[tuple[str, str]]],
+                spec: Optional[MeasureSpec] = None) -> tuple[dict[str, ToolRates], tuple[JointBand, ...]]:
+    """The hitters' per-year rows on the pitchers' machinery: the bat unit's observations over the usable cycles, as one
+    rating ``bat`` (per-season rates and empirical marginals per age band and age, joint samples of (g, r) per band)."""
+    spec = spec or MeasureSpec()
+    c = collect(conn, HITTER, scale=scale, woba_fit=woba_fit, spec=spec, cycles=cycles, switch_pairs=switch_pairs)
+    seasons_of = [cycle_season(conn, *cy) for cy in c.cycles]
+    return tool_rates_from_obs({HITTER_ROW_TOOL: c.obs}, {HITTER_ROW_TOOL: c.noise}, c.cycles, seasons_of, spec,
+                               tools_list=(HITTER_ROW_TOOL,), joint_defs=HITTER_JOINT_DEFS)
+
+
 def season_marginals(obs: Sequence[DevObs], season: int, spec: MeasureSpec) -> list[ToolMarginal]:
     """Empirical marginals of one season's observations of one tool, per age band (rates version 7) and per age (8).
 
@@ -685,6 +697,9 @@ def season_marginals(obs: Sequence[DevObs], season: int, spec: MeasureSpec) -> l
 
 def _pitcher_joint_defs() -> dict[str, tuple[str, ...]]:
     return {mt: ("stuff", mt, "control") for mt in PITCHER_MOVEMENT_TOOLS}
+
+
+HITTER_JOINT_DEFS: dict[str, tuple[str, ...]] = {HITTER_ROW_TOOL: (HITTER_ROW_TOOL,)}
 
 
 def tool_rates_from_obs(obs: Mapping[str, Sequence[DevObs]], noises: Mapping[str, NoiseModel],
@@ -836,6 +851,10 @@ def measure_league(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[S
     pairs = league_switch_pairs(conn, scale=scale, woba_fit=woba_fit)
     hit = measure_type(conn, HITTER, scale=scale, woba_fit=woba_fit, switch_pairs=pairs, n_boot=n_boot,
                        min_start=regime.since) if woba_fit else None
+    if hit is not None and hit.status == "learned":
+        h_tools, h_joint = hitter_rows(conn, scale=scale, woba_fit=woba_fit, cycles=[(c.start, c.end) for c in hit.cycles],
+                                       switch_pairs=pairs)
+        hit = replace(hit, tools=h_tools, joint=h_joint)
     pit = measure_type(conn, PITCHER, scale=scale, switch_pairs=pairs, n_boot=n_boot, min_start=regime.since)
     if pit.status == "learned":
         cycles = [(c.start, c.end) for c in pit.cycles]

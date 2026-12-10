@@ -36,9 +36,9 @@ from statsplusplus.data import development_rates
 from statsplusplus.config.evaluation_context import (
     DEVELOPMENT_RATES, load_evaluation_context, save_development_rates)
 from statsplusplus.evaluation.constants import REGRADE_MEDIAN_SHIFT
-from statsplusplus.evaluation.development import development_closure, resolve_regime
+from statsplusplus.evaluation.development import resolve_regime
 from statsplusplus.models.evaluation import EvaluationContext
-from statsplusplus.evaluation.outcome_dist import outcome_distribution
+from statsplusplus.evaluation.outcome_dist import hitter_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -122,9 +122,9 @@ def _hitter_prospect_dists(conn: sqlite3.Connection, ctx: EvaluationContext) -> 
     mapping, anchor = run_space.get("comp_mapping"), run_space.get("anchor")
     if not mapping or not anchor:
         return None
-    weights = ctx.weights
-    closure = development_closure(ctx.development_rates, "hitter")
-    params = weights.outcome_prior
+    from statsplusplus.evaluation.service import hitter_path_tables
+    paths = hitter_path_tables(ctx)
+    params = ctx.weights.outcome_prior
     rows = conn.execute("""
         SELECT pe.player_id, pe.age, pe.level, pe.bucket, pe.fv, pe.stat_confidence,
                r.tool_only_score, r.true_ceiling
@@ -136,8 +136,7 @@ def _hitter_prospect_dists(conn: sqlite3.Connection, ctx: EvaluationContext) -> 
           AND r.tool_only_score IS NOT NULL AND r.true_ceiling IS NOT NULL""").fetchall()
     out: list[dict[str, Any]] = []
     for pid, age, level, bucket, fv, sc, floor, ceil in rows:
-        d = outcome_distribution(float(floor), float(ceil), float(age), str(level), str(bucket),
-                                 float(sc or 0.0), params, mapping, anchor, closure)
+        d = hitter_outcome(float(floor), float(ceil), float(age), str(bucket), paths, params, mapping, anchor)
         out.append({"player_id": pid, "age": age, "fv": int(fv), "dist": d})
     return out
 
@@ -335,6 +334,46 @@ def _ensure_pitcher_rows(league_dir: Path, ctx: Any, raw: dict[str, Any]) -> Pat
     return path
 
 
+def _ensure_hitter_rows(league_dir: Path, ctx: Any, conn: sqlite3.Connection, raw: dict[str, Any]) -> Path:
+    """Store the hitters' measured per-year rows (``development_rates.hitter_rows`` over the stored hitter cycles) when the
+    learned hitter node has none (a file measured before the rows existed), so the league's own rows blend in at once
+    instead of after its next whole cycle. ``raw`` is the stored file."""
+    from dataclasses import asdict
+    path = league_dir / "config" / DEVELOPMENT_RATES_NAME
+    node = raw.get("hitters") or {}
+    fit = (ctx.run_space or {}).get("tool_woba_fit")
+    if node.get("status") != "learned" or (node.get("tools") or {}).get("bat") or not (isinstance(fit, list) and len(fit) == 5):
+        return path
+    cycles = [(c["start"], c["end"]) for c in node.get("cycles") or []]
+    pairs = development_rates.league_switch_pairs(conn, scale=ctx.ratings_scale, woba_fit=fit)
+    tools, joint = development_rates.hitter_rows(conn, scale=ctx.ratings_scale, woba_fit=fit, cycles=cycles,
+                                                 switch_pairs=pairs)
+    node["tools"] = {k: asdict(v) for k, v in tools.items()}
+    node["joint"] = [asdict(j) for j in joint]
+    raw["hitters"] = node
+    path = save_development_rates(league_dir, raw)
+    logger.info("hitter development rows stored: %s", path)
+    return path
+
+
+def ensure_development_caches(league_dir: Path) -> None:
+    """The stored development caches the grading reads (pitcher rows, hitter rows), brought up to date before the
+    evaluation runs. Called by calibrate, so the first refresh after an upgrade grades on them; the validation step
+    refreshes them again after it re-measures. Logs and ignores any failure (the grading then reads what is stored)."""
+    try:
+        ctx = load_evaluation_context(league_dir)
+        if not ctx.development_rates:
+            return
+        conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
+        try:
+            path = _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates))
+            _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001 - never fail a refresh for a cache
+        logger.warning("development caches failed (ignored): %s", e)
+
+
 def write_development_rates(league_dir: Path) -> Optional[Path]:
     """Update ``config/development_rates.json`` once per completed season (not on every refresh).
 
@@ -353,7 +392,8 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
         try:
             if development_rates.is_current(conn, ctx.development_rates, regime):
                 logger.info("development rates current (no new whole cycle): kept")
-                return _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates or {}))
+                path = _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates or {}))
+                return _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
             from statsplusplus.data.pitcher_perf_data import levels_of
             from statsplusplus.evaluation.service import pitcher_run_space
             rates = development_rates.measure_league(
@@ -361,12 +401,13 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
                 woba_fit=fit if isinstance(fit, list) and len(fit) == 5 else None,
                 game_date=game_date, regime=regime, pitcher_space=pitcher_run_space(ctx),
                 milb_levels=levels_of(_load_json(league_dir / "config" / "league_settings.json")))
+            raw = development_rates.to_json(rates)
+            path = save_development_rates(league_dir, raw)
+            logger.info("development rates written: %s", path)
+            path = _ensure_pitcher_rows(league_dir, ctx, json.loads(path.read_text()))
+            return _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
         finally:
             conn.close()
-        raw = development_rates.to_json(rates)
-        path = save_development_rates(league_dir, raw)
-        logger.info("development rates written: %s", path)
-        return _ensure_pitcher_rows(league_dir, ctx, json.loads(path.read_text()))
     except Exception as e:  # noqa: BLE001 - never fail a refresh for a report-only file
         logger.warning("development rates failed (ignored): %s", e)
         return None

@@ -2360,6 +2360,10 @@ def calibrate(dry_run=False):
         from statsplusplus.config.evaluation_context import save_model_weights
         out_path = save_model_weights(league_dir, weights)
         print(f"\nWrote {out_path}")
+        # The stored development caches the grading reads (pitcher rows, hitter rows, gap cells), up to date before the
+        # evaluation runs (finalization STATUS 3yy): the first refresh after an upgrade grades on them.
+        from statsplusplus.data.outcome_validation import ensure_development_caches
+        ensure_development_caches(Path(league_dir))
 
     return weights
 

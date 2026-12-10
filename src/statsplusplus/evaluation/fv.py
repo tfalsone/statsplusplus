@@ -9,7 +9,7 @@ Public API:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 if TYPE_CHECKING:
     from statsplusplus.models.evaluation import EvaluationContext
@@ -83,6 +83,7 @@ def calc_fv_with_dist(
     level: str = "",
     stat_confidence: float = 0.0,
     pitcher_dist: Any = None,
+    hitter_paths: Optional[Mapping[int, Any]] = None,
 ) -> tuple[int, str, float, Optional["OutcomeDist"]]:
     """Compute FV grade, risk label and (hitters) the outcome distribution.
 
@@ -103,15 +104,19 @@ def calc_fv_with_dist(
         work_ethic: Work ethic code.
         intelligence: Intelligence code.
         closure_table: The league's effective closure by 27 per age, stall and cuts included
-            (``development.closure_by_age`` of the league rates); None uses the common prior.
+            (``development.closure_by_age`` of the league rates); None uses the common prior. Read only by the legacy
+            composite-anchored path (a league without run-space calibration).
         expected_gap_table: Override expected gap table (from model_weights).
+        hitter_paths: The league's hitter development path tables (``service.hitter_path_tables``). A ceiling-anchored
+            hitter's distribution is drawn from them (``outcome_dist.hitter_outcome``); None uses the common prior's tables
+            (``service.default_hitter_path_tables``).
         pitcher_dist: A pitcher prospect's peak-WAR distribution (``pitcher_dist.pitcher_outcome``). Pitchers are graded
             only from it: FV = ladder grade of its mean on the absolute ladder (``FV_TO_PEAK_WAR_DEFAULT`` + sub-40, FV 20
             at ``run_anchor["sat_bot"]``) minus the documented penalties, as hitters (design §6). Required for pitchers.
 
     Returns:
         Tuple of (fv_grade: int, risk: str, fv_continuous: float, dist), where
-        ``dist`` is the outcome distribution (hitter ``OutcomeDist`` or the pitcher's; None on the legacy hitter path).
+        ``dist`` is the outcome distribution (the hitter's or the pitcher's ``EmpiricalOutcomeDist``; None on the legacy hitter path).
         fv_grade is rounded to nearest 5 (20-80).
         risk is "Low", "Medium", "High", or "Extreme".
         fv_continuous is the pre-rounding value for surplus interpolation.
@@ -148,7 +153,7 @@ def calc_fv_with_dist(
         floor = (run_anchor or {}).get("sat_bot")
         fv = fv_from_peak_war(dist.mean_war_floored(REPLACEMENT_WAR), ABSOLUTE_LADDER_BUCKET, None, war_floor=floor)
     elif ceiling_anchored:
-        from statsplusplus.evaluation.outcome_dist import outcome_distribution
+        from statsplusplus.evaluation.outcome_dist import hitter_outcome
         from statsplusplus.evaluation.surplus import fv_from_peak_war
 
         # The ceiling_anchored guard already proves these are populated.
@@ -160,10 +165,14 @@ def calc_fv_with_dist(
         # run-space WAR already includes positional value.
         _floor = float(tool_ovr if tool_ovr is not None else ovr)
         params = weights.outcome_prior if weights is not None else None
-        dist = outcome_distribution(
-            _floor, float(pot), float(age), level or "aaa", bucket, stat_confidence,
-            params, comp_mapping, run_anchor, closure_table,
-        )
+        # The share of the gap comes from the league's measured per-year development paths (finalization STATUS 3yy;
+        # the closure-Beta path is retired). Without the league's tables, the common prior's (``service``).
+        if hitter_paths:
+            paths: Mapping[int, Any] = hitter_paths
+        else:
+            from statsplusplus.evaluation.service import default_hitter_path_tables
+            paths = default_hitter_path_tables()
+        dist = hitter_outcome(_floor, float(pot), float(age), bucket, paths, params, comp_mapping, run_anchor)
         fv = fv_from_peak_war(
             dist.mean_war_floored(REPLACEMENT_WAR), bucket, None, war_floor=run_anchor.get("sat_bot"))
     else:
@@ -396,6 +405,7 @@ def calc_fv_from_dict(
         level=p.get("_level", ""),
         stat_confidence=float(p.get("_stat_confidence", 0.0)),
         pitcher_dist=p.get("_pitcher_dist"),
+        hitter_paths=p.get("_hitter_paths"),
     )
 
     # Mutate player dict (legacy behavior)

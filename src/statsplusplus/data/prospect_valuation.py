@@ -6,7 +6,7 @@ displayed and stored surplus come from the same function and the same inputs.
 
 The distribution is the one the FV grade reads (``evaluation.outcome_dist``):
 floor = pure tool grade, ceiling = the evaluated ceiling, the league's
-``OUTCOME_PRIOR`` and gap-closure table. Each point is priced by
+development paths (``service.hitter_path_tables``). Each point is priced by
 ``compute_player_value`` with the prospect development / certainty / option
 multipliers neutralized (``compute_prospect_expected_value``).
 """
@@ -16,16 +16,12 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Optional
 
-from statsplusplus.evaluation.development import development_closure
 from statsplusplus.evaluation.facet_runs import dev_pace_from_z
-from statsplusplus.evaluation.outcome_dist import outcome_distribution
-from statsplusplus.evaluation.player_value import (
-    compute_prospect_expected_value,
-    stat_confidence,
-)
+from statsplusplus.evaluation.outcome_dist import hitter_outcome
+from statsplusplus.evaluation.player_value import compute_prospect_expected_value
 from statsplusplus.evaluation.surplus import fv_from_peak_war, peak_war_from_fv
 from statsplusplus.models.evaluation import EvaluationContext
-from statsplusplus.models.outcome import OutcomeContext, OutcomeDist
+from statsplusplus.models.outcome import EmpiricalOutcomeDist, OutcomeContext, OutcomeDist
 
 # player_evaluation.level label -> outcome-prior level key (fv_calc grades
 # rookie-eligible MLB players at the AAA norm).
@@ -42,9 +38,9 @@ def outcome_context(ctx: EvaluationContext) -> Optional[OutcomeContext]:
     mapping, anchor = rs.get("comp_mapping"), rs.get("anchor")
     if not mapping or not anchor:
         return None
+    from statsplusplus.evaluation.service import hitter_path_tables
     return OutcomeContext(prior=ctx.weights.outcome_prior, comp_mapping=mapping, run_anchor=anchor,
-                          closure=development_closure(ctx.development_rates, "hitter"),
-                          war_floor=anchor.get("sat_bot"))
+                          hitter_paths=hitter_path_tables(ctx), war_floor=anchor.get("sat_bot"))
 
 
 def level_key(level: str) -> str:
@@ -61,12 +57,12 @@ def prospect_dist(
     bucket: str,
     career_pa: int,
     career_ip: float,
-) -> OutcomeDist:
-    """The hitter outcome distribution with the same inputs the FV grade uses."""
-    return outcome_distribution(
-        float(tool_only), float(ceiling), float(age), level_key(level), bucket,
-        stat_confidence(career_pa, career_ip), ctx.prior, ctx.comp_mapping,
-        ctx.run_anchor, ctx.closure)
+) -> EmpiricalOutcomeDist:
+    """The hitter outcome distribution with the same inputs the FV grade uses (``outcome_dist.hitter_outcome`` on the
+    league's development paths). ``level`` and the career sample are accepted for the callers' signature: the paths carry
+    the stall (a path that ends at or below the floor), so no separate bust mass is drawn."""
+    return hitter_outcome(float(tool_only), float(ceiling), float(age), bucket, ctx.hitter_paths, ctx.prior,
+                          ctx.comp_mapping, ctx.run_anchor)
 
 
 def facet_runs_from_grades(offensive_grade: Any, baserunning_value: Any,

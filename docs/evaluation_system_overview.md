@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3yy: shared development rows)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3yy: hitters on the development rows)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -269,12 +269,13 @@ with one documented role ladder. The steps are:
    tool grade ──► floor_WAR      ceiling ──► ceiling_WAR
                       │                                        │
                       └──────────── outcome distribution ──────┘
-                        bust (prob. p_bust): stays at floor_WAR
-                        else: realizes a share F of the gap,
-                              F ~ Beta(mean = closure / (1 − p_bust), kappa 4)
+                        512 development paths: each realizes a share F of
+                        the gap, drawn year by year from the league's
+                        measured rows (bat unit; yearly mean floor of the
+                        closure chain); F may be below 0, at most 1
                                      │
                                      ▼
-   mean_WAR = floor_WAR + closure × (ceiling_WAR − floor_WAR)
+   mean_WAR = floor_WAR + mean(F) × (ceiling_WAR − floor_WAR)
                                      │
                  read the grade off the documented FV→WAR ladder
                                      │
@@ -295,12 +296,10 @@ Four points explain the design:
   is a ratings-based development projection, and the MLB stat blend is
   current-ability noise. A finished player (gap of 2 grade points or less) is a
   point mass at his floor.
-- **The bust probability is a documented prior.** `OUTCOME_PRIOR` (in
-  `constants.py`, per-league override in `model_weights.json`): level base
-  (Draft/Rookie .225, A-short .20, A .175, AA .125, AAA .075), +.015 per year older
-  than the level norm, × min(1, gap / 15), × (1 − stat confidence). It is not fitted:
-  the ratings history is too short to identify development rates. The validation
-  report (`config/outcome_validation.json`) watches it each refresh.
+- **The bust is a path, not a separate prior.** A bust is a development path that ends near or below the floor. The
+  former bust prior (`OUTCOME_PRIOR` level base and age slope) and the closure Beta are retired with the closure-Beta
+  path (finalization STATUS 3yy); `OUTCOME_PRIOR` still carries `gap_point_mass`. The validation report
+  (`config/outcome_validation.json`) reads the same paths.
 - **One ladder for every position.** `FV_TO_PEAK_WAR_DEFAULT` (40 = 0.5, 50 = 2.0,
   60 = 4.2 WAR …) plus the sub-40 ladder. The run-space WAR already includes
   positional value, so the per-position OVR-derived ladders are retired for hitters.
@@ -308,12 +307,22 @@ Four points explain the design:
   `star_pct` in `player_evaluation`. Invariant (tested):
   `fv_continuous = max(20, fv_from_peak_war(mean_WAR) − penalties)`.
 
-**Closure comes from the league's measured development rates** (Phase 3 of the model finalization). `closure` is the
-league's effective share of the gap closed by age 27, stall and potential cuts included (`development.closure_by_age`
-of the blended rates: the common vMLB + PPL prior blended with the league's own seasons). The Beta carries
-`closure / (1 − p_bust)`, so the distribution's expected share equals the measured one. The former
-`closure_cap_by_age` and the cross-sectional gap-closure tables are retired from the model (calibration still
-computes the tables, report only, for one release).
+**The share of the gap comes from the league's measured development rows** (finalization STATUS 3dd-3yy). The hitters'
+bat unit (the wOBA of the four hitting tools through the league's tool -> wOBA fit) runs on the pitchers' row machinery:
+per-year (growth, revision) rows per age band, the `HITTER_ROW_PRIOR` (vMLB + PPL, leave-one-out for the source leagues)
+blended with the league's own measured rows (`service.hitter_row_rates`, `development_rates.hitter_rows`). The **yearly
+mean floor** shifts each age's rows so that year's mean growth is at least the closure chain's `max(0, growth)` and its
+mean revision at least `min(0, revision)` (`pitcher_dist.mean_floor_rows`, mirroring `development.effective_closure` on
+the league's blended rates). There is no per-path floor: a single path may end below the current rating. Pitchers keep
+the per-path floor (F bounded to [0, 1]); this is a measured difference between the two types within one engine
+(finalization STATUS 3xx / 3yy: the yearly mean floor on pitchers, arm G2, broke their growth coverage). The path tables
+(`service.hitter_path_tables`, built once per context in `ctx.memo`) serve the FV grade, surplus, the odds display, the
+what-ifs and the validation report through one builder, `outcome_dist.hitter_outcome`. A caller without league tables
+grades on the common prior's (`service.default_hitter_path_tables`). The closure-Beta hitter path is removed: functions
+`outcome_dist.outcome_distribution`, `outcome_dist.bust_probability` and `_level_key`; `OutcomeContext.closure`. The
+mean share closed by 27 equals `development_closure` at every start age when the rows sit at the floor (tested). The
+league's hitter rows are stored in `development_rates.json` (`hitters.tools` / `hitters.joint`); the validation step and
+calibrate store them for a file measured before the rows existed (`outcome_validation.ensure_development_caches`).
 
 **Surplus reads the same distribution (Phase 4b).** A hitter prospect's surplus is
 the expectation over the distribution points; the development, certainty and option
@@ -436,22 +445,21 @@ the one pricing entry point, so the stored surplus, the player-page breakdown an
 trade calculator agree. The templates share `_prospect_macros.html`. Star % displays
 `--` when the ceiling WAR is below the FV-60 WAR, because the upside tail is not modeled.
 
-- **Inputs:** the floor (`tool_only_score`), the ceiling (`true_ceiling`), age, level,
-  bucket, `stat_confidence`, the league run-space calibration, and the league's measured
-  closure table (`development_rates.json`).
+- **Inputs:** the floor (`tool_only_score`), the ceiling (`true_ceiling`), age, bucket,
+  the league run-space calibration, and the league's hitter path tables
+  (`service.hitter_path_tables`, from `development_rates.json`).
 - **Spine:** each score goes to WAR through `composite_to_runs`, `runs_to_war` and
   `saturate_war`. Peak WAR is the floor WAR plus a share F of the floor-to-ceiling WAR gap.
-- **Shape:** with probability `p_bust`, F is 0 (the player stalls at the floor).
-  Otherwise F is Beta-distributed. Its mean is the closure rate for the age (capped
-  at 0.98) and its concentration is `kappa` = 4.
+- **Shape:** one equal-weight point per development path (512), F = the path's progress of the
+  bat unit, bounded above at 1 and not below (`EmpiricalOutcomeDist`).
 - **Point mass:** a score gap of 2 or less, or a ceiling WAR at or below the floor
   WAR, gives a single outcome at the floor.
 - **Thresholds:** Contributor, Regular and Star are the FV 40, 50 and 60 WAR on
   `FV_TO_PEAK_WAR_DEFAULT`. Bust is a peak below the FV 40 WAR.
-- **Prior:** `OUTCOME_PRIOR` in `constants.py`, overridable per league with the
-  `OUTCOME_PRIOR` key in `model_weights.json`. It is **provisional**: development
-  rates cannot be identified from less than 2.6 years of ratings history.
-- **Pitchers:** not supported. `outcome_distribution` raises `ValueError`.
+- **Prior:** the rows' prior is `HITTER_ROW_PRIOR` (`evaluation/development_prior_hitters.py`, generated by
+  `scripts/research/hitter_row_prior.py`); `OUTCOME_PRIOR` keeps `gap_point_mass`.
+- **Pitchers:** not supported here (`hitter_path_outcome` raises `ValueError`); pitchers have their own path
+  distribution (section 5.2).
 
 The validation report compares the distribution with population flow, FanGraphs
 per-tier star odds and `ratings_history` transitions. It never fits a parameter.

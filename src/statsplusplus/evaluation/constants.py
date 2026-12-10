@@ -909,3 +909,8 @@ PITCHER_USAGE_SP_SHARE: float = 0.5          # starter usage: GS >= this share o
 PITCHER_SNAPSHOT_WINDOW_BEFORE: int = 35     # season-end snapshot: this many days before the last game ...
 PITCHER_SNAPSHOT_WINDOW_AFTER: int = 75      # ... to this many days after it
 PITCHER_SEASON_MIN_SHARE: float = 0.9        # a season is complete with this share of the median season's games
+
+
+# Hitters' one development rating on the shared row machinery (finalization STATUS 3dd / 3yy): the bat unit, the wOBA of
+# the four hitting tools through the league's tool -> wOBA fit.
+HITTER_ROW_TOOL: str = "bat"

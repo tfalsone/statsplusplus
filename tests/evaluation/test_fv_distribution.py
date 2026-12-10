@@ -108,12 +108,11 @@ def test_neutralize_flag_only_removes_the_prospect_multipliers():
 # --- 4b: penalties reach surplus; 23+ closure cap ------------------------------------
 
 from statsplusplus.data.prospect_valuation import expected_prospect_value, penalty_war  # noqa: E402
-from statsplusplus.evaluation.development import closure_at, development_closure  # noqa: E402
-from statsplusplus.evaluation.outcome_dist import bust_probability, outcome_distribution  # noqa: E402
+from statsplusplus.evaluation.service import default_hitter_path_tables, hitter_tables_from  # noqa: E402
 from statsplusplus.models.outcome import OutcomeContext  # noqa: E402
 
 _CTX = OutcomeContext(prior=OUTCOME_PRIOR, comp_mapping=MAPPING, run_anchor=ANCHOR,
-                      closure=None, war_floor=ANCHOR["sat_bot"])
+                      hitter_paths=default_hitter_path_tables(), war_floor=ANCHOR["sat_bot"])
 
 
 def test_zero_penalty_surplus_identical_to_unpenalized():
@@ -138,29 +137,26 @@ def test_penalized_surplus_not_above_unpenalized(pen):
 def test_fv_invariant_holds_with_penalties():
     fv0 = _fv(45, 65, 23, "aa")[2]
     _, _, fv_l, dist = _fv(45, 65, 23, "aa", accuracy="L")
-    assert fv_l == pytest.approx(max(20.0, fv_from_peak_war(dist.mean_war, "SS", None,
+    assert fv_l == pytest.approx(max(20.0, fv_from_peak_war(dist.mean_war_floored(0.0), "SS", None,
                                                             war_floor=ANCHOR["sat_bot"]) - 5))
     assert fv_l == pytest.approx(fv0 - 5)
 
 
-def test_expected_share_of_the_gap_equals_the_measured_closure():
-    """The Beta carries closure / (1 - p_bust), so E[F] = (1 - p_bust) x mean = the league's measured closure."""
-    table = development_closure(None, "hitter")
-    for age in range(17, 25):                       # ages whose closure is above the 0.02 floor
-        d = outcome_distribution(30, 60, age, "a", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR)
-        expected_share = (1.0 - d.bust_mass) * d.closure_mean
-        assert expected_share == pytest.approx(closure_at(table, age), abs=1e-9)
-
-
-def test_closure_falls_with_age_and_is_zero_after_development():
-    means = [outcome_distribution(30, 60, a, "aa", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR).closure_mean
-             for a in range(21, 30)]
-    assert all(m2 <= m1 + 1e-12 for m1, m2 in zip(means, means[1:]))
-    late = outcome_distribution(30, 60, 28, "aa", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR)
-    assert late.closure_mean == OUTCOME_PRIOR["closure_floor"]
+def test_grading_without_league_tables_uses_the_common_prior_paths():
+    """``calc_fv_with_dist`` without ``hitter_paths`` grades on the prior's tables; the batch passes the league's."""
+    default = _fv(35, 60, 20, "a")
+    given = _fv(35, 60, 20, "a", hitter_paths=default_hitter_path_tables())
+    assert default[:3] == given[:3]
+    assert hitter_tables_from(None)[0][20].progress == default_hitter_path_tables()[20].progress
 
 
 def test_a_league_table_replaces_the_prior():
-    flat = {a: 0.30 for a in range(17, 27)}
-    d = outcome_distribution(30, 60, 20, "a", "SS", 0.0, OUTCOME_PRIOR, MAPPING, ANCHOR, flat)
-    assert (1.0 - d.bust_mass) * d.closure_mean == pytest.approx(0.30)
+    from statsplusplus.evaluation.pitcher_dist import tables_from_rows
+    flat = tables_from_rows({a: ((0.30, 0.0),) for a in range(17, 27)}, path_floor=False)
+    a = _fv(30, 60, 20, "a")
+    b = _fv(30, 60, 20, "a", hitter_paths=flat)
+    assert a[2] != b[2]
+    # one row per year closing 30% of the remaining gap: every path closes 1 - 0.7^7 by 27
+    assert b[3].values[0] == pytest.approx(b[3].values[-1])
+    share = (b[3].mean_war - b[3].floor_war) / (b[3].ceiling_war - b[3].floor_war)
+    assert share == pytest.approx(1 - 0.7 ** 7, abs=1e-9)
