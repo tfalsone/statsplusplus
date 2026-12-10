@@ -29,6 +29,27 @@ def test_a_large_and_a_small_gap_prospect_at_the_same_age_draw_different_cells()
     assert all(row[0] == pytest.approx(0.35) for row in large.draws[0])
 
 
+def test_tables_built_on_first_read_equal_tables_built_directly_in_any_order():
+    # The gap-band tables are built when first read (finalization STATUS 3zz: the team page re-prices a few pitchers);
+    # each must equal a direct build of its own age and band, whatever was read before it.
+    from itertools import product
+
+    q = lambda v: [v] * GAP_CELL_N_Q   # noqa: E731
+    arm = _arm({"20-22|0": q(0.0), "20-22|2": q(-0.20)}, {"20-22|0": q(0.05), "20-22|2": q(0.35)})
+    keys = [(a, (b,)) for a, b in product(AGES, range(len(REP)))]
+    reads = []
+    for order in (keys, keys[::-1]):
+        tables = gap_revision_tables(ROWS, arm, path_floor=False)
+        reads.append({key: tables.by_combo[key[0]][key[1]] for key in order})
+    first = gap_revision_tables(ROWS, arm, path_floor=False)
+    direct = {(a, c): first.by_combo[a][c] for a, c in keys}
+    assert reads[0] == reads[1] == direct
+    for a in AGES:
+        assert first[a] == first.by_combo[a][(1,)]           # tables[a] is the middle band
+    assert set(AGES) <= set(first)
+    assert set(first.by_combo[20]) == {(0,), (1,), (2,)}
+
+
 def test_a_missing_cell_keeps_the_age_only_rows():
     tables = gap_revision_tables(ROWS, _arm({}, {}), path_floor=False)
     plain = tables_from_rows(ROWS, path_floor=False)

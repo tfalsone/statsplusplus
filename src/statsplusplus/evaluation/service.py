@@ -92,14 +92,24 @@ def projected_arb_salary(conn: Any, ctx: EvaluationContext, player_id: int, arb_
     """
     from statsplusplus.data import evaluation_store as store
     from statsplusplus.evaluation.arb import arb_salary as _arb, arb_salary_perpetual as _perp
-    ev = store.get_evaluation(conn, player_id)
+    # The stored evaluation is read once per player per context too (STATUS 3zz; see career WAR below).
+    ekey = f"evaluation:{player_id}"
+    if ekey not in ctx.memo:
+        ctx.memo[ekey] = store.get_evaluation(conn, player_id)
+    ev = ctx.memo[ekey]
     if ev is None:
         return int(prior_salary)
     min_sal = ctx.league_minimum
     if ctx.perpetual_arb:
         from statsplusplus.data.arb_fit import career_war
         war = ev.stat_war if ev.stat_war is not None else ev.peak_war
-        return _perp(ev.age, war or 0, ctx.dollars_per_war, min_sal, career_war=career_war(conn, player_id),
+        # Career WAR is read once per player per context (a team page projects each player's arbitration years from
+        # the payroll and the org overview: hundreds of calls; finalization STATUS 3zz).
+        key = f"career_war:{player_id}"
+        cw = ctx.memo.get(key)
+        if cw is None:
+            cw = ctx.memo[key] = career_war(conn, player_id)
+        return _perp(ev.age, war or 0, ctx.dollars_per_war, min_sal, career_war=cw,
                      model=cast("Optional[dict[str, Any]]", ctx.weights.get("ARB_SALARY_MODEL")))
     fit = store.get_arb_fit(conn, "pitcher" if ev.bucket in ("SP", "RP") else "hitter")
     if fit is None:

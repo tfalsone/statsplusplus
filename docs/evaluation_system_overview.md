@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3zz: graduation cliff)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3zz: team-page performance)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -337,7 +337,10 @@ source leagues (`GAP_CELL_PRIOR`, `evaluation/development_prior_cells.py`, gener
 players in a cell drops out; with neither, the cell is absent and the age-only row is drawn. Hitters' cells carry the
 yearly mean floor's shift of their age. The cells are stored in `development_rates.json` (`gap_revision`, fingerprinted) by
 the validation step and calibrate (`data/gap_cells.py`, `evaluation/gap_cells.py`). The gap conditioning is the one
-archetype signal that held out on both leagues (STATUS 3rr / 3ss).
+archetype signal that held out on both leagues (STATUS 3rr / 3ss). Each table (one per start age and band
+combination) is built when first read and then kept (`GapTables` / `_LazyCombos`, STATUS 3zz); the tables depend only
+on their own age and combination, so a page that re-prices a few pitchers builds a few tables and gets the same values
+as the batch, which builds every table it reads once.
 
 **Surplus reads the same distribution (Phase 4b).** A hitter prospect's surplus is
 the expectation over the distribution points; the development, certainty and option

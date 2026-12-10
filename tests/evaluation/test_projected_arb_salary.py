@@ -16,7 +16,7 @@ FIT = ArbFit(0.6, 0.35, 0.4, 100, 0.7, 1.1, 1.1)
 
 
 def _ctx(perpetual: bool = False):
-    return SimpleNamespace(league_minimum=MIN, perpetual_arb=perpetual, dollars_per_war=8_000_000, weights={})
+    return SimpleNamespace(league_minimum=MIN, perpetual_arb=perpetual, dollars_per_war=8_000_000, weights={}, memo={})
 
 
 def _ev(bucket: str = "CF", peak_war: float = 2.0, stat_war=None):
@@ -93,5 +93,6 @@ def test_a_hitters_fit_is_priced_on_usage_scaled_peak_war_and_pitchers_on_peak_w
     patched(_ev("CF", 2.0), {"hitter": FIT})
     assert service.projected_arb_salary(None, ctx, 1, 1, MIN) == FIT.salary(1.8, 1, MIN, "CF")
     pit = ArbFit(0.1, 0.5, 0.2, 80, 0.6, 1.0, 1.0)
+    ctx.memo.clear()   # a context reads each player's stored evaluation once; the stored row changes here
     patched(_ev("SP", 2.0), {"pitcher": pit})
     assert service.projected_arb_salary(None, ctx, 1, 1, MIN) == pit.salary(2.0, 1, MIN, "SP")

@@ -133,15 +133,53 @@ def _gap_band(gap: float, edges: Sequence[float]) -> int:
     return sum(1 for e in edges if gap >= e)
 
 
-class GapTables(dict):  # type: ignore[type-arg]
-    """Path tables per start age (the middle gap band) plus, per start age, one table per combination of the ratings'
-    starting-gap bands (research arm: gap-conditioned revisions, finalization STATUS 3hh Step 3)."""
+class _LazyCombos(Mapping[tuple[int, ...], PathTable]):
+    """One start age's tables by gap-band combination, each built on first use and kept (finalization STATUS 3zz).
 
-    def __init__(self, base: Mapping[int, PathTable], by_combo: Mapping[int, Mapping[tuple[int, ...], PathTable]],
+    Every table depends only on its own start age and combination (the path seeds are per age and year), so building
+    on demand gives the same tables as building them all: a page that re-prices a few prospects builds a few cells,
+    and a batch run that grades every prospect still builds each cell once."""
+
+    def __init__(self, build: Callable[[tuple[int, ...]], PathTable], combos: Sequence[tuple[int, ...]]) -> None:
+        self._build = build
+        self._combos = list(combos)
+        self._valid = frozenset(self._combos)
+        self._built: dict[tuple[int, ...], PathTable] = {}
+
+    def __getitem__(self, combo: tuple[int, ...]) -> PathTable:
+        t = self._built.get(combo)
+        if t is None:
+            if combo not in self._valid:
+                raise KeyError(combo)
+            t = self._built[combo] = self._build(combo)
+        return t
+
+    def __iter__(self) -> Any:
+        return iter(self._combos)
+
+    def __len__(self) -> int:
+        return len(self._combos)
+
+
+class GapTables(Mapping[int, PathTable]):
+    """Path tables per start age (``tables[a]``: the middle gap band) plus, per start age, one table per combination of
+    the ratings' starting-gap bands (``by_combo[a][combo]``; gap-conditioned revisions, finalization STATUS 3hh Step 3).
+    Every table is built when first read (``_LazyCombos``, finalization STATUS 3zz)."""
+
+    def __init__(self, by_combo: Mapping[int, Mapping[tuple[int, ...], PathTable]], mid: tuple[int, ...],
                  edges: Sequence[Sequence[float]]) -> None:
-        super().__init__(base)
-        self.by_combo = {a: dict(v) for a, v in by_combo.items()}
+        self.by_combo = dict(by_combo)
+        self.mid = mid
         self.edges = [tuple(e) for e in edges]
+
+    def __getitem__(self, age: int) -> PathTable:
+        return self.by_combo[age][self.mid]
+
+    def __iter__(self) -> Any:
+        return iter(self.by_combo)
+
+    def __len__(self) -> int:
+        return len(self.by_combo)
 
 
 def gap_revision_tables(rows_by_age: Mapping[int, Sequence[Row]], arm: Mapping[str, Any], *,
@@ -181,12 +219,15 @@ def gap_revision_tables(rows_by_age: Mapping[int, Sequence[Row]], arm: Mapping[s
 
     combos = list(product(*(range(len(r)) for r in reps)))
     mid = tuple(len(r) // 2 for r in reps)
-    by_combo: dict[int, dict[tuple[int, ...], PathTable]] = {}
-    for a in range(MIN_START_AGE, last_age + 1):
-        by_combo[a] = {c: build_gap_path_table(rows_by_age, a, last_age, k=k, start_gaps=[reps[t][c[t]] for t in range(k)],
-                                               revision_q=q, n_paths=n_paths, path_floor=path_floor,
-                                               growth_q=gq) for c in combos}
-    return GapTables({a: by_combo[a][mid] for a in by_combo}, by_combo, edges)
+
+    def builder(a: int) -> Callable[[tuple[int, ...]], PathTable]:
+        def build(c: tuple[int, ...]) -> PathTable:
+            return build_gap_path_table(rows_by_age, a, last_age, k=k, start_gaps=[reps[t][c[t]] for t in range(k)],
+                                        revision_q=q, n_paths=n_paths, path_floor=path_floor, growth_q=gq)
+        return build
+
+    by_combo = {a: _LazyCombos(builder(a), combos) for a in range(MIN_START_AGE, last_age + 1)}
+    return GapTables(by_combo, mid, edges)
 
 
 def _saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:

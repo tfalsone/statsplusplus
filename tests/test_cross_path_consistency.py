@@ -281,6 +281,35 @@ def test_a_starter_prospect_re_priced_as_a_reliever_uses_the_reliever_distributi
     assert abs(as_rp.peak_war - rp_dist.mean_war) < 0.05
 
 
+def test_a_pitcher_re_priced_in_his_own_role_equals_the_stored_path(synthetic_league):
+    # The team page's depth chart re-prices pitchers one at a time (service.evaluate with a bucket override), building
+    # only the gap-band path tables it reads (finalization STATUS 3zz). In the pitcher's own evaluation bucket that
+    # re-pricing must reproduce the batch's stored year path (war_rate, war, surplus) exactly.
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    from statsplusplus.data import evaluation_store as store
+    from statsplusplus.data.db import get_connection
+    from dataclasses import astuple
+    # (The synthetic league stores no gap cells; the lazily built gap-band tables are checked against direct builds in
+    # tests/evaluation/test_gap_cells.py.)
+    from statsplusplus.evaluation import service
+
+    sample = _sample(synthetic_league / "league.db", synthetic_league, odds=False)
+    pids = [p for k in ("pitcher prospect SP", "pitcher prospect RP", "young established SP", "established RP")
+            for p in sample.get(k, [])]
+    ectx = load_evaluation_context(synthetic_league)
+    conn = get_connection(synthetic_league)
+    try:
+        assert pids
+        for pid in pids:
+            bucket = store.stored_bucket(conn, pid)
+            ev = service.evaluate(conn, [pid], ectx, service.Overrides(bucket=bucket))[pid]
+            stored = store.get_path(conn, pid)
+            assert stored, pid
+            assert [astuple(y) for y in stored] == [astuple(y) for y in ev.path], pid
+    finally:
+        conn.close()
+
+
 def test_a_pitcher_prospect_s_outcome_panel_reads_the_stored_distribution(synthetic_league):
     # Pitcher evaluation step 8: the batch stores each pitcher prospect's distribution (player_outcome_points) and the
     # outcome panel reads it, never rebuilding it live; Bust and Star are the stored grade's percentages. Without a
