@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3zz: team-page performance)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (4c: fv_calc runtime)
 
 ## Purpose
 
@@ -288,7 +288,7 @@ All other analysis scripts are read-only against the DB.
 | Script | Lines | Purpose |
 |---|---|---|
 | `refresh.py` | 280 | Pulls data from StatsPlus API into DB (all teams). |
-| `fv_calc.py` | 142 | Computes FV for all prospects + surplus for all MLB players. Uses composite_score/ceiling_score when available, falls back to OVR/POT. ~8s runtime. |
+| `fv_calc.py` | 142 | Computes FV for all prospects + surplus for all MLB players. Uses composite_score/ceiling_score when available, falls back to OVR/POT. About 14 s on an eMLB-size league with the outcome distributions (budget R-E2: 15.2 s). |
 | `evaluation_engine.py` | ~2350 | Custom player evaluation — computes Composite_Score, Ceiling_Score, Tool_Only_Score from tool ratings. Non-linear piecewise tool transform, WAR-derived recombination shares, asymmetric pitcher stat blend, SP innings-volume adjustment. Component-level scores (offensive_grade, baserunning_value, defensive_value, durability_score) and component ceilings. Component-level regression for weight derivation. Two-way player handling. Age-weighted ceiling blend, POT soft cap. Pure functions + batch pipeline. |
 | `farm_analysis.py` | 691 | Angels farm scaffold — ranked prospects, grade tables, FV history, dev signals. |
 | `roster_analysis.py` | 515 | Angels MLB roster scaffold — player cards, stat lines, contract info, surplus. |

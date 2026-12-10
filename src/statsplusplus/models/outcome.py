@@ -8,7 +8,9 @@ concentration ``kappa``). Built by ``statsplusplus.evaluation.outcome_dist``.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any, Optional
 
 from statsplusplus.utils.beta import beta_cdf, beta_ppf
@@ -184,9 +186,24 @@ class EmpiricalOutcomeDist:
         """P(peak WAR >= ``war``). Monotone non-increasing in ``war``."""
         return sum(w for w, v in zip(self.weights, self.values) if v >= war)
 
+    @cached_property
+    def _cumulative(self) -> Optional[tuple[float, ...]]:
+        """The running sums of ``weights`` in order (the same additions ``quantile`` made one by one), or None when a
+        negative weight makes them non-monotone (``quantile`` then scans)."""
+        acc, out = 0.0, []
+        for w in self.weights:
+            acc += w
+            out.append(acc)
+        return tuple(out) if all(w >= 0.0 for w in self.weights) else None
+
     def quantile(self, q: float) -> float:
-        """Peak WAR at cumulative probability ``q`` (clamped to [0, 1])."""
+        """Peak WAR at cumulative probability ``q`` (clamped to [0, 1]): the first value whose running weight reaches
+        ``q``. Bisects the running sums (fv_calc reads about 40 quantiles per pitcher prospect; finalization STATUS 4c)."""
         q = min(1.0, max(0.0, q))
+        cum = self._cumulative
+        if cum is not None:
+            i = bisect_left(cum, q - 1e-12)
+            return self.values[i] if i < len(cum) else self.values[-1]
         acc = 0.0
         for w, v in zip(self.weights, self.values):
             acc += w

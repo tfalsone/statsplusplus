@@ -155,32 +155,39 @@ def build_gap_path_table(rows_by_age: Mapping[int, Sequence[Row]], start_age: in
     growth: list[tuple[float, ...]] = []
     revision: list[tuple[float, ...]] = []
     progress: list[tuple[float, ...]] = []
+    # Per-year lookups hoisted out of the path loop; ``h if h > x else x`` is ``max(x, h)`` (same result, ties keep
+    # ``x``). Same arithmetic in the same order as before (finalization STATUS 4c: fv_calc builds ~230 of these tables).
+    years = [(y, a, slots[y], rows_by_age[a], ranks[a], granks[a], draws[y]) for y, a in enumerate(ages)]
+    ts = range(k)
     for p in range(n_paths):
         keep = [1.0] * k
         f = [0.0] * k
         r_tot = [0.0] * k
-        for y, a in enumerate(ages):
-            i = slots[y][p]
-            row = rows_by_age[a][i]
+        for y, a, slot_y, rows_a, ranks_a, granks_a, draws_y in years:
+            i = slot_y[p]
+            row = rows_a[i]
             new = list(row)
-            for t in range(k):
+            for t in ts:
                 g, r = row[2 * t], row[2 * t + 1]
-                gap_t = start_gaps[t] * keep[t]
+                kt = keep[t]
+                gap_t = start_gaps[t] * kt
                 if growth_q is not None:
-                    qg = growth_q(a, t, gap_t, granks[a][t][i])
+                    qg = growth_q(a, t, gap_t, granks_a[t][i])
                     if qg is not None:
                         g = qg
                         new[2 * t] = g
-                        r = max(r, g - 1.0)
+                        h = g - 1.0
+                        r = h if h > r else r
                         new[2 * t + 1] = r
-                q = revision_q(a, t, gap_t, ranks[a][t][i])
+                q = revision_q(a, t, gap_t, ranks_a[t][i])
                 if q is not None:
-                    r = max(q, g - 1.0)
+                    h = g - 1.0
+                    r = h if h > q else q
                     new[2 * t + 1] = r
-                f[t] += g * keep[t]
-                r_tot[t] += r * keep[t]
-                keep[t] *= 1.0 + r - g
-            draws[y].append(tuple(new))
+                f[t] += g * kt
+                r_tot[t] += r * kt
+                keep[t] = kt * (1.0 + r - g)
+            draws_y.append(tuple(new))
         growth.append(tuple(f))
         revision.append(tuple(r_tot))
         progress.append(tuple(min(1.0, max(0.0, v)) if path_floor else min(1.0, v) for v in f))

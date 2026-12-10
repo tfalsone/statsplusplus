@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3zz: team-page performance)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (4c: fv_calc runtime)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -340,7 +340,9 @@ the validation step and calibrate (`data/gap_cells.py`, `evaluation/gap_cells.py
 archetype signal that held out on both leagues (STATUS 3rr / 3ss). Each table (one per start age and band
 combination) is built when first read and then kept (`GapTables` / `_LazyCombos`, STATUS 3zz); the tables depend only
 on their own age and combination, so a page that re-prices a few pitchers builds a few tables and gets the same values
-as the batch, which builds every table it reads once.
+as the batch, which builds every table it reads once. The cell draws (with the age's shift added) are computed once per
+table set, and `EmpiricalOutcomeDist.quantile` bisects the running weights; both return exactly what the plain
+computation returns (STATUS 4c, fv_calc runtime).
 
 **Surplus reads the same distribution (Phase 4b).** A hitter prospect's surplus is
 the expectation over the distribution points; the development, certainty and option

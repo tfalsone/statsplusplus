@@ -10,6 +10,7 @@ already read. Nothing here reads a database, a file or the stored evaluations; n
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from itertools import product
 from typing import Any, Callable, Mapping, Optional, Sequence
 
@@ -203,15 +204,29 @@ def gap_revision_tables(rows_by_age: Mapping[int, Sequence[Row]], arm: Mapping[s
     band_of_age = {a: f"{lo}-{hi}" for lo, hi in PITCHER_JOINT_BANDS for a in range(lo, hi + 1)}
 
     def draw(src: Sequence[Mapping[str, Sequence[float]]], coord: int) -> Callable[[int, int, float, float], Optional[float]]:
+        # Each (age, rating, gap band) cell's draws with the age's shift added, computed once (the same ``float(q) +
+        # shift`` per value as a draw made it; finalization STATUS 4c): a path table draws millions of times.
+        pre: dict[tuple[int, int], list[Optional[list[float]]]] = {}
+        for a, b in band_of_age.items():
+            s = shifts[a][coord] if shifts and a in shifts else 0.0
+            for t in range(k):
+                cells_t = []
+                for band in range(len(edges[t]) + 1):
+                    qs = src[t].get(f"{b}|{band}")
+                    cells_t.append([float(v) + s for v in qs] if qs else None)
+                pre[(a, t)] = cells_t
+        sorted_edges = [list(e) == sorted(e) for e in edges]
+
         def f(a: int, t: int, gap: float, u: float) -> Optional[float]:
-            b = band_of_age.get(a)
-            if b is None:
+            p = pre.get((a, t))
+            if p is None:
                 return None
-            qs = src[t].get(f"{b}|{_gap_band(gap, edges[t])}")
-            if not qs:
+            vals = p[bisect_right(edges[t], gap) if sorted_edges[t] and gap == gap else _gap_band(gap, edges[t])]
+            if vals is None:
                 return None
-            i = min(len(qs) - 1, int(u * len(qs)))
-            return float(qs[i]) + (shifts[a][coord] if shifts and a in shifts else 0.0)
+            n = len(vals)
+            j = int(u * n)
+            return vals[j if j < n - 1 else n - 1]       # min(n - 1, j)
         return f
     q = draw(cells, 1)
     gcells = arm.get("growth_cells")

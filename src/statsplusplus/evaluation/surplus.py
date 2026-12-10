@@ -66,11 +66,22 @@ def sub40_rungs(war_floor: Optional[float] = None) -> dict[int, float]:
     return rungs
 
 
+_LADDER_MEMO: dict[tuple[Any, ...], tuple[tuple[float, float], ...]] = {}
+
+
 def _ladder_points(bucket: str, weights: Optional[ModelWeights], war_floor: Optional[float]) -> list[tuple[float, float]]:
-    """(FV, WAR) of the whole ladder, ascending in both."""
-    pts = [(float(fv), w) for fv, w in sub40_rungs(war_floor).items()]
-    pts += [(float(fv), _peak_war_ladder(float(fv), bucket, weights)) for fv in (40, 45, 50, 55, 60, 65, 70, 80)]
-    return sorted(pts)
+    """(FV, WAR) of the whole ladder, ascending in both.
+
+    The ladder depends only on ``war_floor`` and the two ladder constants (``bucket`` and ``weights`` are not read, see
+    ``_peak_war_ladder``), so it is kept per that key (finalization STATUS 4c: fv_calc reads it about 160 000 times). The
+    key holds the constants' contents, so a changed table builds a new ladder."""
+    key = (war_floor, tuple(FV_TO_PEAK_WAR_DEFAULT.items()), tuple(FV_SUB40_WAR_LADDER.items()))
+    pts = _LADDER_MEMO.get(key)
+    if pts is None:
+        built = [(float(fv), w) for fv, w in sub40_rungs(war_floor).items()]
+        built += [(float(fv), _peak_war_ladder(float(fv), bucket, weights)) for fv in (40, 45, 50, 55, 60, 65, 70, 80)]
+        pts = _LADDER_MEMO[key] = tuple(sorted(built))
+    return list(pts)
 
 
 def peak_war_from_fv(

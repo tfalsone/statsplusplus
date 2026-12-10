@@ -347,8 +347,15 @@ def calc_fv_from_dict(
     # Development: the league's measured closure (common prior blended with its own seasons) for
     # both player types; the risk label's expected-gap table stays the documented default.
     raw_rates = ctx.development_rates if ctx is not None else None
-    closure_h = development_closure(raw_rates, "hitter")
-    closure_p = development_closure(raw_rates, "pitcher")
+    memo = getattr(ctx, "memo", None) if ctx is not None else None
+    if memo is not None:
+        # Derived from ``ctx.development_rates`` only: built once per context (finalization STATUS 4c), copied per call.
+        if "closure" not in memo:
+            memo["closure"] = (development_closure(raw_rates, "hitter"), development_closure(raw_rates, "pitcher"))
+        closure_h, closure_p = (dict(c) for c in memo["closure"])
+    else:
+        closure_h = development_closure(raw_rates, "hitter")
+        closure_p = development_closure(raw_rates, "pitcher")
     expected_gap_h = dict(EXPECTED_GAP_HITTER_DEFAULT)
     expected_gap_p = dict(EXPECTED_GAP_PITCHER_DEFAULT)
 
