@@ -3619,3 +3619,31 @@ Same sections as arG, with the spread-based risk label (Upper tail (P90) - fv_co
 1. **G2 fails and does not address Hall / Cohen.** Keep arm G as the candidate with pitchers on the per-path floor (G), or go after the pitcher side where the measurement points: the pitcher outcome and Star % definition for 80-potential arms (HEAD already has Hall at Star % 53 and FV 55) and the large-gap young pitcher cells (stuff +.08 against +.03).
 2. **A floor that spares the no-change atom** (shift only the rows with growth above the tie) as a variant of G2, or leave pitchers on the per-path floor.
 3. **Risk label bands** on the spread (Low < 3 ... Extreme >= 14) read against the eye test; the Extreme label lands on the large-gap 80-potential pitchers (Hall) and Medium-to-Very High on large-gap hitters.
+
+## 3ww. Item 1 committed: established hitters' tool WAR on the anchor chain (Session 122; commit `3498f19`; effects `data/baselines/aging3nn/item1_effects.md`; copies `golden-ww-pre` (code `08785e3`), `golden-ww-head` (code `3498f19`))
+
+### Decisions recorded (Thomas, §3ww)
+- **Item 1 accepted, ships alone with HEAD aging.** Established hitters' tool WAR comes from their current tool ratings through the anchor chain; `COMPOSITE_TO_WAR` is off the valuation path. Under season-level scoring (§3uu) every remaining PPL failure has an R² CI that includes -.02. PPL 1954 all-ages ends +0.26 under-projected with R² improving (accepted). vMLB hitter R² .252 -> .477.
+- **Hitter additive aging (RH) RETIRED for this release.** Two of its (c) cells have R² CIs excluding the noise band. HEAD aging stays for everyone. The double count (the `AGING_*` tables multiply a peak built from current, already aged ratings) is recorded as a known issue with the §3oo-§3uu evidence; the measured additive curve (`data/baselines/aging3nn/curves{,_loo}`, `wip/aging-curves`) is kept for a later release.
+- **Pitcher aging CLOSED as measured.** HEAD tables stay: they land near the realized starter decline through the double count (§3uu). Open item: surviving starters decline faster than the spine at 27+ (partly regression of the prior season), scoped later.
+
+### The commit (`3498f19`)
+- `evaluation_run.chain_score_war(ctx, bucket)`: the hitter's score -> WAR on the league's anchor chain (`outcome_dist.score_to_war` with the run-space `comp_mapping` and `anchor`), None without the run-space calibration. The value pass passes it with the player's tool-only score to `compute_player_value(score_war=, tool_score=)` for every hitter bucket. This is the `wip/aging-curves` `tool_chain` switch (arm R) as the default, with no switch left.
+- `compute_player_value`: a hitter's composite tool WAR = the chain at `tool_score` (or the composite when no tool score); his development projection grows the composite on the same chain. Without the chain (pitchers, a league without run-space calibration) the fallback is `peak_war_from_score(..., composite_table=False)`: the OVR -> WAR table or the default table. `COMPOSITE_TO_WAR` is not read on the valuation path. Calibrate still writes it to `model_weights.json` for one release as report output; `war.peak_war_from_score` keeps reading it by default for research tools.
+- Pitchers are unchanged. FV is unchanged (0 changes in every league, below).
+- Tests (`tests/evaluation/test_hitter_tool_chain.py`, 9): the established-hitter tool WAR equals the chain at the current tool ratings, and the composite does not enter it; `chain_score_war` is the chain and None without run space; with a 99-WAR `COMPOSITE_TO_WAR` table, tool WAR, peak WAR, the year path and surplus are identical (with and without the chain); the no-run-space fallback is the OVR table; a grep test that only `constants.py`, `war.py` and `calibrate.py` touch the table outside the research tier, and that every `peak_war_from_score` call in `player_value.py` passes `composite_table=False`. `test_outcome_point_war.py`: the single-path case now asserts the table does not move the years.
+- Docs in the same commit: `evaluation_system_overview.md`, `valuation_model.md`, `system_overview.md`, `tools_reference.md`, `changelog.md` (consumer-facing; values update on the next refresh), verified lines on the five owning living docs and the registry.
+- Checks: full suite forward and reverse 1579 passed, 1 skipped (1570 + 9 new); mypy clean; `check_docs --strict` clean; architecture allow-list 0.
+
+### eval_baseline (pre `08785e3` vs head `3498f19`, both built from `baseline-s112` frozen data: refresh pipeline + one more fv_calc)
+| league | rows changed (pitchers) | FV / fv_continuous changed | MLB surplus | prospect surplus | arbitration-year salaries changed |
+|---|---|---|---|---|---|
+| vMLB | 1,686 (0) | 0 / 0 | $29,378.3M -> $27,565.7M | $21,993.4M -> $21,993.4M | 223 paths |
+| PPL | 1,083 (0) | 0 / 0 | $27.2M -> $25.1M | $84.1M -> $84.1M | 51 paths |
+| eMLB (ref) | 1,471 (0) | 0 / 0 | $11,423.6M -> $8,798.3M | $10,497.8M -> $10,497.8M | 249 paths |
+
+(MLB = level MLB; prospects = non-MLB with an FV.) 20 largest MLB movers and 20 largest arbitration-salary changes per league in `item1_effects.md`. vMLB examples: Tim Hutto COF 25 $125.3M -> $40.6M (tool WAR 3.07 -> 0.72), Kyle Miller COF 26 $171.0M -> $96.6M, Mike Wolski 2B 24 $134.7M -> $194.2M (tool WAR 3.25 -> 4.61), Josh Hunt CF 26 $4.2M -> $52.4M; arbitration Pat Dunn 2040 $19.43M -> $15.87M, Mike White $17.61M -> $13.93M, Ben Ford $16.40M -> $12.66M, Jim Dunn $9.12M -> $11.68M.
+
+### Reproduction
+- `golden-ww-head` (built from the committed source) against `golden-agR` (arm R on `wip/aging-curves`): **0 rows differ** in every table of all three leagues, and `model_weights.json`, `tool_weights.json`, `league_averages.json`, `development_rates.json` are identical.
+- `golden-ww-pre` (code `08785e3`) against `golden-agH`: 0 rows differ (the pre copy is the §3pp-§3uu H arm).
