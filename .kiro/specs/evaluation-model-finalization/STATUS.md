@@ -3692,3 +3692,69 @@ Named (fv_continuous pre -> head, Upper tail, label): Curry 56.8 -> 56.3, 60.6 M
 
 ### Remaining Phase 4
 Phase 4 gate (V1 coverage + spot checks + display check on snapshot copies); team-page performance; the upstream top-tail item; starter decline beyond the spine at 27+ (scoped later); graduation cliff; the league-season term (model side; scoring side done §3uu). Then Phase 5 (including the old risk column consumer audit).
+
+## 4a. Phase 4 gate on the committed development package (Session 122; report only; code `153d85f` (= `d4e14c4` + STATUS), built from a clean `git archive` in `data/baselines/gate4/root`; HEAD before the package = `1d09cfd` archive `gate4/root_head`, copy `golden-ww-head`; scripts `gate4_build.py`, `gate4_post.py`, `gate4_coverage.py`, `gate4_spot.py`, `gate4_snapshot.py`, `gate4_display.py`; reports `data/baselines/gate4/{v1/gate4_v1,scorecard,spot,display}.md`; as-of copy `scorecard/gate4asof`)
+
+### Builds
+- **As-of build of the final code** (`gate4_build.py` -> `scorecard/gate4asof`): `scorecard_build.py` plus leave-one-out swaps for the priors the package added: `HITTER_ROW_PRIOR` ages / marginals / joint from `leave_one_out[league]`, and `data.gap_cells.prior_source` pinned to the league so its gap cells come from the other primary league only. eMLB on the full priors.
+- **Second pass** (`gate4_post.py`): an as-of copy has no `development_rates.json`, so the first pass graded on the common prior with no gap cells. The refresh's next step (`outcome_validation.run`: the league's own rates up to the as-of date (none usable: `no_usable_cycle` vMLB / `no_history` PPL), pitcher rows, hitter rows, gap cells) and a closing fv_calc were run, under the same leave-one-out priors. Every V1 and scorecard number below is on this second pass. Gap cell source recorded: vMLB `vMLB`, PPL `PPL` (others only), eMLB none.
+
+### Step 1: V1 coverage, held out (`gate4/v1/gate4_v1.md`)
+Population: the clean one-year cycles of `development_rates.collect` (D3 exclusions, 17-26, end month within one month), the same player-years for both engines (vMLB hitters 10,423, pitchers 6,160; PPL 13,929 / 8,539). Final: the first-year draws of the committed path tables of the as-of copy (`table_for` by age and the player's own gap-tercile combination). Before: the unmodified `1d09cfd` `dev_coverage.py` (closure-Beta X = r * F for hitters, age-only pitcher rows; leave-one-out priors), with the gap band carried per observation. Hitter potential has no "before" (the old engine predicted no one-year change). eMLB: no usable year-apart cycle.
+
+All-ages cells (< p10 / > p90, %; mean PIT), final (before):
+
+| | vMLB growth | vMLB potential | PPL growth | PPL potential |
+|---|---|---|---|---|
+| hitters | 9.3 / 15.3 / .508 (30.3 / 34.9 / .519) | 14.2 / 9.9 / .469 (-) | 10.4 / 12.0 / .470 (36.1 / 22.4 / .413) | 11.0 / 13.5 / .532 (-) |
+| pitchers | 4.9 / 14.2 / .556 (5.1 / 15.2 / .559) | 7.3 / 11.1 / .521 (6.1 / 13.8 / .550) | 13.8 / 8.4 / .471 (13.4 / 8.6 / .477) | 14.2 / 10.9 / .498 (12.0 / 11.7 / .506) |
+
+- **Rule (every primary cell with >= 40 players: all, age band, gap band; both tails in 6-14 %): FAIL, 50 readings outside** (list with n and 90 % intervals in the report). Most are 14-18 % or 4-6 %. The large ones: vMLB hitter potential at 24-25 (< p10 22.6 % [19.8, 25.3], 671 players) and 26 (37.8 % [32.2, 43.3], 224): cuts at 24+ are deeper than the rows draw; PPL pitcher potential at 20-21 (< p10 22.5 % [20.1, 25.0], 706); vMLB pitcher growth at 20-21 (< p10 2.4 % [1.7, 3.1], 1,082) and 24-25 (> p90 19.5 %, 125); PPL hitter growth at 20-21 (< p10 14.9 %) with <= 19 (< p10 6.0 %, > p90 15.3 %).
+- **Against the build before the package:** hitter growth tails go from about 30 / 35 % (vMLB) and 36 / 22 % (PPL) to 9-15 % (the closure-Beta step had no yearly spread, §3cc). Pitcher growth and potential are close to the before build (the package changed pitchers only through the gap cells); pitcher potential's > p90 improves in vMLB (13.8 -> 11.1) and < p10 worsens in PPL (12.0 -> 14.2).
+- This V1 uses one-year draws from the as-of path tables; §3ss's `gap_coverage.py` reads the cells directly by age band, so the cell numbers differ slightly (PPL hitter growth matches: 10.4 / 12.0 here vs 10.5 / 11.9 there; vMLB hitter growth 9.3 / 15.3 here vs 14.0 / 14.1 there).
+
+### Step 2: checkpoint scorecard (`gate4/scorecard.md`; old = `main` `f38bd0c` as-of run `scorecard/old`, new = `gate4asof`; §3a fielding caveat printed in the report)
+**Established players, next-season WAR** (R² old -> new; bias new):
+
+| league | H | SP | RP |
+|---|---|---|---|
+| vMLB | .298 -> .564 (+0.06) | .387 -> .455 (+0.02) | -.360 -> .136 (+0.19) |
+| PPL | **.407 -> .304** (+0.51) | .490 -> .472 (-0.02) | -3.09 -> .102 (+0.04) |
+| eMLB (ref) | .503 -> .573 | .372 -> .385 | -.738 -> .091 |
+
+PPL hitters' miss sits in the 0.95-1.00 stat-confidence band (bias old -0.02, new +0.69, n 108): the PPL 1953 regulars' season-level WAR shift (§3tt, §3uu), from item 1.
+
+**Prospects** (Spearman, FV old -> new; floor-only new; org):
+
+| | vMLB hitters | vMLB pitchers | PPL hitters | PPL pitchers |
+|---|---|---|---|---|
+| tool grade change | .102 -> .090 (floor -.021) | .109 -> .095 (-.023) | n/a | n/a |
+| share of gap closed | .071 -> .115 (.159) | .176 -> .118 (.203) | n/a | n/a |
+| MLB arrival | .203 -> .228 (.250) | .276 -> .247 (.288) | .185 -> .223 (.241) | .229 -> .180 (.246) |
+
+Surplus: vMLB hitters .087 / .083 / .248, pitchers .036 / .081 / .287; PPL arrival hitters .203, pitchers .187. PPL has no progress outcome (snapshot gap of 280 days). Floor-only leads FV on every arrival and gap-closed cell in both engines.
+
+**Calibration** (new engine; P10 / P50 / P90 within ±10 points): vMLB hitters and every vMLB pitcher tool pass (largest miss 5.5); PPL has no progress window; eMLB (ref) movement 18.0 and control 19.6 fail.
+
+**Hitter : pitcher surplus at equal FV** (org prospects; FV 40 / 45 / 50): vMLB old 1.41 / 1.28 / 1.20 -> new 0.76 / 0.85 / 0.83; PPL 0.40 / 0.86 / 1.05 -> 0.58 / 0.79 / 0.88; eMLB (ref) 0.59 / 0.85 / 1.10 -> 1.33 / 0.95 / 0.93. Pitcher share of prospect surplus vMLB 34.4 -> 24.7 % (MLB WAR share 41.8 %), PPL 22.7 -> 34.3 % (55.4 %).
+
+**Pass rule (checkpoint only): FAIL.** (1) established R² within .02 of the old engine in every league and role: fails PPL hitters (-.103); PPL SP -.018 passes. (2) prospect rank correlation better or equal in vMLB and PPL: fails for pitchers in both (vMLB tool change -.014, gap closed -.058, arrival -.029; PPL arrival -.049) and vMLB hitters' tool grade change (-.012); hitters improve on gap closed and arrival in both leagues. The pitcher prospect deficit predates the package (the §3ss checkpoint on `hp5asof` showed the same .097 / .120 / .249). (3) calibration within ±10: passes in vMLB; PPL not measurable.
+
+### Step 3: spot checks (`gate4/spot.md`, `golden-final`; "(before)" = `golden-ww-head`)
+- **TB (vMLB team 57) top 10 hitter prospects**, FV / Upper tail / label: Rosner 55 / 60 / Low; Read 55 / 55 / Low; Mead 50 / 50 / Low; Vallejos 50 / 55 / High (Bust 9.2 %); Sabree 45 / 50 / Medium; Jobe, Sutton, Jones 45 / 45 / Low; Sweeney and Coronado 45 / 50 / Medium. **Pitchers**: Serrano 45 / 50 / Medium; Mendez 40 / 45 / Low (Bust 48 %); Bloom 40 / 45 / Medium (Bust 73 %); the rest FV 35-40 with Bust 89-100 %.
+- **Named**: Curry 55 / 60 Medium, Star 13.5 %, $132.5M; Nance 55 / 60 Medium; Rosner 55 / 60 Low; Read 55 / 55 Low; Davis 55 / 55 Low; Mead 50 / 50 Low; Vallejos 50 / 55 High; Musser 40 / 40 Low; Teeple 50 / 60 High, Bust 16 %; Hall 60 / 75 Extreme (UT raw 73.0), Bust 1.0 %, Star 60.9 %; Cohen 60 / 70 Very High; Griffin (eMLB) 50 / 60 High, Bust 14.1 %.
+- **Raw archetype** (age <= 18, current <= 35, potential >= 65): vMLB 14 (4 hitters, 10 pitchers; top Ledon / Potvin FV 50 Very High), PPL 104 (33 / 71; top Williams, Cohen, Hall FV 60), eMLB 24 (11 / 13). 
+- **Item-1 established hitters** (largest peak_war moves `golden-ww-pre` -> `golden-ww-head`; final = item 1 for every one): vMLB bat-first corner bats fall (Espanoza 4.24 -> 1.79, Belmontes 4.24 -> 2.15, Hutto 2.95 -> 1.03 with surplus $125.3M -> $40.6M, Kyle Miller 4.40 -> 2.64); PPL moves both ways (O'Brien SS 1.90 -> 3.70, Quaintance SS 0.41 -> 2.04; Harper COF 3.53 -> 1.76). The eMLB table came out empty (the script's level filter did not match eMLB's rows; reference league, not rerun).
+
+### Step 3: display check (`gate4/display.md`; snapshot `gate4/root/data` = sqlite backups of `golden-final`; the archive's app through Flask's test client, no server, no live data)
+- **Player page**: FV, "Upper tail N" and "(Label risk)" shown for all 15 named players (vMLB Curry, Nance, Rosner, Read, Vallejos; PPL Teeple, Hall, Cohen, Williams, Crockett; eMLB Griffin, Sampayo, Park, Clark, Becerra) and equal to the stored row with the label recomputed independently from the bands. One computation path (`presentation.upside_risk` on the stored `fv_if_works` / `fv_continuous`).
+- **Prospect lists (/league)**: FV, the UT grade and Bust % shown; the risk label is NOT shown in the row (only in the UT tooltip); the column header still reads "Bust / Risk".
+- **Team farm page (/team/<org>/minors)**: FV and "N% bust" shown; no Upper tail and no label.
+- **Draft board**: the pool payload carries the OLD stored `risk` (Curry "High" while his upside label is Medium; Nance "Medium"), and the board shows it: `league.html` writes `p.risk.charAt(0)` into the notes of every row (~line 2931) and keeps the ☠ "Extreme bust risk" flag for rows without Bust %. No Upper tail on the board. Draftees (Teeple, Hall, Cohen, Griffin, Curry, Nance) appear only there.
+- **"If it works"**: on no rendered page and in no template or web script.
+- **Remaining readers of the stored risk column** (source scan): `web/queries.py` (draft pool, prospect lists, farm), `web/player_queries.py` (valuation fallback), `web/offseason_queries.py` (7: spring prospects, Rule 5, FA targets), `web/api_routes.py` (draft sim), `web/templates/{league,offseason,player,_prospect_macros}.html` (fallbacks when Bust % is missing, plus the draft-board notes), `scripts/draft_board.py` (4) and `scripts/trade_calculator.py` (1).
+
+### Decisions needed (Thomas)
+1. **V1 rule failed on cells, not on the aggregates' direction.** Accept the gate with the listed cells as known (the large misses are hitter potential cuts at 24+ in vMLB and PPL pitcher potential at 20-21), or scope a fix for the 24+ hitter potential cuts first.
+2. **Scorecard pass rule failed** on PPL hitters' established R² (item 1, §3tt) and pitcher prospect ranking in vMLB and PPL (predates the package). Record both as release blockers for Phase 5, or as accepted with cause.
+3. **Displays still on the old risk column:** the draft board notes and pool payload, the prospect-list header and the farm page (no Upper tail / label). Fix in Phase 5's consumer audit, or before.

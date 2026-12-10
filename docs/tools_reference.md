@@ -374,6 +374,26 @@ bias, and a clean rebuild needs a real earlier fielding snapshot (stored from 20
 is met when it lies inside the range. `scorecard_insample.py` re-scores vMLB's calibration with the outcome rebuilt as the rates measure it, one
 difference at a time, plus the per-age quantiles of the scored observations themselves (calibrated by construction) as the metric's own check.
 
+### `scripts/research/gate4_*.py` (Phase 4 gate, finalization STATUS 4a)
+
+Report-only gate on a committed build, run from a clean `git archive` root (`PYTHONPATH=<root>/src`). `gate4_build.py` is
+`scorecard_build.py` with leave-one-out swaps for the development package's priors (`HITTER_ROW_PRIOR` ages / marginals / joint, and
+`data.gap_cells.prior_source` pinned so the gap cells come from the other primary league); `gate4_post.py` runs the refresh's next step
+on those copies (`outcome_validation.run`, which stores the rates, rows and gap cells, then fv_calc) under the same priors.
+`gate4_coverage.py --engine final|before` collects held-out one-year PIT intervals of growth and potential (the final code's first-year
+path draws by age and gap tercile, or the old `dev_coverage.py` run unmodified from the old root) and `--report F B` writes the table by
+age and gap band with the 6-14 % tail rule. `gate4_spot.py` writes the spot-check tables (TB top 10, named list, raw archetype, item-1
+movers) from golden copies; `gate4_snapshot.py` copies a golden copy into `<root>/data` and `gate4_display.py` renders the archive's
+pages through Flask's test client on that snapshot only (player page, prospect lists, farm page, draft-detail) and scans for "If it
+works" and stored-risk readers.
+
+    PYTHONPATH=<root>/src python3 scripts/research/gate4_build.py --asof data/baselines/asof/frozen --data <out>/data --root <root>
+    PYTHONPATH=<root>/src python3 scripts/research/gate4_post.py --data <out>/data
+    PYTHONPATH=<root>/src python3 scripts/research/gate4_coverage.py --engine final --out F.json
+    python3 scripts/research/gate4_coverage.py --report F.json B.json --out gate4_v1.md
+    python3 scripts/research/gate4_spot.py --final golden-final --before golden-ww-head --pre1 golden-ww-pre --out F
+    PYTHONPATH=<root>/src python3 scripts/research/gate4_display.py --root data/baselines/gate4/root --out F
+
 ### `scripts/research/saturation_population_report.py` and `saturation_gate_report.py`
 
 `saturation_population_report.py` (read-only) replicates the population each saturation anchor was fitted on and varies one difference at a
