@@ -3489,3 +3489,93 @@ The 20 largest fv_continuous risers and fallers among the league's 2,335 pitcher
 1. The eye test of `eye_test.md` (the PPL large-gap hitter fallers and the vMLB / PPL named players are the first rows to read).
 2. The provisional risk-label bands (Low < 5 ... Extreme >= 50 % Bust) or a different banding, before the label ships with the Upper tail.
 3. The open upstream item (where today's stars' potentials come from) as the next model investigation, after the row-engine + arm G commit decision.
+
+## 3uu. Season-level scoring of H / R / RH; pitcher spine aging re-measured (Session 122; report only; R and RH FAIL under the new scoring, every failing cell's R² difference CI includes -.02; scripts `scripts/research/aging_gate2.py` (`--rule uu`), `scripts/research/pitcher_aging_spine.py` (new); reports `data/baselines/aging3nn/{gate_uu,pitcher_aging}.md`; stored predictions of `scorecard/agH`, `agR`, `agRH` and `golden-agH`, `golden-agR`, `golden-agRH` reused, nothing rebuilt)
+
+### Decisions recorded (Thomas, §3uu)
+- **R-C3 CLOSED.** The shown upside is "Upper tail" = the ladder grade of the outcome distribution's P90 peak WAR, floored at fv_continuous, plus a risk label derived from our own distribution (bands defined and documented when the display is built, never fitted to any real-life list). It ships with the row-engine commit: `fv_if_works` moves from P75 to P90 and displays rename it "Upper tail".
+- **Season-level scoring.** PPL 1953 is a league-season shift (league batting WAR per 600 PA 2.10 -> 2.50 -> 2.03). The rule is scored on realized WAR relative to the season's league level, for every arm, league, season and role. This is the scoring side of the Phase 4 league-season term; the model side stays open.
+- The stat weight stays at 0.30. No season-start PPL as-of builder (`ratings_history` lacks Acc and fielding).
+
+### Scoring formula (stated before the rerun)
+- realized' = realized WAR x L(ref) / L(s), s = the scored season, ref = the as-of copy's state year - 1 (the as-of season's prior full season: vMLB 2032, PPL 1952, eMLB 2032).
+- L for hitters = 600 x sum of batting WAR / sum of PA over every MLB batting line (split 1) of the season; for pitchers = 9 x sum of blended pitching WAR ((war + ra9war) / 2) / sum of IP. Both from the later frozen copy (baseline-s112).
+- Factors, hitters / pitchers: vMLB 2034 0.972 / 0.973; PPL 1953 0.839 / 1.176, 1954 1.034 / 1.145, 1955 1.032 / 1.136; eMLB (ref) 2034 1.059 / 1.022.
+- Projections are the stored ones; the §3qq report reproduces byte for byte from the same script (`--rule qq`).
+
+### Step 1: rescored table (hitters; bias H / R / RH, R² H / R / RH)
+| cell (n) | bias | R² |
+|---|---|---|
+| vMLB 2034 24-26 (120) | -0.62 / -0.07 / -0.05 | .223 / .423 / .423 |
+| vMLB 2034 27-29 (43) | -0.92 / -0.19 / -0.12 | -.590 / .152 / .214 |
+| vMLB 2034 30-32 (17) | -0.41 / -0.02 / -0.16 | .296 / .629 / .688 |
+| vMLB 2034 33+ (21) | -0.39 / -0.01 / -0.23 | .275 / .332 / .377 |
+| vMLB 2034 all (267) | -0.54 / -0.02 / -0.05 | .252 / .477 / .493 |
+| PPL 1953 24-26 (64) | -0.41 / +0.00 / -0.06 | .316 / .391 / .397 |
+| PPL 1953 27-29 (40) | -0.21 / +0.15 / -0.01 | .528 / .538 / .534 |
+| PPL 1953 all (125) | -0.31 / +0.09 / -0.10 | .420 / .370 / .382 |
+| PPL 1954 24-26 (59) | -0.25 / +0.16 / +0.26 | .381 / .521 / .515 |
+| PPL 1954 27-29 (35) | -0.08 / +0.22 / +0.21 | .522 / .483 / .477 |
+| PPL 1954 all (117) | -0.13 / +0.26 / +0.22 | .393 / .427 / .443 |
+| PPL 1955 24-26 (56) | -0.20 / +0.09 / +0.35 | .151 / .337 / .315 |
+| PPL 1955 27-29 (34) | -0.21 / +0.05 / +0.25 | .509 / .490 / .468 |
+| PPL 1955 all (110) | -0.16 / +0.12 / +0.24 | .296 / .348 / .323 |
+| eMLB (ref) 2034 all (337) | -0.32 / +0.22 / +0.21 | .433 / .492 / .503 |
+
+Pitchers are unchanged by both arms (golden 0 of 15,351 differ; held-out maximum difference 0). PPL 30-32 / 33+ hitter cells hold 5-14 (not read).
+
+- **R: FAIL** ((a) fail, (b) fail, (c) fail; (d), (e), (f) pass). (e) now passes: vMLB -0.54 -> -0.02, PPL 1953 -0.31 -> +0.09.
+- **RH: FAIL** ((a), (b), (c) fail; (d), (e), (f) pass). (e): vMLB -0.54 -> -0.05, PPL 1953 -0.31 -> -0.10.
+
+Failing cells (90% CI of R² arm - R² H, paired bootstrap over players, 1000 draws; bias CIs from the same draws):
+
+| arm | condition | cell | n | bias H -> arm | R² H -> arm | R² difference [90%] | CI includes -.02 |
+|---|---|---|---|---|---|---|---|
+| R | (a), (b), (c) | PPL 1954 27-29 | 35 | -0.08 -> +0.22 | .522 -> .483 | -.039 [-.158, +.053] | yes |
+| R | (b) | PPL 1953 all | 125 | -0.31 -> +0.09 | .420 -> .370 | -.050 [-.156, +.049] | yes |
+| R | (c) | PPL 1954 all | 117 | -0.13 -> +0.26 | .393 -> .427 | +.034 [-.038, +.104] | yes |
+| RH | (a), (b), (c) | PPL 1954 27-29 | 35 | -0.08 -> +0.21 | .522 -> .477 | -.045 [-.192, +.054] | yes |
+| RH | (a), (b), (c) | PPL 1955 27-29 | 34 | -0.21 -> +0.25 | .509 -> .468 | -.040 [-.199, +.123] | yes |
+| RH | (b) | PPL 1953 all | 125 | -0.31 -> -0.10 | .420 -> .382 | -.038 [-.153, +.064] | yes |
+| RH | (c) | PPL 1954 24-26 | 59 | -0.25 -> +0.26 | .381 -> .515 | +.134 [+.002, +.249] | no |
+| RH | (c) | PPL 1954 all | 117 | -0.13 -> +0.22 | .393 -> .443 | +.050 [-.036, +.122] | yes |
+| RH | (c) | PPL 1955 24-26 | 56 | -0.20 -> +0.35 | .151 -> .315 | +.164 [+.017, +.353] | no |
+| RH | (c) | PPL 1955 all | 110 | -0.16 -> +0.24 | .296 -> .323 | +.027 [-.073, +.127] | yes |
+
+Bias CIs for R's bias failures: PPL 1954 27-29 H -0.08 [-0.51, +0.28] -> R +0.22 [-0.23, +0.61], |R| - |H| +0.14 [-0.33, +0.39]; PPL 1954 all H -0.13 [-0.38, +0.10] -> R +0.26 [+0.03, +0.48], |R| - |H| +0.14 [-0.34, +0.41].
+
+### Step 2: R's failures are all cells whose R² difference CI includes -.02 (STOP)
+1. PPL 1954 27-29 (n 35): (a) |bias| 0.08 -> 0.22, (b) R² .522 -> .483, (c) -0.08 -> +0.22; R² difference -.039 [-.158, +.053]; |bias| change +0.14 [-0.33, +0.39].
+2. PPL 1953 all (n 125): (b) R² .420 -> .370; R² difference -.050 [-.156, +.049]. Its bias improves (-0.31 -> +0.09).
+3. PPL 1954 all (n 117): (c) -0.13 -> +0.26 (crosses zero by more than its magnitude); R² improves (.393 -> .427, +.034 [-.038, +.104]); the R bias +0.26 [+0.03, +0.48] excludes 0.
+- Three of the five rule entries are bias conditions ((a) and (c)); the R² CI is the requested measure for every one, and the bias CIs are given beside it. RH has two (c) cells whose R² CI excludes -.02 (PPL 1954 / 1955 24-26, both R² gains; bias crosses zero) and is not on the Step 2 list.
+- No commit. Thomas decides whether item 1 ships alone (R, with HEAD aging).
+
+### Step 3: pitcher spine aging re-measured (`pitcher_aging.md`, golden-agH ratings history, clean one-year cycles; stalled = 0)
+Per year, SP, WAR per role season (180 IP; RP 65 IP); [90% CI]:
+
+| league, SP band | n (stalled) | stuff / movement / control (points) | spine WAR | applied additive curve: golden / as-of | survivors | realized WAR change | gap (realized - spine) |
+|---|---|---|---|---|---|---|---|
+| vMLB 24-26 | 97 (0) | +0.26 / +0.47 / -0.31 | +0.06 | +0.00 / +0.01 | 83 | -0.33 [-0.61, -0.08] | -0.42 [-0.70, -0.07] |
+| vMLB 27-29 | 83 (0) | -0.54 / -0.73 / -0.85 | -0.23 | -0.17 / -0.18 | 73 | -1.11 [-1.46, -0.77] | -0.86 [-1.17, -0.54] |
+| vMLB 30-32 | 31 (0) | -0.33 / -0.65 / -1.14 | -0.22 | -0.21 / -0.16 | 23 | -0.62 [-1.31, +0.02] | -0.44 [-1.11, +0.19] |
+| vMLB 33-34 | 32 (0) | -0.63 / -1.73 / -0.32 | -0.33 [-0.48, -0.19] | -0.29 / -0.23 | 18 | -1.34 [-1.81, -0.80] | -1.06 [-1.53, -0.54] |
+| PPL 24-26 | 146 (2) | -0.07 / -0.27 / -0.21 | -0.06 | +0.00 / +0.01 | 116 | -0.17 [-0.46, +0.08] | -0.11 [-0.37, +0.20] |
+| PPL 27-29 | 100 (0) | +0.29 / -0.99 / -0.30 | -0.12 | -0.15 / -0.12 | 86 | -0.53 [-0.90, -0.13] | -0.44 [-0.77, -0.07] |
+| PPL 30-32 | 55 (2) | +0.18 / -0.81 / -1.27 | -0.21 | -0.16 / -0.18 | 47 | -0.45 [-1.01, +0.24] | -0.22 [-0.76, +0.37] |
+| PPL 33-34 | 6 (2, not read) | - | -0.26 | -0.20 / -0.25 | 4 | - | - |
+
+- RP: realized change tracks the spine in both leagues (vMLB gap -0.05 to +0.10 by band, all -0.02 [-0.10, +0.07]; PPL all +0.11 [-0.05, +0.25]); no RP gap to explain.
+- Spine residual of SP survivors (realized - spine, WAR per 180 IP), season before -> season after: vMLB 24-26 +0.45 -> +0.04, 27-29 +0.23 -> -0.62, 30-32 -0.22 -> -0.66, 33-34 -0.05 -> -1.10; PPL 24-26 -0.03 -> -0.14, 27-29 -0.11 -> -0.54, 30-32 -0.07 -> -0.30.
+
+**Why §3pp's additive pitcher aging and the realized season differ.**
+1. **Record corrected.** §3pp wrote that the additive curve "over-ages" old starters. It did the opposite: vMLB SP 33+ bias went +0.25 (H) -> -1.01 (RA), i.e. RA projected about 1.3 WAR more than H. The §3oo decomposition reads: HEAD's built-in aging -1.23, RA's -0.16, the realized midseason ratings change -0.18, RA's rate miss -1.06 (n 11). The "-1.06" is the realized rate falling below RA's projection, not a projected decline.
+2. **The additive curve reproduces the ratings.** Its per-year spine change at vMLB 33-34 is -0.29 (golden) / -0.23 (as-of, leave-one-out), against the re-measured -0.33 [-0.48, -0.19]. At 27-29 / 30-32 it is -0.17 / -0.21 against -0.23 / -0.22.
+3. **Surviving starters lose realized WAR faster than their ratings.** vMLB 33-34 -1.34 a year against -0.28 on the spine for the same survivors (gap -1.06 [-1.53, -0.54]). The gap is not an old-age effect only. It is -0.42 already at 24-26, where survivors' season before ran +0.45 over the spine (regression of a good prior season), and -0.86 at 27-29. In PPL it is -0.11 / -0.44 / -0.22 at 24-26 / 27-29 / 30-32. Relievers show none.
+4. **HEAD's tables land near the realized decline for the wrong reason.** `AGING_PITCHER` multiplies the peak built from current (already aged) ratings by the age's table value (0.54 at 34). That is the double count removed by the additive mode. It takes about 1.2 WAR from a 33+ starter, close to the realized fall. Removing it exposes the realized-over-ratings gap, which is not an aging term on the tools.
+- Reading: a pitcher aging change on the tools alone (the additive curve) is already measured correctly. The open quantity is the SP realized decline beyond the spine at 27+ (vMLB -0.4 to -1.1, PPL -0.2 to -0.4 per 180 IP a year, wide CIs), partly a regression of the prior season. Measuring it needs its own scoped step (a starter-only residual by age, held out between leagues and seasons) before any pitcher aging change.
+
+### Decisions needed (Thomas)
+1. Whether item 1 ships alone (R, HEAD aging for everyone), given its only failures are the Step 2 list (all R² CIs include -.02; PPL 1954 all's bias +0.26 [+0.03, +0.48] excludes 0).
+2. Whether RH (hitter additive aging) is retired or re-tested later; it fails more cells, two with R² CIs excluding -.02 on the gain side (bias crossing zero at PPL 1954 / 1955 24-26).
+3. Pitcher aging: keep HEAD aging for pitchers; scope the SP realized-beyond-spine decline (above) as its own item, or close the pitcher aging item as measured.

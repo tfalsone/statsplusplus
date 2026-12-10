@@ -19,13 +19,20 @@ PPL horizon) moves toward 0. Golden effects through ``aging_gate.golden`` (colum
 : pitcher prospect surplus at equal FV 45 / 50 / 55, org prospects with stat confidence < 0.5).
 
     python3 scripts/research/aging_gate2.py --asof agH agR agRA --golden golden-agH golden-agR golden-agRA --out F
+
+``--rule qq`` applies the STATUS 3qq rule; ``--rule uu`` applies the same conditions to season-level scoring (STATUS 3uu):
+every realized WAR (every arm, league, season, role) x L(ref) / L(scored season), L = the league's WAR per 600 PA (hitters,
+all MLB batting lines) or per 9 IP (pitchers, blended WAR) in the later frozen copy, ref = the as-of state year - 1; the stored
+predictions are reused. Each failing cell is listed with its n and the 90% CI of its R^2 difference against H.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import random
 import sqlite3
 import statistics as st
+import zlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -51,11 +58,48 @@ def _year1(run: str, lg: str) -> dict[int, list[float]]:
     return {int(p): [float(x) for x in w] for p, w in raw.items()}
 
 
-def heldout(runs: list[str], labels: list[str]) -> tuple[list[str], dict[tuple[Any, ...], tuple[float, float, int]]]:
+def league_levels(lg: str) -> dict[tuple[str, int], float]:
+    """League WAR level per season from the later frozen copy (STATUS 3uu): hitters = 600 x sum batting WAR / sum PA over all
+    MLB batting lines; pitchers = 9 x sum blended pitching WAR / sum IP over all MLB pitching lines."""
+    c = ss.ro(ss.OUT / lg / "league.db")
+    lev: dict[tuple[str, int], float] = {}
+    for y, pa, w in c.execute("SELECT year, SUM(pa), SUM(war) FROM mlb_batting_stats WHERE split_id=1 GROUP BY 1"):
+        if pa:
+            lev[("H", int(y))] = 600.0 * float(w or 0) / float(pa)
+    for y, outs, w in c.execute("SELECT year, SUM(outs), SUM((war + COALESCE(ra9war, war)) / 2.0) FROM mlb_pitching_stats "
+                                "WHERE split_id=1 GROUP BY 1"):
+        if outs:
+            lev[("P", int(y))] = 27.0 * float(w or 0) / float(outs)
+    c.close()
+    return lev
+
+
+def season_factor(lev: dict[tuple[str, int], float], ref: int, year: int, role: str) -> float:
+    """Realized WAR x level(reference season) / level(scored season); reference = the as-of state year - 1."""
+    k = "H" if role == "H" else "P"
+    return lev[(k, ref)] / lev[(k, year)]
+
+
+def heldout(runs: list[str], labels: list[str], season_level: bool = False,
+            cells: dict[tuple[Any, ...], list[tuple[float, list[float]]]] | None = None
+            ) -> tuple[list[str], dict[tuple[Any, ...], tuple[float, float, int]]]:
     res: dict[tuple[Any, ...], tuple[float, float, int]] = {}
     out = ["## Held out: established players' next-season WAR by horizon", "",
            "Cells: bias (actual - projected) per arm " + " -> ".join(labels) + "; R^2 per arm; n (not read when n < 15). "
            "As-of caveat (STATUS §3a): later fielding and listed positions.", ""]
+    if season_level:
+        out += ["Season-level scoring (STATUS 3uu): realized WAR x L(ref) / L(scored season); L = league WAR per 600 PA "
+                "(hitters, all MLB batting lines) or per 9 IP (pitchers, blended WAR), from the later frozen copy; ref = the "
+                "as-of state year - 1 (vMLB 2032, PPL 1952, eMLB 2032). Projections are the stored ones (no rebuild).", "",
+                "| league | season | hitter level: ref -> scored (factor) | pitcher level: ref -> scored (factor) |",
+                "|---|---|---|---|"]
+        for lg, label, year, _ in HORIZONS:
+            lev = league_levels(lg)
+            ref = int(json.loads((ss.ASOF / lg / "config" / "state.json").read_text())["year"]) - 1
+            out.append(f"| {label} | {year} | {lev[('H', ref)]:.3f} -> {lev[('H', year)]:.3f} "
+                       f"({season_factor(lev, ref, year, 'H'):.3f}) | {lev[('P', ref)]:.3f} -> {lev[('P', year)]:.3f} "
+                       f"({season_factor(lev, ref, year, 'SP'):.3f}) |")
+        out.append("")
     cache: dict[str, Any] = {}
     for lg, label, year, k in HORIZONS:
         if lg not in cache:
@@ -68,6 +112,8 @@ def heldout(runs: list[str], labels: list[str]) -> tuple[list[str], dict[tuple[A
             cache[lg] = (L, evs, [_year1(r, lg) for r in runs])
         L, evs, y1 = cache[lg]
         scaled = L.cfg["scaled"]
+        lev = league_levels(lg) if season_level else {}
+        ref = int(json.loads((ss.ASOF / lg / "config" / "state.json").read_text())["year"]) - 1
         rows: list[dict[str, Any]] = []
         for pid, e in evs[0].items():
             if e["level"] != "MLB" or e["age"] is None or any(pid not in ev or ev[pid]["level"] != "MLB" for ev in evs):
@@ -85,6 +131,8 @@ def heldout(runs: list[str], labels: list[str]) -> tuple[list[str], dict[tuple[A
                 if not ln or ln["ip"] < ss.MIN_IP[scaled]:
                     continue
                 act = ln["war"] * (ss.FULL_IP[role] / ln["ip"]) if scaled else ln["war"]
+            if season_level:
+                act *= season_factor(lev, ref, year, role)
             rows.append({"role": role, "age": int(e["age"]), "act": act, "proj": [y[pid][k] for y in y1]})
         for i, a in enumerate(labels):
             d = max((abs(r["proj"][i] - r["proj"][0]) for r in rows if r["role"] != "H"), default=0.0)
@@ -95,6 +143,8 @@ def heldout(runs: list[str], labels: list[str]) -> tuple[list[str], dict[tuple[A
             for lab, lo, hi in BANDS:
                 rr = [r for r in rows if r["role"] == role and lo <= r["age"] <= hi]
                 n = len(rr)
+                if cells is not None:
+                    cells[(lg, year, role, lab)] = [(r["act"], r["proj"]) for r in rr]
                 cells_b, cells_r = [], []
                 for i, a in enumerate(labels):
                     if n < 3:
@@ -178,10 +228,25 @@ def golden_pitchers_identical(tags: list[str], arm_idx: int) -> tuple[bool, str]
     return diffs == 0, f"{diffs} of {n} pitchers differ" + (f" (first: {first})" if first else "")
 
 
-def rule_qq(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_ok: bool, pit: tuple[bool, str]) -> list[str]:
-    """STATUS 3qq rule: hitters for (a), (b) and (e); every role for (c); (f) pitchers byte-identical."""
-    out = [f"### Rule (STATUS 3qq) for {arm} against H", ""]
+def r2_diff_ci(rows: list[tuple[float, list[float]]], i: int, seed: int, n_boot: int = 1000) -> tuple[float, float, float]:
+    """R^2(arm i) - R^2(H) and its 90% CI, paired bootstrap over players."""
+    def d(rr: list[tuple[float, list[float]]]) -> float:
+        acts = [a for a, _ in rr]
+        return ss.r2([p[i] for _, p in rr], acts) - ss.r2([p[0] for _, p in rr], acts)
+    rng = random.Random(seed)
+    n = len(rows)
+    bs = sorted(d([rows[int(rng.random() * n)] for _ in range(n)]) for _ in range(n_boot))
+    return d(rows), bs[int(.05 * n_boot)], bs[int(.95 * n_boot) - 1]
+
+
+def rule_qq(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_ok: bool, pit: tuple[bool, str],
+            cells: dict[tuple[Any, ...], list[tuple[float, list[float]]]] | None = None, arm_i: int = 1,
+            title: str = "STATUS 3qq") -> list[str]:
+    """STATUS 3qq rule: hitters for (a), (b) and (e); every role for (c); (f) pitchers byte-identical. With ``cells``
+    (STATUS 3uu), every failing cell is listed with its n and the 90% CI of its R^2 difference against H."""
+    out = [f"### Rule ({title}) for {arm} against H", ""]
     a_ok, b_bad, c_bad, e_lines = True, [], [], []
+    fails: list[tuple[str, tuple[Any, ...]]] = []
     for lg, year in RULE_H:
         for lab in ("27-29", "30-32"):
             h, n = res[("H", lg, year, "H", lab)], res[(arm, lg, year, "H", lab)]
@@ -191,6 +256,8 @@ def rule_qq(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_o
                 continue
             ok = abs(n[1]) < abs(h[1])
             a_ok = a_ok and ok
+            if not ok:
+                fails.append(("a", (lg, year, "H", lab)))
             out.append(f"- (a) {lg} {year} H {lab}: |bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f} {'shrinks' if ok else 'DOES NOT shrink'}")
     for key in [k for k in res if k[0] == "H" and k[1] in ("vmlb", "ppl") and k[3] in ROLES]:
         _, lg, year, role, lab = key
@@ -199,13 +266,17 @@ def rule_qq(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_o
             continue
         if role == "H" and n[0] < h[0] - 0.02:
             b_bad.append(f"{lg} {year} {lab} {h[0]:.3f} -> {n[0]:.3f}")
+            fails.append(("b", (lg, year, role, lab)))
         if h[1] * n[1] < 0 and abs(n[1]) > abs(h[1]):
             c_bad.append(f"{lg} {year} {role} {lab} {h[1]:+.2f} -> {n[1]:+.2f}")
+            fails.append(("c", (lg, year, role, lab)))
     e_ok = True
     for lg, year in (("vmlb", 2034), ("ppl", 1953)):
         h, n = res[("H", lg, year, "H", "all")], res[(arm, lg, year, "H", "all")]
         ok = abs(n[1]) < abs(h[1])
         e_ok = e_ok and ok
+        if not ok:
+            fails.append(("e", (lg, year, "H", "all")))
         e_lines.append(f"{lg} {year} {h[1]:+.2f} -> {n[1]:+.2f}{'' if ok else ' (away)'}")
     held = max(res[(arm, lg, y, "pitcher_maxdiff", "")][0] for lg, _, y, _ in HORIZONS)
     f_ok = pit[0] and held == 0.0
@@ -217,6 +288,19 @@ def rule_qq(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_o
             f"**Rule for {arm}: {'PASS' if a_ok and not b_bad and not c_bad and fv_ok and e_ok and f_ok else 'FAIL'}** "
             f"((a) {'pass' if a_ok else 'fail'}, (b) {'pass' if not b_bad else 'fail'}, (c) {'pass' if not c_bad else 'fail'}, "
             f"(d) {'pass' if fv_ok else 'fail'}, (e) {'pass' if e_ok else 'fail'}, (f) {'pass' if f_ok else 'fail'}).", ""]
+    if cells is not None:
+        out += [f"Failing cells for {arm} (90% CI of R^2 {arm} - R^2 H, paired bootstrap over players, 1000 draws):", "",
+                "| condition | cell | n | bias H -> arm | R^2 H -> arm | R^2 difference [90%] | CI includes -.02 |",
+                "|---|---|---|---|---|---|---|"]
+        for cond, key in fails:
+            rows = cells[key]
+            h, n = res[("H",) + key], res[(arm,) + key]
+            d, lo, hi = r2_diff_ci(rows, arm_i, zlib.crc32(f"{arm}{key}".encode()))
+            out.append(f"| ({cond}) | {' '.join(str(x) for x in key)} | {len(rows)} | {h[1]:+.2f} -> {n[1]:+.2f} | "
+                       f"{h[0]:.3f} -> {n[0]:.3f} | {d:+.3f} [{lo:+.3f}, {hi:+.3f}] | {'yes' if lo <= -0.02 <= hi else 'no'} |")
+        if not fails:
+            out.append("| - | none | | | | | |")
+        out.append("")
     return out
 
 
@@ -246,13 +330,19 @@ def main() -> int:
     ap.add_argument("--asof", nargs="+", required=True)
     ap.add_argument("--golden", nargs=3, required=True)
     ap.add_argument("--labels", nargs="+", default=["H", "R", "RA"])
-    ap.add_argument("--rule", choices=("pp", "qq"), default="pp")
+    ap.add_argument("--rule", choices=("pp", "qq", "uu"), default="pp")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     g, fv_ok = ag.golden(dict(zip(ag.ARMS, a.golden)))
-    h, res = heldout(a.asof, a.labels)
-    if a.rule == "qq":
-        rules: list[str] = ["## Pre-declared rule (STATUS 3qq)", ""]
+    cells: dict[tuple[Any, ...], list[tuple[float, list[float]]]] = {}
+    h, res = heldout(a.asof, a.labels, season_level=a.rule == "uu", cells=cells)
+    if a.rule == "uu":
+        rules: list[str] = ["## Pre-declared rule (STATUS 3qq conditions (a)-(f), season-level scoring of STATUS 3uu)", ""]
+        for i, arm in enumerate(a.labels[1:], start=1):
+            rules += rule_qq(res, arm, fv_ok, golden_pitchers_identical(a.golden, min(i, 2)), cells=cells, arm_i=i,
+                             title="STATUS 3qq, season-level scoring")
+    elif a.rule == "qq":
+        rules = ["## Pre-declared rule (STATUS 3qq)", ""]
         for i, arm in enumerate(a.labels[1:], start=1):
             rules += rule_qq(res, arm, fv_ok, golden_pitchers_identical(a.golden, min(i, 2)))
     else:

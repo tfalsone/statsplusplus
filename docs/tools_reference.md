@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3rr: archetype signals; 3ss: arm G; 3tt: stat weight within league)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3rr: archetype signals; 3ss: arm G; 3tt: stat weight within league; 3uu: season-level scoring, pitcher aging)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -600,6 +600,23 @@ V-5 (hitter : pitcher prospect surplus at equal FV) and the golden effects throu
 `--rule qq` applies the STATUS 3qq rule instead: hitter cells only for (a)-(c) and (e), PPL 1953 readable under (b) and (e),
 and (f) pitchers byte-identical between the arms' golden copies (`golden_pitchers_identical`, with the held-out pitcher maximum
 difference reported).
+
+`--rule uu` (STATUS 3uu) applies the same conditions to season-level scoring: every realized WAR (every arm, league, season,
+role) is multiplied by L(ref) / L(scored season), where L is the league's WAR per 600 PA (hitters, all MLB batting lines) or per
+9 IP (pitchers, blended WAR) in the later frozen copy and ref is the as-of state year - 1. The stored predictions are reused.
+Each failing cell is listed with its n and the 90% CI of its R² difference against H (`r2_diff_ci`, paired bootstrap over
+players). `league_levels(lg)` and `season_factor(...)` expose the levels and factors.
+
+### `scripts/research/pitcher_aging_spine.py`
+
+Pitcher spine aging re-measured within player (finalization STATUS 3uu Step 3; report only). Over a golden copy's clean one-year
+ratings cycles (`aging_curves.Lg`), for established pitchers aged 24-34 by role (SP when GS / G >= .5 the season before):
+the yearly change of stuff / movement / control / stamina, of the spine's WAR per 9 IP (`pitcher_runs.war9`, shown per role
+season) and of the spine season WAR (`pitcher_runs.peak_war`); stalled players change 0. Beside them: the applied additive
+curve (golden and leave-one-out curve files) through the spine, the survivors' realized WAR change, the gap (realized -
+spine), and the spine residual before and after. 90% bootstrap CIs.
+
+    python3 scripts/research/pitcher_aging_spine.py --gold golden-agH --curves data/baselines/aging3nn/curves --out F
 
 ### `scripts/research/stat_weight_within.py`
 
