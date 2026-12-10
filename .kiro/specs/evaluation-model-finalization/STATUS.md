@@ -3427,3 +3427,34 @@ Golden copy `golden-hp5` (ratings history is engine-independent); one-year windo
 2. **PPL hitters:** G's PPL hitter coverage reads worse than the row engine's in three of four reads (within the 6-14 % band) and the PPL FV 50+ hitter count falls 47 -> 35. Accept, or look at the hitter gap bands (the composite gap tertiles come from the pooled vMLB + PPL gaps).
 3. **Top tail:** the stationarity ratio at >= 65 falls to .01 / .00 (guardrail, never a target). Whether that belongs with the §3jj upstream question (where stars' potentials come from) before the row-engine commit.
 4. **R-C3:** the upside-gap table above is ready as input for the P75 / P90 and risk-label decision.
+
+## 3tt. PPL regulars' mechanism and the stat weight within league (Session 122; report only; Step 2 rule FAILED, Step 3 not run; script `scripts/research/stat_weight_within.py` (new); report `data/baselines/aging3nn/stat_weight_R.md` (+ `.json`); as-of run `scorecard/agR`)
+
+### Decisions recorded (Thomas, §3tt)
+- Item 1 + hitter aging stay held on one question: PPL regulars (450+ prior PA) out-produce the chain by +0.89 WAR/600 under R (vMLB regulars match).
+- The cross-league hold-out is the wrong test for a parameter that can legitimately differ by league (the ratings are a team's scouted view, so the weight on stats depends on scouting accuracy). The stat weight is tested within league, across seasons.
+- Pitcher spine aging re-measure stays queued behind this.
+- §3rr / §3ss belong to the archetype session; this section is §3tt.
+
+### Step 1: mechanism check (arm R, as-of copies; regulars = prior-season PA >= 450; 90% bootstrap CIs)
+- **Acc.** MLB hitters at the as-of date are mostly VH / H in both leagues (vMLB 36 / 60 / 3 / 0 % VH / H / A / L, n 414; PPL 71 / 20 / 7 / 2 %, n 311); scored PPL 1953 regulars are 85% VH. The PPL residual sits in the VH band (VH +1.02 [+0.67, +1.36] per 600, n 57; H n 6, A n 3, not read). vMLB runs the other way (VH -0.48 [-0.86, -0.10], n 37; H +0.01, n 143). Scouting accuracy does not explain the miss: the best-scouted PPL regulars carry it.
+- **Prior-season line.** In PPL 1953 the residual rises with the prior line: OPS+ terciles +0.67 / +0.81 / +1.17, stat - tool WAR terciles +0.48 / +0.68 / +1.48 (CIs overlap between adjacent terciles). It does not in vMLB 2034 (OPS+ +0.09 / -0.15 / -0.23; stat - tool -0.19 / -0.21 / +0.10, all CIs include 0), nor in PPL 1954 (all regulars +0.14 [-0.16, +0.46]) or 1955 (+0.24 [-0.12, +0.60]), whose terciles are flat within their CIs. Even the lowest stat - tool tercile carries +0.48 in PPL 1953, so most of the miss is a level, not a slope.
+- **A higher stat weight does not remove the level.** PPL 1953 regulars' bias is +1.26 at c = 0.30 and +1.27 / +1.29 at c = 0.48 / 0.80 (the regulars' mean stat - tool WAR is about 0; the weight reorders, it does not lift).
+- **The 1953 season.** PPL league batting WAR per 600 PA: 1948-51 1.75-1.87, 1952 2.10, **1953 2.50**, 1954 2.03, 1955 2.04 (batting WAR 282 -> 357 -> 303 -> 313; pitching WAR 272 -> 236 -> 243 -> 266). 450+ PA hitters' realized rate 1953 3.70 against 3.07-3.47 in 1952 / 1954 / 1955. vMLB 2033 -> 2034 is flat (2.06 -> 2.02). PPL 1953 is a season in which the hitters' share of WAR rose by about a fifth league-wide; scaling the regulars' realized 3.89 by 1952's level (x 2.10 / 2.50) leaves about +0.26 per 600 over the chain (3.01), the same size as 1954 / 1955 (+0.14 / +0.24). Reading only; nothing is normalised in the rule.
+
+### Step 2: stat weight within league (the cap c of `stat_war_weight`, ramp kept; c = 0.30 now)
+- Pairs used: vMLB 2033-09-16 -> 2034; PPL 1953-04-10 -> 1953 / 1954 / 1955 (one ratings snapshot, three scored seasons; the same players recur, so the pairs are not independent); eMLB 2034 reference. Not built: PPL season-start pairs from 1954 / 1955 ratings (no as-of copy at those dates; the as-of copies are rebuilds, and `ratings_history` holds neither Acc nor fielding); vMLB 2035 (the live 2035-07 copy is mid-season). The stored peak reproduces at c = 0.30 for 100% of rows in every pair (projection at c = path WAR x blended peak / stored peak; the actual path is measured only by an engine arm).
+- Fitted c (all ages, in-sample): vMLB 2034 0.40 [0.30, 0.55]; PPL 1953 0.80 [0.55, 1.00], 1954 0.35 [0.05, 0.60], 1955 0.35 [0.10, 0.55]; eMLB (ref) 0.55 [0.35, 0.75]. In-sample loss gains are small outside PPL 1953 (vMLB 1.612 -> 1.600; PPL 1954 2.182 -> 2.180; 1955 2.787 -> 2.785; PPL 1953 3.257 -> 2.945).
+- PPL across seasons (shrunk, S = 1 in the fit, pooled = vMLB + fit season): fit 1953 -> score 1954 2.182 -> 2.290 and -> 1955 2.787 -> 2.905 (worse); fit 1954 or 1955 (c 0.38 shrunk) -> 1953 3.257 -> 3.158 (better), -> 1955 / 1954 equal to three decimals.
+- vMLB (one season: 5-fold over players, 20 repeats): 1.610 at 0.30, 1.609 own (median fold c 0.40), 1.607 shrunk: not worse.
+- Per-league weight from all pairs (D1, w = S / (S + 2)): vMLB 0.40 own, 0.45 pooled, 0.43 shrunk (S = 1); PPL 0.50 [0.35, 0.70] own, 0.48 shrunk (S = 3).
+- **Rule: NOT ADOPTED.** PPL fails (fit on 1953 worsens 1954 and 1955); vMLB passes (not worse). The per-league weight is not stated as a calibrate step. Reading: the PPL 1953 preference for a high weight is the 1953 season, and the weight does not move the regulars' level.
+
+### Step 3: not run
+- R+W and RH+W need an adopted weight. The §3qq table (H / R / RH, `gate_qq.md`) stands: hitter all-ages bias vMLB 2034 -0.49 / +0.03 / +0.00, PPL 1953 +0.13 / +0.54 / +0.35, PPL 1954 -0.21 / +0.18 / +0.14, PPL 1955 -0.23 / +0.05 / +0.17; R² vMLB .277 / .474 / .492, PPL 1953 .427 / .305 / .358, 1954 .389 / .439 / .452, 1955 .290 / .352 / .329. Both fail (e) on PPL 1953; (b) fails for R at PPL 1953 24-26 / 27-29 / all and PPL 1954 27-29 (.523 -> .494), for RH at PPL 1953 27-29 / all, PPL 1954 27-29 (.523 -> .485) and PPL 1955 27-29 (.506 -> .475) (§3qq). No commits proposed.
+
+### Decisions needed (Thomas)
+1. Whether PPL 1953 stays a readable horizon for rules (b) and (e) now that it is measured as a season-level shift of WAR toward hitters (+19% league batting WAR per 600 over 1952, +23% over 1954 / 1955), or is read relative to its season's league level, or is replaced by PPL 1954 / 1955 for (e). Under the current reading R and RH both fail on that season alone.
+2. Even with PPL 1953 set aside, both arms still fail (b) at PPL 1954 27-29 (R .523 -> .494; RH -> .485), and RH also at PPL 1955 27-29 (.506 -> .475): n 35 / 34, the cells nearest the .02 line. Whether those cells decide the unit is the second question.
+3. The stat weight stays at 0.30 (not adopted within league). A season-start PPL pair (1954-04 ratings) would need a new as-of builder; build it only if the weight is to be re-tested.
+4. Pitcher spine aging re-measure: still queued.

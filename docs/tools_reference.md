@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3rr: archetype signals; 3ss: arm G)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3rr: archetype signals; 3ss: arm G; 3tt: stat weight within league)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -600,6 +600,17 @@ V-5 (hitter : pitcher prospect surplus at equal FV) and the golden effects throu
 `--rule qq` applies the STATUS 3qq rule instead: hitter cells only for (a)-(c) and (e), PPL 1953 readable under (b) and (e),
 and (f) pitchers byte-identical between the arms' golden copies (`golden_pitchers_identical`, with the held-out pitcher maximum
 difference reported).
+
+### `scripts/research/stat_weight_within.py`
+
+The PPL regulars' mechanism check and the stat weight measured within each league (finalization STATUS 3tt; report only).
+Step 1: scored regulars' (prior-season PA >= 450) per-600 residual and season bias by the as-of ratings' Acc and by tercile of
+the prior-season OPS+ and of stat - tool WAR, with 90% bootstrap CIs. Step 2: the cap of `player_value.stat_war_weight` (ramp
+kept) fitted per scored season (vMLB 2034; PPL 1953 / 1954 / 1955 from the 1953-04 as-of copy; eMLB reference), held out across
+PPL seasons (every ordered pair) and by 5-fold cross-validation over vMLB players, D1-shrunk (w = S / (S + 2)) toward the
+pooled fit; the adoption rule is in the module header.
+
+    python3 scripts/research/stat_weight_within.py --arm agR --out F [--json F2]
 
 ### `scripts/research/prior_pa_diag.py`
 
