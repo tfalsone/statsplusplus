@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3nn: aging curves, aging gate)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3oo: over-projection diagnosis, aging gate)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -560,6 +560,19 @@ salaries) and as-of arms (held-out next-season WAR R² and bias by role and age 
 rows; the §3a as-of caveat applies).
 
     python3 scripts/research/aging_gate.py --golden golden-agH golden-agC golden-agA --asof agH agC agA --out F
+
+Since STATUS 3oo the rule skips cells with fewer than 15 players (reported, not read) and the arbitration section covers every
+pre-arbitration and arbitration path (count of paths whose projected salaries differ, top 20 by the largest projected award).
+
+### `scripts/research/overprojection.py`
+
+Established-player over-projection (finalization STATUS 3oo Step 1; report only, as-of copies with the §3a caveat). Next-season
+WAR against the HEAD path, tool_war, stat_war, the blend and arm C, by role and age band; the miss split into usage (realized
+PA / IP share against the usage factor) and rate, and within rate the realized ratings change to the scored season's midseason
+snapshot and HEAD's built-in aging change; held-out tests vMLB <-> PPL for the ratings lag, a stat weight per band and usage by
+age.
+
+    python3 scripts/research/overprojection.py --head agH --armc agC --curves-loo data/baselines/aging3nn/curves_loo --out F
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 

@@ -38,6 +38,7 @@ LEAGUES = (("vmlb", "vMLB"), ("ppl", "PPL"), ("emlb", "eMLB (ref)"))
 PRIMARY = ("vmlb", "ppl")
 BANDS = (("< 24", 0, 23), ("24-26", 24, 26), ("27-29", 27, 29), ("30-32", 30, 32), ("33+", 33, 99))
 ARMS = ("H", "C", "A")
+MIN_READ = 15      # STATUS 3oo: cells with fewer players are reported, not read
 NAMES = ("Konnor Griffin", "Chad Nance", "Rusty Davis", "Noel Rosner", "Joe Read", "Kevin Mead", "Victor Vallejos",
          "Jim Musser")
 
@@ -79,18 +80,24 @@ def heldout(asof: dict[str, str]) -> tuple[list[str], dict[tuple[str, str, str, 
 
 
 def rule(res: dict[tuple[str, str, str, str], tuple[float, float, int]], fv_ok: bool) -> list[str]:
-    out = ["## Pre-declared rule (vMLB and PPL; arm A against H)", ""]
+    out = ["## Pre-declared rule (vMLB and PPL; arm A against H; cells with n < 15 reported, not read)", ""]
     a_ok, b_bad, c_bad = True, [], []
     for lg in PRIMARY:
         for role in ("H", "SP"):
             for lab in ("27-29", "30-32"):
                 h, n = res[("H", lg, role, lab)], res[("A", lg, role, lab)]
+                if h[2] < MIN_READ:
+                    out.append(f"- (a) {lg} {role} {lab}: n {h[2]}, not read (|bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f})"
+                               if h[1] == h[1] else f"- (a) {lg} {role} {lab}: n {h[2]}, not read")
+                    continue
                 ok = h[1] == h[1] and n[1] == n[1] and abs(n[1]) < abs(h[1])
                 a_ok = a_ok and ok
                 out.append(f"- (a) {lg} {role} {lab}: |bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f} {'shrinks' if ok else 'DOES NOT shrink'}")
         for role in ("H", "SP", "RP"):
             for lab, _, _ in BANDS + (("all", 0, 99),):
                 h, n = res[("H", lg, role, lab)], res[("A", lg, role, lab)]
+                if h[2] < MIN_READ:
+                    continue
                 if h[0] == h[0] and n[0] == n[0] and n[0] < h[0] - 0.02:
                     b_bad.append(f"{lg} {role} {lab} {h[0]:.3f} -> {n[0]:.3f}")
                 if h[1] == h[1] and n[1] == n[1] and h[1] * n[1] < 0 and abs(n[1]) > abs(h[1]):
@@ -159,18 +166,24 @@ def golden(tags: dict[str, str]) -> tuple[list[str], bool]:
             out.append("")
         # arbitration
         arb = []
+        n_diff = 0
         for p, r in H.items():
-            if r["ctrl_type"] != "arb":
+            if r["ctrl_type"] not in ("arb", "pre-arb") or p not in A:
                 continue
             ph = store.get_path(conns["H"], p)
             pa = store.get_path(conns["A"], p)
-            if ph and pa:
-                arb.append((float(ph[0].salary), p, float(pa[0].salary), float(ph[-1].salary), float(pa[-1].salary)))
+            if not ph or not pa:
+                continue
+            sh, sa = [float(y.salary) for y in ph], [float(y.salary) for y in pa]
+            if [round(x) for x in sh] != [round(x) for x in sa]:
+                n_diff += 1
+            arb.append((max(sh), p, max(sa), sum(sh), sum(sa)))
         arb.sort(reverse=True)
-        out += ["Top 20 arbitration-eligible by next-season salary on the stored path (H -> A; last control year H -> A, $M):", "",
-                "| player | next season | last control year |", "|---|---|---|"]
-        for s0, p, s1, l0, l1 in arb[:20]:
-            out.append(f"| {names.get(p)} | {s0 / 1e6:.2f} -> {s1 / 1e6:.2f} | {l0 / 1e6:.2f} -> {l1 / 1e6:.2f} |")
+        out += [f"Arbitration: pre-arbitration and arbitration paths with any projected salary differing (H vs A): {n_diff} of "
+                f"{len(arb)}. Top 20 by the largest projected award (H -> A; control-period salary total H -> A, $M):", "",
+                "| player | largest award | salary total |", "|---|---|---|"]
+        for s0, p, s1, t0, t1 in arb[:20]:
+            out.append(f"| {names.get(p)} | {s0 / 1e6:.2f} -> {s1 / 1e6:.2f} | {t0 / 1e6:.2f} -> {t1 / 1e6:.2f} |")
         out.append("")
     return out, fv_ok
 
@@ -183,7 +196,8 @@ def main() -> int:
     a = ap.parse_args()
     g, fv_ok = golden(dict(zip(ARMS, a.golden)))
     h, res = heldout(dict(zip(ARMS, a.asof)))
-    txt = ["# Aging prototype: HEAD (H), current tables from the current age (C), measured curves (A)", ""] + rule(res, fv_ok) + h + g
+    txt = [f"# Aging prototype: H = {a.golden[0]} / {a.asof[0]}, C = {a.golden[1]} / {a.asof[1]}, "
+           f"A = {a.golden[2]} / {a.asof[2]}", ""] + rule(res, fv_ok) + h + g
     a.out.write_text("\n".join(txt) + "\n")
     print(a.out, flush=True)
     return 0
