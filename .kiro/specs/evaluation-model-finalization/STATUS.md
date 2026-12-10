@@ -3579,3 +3579,43 @@ Per year, SP, WAR per role season (180 IP; RP 65 IP); [90% CI]:
 1. Whether item 1 ships alone (R, HEAD aging for everyone), given its only failures are the Step 2 list (all R² CIs include -.02; PPL 1954 all's bias +0.26 [+0.03, +0.48] excludes 0).
 2. Whether RH (hitter additive aging) is retired or re-tested later; it fails more cells, two with R² CIs excluding -.02 on the gain side (bias crossing zero at PPL 1954 / 1955 24-26).
 3. Pitcher aging: keep HEAD aging for pitchers; scope the SP realized-beyond-spine decline (above) as its own item, or close the pitcher aging item as measured.
+
+## 3xx. Arm G2: pitchers on the yearly mean floor (rule FAILED on coverage; the pitcher inflation is not the per-path floor) (Session 122; report only; prototype `wip/archetype-rows` (`cefde28`); scripts `pitcher_mean_floor_check.py`, `g_vs_g2.py`, `gap_coverage.py --pitcher-floor`, `archetype_eye_test.py` (spread risk label, raw-archetype section); reports `data/baselines/archetypes/arG2/`; copies `golden-arG2`, `scorecard/arG2asof`)
+
+### Decisions recorded (Thomas, §3xx)
+- Arm G for HITTERS reads right on the eye test (PPL large-gap draftees 50 -> 45; vMLB stable; named players hold).
+- Arm G for PITCHERS does not: PPL Mark Hall (16, 34 / 80) FV 60 with Bust 1.0 %, Cohen (17, 27 / 80) FV 60. The hypothesis, already measured for hitters (§3hh): pitchers keep the PER-PATH floor, which drops every path's negative draws and inflates closure for large gaps. Pitchers move to the YEARLY MEAN floor (one engine for both types).
+- The risk label is NOT derived from Bust % (a prospect already above the FV-40 line can hardly bust: Curry / Nance 0 %, Hall 1 %). It is derived from the spread Upper tail (P90) - fv_continuous, with bands stated before the run: Low < 3, Medium 3-6, High 6-10, Very High 10-14, Extreme >= 14 grade points. Not fitted to any list.
+- No test suite was run this round (the aging session was running its own; the model branch carries this STATUS section only).
+
+### Step 1: G2 and the closure check (`closure_pitchers.md`)
+- G2 = G with `PITCHER_YEARLY_MEAN_FLOOR`: each pitcher tool's rows get the mean-growth floor `max(0, growth)` and mean-revision floor `min(0, revision)` of that tool's closure chain (`mean_floor_rows_tools`, `service.pitcher_tool_ages`), the path builder has no per-path floor, and the same shifts are added to the drawn gap cells. Hitters are unchanged.
+- **Shifts** are small at 17-22 (growth +.001 to +.007) and larger at 23-26 (vMLB stuff +.016 / +.015 / +.006 at 24 / 25 / 26; vMLB movement +.009 / +.017 / +.033).
+- **Closure check** (mean share of the gap closed by 27, row engine (ii) minus chain (i), within the 90 % interval of the own-observation bootstrap (ii') - (i'); pass requires n >= 40): **FAIL in 6 cells**: vMLB movement at start ages 18 and 19 ((ii) - (i) -.029 against [-.133, -.036] and [-.137, -.042]); PPL stuff at 17 (-.075 against [-.054, +.036]) and 19 (-.089 against [-.078, +.021]); PPL movement (hra) at 17 (-.048 against [-.038, +.098]) and 18 (-.078 against [-.026, +.080]). Every other start age passes in vMLB and PPL for stuff, movement and control. The row engine closes LESS than the chain at the young ages (vMLB stuff 17: .545 against .621), so the pitcher rows are not inflated relative to the chain.
+- **Decline shares** (paths ending below the start vs the measured one-year share of observations falling, vMLB stuff): 16-18 5.9 % vs 6.6 %; 19-20 6.9 % vs 2.4 %; 21-22 11.1 % vs 2.0 %; 23-25 22.4 % vs 4.3 %. Other tools and PPL in `closure_pitchers.md`.
+
+### Step 2: G against G2 (`g_vs_g2.md`, `coverage.md`, `coverage_atom.md`, `score_G2.md`, `star.md`)
+| | vMLB | PPL |
+|---|---|---|
+| Hitters byte-identical G vs G2 | 0 of 7,349 differ | 0 of 5,100 differ |
+| Pitcher prospects FV 45+ / 50+ / 55+ / 60+: HEAD | 35 / 7 / 3 / 0 | 222 / 76 / 20 / 2 |
+| G | 36 / 11 / 3 / 0 | 250 / 87 / 21 / 4 |
+| G2 | 34 / 11 / 3 / 0 | 255 / 89 / 21 / 4 |
+| Tier moves vs HEAD (up / down): G | 25 (14 / 11) | 156 (127 / 29) |
+| G2 | 29 (17 / 12) | 192 (169 / 23) |
+| G -> G2 | 8 (5 / 3) | 70 (59 / 11) |
+
+- **Pitcher growth coverage fails rule (a)** (held out, > p90 / < p10 / mean PIT; row engine with floored rows -> G2 cells): vMLB 14.3 / 12.5 / .448 -> 12.5 / **26.9** / .423; PPL 10.5 / 17.2 -> 9.5 / **25.7**. As run: vMLB 13.2 / 17.2 -> 11.2 / **29.9**; PPL 11.2 / 18.8 -> 9.3 / **30.1**. Pitcher potential coverage: vMLB held out 12.2 / 11.8 -> 10.5 / **17.8**, as run 12.2 / 11.7 -> 10.4 / 13.5; PPL held out 13.2 / 11.4 -> 10.7 / 10.3, as run 12.8 / 10.6 -> 10.4 / 10.8. Hitter coverage is unchanged from G.
+- **Why growth coverage breaks:** the pitchers' one-year growth has an atom at no change (about -0.002, inside the 0.005 tie). The mean floor shifts every row, the atom included, by the age's shift; where the shift exceeds the tie (ages 20-26) the predicted atom sits above the realized no-change cases, which then count as < p10. The share below p10 for G2 by age band (vMLB growth held out): 15-19 17.8 %, 20-22 22.1 %, 23-26 **63.2 %** (the floored row engine alone: 7.0 / 15.7 / 18.9 %); PPL 18.2 / 33.9 / 50.8 %. This is a feature of a one-constant shift on a distribution with a point mass at zero, not a finding about closure.
+- **Guardrail** (scorecard section 2, `arGasof` -> `arG2asof`, FV rank correlation): no cell moves by more than .001 (vMLB org pitchers gap closed .117 -> .118, arrival .247 -> .247; PPL org pitchers arrival .180 -> .179; hitters unchanged).
+- **Star gate** (starters' prospects vs T_sub, K = 3 / 4 / 5): vMLB G .00 / .02 / .03 -> G2 .00 / .03 / .04; PPL G .15 / .20 / .20 -> G2 .16 / .21 / .22; hitters unchanged. Stationarity (cohort 21, >= 65): unchanged (vMLB .01, PPL .00).
+- **The G2 hypothesis does not explain Hall and Cohen.** G2 raises pitcher prospects slightly, not lowers them (the mean floor adds upward shifts and removes the per-path clamp): Hall fv_continuous HEAD 56.2 (FV 55, Star 53.3 %, Bust 1.2 %), G 57.73 (FV 60, Star 60.9 %, Bust 1.0 %), G2 57.64 (FV 60, Star 61.7 %, Bust 4.1 %); Cohen 57.4 -> 59.06 -> 59.22 (FV 60 in both); Williams 57.5 -> 59.2 -> 59.4. Hall's FV 60 is 57.64 rounded across the 57.5 line. Under HEAD Hall already has Star % 53; G adds growth for the large-gap young cells (stuff +.08 vs +.03, control +.03 vs -.01 against the age-only rows), which is what the held-out coverage supports (G held-out growth tails 13.3 / 14.2 in vMLB). The 20 largest PPL pitcher risers (HEAD -> G2) are nearly the same arms as under G, each +0.4 to +0.8 higher under G2 (`g_vs_g2.md`).
+- **Rule: FAIL.** (a) pitcher growth coverage tails are outside 6-14 % (< p10 25.7 to 30.1 %), potential coverage vMLB held out < p10 17.8 %; (b) guardrail passes (largest change .001); (c) hitters byte-identical passes.
+
+### Step 3: eye test (`eye_test.md`, G2 against HEAD)
+Same sections as arG, with the spread-based risk label (Upper tail (P90) - fv_continuous: Low < 3, Medium 3-6, High 6-10, Very High 10-14, Extreme >= 14) and a raw-archetype section (age <= 18, current <= 35, potential >= 65; hitters and pitchers, sorted by FV): vMLB 14 prospects, PPL 104, eMLB 24 (reference). Upper tail < fv_continuous in 0 rows in every league. Named (PPL, HEAD -> G2): Williams FV 60, 57.5 -> 59.4, Upper tail 71.6, Star 50.0 %, Very High; Cohen FV 55 -> 60, 57.4 -> 59.2, Very High; Hall FV 55 -> 60, 56.2 -> 57.6, Upper tail 73.4, Star 61.7 %, Bust 4.1 %, Extreme.
+
+### Decisions needed (Thomas)
+1. **G2 fails and does not address Hall / Cohen.** Keep arm G as the candidate with pitchers on the per-path floor (G), or go after the pitcher side where the measurement points: the pitcher outcome and Star % definition for 80-potential arms (HEAD already has Hall at Star % 53 and FV 55) and the large-gap young pitcher cells (stuff +.08 against +.03).
+2. **A floor that spares the no-change atom** (shift only the rows with growth above the tie) as a variant of G2, or leave pitchers on the per-path floor.
+3. **Risk label bands** on the spread (Low < 3 ... Extreme >= 14) read against the eye test; the Extreme label lands on the large-gap 80-potential pitchers (Hall) and Medium-to-Very High on large-gap hitters.
