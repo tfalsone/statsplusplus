@@ -3458,3 +3458,34 @@ Golden copy `golden-hp5` (ratings history is engine-independent); one-year windo
 2. Even with PPL 1953 set aside, both arms still fail (b) at PPL 1954 27-29 (R .523 -> .494; RH -> .485), and RH also at PPL 1955 27-29 (.506 -> .475): n 35 / 34, the cells nearest the .02 line. Whether those cells decide the unit is the second question.
 3. The stat weight stays at 0.30 (not adopted within league). A season-start PPL pair (1954-04 ratings) would need a new as-of builder; build it only if the weight is to be re-tested.
 4. Pitcher spine aging re-measure: still queued.
+
+## 3vv. Arm G eye-test package and the pitcher-move explanation (Session 122; report only; scripts `archetype_eye_test.py`, `pitcher_moves.py` on `wip/archetype-rows` (`502758a`); reports `data/baselines/archetypes/arG/{eye_test,pitcher_moves_ppl}.md`; copies `golden-arG` vs `golden-pos-H2`)
+
+### Decisions recorded (Thomas, §3vv)
+- Arm G (growth and revision rows by age band x gap tercile, one code path for hitters and pitchers, D1-blended, yearly mean floor for hitters) is the candidate for commit together with the row engine, pending Thomas's eye test.
+- Upside display decided: "Upper tail" = the P90 ladder grade floored at fv_continuous, plus a risk label from our own distribution (the aging session records it in tasks.md).
+- The thinner top tail under G (stationarity, cohort 21 at >= 65: vMLB .11 -> .01, PPL .05 -> .00) does not block G. The §3ii potential bound shows the top-tail gap is upstream (potentials), not in the development rows. **Open upstream item:** where today's stars' potentials come from (the §3jj trace-back), not a development-row change.
+- Full suite on the model branch before this commit: 1570 passed, 1 skipped in both orders; mypy and `check_docs --strict` clean.
+
+### Step 1: eye-test package (`eye_test.md`)
+- Per league (vMLB team 57, PPL team 9, eMLB team 44 as the reference): the organization's top 10 hitter and top 10 pitcher prospects, the named players (Nance, Davis, Rosner, Read, Mead, Vallejos, Musser, Curry, Teeple, Cohen), the top 20 hitter and pitcher prospects (old and new rank), every tier mover, the 10 largest risers and fallers per type, and the potential 70+ prospects. Columns: age, level, position, current / potential, gap band, FV, fv_continuous, Upper tail (P90), Star %, Bust %, a provisional risk label, peak_war, surplus; cells are HEAD -> G.
+- **Risk label (PROVISIONAL, not the final definition):** from Bust %: Low < 5, Medium 5-15, High 15-30, Very High 30-50, Extreme >= 50.
+- **Upper-tail check:** Upper tail < fv_continuous in **0** rows in every league (vMLB 10,218 prospects with a distribution, PPL 6,017, eMLB 7,442). The floor decides the value for 80 % (vMLB), 39 % (PPL) and 59 % (eMLB) of them.
+- **Tier movers** (hitters FV 50+, pitchers FV 45+, old or new; up / down): vMLB hitters 4 / 3, pitchers 6 / 1; PPL hitters 2 / 31, pitchers 54 / 12; eMLB hitters 2 / 1, pitchers 10 / 5. The PPL hitter fallers are large-gap draftees aged 16-21 with potential 64-70 (FV 50 -> 45, Star % about 9 -> 3, Bust % about 30 -> 24).
+- **Named** (fv_continuous, HEAD -> G): Curry 56.8 -> 56.3 (FV 55, Upper tail 62.8 -> 60.6, Star % 30.7 -> 13.5); Teeple 52.1 -> 50.6 (FV 50, Upper tail 63.3 -> 59.8, Star % 21.6 -> 9.2, Bust % 27.4 -> 16.0, High); Cohen 57.4 -> 59.1 (FV 55 -> 60, Upper tail 69.6 -> 71.3, Star % 41.2 -> 46.5); Rosner 55.5 -> 55.6; Read 54.2 -> 54.3; Vallejos 48.9 -> 48.1.
+
+### Step 2: pitcher moves (PPL; `pitcher_moves_ppl.md`)
+The 20 largest fv_continuous risers and fallers among the league's 2,335 pitcher prospects (fv_continuous changed for 1,660):
+
+| | n | ages | gap band (majority of the three tools) | what the cells do |
+|---|---|---|---|---|
+| risers | 20 | 15 (3), 16 (11), 17 (6); all draftees, level Draft | 20 large-gap (all three tools in the top tercile, or two of three) | growth cell means above the age-only row's (stuff +.08 vs +.03, movement +.02 vs .00, control +.03 vs -.01); the revision cells are cut somewhat more (stuff -.05 vs -.03) but growth dominates; P50 peak WAR +0.3 to +0.65 (grade +2 to +4.5), P90 +0.3 to +0.6 |
+| fallers | 20 | 21 (6), 22 (8), 23 (5), 24 (1) | 16 large-gap, 3 mid-gap, 1 small-gap | the movement-tool (hra) top-tercile cell is cut harder (revision -.13 vs -.07 for the age-only row) and grows less (+.07 vs +.08 to +.11); P50 peak WAR -0.1 to -0.6 (grade -0.5 to -3.5), P90 -0.3 to -0.95 |
+
+- **Confirmed for the risers:** large-gap 15-19-year-olds (here 15-17). **For the fallers:** large-gap 20-23-year-olds for 15 of 20 (19 of 20 are aged 21-23; one is 24), plus 3 mid-gap and 1 small-gap pitchers whose stuff or control cell is the low tercile with a smaller cut (Holder: stuff low cell revision +.18 vs -.04 does not offset the movement cell). The fallers' drop comes mostly from the high-gap movement (hra) cell.
+- Per-pitcher rows (gap per tool, the cell drawn, cell vs row means, P50 / P90 at 27 in WAR and ladder grade, HEAD -> G) are in `pitcher_moves_ppl.md`.
+
+### Decisions needed (Thomas)
+1. The eye test of `eye_test.md` (the PPL large-gap hitter fallers and the vMLB / PPL named players are the first rows to read).
+2. The provisional risk-label bands (Low < 5 ... Extreme >= 50 % Bust) or a different banding, before the label ships with the Upper tail.
+3. The open upstream item (where today's stars' potentials come from) as the next model investigation, after the row-engine + arm G commit decision.
