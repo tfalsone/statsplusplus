@@ -27,6 +27,8 @@ from statsplusplus.evaluation.constants import (
     STAT_CONFIDENCE_PA_MIN,
     STAT_CONFIDENCE_IP_MIN,
     STAT_CONFIDENCE_EXPONENT,
+    DEVELOPMENT_ROOM_SC_LO,
+    DEVELOPMENT_ROOM_SC_HI,
     STAT_WAR_WEIGHT_PA_FULL,
     STAT_WAR_WEIGHT_IP_FULL,
     STAT_WAR_WEIGHT_EXPONENT,
@@ -115,6 +117,17 @@ def stat_confidence(career_pa: int, career_ip: float) -> float:
         ip_conf = 0.0
 
     return float(max(pa_conf, ip_conf))
+
+
+def development_room_weight(sc: float) -> float:
+    """Share of the development projection the year path takes at stat confidence ``sc``: 0 up to
+    ``DEVELOPMENT_ROOM_SC_LO``, 1 from ``DEVELOPMENT_ROOM_SC_HI``, linear between (centred on the old 0.1 switch;
+    finalization STATUS 3zz). Outside the window it equals the old step, so those players price as before."""
+    if sc <= DEVELOPMENT_ROOM_SC_LO:
+        return 0.0
+    if sc >= DEVELOPMENT_ROOM_SC_HI:
+        return 1.0
+    return (sc - DEVELOPMENT_ROOM_SC_LO) / (DEVELOPMENT_ROOM_SC_HI - DEVELOPMENT_ROOM_SC_LO)
 
 
 def stat_war_weight(career_pa: int, career_ip: float, cap: float = STAT_WAR_WEIGHT_CAP) -> float:
@@ -440,10 +453,13 @@ def compute_player_value(
     # (established players, single-path callers) the composite -> WAR table projection is kept.
     chain_dev = neutralize_prospect_risk and floor_war is not None and pitcher_war is None
     start_war = float(floor_war) if chain_dev and floor_war is not None else composite_war
+    # Need some stat evidence to justify the growth projection: phased in over the stat-confidence window
+    # (``development_room_weight``) instead of switching on at 0.1 (finalization STATUS 3zz, the graduation cliff).
+    room_w = development_room_weight(sc)
     has_development_room = (
         dev_gap > 0
         and (age + years_out) < end_age
-        and sc > 0.1  # Need some stat evidence to justify growth projection
+        and room_w > 0.0
         and start_war >= peak_war * 0.6  # Already producing meaningfully
         and point_war is None  # a distribution point is already a peak outcome
     )
@@ -493,7 +509,7 @@ def compute_player_value(
                     projected_war = (float(hitter_chain(projected_composite)) if hitter_chain is not None
                                      else peak_war_from_score(projected_composite, bucket, weights, composite_table=False))
             # Blend development projection with base peak_war projection
-            dev_weight = (1.0 - sc) * min(1.0, dev_gap / 20.0)
+            dev_weight = (1.0 - sc) * min(1.0, dev_gap / 20.0) * room_w
             year_war = _lerp(peak_war, projected_war, dev_weight)
         else:
             year_war = peak_war

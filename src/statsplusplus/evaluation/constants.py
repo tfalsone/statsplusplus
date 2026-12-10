@@ -633,6 +633,15 @@ STAT_CONFIDENCE_PA_MIN: int = 50
 STAT_CONFIDENCE_IP_MIN: float = 15.0
 STAT_CONFIDENCE_EXPONENT: float = 1.4
 
+# Development projection hand-off (``compute_player_value`` Step 5): the year path grows a player toward his ceiling
+# only with some MLB stat evidence. The switch sits at stat confidence 0.1 (~77 PA / ~23 IP) and is a linear ramp over
+# a window, not a step (finalization STATUS 3zz, the graduation cliff). The window is not fitted: it opens where stat
+# confidence first registers (the minimum-signal sample, ``STAT_CONFIDENCE_PA_MIN`` / ``_IP_MIN``: 0.054) and closes
+# the same distance above the switch (0.146, ~105 PA / ~32 IP), so the ramp is centred on the old switch.
+DEVELOPMENT_ROOM_SC: float = 0.1
+DEVELOPMENT_ROOM_SC_LO: float = (STAT_CONFIDENCE_PA_MIN / STAT_CONFIDENCE_PA_FULL) ** STAT_CONFIDENCE_EXPONENT
+DEVELOPMENT_ROOM_SC_HI: float = 2.0 * DEVELOPMENT_ROOM_SC - DEVELOPMENT_ROOM_SC_LO
+
 # Stat-WAR BLEND weight — how much an MLB WAR sample overrides the tool-based
 # projection in `compute_player_value` Step 2 (DISTINCT from STAT_CONFIDENCE
 # above, which still fades prospect discounts / tool-projection 0→1 for

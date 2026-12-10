@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: development package, Upper tail)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3zz: graduation cliff)
 
 ## Purpose
 

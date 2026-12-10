@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3yy: development package, Upper tail)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3zz: graduation cliff)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -347,9 +347,15 @@ Each point is priced at its own chain WAR. The stat-confidence blend and the
 near-maxed blend toward the composite -> WAR table do not apply to a point, and the
 FV -> WAR round trip uses the league floor (`war_floor`). The stored `peak_war` is
 therefore the distribution mean after the penalty shift (9-point quadrature).
-A developing point (stat confidence > 0.1, gap left, before the end of development)
+A developing point (some stat evidence, gap left, before the end of development)
 projects its year path on the chain too: from the distribution's floor WAR
-(`floor_war`) toward the point's own WAR, by the league's closure. Players without
+(`floor_war`) toward the point's own WAR, by the league's closure. The stat
+evidence is a ramp, not a switch (`player_value.development_room_weight`): the
+development projection's weight is multiplied by 0 up to stat confidence 0.054
+(the minimum-signal sample, 50 PA / 15 IP), by 1 from 0.146, and linearly between,
+centred on the former 0.1 switch, so surplus does not jump there (the graduation
+cliff, finalization STATUS 3zz). The window is derived from the stat-confidence
+constants, not fitted. Players without
 a distribution project on the chain at their current tool ratings (hitters, item 1)
 or on the run spine (pitchers); the composite -> WAR table is no longer read.
 
