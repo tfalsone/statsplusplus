@@ -801,8 +801,8 @@ def get_player(pid):
         valuation["fv_str"] = unified_row.fv_str
         valuation["fv_continuous"] = unified_row.fv_continuous
         valuation["risk"] = unified_row.risk
-        # Hitter prospects: If-it-works grade and Bust % replace the risk label (NULL = pitcher
-        # or not yet refreshed on the distribution model, which keeps the risk label).
+        # Prospects graded from an outcome distribution: the Upper tail grade (stored as fv_if_works) and Bust % replace
+        # the stored risk label (NULL = not yet refreshed on the distribution model, which keeps the risk label).
         valuation["fv_if_works"] = unified_row.fv_if_works
         valuation["bust_pct"] = unified_row.bust_pct
         valuation["star_pct"] = unified_row.star_pct

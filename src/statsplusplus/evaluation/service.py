@@ -144,7 +144,7 @@ def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, 
                    ceiling: Any) -> dict[str, Any]:
     """Value of one outcome point (an FV), prospect development / certainty / option multipliers off.
 
-    The "If it works" value of the draft board; the same engine as the batch (``compute_player_value``).
+    The Upper-tail value of the draft board (the price of the stored fv_if_works grade); the same engine as the batch (``compute_player_value``).
     """
     from statsplusplus.evaluation.player_value import compute_player_value
     rs = ctx.run_space or {}

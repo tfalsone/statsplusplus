@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: arm G gap cells)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: development package, Upper tail)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -74,7 +74,7 @@ Output: peak WAR (tools / stats), control type and years, contract flags (NTC, o
 Prospect value: a thin CLI over the stored evaluation (R8; it had its own surplus and option-value engine before).
 
 ```bash
-python3 scripts/prospect_value.py --player <id>                          # stored FV, If it works, Bust %, Star %, surplus, path
+python3 scripts/prospect_value.py --player <id>                          # stored FV, Upper tail, Bust %, Star %, surplus, path
 python3 scripts/prospect_value.py --player <id> --fv 55 --level AA       # what-if through evaluate(..., Overrides)
 ```
 
@@ -945,9 +945,9 @@ Used by `web/queries.get_prospect_comp_stats` (target and comps on the league sc
 
 The one presentation adapter (Phase R step R7): display thresholds and labels for evaluation outputs. Templates read
 it as the Jinja global `pres` (registered in `web/app.py`); CLI tools import it. Constants: `BUST_FLAG_PCT` /
-`BUST_FLAG_MIN_FV` (draft-board and CLI bust flag), `BUST_COLOR_BANDS`, `RISK_COLORS`, the `PROFILE_*` cut-offs of the
+`BUST_FLAG_MIN_FV` (draft-board and CLI bust flag), `BUST_COLOR_BANDS`, `RISK_COLORS`, `UPSIDE_RISK_BANDS`, the `PROFILE_*` cut-offs of the
 draft-board profile pill (hitter and legacy-pitcher variants). Functions: `bust_flag(bust_pct, fv)`,
-`bust_color(bust_pct)`, `risk_color(risk)`. Model thresholds (FV ladder, outcome tiers) stay in the model.
+`bust_color(bust_pct)`, `risk_color(risk)`, `upside_risk(upper_tail, fv_continuous)` (the upside risk label: the band of Upper tail − fv_continuous, Low < 3 ≤ Medium < 6 ≤ High < 10 ≤ Very High < 14 ≤ Extreme; None without a distribution; display only). Model thresholds (FV ladder, outcome tiers) stay in the model.
 
 ### `statsplusplus.projections`
 
@@ -1218,7 +1218,7 @@ with Bust and Star set to the stored `bust_pct` / `star_pct`. None for establish
 panel; the legacy `career_outcome_probs` engine was retired at pitcher evaluation step 8).
 The player page, draft board and farm report read the stored evaluation only (no on-the-fly FV, odds or surplus for hitters).
 Star odds show `--` when the ceiling WAR is below the
-FV-60 WAR. Web lists render FV, If it works and Bust % through the shared `web/templates/_prospect_macros.html`
+FV-60 WAR. Web lists render FV, the Upper tail (UT) and Bust % through the shared `web/templates/_prospect_macros.html`
 (`risk_tag`, `if_works`); a NULL `bust_pct` falls back to the risk label.
 
 ### `utils.positions` / `utils.formatting` (shared utilities)

@@ -381,7 +381,7 @@ CREATE TABLE IF NOT EXISTS player_evaluation (
     surplus_yr1     INTEGER,
     years_control   INTEGER,
     ctrl_type       TEXT,
-    fv_if_works     REAL,    -- ladder FV of the non-bust median (hitter prospects)
+    fv_if_works     REAL,    -- Upper tail: ladder FV of the P90 outcome, floored at fv_continuous
     bust_pct        REAL,    -- P(peak below the FV-40 role), percent 0-100
     star_pct        REAL,    -- P(peak at or above the FV-60 role), percent 0-100
     PRIMARY KEY (player_id, eval_date)

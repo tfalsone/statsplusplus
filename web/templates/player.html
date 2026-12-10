@@ -596,9 +596,9 @@
   {% endif %}
   {% if p.valuation %}
   {% if p.valuation.type == "prospect" %}
-  <div class="summary-item" title="Future Value: the expected big-league role grade. {% if p.valuation.get('bust_pct') is not none %}If it works is the grade he reaches if he develops; Bust is the chance he never becomes a big-league part-timer.{% else %}Risk label indicates development probability (Low/Medium/High/Extreme).{% endif %}">
+  <div class="summary-item" title="Future Value: the expected big-league role grade. {% if p.valuation.get('bust_pct') is not none %}Upper tail is the grade of the 90th percentile of his outcomes (never below FV), with a risk label from the gap between them; Bust is the chance he never becomes a big-league part-timer.{% else %}Risk label indicates development probability (Low/Medium/High/Extreme).{% endif %}">
     <span class="label">FV</span>
-    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.get('bust_pct') is not none %} <span style="font-size:11px; font-weight:400; color:var(--text-dim)">· If it works {{ pm.grade5(p.valuation.fv_if_works) }}</span> <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation) }}</span>{% elif p.valuation.risk %} <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation, word=True) }}</span>{% endif %}</span>
+    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.get('bust_pct') is not none %} <span style="font-size:11px; font-weight:400; color:var(--text-dim)">· Upper tail {{ pm.grade5(p.valuation.fv_if_works) }}{% set ur = pres.upside_risk(p.valuation.get('fv_if_works'), p.valuation.get('fv_continuous')) %}{% if ur %} ({{ ur }} risk){% endif %}</span> <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation) }}</span>{% elif p.valuation.risk %} <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation, word=True) }}</span>{% endif %}</span>
   </div>
   {% endif %}
   {% if p.dev_speed and p.dev_speed.available %}

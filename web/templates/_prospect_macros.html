@@ -6,17 +6,20 @@
 
 {% macro bust_color(b) %}{{ pres.bust_color(b) }}{% endmacro %}
 
-{# Marker beside an FV. Hitters: "18%" (compact) or "IIW 60 · 18% bust" (word=True).
+{# Marker beside an FV. Prospects graded from an outcome distribution: "18%" (compact) or "UT 60 · 18% bust" (word=True);
+   the Upper tail (UT) is the 90th-percentile grade of the outcomes, never below FV, and its risk label comes from the
+   gap between them (presentation.upside_risk).
    Pitchers and leagues not yet refreshed: the risk letter / word. #}
 {% macro risk_tag(p, word=False) -%}
 {%- if p.get('bust_pct') is not none -%}
-<span style="font-size:10px;margin-left:4px;color:{{ bust_color(p.bust_pct) }}" title="If it works: {{ grade5(p.fv_if_works) }}. Bust: {{ p.bust_pct|round|int }}% chance he never becomes a big-league part-timer (peaks below an FV 40 role)">{% if word %}IIW {{ grade5(p.fv_if_works) }} · {{ p.bust_pct|round|int }}% bust{% else %}{{ p.bust_pct|round|int }}% bust{% endif %}</span>
+{%- set ur = pres.upside_risk(p.get('fv_if_works'), p.get('fv_continuous')) -%}
+<span style="font-size:10px;margin-left:4px;color:{{ bust_color(p.bust_pct) }}" title="Upper tail: {{ grade5(p.fv_if_works) }}{% if ur %} ({{ ur }} risk){% endif %}. Bust: {{ p.bust_pct|round|int }}% chance he never becomes a big-league part-timer (peaks below an FV 40 role)">{% if word %}UT {{ grade5(p.fv_if_works) }}{% if ur %} {{ ur }}{% endif %} · {{ p.bust_pct|round|int }}% bust{% else %}{{ p.bust_pct|round|int }}% bust{% endif %}</span>
 {%- elif p.risk -%}
 <span style="font-size:10px;margin-left:4px;color:{{ pres.risk_color(p.risk) }}">{{ p.risk if word else p.risk[0] }}</span>
 {%- endif -%}
 {%- endmacro %}
 
-{# "If it works" grade, hitters only. #}
+{# Upper tail grade (prospects graded from an outcome distribution). #}
 {% macro if_works(p) -%}
-{%- if p.get('fv_if_works') is not none -%}<span title="If it works: the grade he reaches if he develops (median non-bust outcome)">IIW {{ grade5(p.fv_if_works) }}</span>{%- endif -%}
+{%- if p.get('fv_if_works') is not none -%}{%- set ur = pres.upside_risk(p.get('fv_if_works'), p.get('fv_continuous')) -%}<span title="Upper tail: the grade of the 90th percentile of his outcomes, never below his FV{% if ur %} ({{ ur }} risk){% endif %}">UT {{ grade5(p.fv_if_works) }}</span>{%- endif -%}
 {%- endmacro %}

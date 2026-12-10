@@ -52,7 +52,8 @@ def _fmt_surplus(val):
 
 
 def _dist_cols(r):
-    """('IIW', 'Bust') display strings: hitters from the outcome distribution, else dashes."""
+    """('UT', 'Bust') display strings: the Upper tail and Bust % of a prospect graded from an outcome distribution, else
+    dashes."""
     if r["bust_pct"] is None:
         return "—", "—"
     return str(5 * round(r["fv_if_works"] / 5)), f"{r['bust_pct']:.0f}%"
@@ -104,7 +105,7 @@ def cmd_top(args):
 
     label = "by Surplus" if args.sort == "surplus" else "by FV"
     print(f"\nTop {args.n} Prospects ({label}) — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'IIW':<4} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
+    print(f"{'#':<4} {'FV':<5} {'UT':<4} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
     print("-" * 100)
     for i, r in enumerate(rows, 1):
         iiw, bust = _dist_cols(r)
@@ -193,7 +194,7 @@ def cmd_team(args):
         return
 
     print(f"\n{args.team_name} Prospects — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'IIW':<4} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
+    print(f"{'#':<4} {'FV':<5} {'UT':<4} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
     print("-" * 75)
     for i, r in enumerate(rows, 1):
         iiw, bust = _dist_cols(r)

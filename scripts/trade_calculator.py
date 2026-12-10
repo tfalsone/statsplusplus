@@ -239,7 +239,7 @@ def player_summary_line(v):
         t = d["total_surplus"]
         fv_str = d.get("fv_display", d["fv"])
         surplus_str = f"base {fmt_millions(t['base'])} | pessimistic {fmt_millions(t['pessimistic'])} | optimistic {fmt_millions(t['optimistic'])}"
-        dist = (f" (IIW {5 * round(d['fv_if_works'] / 5)}, {d['bust_pct']:.0f}% bust)"
+        dist = (f" (UT {5 * round(d['fv_if_works'] / 5)}, {d['bust_pct']:.0f}% bust)"
                 if d.get("bust_pct") is not None and d.get("fv_if_works") is not None else "")
         return f"  {d['name']:25s} | {d['bucket']:4s} | FV {fv_str}{dist} | {d['level']} | Age {d['age']}\n    Surplus: {surplus_str}"
     else:

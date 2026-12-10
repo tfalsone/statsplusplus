@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3yy: arm G gap cells)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (3yy: development package, Upper tail)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -29,7 +29,7 @@ The system produces four numbers for every player:
 | FV (Future Value) | The expected peak outcome as a scouting grade. | 20-80, steps of 5 |
 | Surplus | The dollar value above the player's salary cost. | US dollars |
 
-For hitters, the FV grade comes with *If it works* (the grade if he develops) and Bust % (the chance he peaks below an FV 40 role), both from the outcome distribution (section 5.4). Pitchers carry a risk label: Low, Medium, High, or Extreme.
+For hitters, the FV grade comes with *Upper tail* (the ladder grade of the outcome distribution's P90 peak WAR, never below FV, stored as `fv_if_works`; with an upside risk label from the gap between them) and Bust % (the chance he peaks below an FV 40 role), both from the outcome distribution (section 5.4). Pitchers carry a risk label: Low, Medium, High, or Extreme.
 
 ---
 
@@ -303,7 +303,7 @@ Four points explain the design:
 - **One ladder for every position.** `FV_TO_PEAK_WAR_DEFAULT` (40 = 0.5, 50 = 2.0,
   60 = 4.2 WAR …) plus the sub-40 ladder. The run-space WAR already includes
   positional value, so the per-position OVR-derived ladders are retired for hitters.
-  The same distribution gives *If it works* (`fv_if_works`), `bust_pct` and
+  The same distribution gives the *Upper tail* (`fv_if_works`, the P90 grade floored at FV), `bust_pct` and
   `star_pct` in `player_evaluation`. Invariant (tested):
   `fv_continuous = max(20, fv_from_peak_war(mean_WAR) − penalties)`.
 
@@ -365,7 +365,7 @@ or on the run spine (pitchers); the composite -> WAR table is no longer read.
   0) over the outcomes (`REPLACEMENT_WAR`; `OutcomeDist.mean_war_floored`), as surplus
   already floors each point at $0. A prospect whose outcomes all sit at or below replacement
   grades 35; the documented penalties then move him below 35 through the ladder. Odds
-  (Bust %, Star %, If it works) are unchanged. Every list that ranks prospects uses one key,
+  (Bust %, Star %, Upper tail) are unchanged. Every list that ranks prospects uses one key,
   `(fv_continuous, peak_war)` descending (`evaluation_store.prospect_rank_order` / `prospect_rank_key` /
   `prospect_rank_score`; the `prospect_fv` view carries `peak_war`). Prospects whose outcomes all sit at or below
   replacement tie at FV 35.0; `peak_war` is the plain expected peak WAR of the same outcomes, not floored, so for them
@@ -381,7 +381,7 @@ prices each path's ratings with fixed PBABIP through the pitcher run spine (belo
 (`evaluation/pitcher_dist.py`; the shrunk bottom anchor, decided at the step 4 gate; the league's own stays in the spine for reports). The ladder is the one absolute ladder of the hitters
 (`FV_TO_PEAK_WAR_DEFAULT`, FV 50 = 2.0 WAR; sub-40 steps to FV 20 at the league's hitter `sat_bot`), for starters and
 relievers alike: there is no reliever FV cap and no reliever potential discount. FV counts each path as max(peak WAR, 0) as for hitters and the ladder needs no clamp at the league floor (the pitcher FV-20 clamp is retired). The documented penalties
-(Acc=L −5, weak stuff split −5) come off the grade as for hitters. Bust %, Star % and *If it works* come from the same
+(Acc=L −5, weak stuff split −5) come off the grade as for hitters. Bust %, Star % and the *Upper tail* come from the same
 distribution. The legacy composite-anchored method stays only as the fallback for hitters in a league without run-space
 calibration; a league with no pitcher in a season with enough pitchers has no spine and grades no pitcher prospect until its next calibrate (a league with one ratings snapshot gets the pooled spine: pooled slopes, rho, beta, delta_sp and saturation anchors, with each role's innings and the league's level taken from its own stats and current ratings). Pitcher
 prospect surplus (step 5) is the expectation over the same distribution, as for hitters (`data/prospect_valuation.py`):
@@ -430,7 +430,7 @@ The pure code is `evaluation/pitcher_runs.py`; `data/pitcher_spine_data.py` load
 
 ### 5.3 The Risk Label (pitchers)
 
-Prospects graded from an outcome distribution (hitters, and pitchers since step 4) show Bust % and *If it works* (section 5.4). The stored risk label is still computed for every prospect, and it is what hitters in a league that has not refreshed on the distribution model show. It is separate from the grade, but it uses the same inputs. The system
+Prospects graded from an outcome distribution (hitters, and pitchers since step 4) show Bust % and the *Upper tail* with its **upside risk label** (section 5.4). The upside risk label is computed for display only (`presentation.upside_risk`, nothing stores it) from the grade points of Upper tail − fv_continuous: Low < 3, Medium 3-6, High 6-10, Very High 10-14, Extreme ≥ 14 (bands set by Thomas at the R-C3 close, finalization STATUS 3uu / 3yy, never fitted to any real-life list). The stored risk label below is still computed for every prospect (left for the Phase 5 consumer audit), and it is what hitters in a league that has not refreshed on the distribution model show. It is separate from the grade, but it uses the same inputs. The system
 computes a development-confidence number from the age, the tool gap, the measured closure
 (scaled by `RISK_CLOSURE_SCALE` to keep the label thresholds' meaning), and the character traits.
 

@@ -911,6 +911,10 @@ PITCHER_SNAPSHOT_WINDOW_AFTER: int = 75      # ... to this many days after it
 PITCHER_SEASON_MIN_SHARE: float = 0.9        # a season is complete with this share of the median season's games
 
 
+# "Upper tail" (stored as fv_if_works; R-C3 closed, finalization STATUS 3uu / 3yy): the ladder grade of this quantile of the
+# outcome distribution's peak WAR, floored at the player's fv_continuous. A stated definition, not fitted.
+FV_IF_WORKS_QUANTILE: float = 0.90
+
 # Arm G (finalization STATUS 3ss / 3yy): development rows conditioned on age band x gap tercile, stored per league in
 # development_rates.json "gap_revision" (data.gap_cells). Each cell is stored as GAP_CELL_N_Q equally spaced quantiles of
 # the gap-weighted shares; the top GAP_CELL_TRIM of growth shares per age is dropped, as the rows do.

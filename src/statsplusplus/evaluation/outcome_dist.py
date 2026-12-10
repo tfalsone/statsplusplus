@@ -1,7 +1,7 @@
 """Shared peak-WAR outcome distribution of a hitter prospect. Pure: no I/O, no DB.
 
 Hitter-prospect FV is the ladder grade of the distribution's floored mean (plus the documented accuracy / platoon
-penalties); the If it works / Bust % / Star % columns, the surplus points and the odds display come from the same object.
+penalties); the Upper tail / Bust % / Star % columns, the surplus points and the odds display come from the same object.
 
 Model: peak WAR = floor_war + F * (ceiling_war - floor_war), one point per development path.
   * floor   = WAR of the pure tool grade (``tool_only_score``), the owned ability.

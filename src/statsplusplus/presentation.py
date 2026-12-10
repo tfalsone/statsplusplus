@@ -16,9 +16,15 @@ BUST_FLAG_MIN_FV = 40
 BUST_COLOR_BANDS: tuple[tuple[float, str], ...] = ((20, "#4caf50"), (40, "#ffc107"), (60, "#ff9800"))
 BUST_COLOR_TOP = "#f44336"
 
-# Risk label colours (pitchers and leagues without the outcome distribution).
-RISK_COLORS: dict[str, str] = {"Low": "#4caf50", "Medium": "#ffc107", "High": "#ff9800"}
+# Risk label colours (the upside risk label below, and the stored risk column of leagues not yet refreshed).
+RISK_COLORS: dict[str, str] = {"Low": "#4caf50", "Medium": "#ffc107", "High": "#ff9800", "Very High": "#ff5722"}
 RISK_COLOR_TOP = "#f44336"
+
+# Upside risk label (R-C3, finalization STATUS 3uu / 3yy): from the grade points between the Upper tail (the ladder grade
+# of the outcome distribution's P90 peak WAR, floored at fv_continuous; stored as fv_if_works) and fv_continuous.
+# Low < 3 <= Medium < 6 <= High < 10 <= Very High < 14 <= Extreme. Bands set by Thomas, never fitted to any real-life list.
+UPSIDE_RISK_BANDS: tuple[tuple[float, str], ...] = ((3, "Low"), (6, "Medium"), (10, "High"), (14, "Very High"))
+UPSIDE_RISK_TOP = "Extreme"
 
 # Draft-board profile pill (percent odds from the outcome display; realization = current / potential).
 PROFILE_PROVEN_REALIZATION = 0.6   # tools at least 60% of potential count as proven
@@ -51,3 +57,16 @@ def bust_color(bust_pct: float) -> str:
 def risk_color(risk: Optional[str]) -> str:
     """Colour of a risk label."""
     return RISK_COLORS.get(risk or "", RISK_COLOR_TOP)
+
+
+def upside_risk(upper_tail: Optional[float], fv_continuous: Optional[float]) -> Optional[str]:
+    """The upside risk label of a prospect graded from an outcome distribution: the band of ``upper_tail -
+    fv_continuous`` (``UPSIDE_RISK_BANDS``); None when either is missing (no distribution). Computed for display only;
+    nothing stores it."""
+    if upper_tail is None or fv_continuous is None:
+        return None
+    gap = float(upper_tail) - float(fv_continuous)
+    for upper, label in UPSIDE_RISK_BANDS:
+        if gap < upper:
+            return label
+    return UPSIDE_RISK_TOP

@@ -1317,10 +1317,10 @@ def get_draft_pool():
                 entry["outcome_note"] = _svc.odds_refresh_note(conn, p["ID"])
             surplus_val = pf_surplus or 0
             entry["surplus"] = round(surplus_val / 1e6, 3) if surplus_val else 0
-            # Hitter prospects: Bust % and If-it-works grade (stored, same distribution).
+            # Prospects: Bust % and the Upper tail grade (stored as fv_if_works, same distribution).
             entry["bust_pct"] = pf_bust
             entry["fv_if_works"] = pf_iiw
-            # "If it works" value: the point price of the non-bust median outcome, with the
+            # Upper-tail value: the point price of the Upper tail outcome (its P90 grade), with the
             # prospect development/certainty/option multipliers off. Hitter and pitcher prospects (one ladder).
             if pf_iiw is not None:
                 _raw_result = _svc.price_fv_point(

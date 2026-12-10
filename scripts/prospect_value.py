@@ -58,7 +58,7 @@ def main():
     fv = f"{args.fv:g} (override)" if args.fv is not None else (ev.fv_str or str(ev.fv) if ev.fv is not None else "—")
     print(f"\n{row['name']} | {ev.bucket} | Age {ev.age} | {ev.level}" + ("  [what-if]" if what_if else ""))
     print(f"FV {fv} | risk {ev.risk or '—'}"
-          + (f" | If it works {_f(ev.fv_if_works, '.0f')} | Bust {_f(ev.bust_pct, '.0f')}% | Star {_f(ev.star_pct, '.0f')}%"
+          + (f" | Upper tail {_f(ev.fv_if_works, '.0f')} | Bust {_f(ev.bust_pct, '.0f')}% | Star {_f(ev.star_pct, '.0f')}%"
              if ev.bust_pct is not None and not what_if else ""))
     print(f"Composite {ev.composite} / ceiling {ev.ceiling} | peak WAR {_f(ev.peak_war)}")
     print(f"Control: {ev.ctrl_type}, {ev.years_control} yr")

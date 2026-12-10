@@ -587,7 +587,7 @@ def _value_pass(
             stat_confidence=result["stat_confidence"], peak_war=result["peak_war"],
             surplus=result["surplus"], surplus_yr1=result["surplus_yr1"],
             years_control=years_ctrl, ctrl_type=ctrl_type,
-            **_dist_cols(dist, bucket, war_floor, fv_from_peak_war),
+            **_dist_cols(dist, bucket, war_floor, fv_from_peak_war, fv_continuous),
             outcome_points=_outcome_points(dist) if inp.is_pitcher and overrides is None else None,   # stored only
             path=[YearValue(year_index=i, season=first_season + i, age=row["player_age"], war=row["war"],
                             salary=row["salary"], value=row["market_value"], surplus=row["surplus"],
@@ -608,18 +608,25 @@ def _outcome_points(dist: Any) -> Optional[tuple[float, float, tuple[float, ...]
     return (float(dist.floor_war), float(dist.ceiling_war), tuple(float(dist.quantile((k + 0.5) / n)) for k in range(n)))
 
 
-def _dist_cols(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any) -> dict[str, Optional[float]]:
+def _dist_cols(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any,
+               fv_continuous: Optional[float] = None) -> dict[str, Optional[float]]:
     """(fv_if_works, bust_pct, star_pct) for a prospect graded from an outcome distribution, else NULLs.
 
-    fv_if_works is the continuous ladder FV of the non-bust median ("if it works", R1); bust_pct and
-    star_pct are percentages (0-100) of the same distribution. Pitchers read the one absolute ladder.
+    fv_if_works is the Upper tail (R-C3, closed in finalization STATUS 3uu): the continuous ladder FV of the distribution's
+    ``FV_IF_WORKS_QUANTILE`` (P90) peak WAR, floored at the player's ``fv_continuous``, so it never reads below FV. One
+    definition for hitters and pitchers; pitchers read the one absolute ladder. The upside risk label is computed from it
+    for display only (``presentation.upside_risk``). bust_pct and star_pct are percentages (0-100) of the same distribution.
     """
     if dist is None:
         return {"fv_if_works": None, "bust_pct": None, "star_pct": None}
+    from statsplusplus.evaluation.constants import FV_IF_WORKS_QUANTILE
     from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET
     ladder = ABSOLUTE_LADDER_BUCKET if bucket in ("SP", "RP") else bucket
+    iiw = fv_from_peak_war(dist.quantile(FV_IF_WORKS_QUANTILE), ladder, None, war_floor=war_floor)
+    if fv_continuous is not None:
+        iiw = max(iiw, float(fv_continuous))
     return {
-        "fv_if_works": round(fv_from_peak_war(dist.nonbust_median_war, ladder, None, war_floor=war_floor), 2),
+        "fv_if_works": round(iiw, 2),
         "bust_pct": round(100.0 * dist.bust_prob, 1),
         "star_pct": round(100.0 * dist.star_prob, 1),
     }
