@@ -3990,3 +3990,53 @@ Classes: (i) correct as is; (ii) rename / display change; (iii) logic change (st
 6. **Reports only unless a defect shows:** FA board and cart (AAV moves; the cart re-prices stored targets on load or marks them "priced under the previous model"), arbitration and extension recommendations, spring / team projection after recalibration.
 7. **History version stamp:** a `MODEL_EPOCH` constant (bumped on every model change; this release = 1) plus the package version, stored as a new nullable `model_epoch` column on `player_evaluation` and on every `prospects.json` / `roster_notes.json` history entry. Deltas (farm report, risers / fallers, dev timelines) compare only entries of one epoch; across a boundary they print "model change (epoch a -> b)" instead of a move. Unstamped entries are epoch 0. Test: a cross-epoch delta is never shown as a move. Report: the current `prospects.json` read under the rule.
 8. **Stop writing the stored risk label** (last, once no reader is left): the column stays for older DBs and is NULL for new rows. Test: a grep-style architecture test that no web / CLI reader selects `risk`.
+
+## 4e. Gate decisions recorded; league-season term (model side) prototyped and rejected; Phase 4 closed (Session 122; prototype `wip/league-season` `2c20b95`, not on the model branch; reports `data/baselines/aging3nn/{ls_coverage,ls_effects,ls_guardrail,ls_star_head,ls_star_cand}.md`, `data/baselines/scorecard/jobs/season_spread.json`; copies `golden-ls`, `scorecard/ls4easof`)
+
+### Decisions recorded (Thomas, §4e)
+- **PPL SP established R²** (-.051 [-.096, -.004]) accepted: the CI includes -.02 (the item-1 standard). Cause: the 1953 league-season factor on PPL aces who were already under-projected (+0.55), linked to the held innings-quality item.
+- **Release-gate rule (2) is read within role.** A rule correction: the outcomes are role-blind while FV values role on one absolute ladder; the bar is unchanged. Known miss: vMLB SP 22-25 (stuff, -.030 / -.035), rechecked with a second season.
+- **Composite tie-break inside role rejected** (it reintroduces a second ratings -> value mapping beside the spine). **Own-league cell weight not changed; D1 stays.** The §4b (d) split-half result and the vMLB 24-26 potential reset tail (14-25 % vs PPL 7-11 %, §4c) are recorded as the evidence for revisiting D1; vMLB's own weight rises to .50 automatically with its second season.
+- **Upstream top tail and starter decline beyond the spine** are re-measure items triggered by vMLB's second complete season (data-limited, not deferred for speed); moved to tasks.md "Later" with the trigger and the evidence pointers.
+
+### Step 0
+Removed `-wt-fvperf` (clean; its commit is `9c09bea` on the model branch). Branches kept. New: `-wt-lseason` (`wip/league-season`).
+
+### Step 1: league-season term (model side)
+**Between-season spread** (`season_spread.py`; the V1 population: clean one-year cycles, golden-final copies). Windows starting within 62 days of each other cover the same league-season (the copies hold one-month-apart duplicate windows), so they are merged per player. vMLB's two windows (2033-10 and 2033-11 starts) are **one season: df 0**. PPL's four windows are **two seasons** (1954-02/03 starts and 1954-11/12 starts): **df 1**. eMLB: no usable cycle. Between-season SD = sqrt(max(0, variance of the season means - their sampling variance)).
+
+| PPL | age | season means growth (n) | between SD growth | season means revision | between SD revision |
+|---|---|---|---|---|---|
+| hitters | all | .067 / .083 (3,318 / 3,761) | .011 | -.083 / -.117 | .024 |
+| hitters | <= 19 | .043 / .052 | .006 | -.042 / -.070 | .020 |
+| hitters | 20-21 | .118 / .159 | .028 | -.062 / -.095 | .023 |
+| hitters | 22-23 | .103 / .162 | .041 | -.078 / -.114 | .022 |
+| hitters | 24-25 | .023 / .007 | 0 | -.207 / -.240 | .014 |
+| hitters | 26 | .016 / -.040 (157 / 182) | .031 | -.214 / -.356 | .095 |
+| pitchers | all | .060 / .091 (2,039 / 2,337) | .022 | -.058 / -.050 | .003 |
+| pitchers | <= 19 | .029 / .044 | .010 | -.051 / -.052 | 0 |
+| pitchers | 20-21 | .095 / .129 | .023 | -.046 / -.061 | 0 |
+| pitchers | 22-23 | .103 / .177 | .051 | -.033 / -.007 | .011 |
+| pitchers | 24-25 | .081 / .140 | .037 | -.156 / -.086 | .041 |
+| pitchers | 26 | .066 / .078 (22 / 29) | 0 | -.326 / -.253 | 0 |
+
+Hitter shares are of the bat gap per year; pitcher shares are the three tools' changes over the three gaps. The 1955 season develops faster than 1954 in PPL for both types, and hitters' potential is cut deeper. With df 1 the SD is a single difference; this is the §3uu season-level observation seen on the development side.
+
+**Candidate** (prototype, `2c20b95`): one shared standard-normal draw per league-season and path (`development_paths.season_draws`: the 512 normal quantiles in a deterministic order per season, separate orders for growth and revision), times the age band's SD, added to every rating's growth and revision share in that year of the path. The draw depends only on the path and the season from now, so every player in a league-season moves together; the revision is raised to `g - 1` where needed. SDs: `SEASON_SPREAD_PRIOR` (the PPL table above, the only league with df > 0), D1-blended with a league's own stored spread when it has one (`service.season_spread`; no league has one now, so every league reads the prior). Zero spread is byte-identical (tests).
+
+**Rule result: FAIL on (a); (b) and (c) pass. Not committed.**
+
+(a) Held-out V1 coverage (`gate4_coverage.py --engine final`, as-of copies `gate4basof`, HEAD code vs candidate code; every cell as §4a): tail readings outside 6-14 % fall from **50 to 44**, but one tail moves more than 2 points further from 10 %: **PPL hitters, potential, age 26, > p90: 9.7 -> 5.6 %** (608 player-years, 297 players; the age-26 revision SD .095 is the largest of the table and comes from two seasons of 157 / 182 players). Other moves: PPL pitchers growth all < p10 13.8 -> 11.5; PPL hitters potential all > p90 13.5 -> 11.9; PPL pitchers potential 24-25 > p90 11.6 -> 8.9; vMLB hitters potential 26 < p10 37.8 -> 35.3; PPL hitters growth all < p10 10.4 -> 8.4.
+
+(b) FV (golden-final -> golden-ls, same frozen data): **fv_continuous within ±0.5 for 100 % of prospects in every league and type**; the largest moves are +0.45 (PPL pitcher Chris Kelly), +0.38 (vMLB pitcher Shlomi Gallegos), +0.36 (eMLB pitcher Ismael Herrera). FV tier changes: vMLB 8 hitters / 3 pitchers, PPL 3 / 21, eMLB 5 / 17. By HEAD Bust % band, the means move by at most +.19 fv_continuous, +0.7 Upper tail, ±0.3 Star % and -1.6 Bust % (the 25-75 % bands lose a little Bust %, as a wider symmetric draw lifts more paths above the bust line). Prospect surplus: vMLB hitters $17,382.0M -> $17,450.9M, pitchers $3,379.4M -> $3,459.6M; PPL $42.6M -> $42.9M, $35.4M -> $36.1M. Named: Curry Star 13.5 -> 14.3 %; Nance, Rosner, Vallejos unchanged FV (Vallejos Bust 9.2 -> 10.4 %); Hall Star 60.9 -> 61.7 %, Bust 1.0 -> 1.4 %; Cohen Star 46.5 -> 46.1 %; Teeple unchanged; Griffin (eMLB) Star 8.6 -> 7.4 %. TB top 10: FV unchanged for all twenty; one risk label moves (Donovan Low -> Medium).
+
+(c) Guardrail (scorecard section 2 under season-level scoring, `gate4b_score.py`, as-of `gate4basof` -> `ls4easof`): the largest drop of the new FV's rank correlation is vMLB -.002, PPL .000 (eMLB -.003); floor-only unchanged.
+
+Star gate (`star_check_gate.py`, definition (ii), prospects vs T_sub at K = 3 / 4 / 5; golden-final -> golden-ls): vMLB hitters 0.00 / 0.00 / 0.01 (unchanged), starters 0.00 / 0.02 / 0.03 -> 0.00 / 0.02 / 0.04; PPL hitters 0.02 / 0.04 / 0.04 -> 0.02 / 0.04 / 0.05, starters 0.15 / 0.20 / 0.20 -> 0.16 / 0.20 / 0.20. `star_check_gate.py` called the closure-Beta `outcome_distribution` removed in `f092236`; it is ported to the production `hitter_outcome` (mean pinned to peak_war, as for young MLB starters) and committed with this STATUS.
+
+**Reasons for rejection:** the pre-declared rule (a) fails on one cell; the spread is measured on one league with df 1 (vMLB has no second season), so no SD would be defensible without a choice that tunes toward coverage. Re-measure with a second independent vMLB season or a third PPL season (tasks.md "Later" (e)). Comparators: golden-final (code `d4e14c4`, FV-identical to the model branch HEAD; the graduation-cliff change moves only the surplus of about a dozen players) and `gate4basof` (code `bd3df8a`).
+
+### Step 2: Phase 4 closed
+tasks.md "Order after §4e" holds every Phase 4 item with its final status and pointer (done, rejected, data-limited with a trigger, moved to Phase 5 or to Later). Items on the original Phase 4 checklist that were never on an order block since §3yy (accuracy as a rate modifier, the performance modifier D8, hitter selection growth, the cross-year reversal D4, the R-I2 diagnostics held-out test) are moved to Later as not built in this release; the R-E5 invariant tests move to Phase 5.
+
+**Phase 5 order:** (1) consumer audit first, from the gate session's §4d reader map (draft board first: risk letter and missing Upper tail; then the prospect-list "Bust / Risk" header, the farm page and the old stored risk column readers); (2) the release-gate scorecard on the final code, rule (2) within role; (3) docs; (4) history fold (the survivor-anchor refit); (5) release.

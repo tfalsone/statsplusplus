@@ -38,7 +38,7 @@ from statsplusplus.config.evaluation_context import load_evaluation_context  # n
 from statsplusplus.config.ratings import norm_continuous  # noqa: E402
 from statsplusplus.data import evaluation_store as store  # noqa: E402
 from statsplusplus.data.prospect_valuation import level_key, outcome_context  # noqa: E402
-from statsplusplus.evaluation.outcome_dist import outcome_distribution  # noqa: E402
+from statsplusplus.evaluation.outcome_dist import hitter_outcome  # noqa: E402
 from statsplusplus.evaluation.player_value import stat_confidence  # noqa: E402
 
 LEAGUES = ("vmlb", "emlb", "ppl")
@@ -116,18 +116,16 @@ def hitter_dist_star(ctx: Any, conn: sqlite3.Connection, rows: list[dict[str, An
         if oc is None or t0 is None or r["ceiling"] is None:
             out[int(r["player_id"])] = _p_star([(1.0, pw)], sd)
             continue
-        d = outcome_distribution(float(t0), float(r["ceiling"]), float(r["age"]), level_key(str(r["level"])), r["bucket"],
-                                 float(r["stat_confidence"] or 0.0), oc.prior, oc.comp_mapping, oc.run_anchor, oc.closure)
-        span = d.ceiling_war - d.floor_war
-        if d.is_point_mass or span <= 0:
-            # no development gap: a point mass at peak_war (was: at the tool-only floor, which ignored the stat-blended peak)
+        # The production hitter distribution (development rows, finalization STATUS 3yy; the closure-Beta
+        # ``outcome_distribution`` it replaced is gone), shifted so its mean is peak_war, as for young MLB starters (4e port).
+        d = hitter_outcome(float(t0), float(r["ceiling"]), float(r["age"]), r["bucket"], oc.hitter_paths, oc.prior,
+                           oc.comp_mapping, oc.run_anchor)
+        if d.is_point_mass or d.ceiling_war - d.floor_war <= 0:
+            # no development gap: a point mass at peak_war
             out[int(r["player_id"])] = _p_star([(1.0, pw)], sd)
             continue
-        m = max(0.02, min(0.98, (pw - d.floor_war) / (span * max(1e-9, 1.0 - d.bust_mass))))
-        pts = dataclasses.replace(d, closure_mean=m).points(200)
-        # the clamped Beta mean misses peak_war when peak_war lies outside the floor..ceiling span: shift onto peak_war
-        shift = pw - sum(w * v for w, v in pts)
-        out[int(r["player_id"])] = _p_star([(w, v + shift) for w, v in pts], sd)
+        shift = pw - d.mean_war
+        out[int(r["player_id"])] = _p_star([(w, v + shift) for w, v in zip(d.weights, d.values)], sd)
     return out
 
 

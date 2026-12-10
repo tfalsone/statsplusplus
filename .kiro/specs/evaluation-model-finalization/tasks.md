@@ -76,6 +76,8 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 ## Phase 4 — Shape fix: outcome distribution from the rates
 
+**CLOSED (Session 122, STATUS §4e).** The final status of every item below, with its commit or STATUS pointer, is the table in the "Order after §4e" block; open checkboxes below are kept as written and are resolved there (done, rejected, moved to Phase 5 or moved to Later).
+
 **Order (Thomas, after the live-data preview of the finished pitcher work).** The preview, `main` code vs this branch on copies of the live leagues (`data/<lg>/tmp/eval_before_after.md`), showed three open questions. The rest of Phase 4 changes the top of the distribution again, so they are answered first, one gated step each:
 1. **Checkpoint scorecard (done, Session 122; STATUS.md §3a):** run the Phase 5 head-to-head scorecard now (`main` vs this branch on as-of data, scored on the next season), with three questions added. Do the high-ceiling young prospects (ceiling ≥ 65, age ≤ 21) progress more than the new FV implies? Are established relievers under-projected (mean peak WAR fell 1.17 → 0.54 vMLB, 0.89 → 0.25 eMLB)? Does the middle-tier deflation rank prospects better than `main`, with the floor-only baseline beside both? Report only. If relievers are confirmed under-projected, a reliever fix goes before item 2.
 2. **Top-end value check** (the item below; value side only, development speed is dropped as a candidate after question A) decides the FV definition (mean, or busts counted at replacement level) before hitters move onto paths.
@@ -105,7 +107,41 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 **Order after §3y (Session 122).** T DONE (`64280a9`, `7a0c344`, `173eb3b`; validated on a held-out table re-measure) -> anchor estimator decision (spread matching vs regression, its own scoped step; §3y Step 5 evidence) -> fielding curve (arm F, held behind the anchor) -> star-gate re-baseline (definition (ii), horizon-matched, T(4)) -> item 8. The error-term drop (arm TE) is measured and not committed (fails (c) in PPL by 0.02 in one cell). Expected PA by tier stays held.
 
-**Order after §4c (Session 122; supersedes the §3zz order below).** Decisions (Thomas, §4c): gate V1 misses recorded as known except vMLB hitter potential at 24-26; the PPL hitter R² drop was a scoring gap (the gate session fixed the scorecard to season-level scoring, §4b), release rule unchanged; display fixes (draft board risk letter and missing Upper tail first, prospect-list "Bust / Risk" header, farm page) go to the Phase 5 consumer audit. fv_calc runtime DONE (`9c09bea`: eMLB 22.5 s -> about 14 s against the 15.2 s R-E2 budget; every table fv_calc writes byte-identical in all three leagues). vMLB hitter potential at 24-26 CHECKED, not committed: the yearly mean floor is not the cause (its revision shift there is +.004 to +.007; coverage barely moves without it); the cause is vMLB's potential-reset tail (14-25 % of player-years cut by >= 95 % of the gap at 24-26 against 4-9 % in the held-out rows from PPL's measurements and 5-13 % in vMLB's own blended rows). Remaining Phase 4:
+**Order after §4e (Session 122; supersedes the §4c order below). PHASE 4 CLOSED.** Decisions (Thomas, §4e): PPL SP established R² (-.051 [-.096, -.004]) accepted (CI includes -.02; cause the 1953 league-season factor on PPL aces already under-projected, linked to the held innings-quality item); release-gate rule (2) is read WITHIN ROLE (outcomes are role-blind while FV values role on one ladder; bar unchanged; known miss vMLB SP 22-25 stuff, recheck with a second season); composite tie-break inside role REJECTED (a second ratings -> value mapping beside the spine); own-league cell weight unchanged, D1 stays (§4b (d) split-half result and the vMLB 24-26 potential reset tail are the evidence for revisiting D1; vMLB's own weight rises to .50 with its second season); upstream top tail and starter decline beyond the spine moved to Later (trigger: vMLB's second complete season). League-season term (model side) REJECTED (§4e: rule (a) fails on one cell; between-season spread measured on one league with df 1).
+
+| Phase 4 item | Final status | Pointer |
+|---|---|---|
+| If it works definition (R-C3) | DONE: Upper tail = P90 floored at fv_continuous, spread-based risk label | `d4e14c4`, STATUS §3uu, §3yy |
+| Replace stall mass + Beta with the convolved distribution | DONE: development rows (hitters, yearly mean floor) and arm G gap cells (both types) | `f092236`, `0d82699`, §3yy |
+| Bust % / Upper tail / Star % from the new object | DONE | `d4e14c4`, §3yy |
+| Accuracy as a measured rate modifier | NOT BUILT this release: the flat Acc=L -5 stays (design G8); the held-out test was not run | moved to Later |
+| PAC / stat-risk removal | DONE (no-op confirmed) | `22427e6`, §3ee |
+| Performance modifier (D8) | HELD (not built), as for pitchers | moved to Later |
+| Hitter arbitration fit (G7) | DONE | §3h |
+| V-5 and playing time | DONE: flat usage factor final (§3ff), item 1 tool WAR on the anchor chain | `3498f19`, §3ww |
+| Selection growth (report only) | NOT RUN | moved to Later |
+| Graduation cliff | DONE | `32f8816`, §3zz |
+| eMLB low at every tier while prior-only | DATA-LIMITED | Later (trigger: eMLB's first clean quiet-period season) |
+| League-season term (model side) | REJECTED (scoring side done §3uu) | §4e; Later (trigger: a second independent season in vMLB or a third in PPL) |
+| Cross-year reversal (D4) | NOT BUILT: V1 (§4a) did not point at it | moved to Later |
+| Pitcher development review | CLOSED: deficit is role mix; rule (2) read within role; tie-break rejected; D1 kept | §4b, §4e |
+| Diagnostics (R-I2) | SCREENED only (planning screen, §3jj); held-out test not run | moved to Later |
+| Performance budget (R-E2) | DONE: team page under 2.0 s, fv_calc about 14 s vs 15.2 s (eMLB) | `f915a6e`, `9c09bea`, §3zz, §4c |
+| Invariant tests (R-E5) | OPEN as a test item | moved to Phase 5 (with the cross-path consistency test) |
+| Spot checks reconfirm FV = mean (R-I6) | DONE | §4a Step 3 |
+| Top-end value check | DONE | §3c-3d |
+| Storage for outcome-presentation | PARTIAL: `player_outcome_points` stored (pitchers); bands, drivers and summary history belong to the outcome-presentation spec | moved to `.kiro/specs/outcome-presentation/` / Later |
+| Sub-40 ladder | DONE | `503f956` |
+| Phase 4 gate (V1, spot checks, display check) | DONE; misses recorded as known (§4c) | §4a, §4c |
+| Star trace-back | DONE | §3jj |
+| Team-page performance | DONE | `f915a6e`, §3zz |
+| Upstream top tail | DATA-LIMITED | Later (trigger: vMLB's second complete season) |
+| Starter decline beyond the spine at 27+ | DATA-LIMITED | Later (trigger: vMLB's second complete season; evidence §3uu) |
+| vMLB hitter potential reset tail at 24-26 | RECORDED as D1 evidence | §4c; Later (with the D1 revisit) |
+
+**Phase 5 order:** (1) consumer audit first, using the gate session's §4d reader map (draft board first: risk letter and missing Upper tail; then the prospect-list "Bust / Risk" header, the farm page, the old stored risk column readers); (2) the release-gate scorecard on the final code (rule (2) within role); (3) docs; (4) history fold (the survivor-anchor refit); (5) release.
+
+**Order after §4c (Session 122; superseded by the §4e order above).** Decisions (Thomas, §4c): gate V1 misses recorded as known except vMLB hitter potential at 24-26; the PPL hitter R² drop was a scoring gap (the gate session fixed the scorecard to season-level scoring, §4b), release rule unchanged; display fixes (draft board risk letter and missing Upper tail first, prospect-list "Bust / Risk" header, farm page) go to the Phase 5 consumer audit. fv_calc runtime DONE (`9c09bea`: eMLB 22.5 s -> about 14 s against the 15.2 s R-E2 budget; every table fv_calc writes byte-identical in all three leagues). vMLB hitter potential at 24-26 CHECKED, not committed: the yearly mean floor is not the cause (its revision shift there is +.004 to +.007; coverage barely moves without it); the cause is vMLB's potential-reset tail (14-25 % of player-years cut by >= 95 % of the gap at 24-26 against 4-9 % in the held-out rows from PPL's measurements and 5-13 % in vMLB's own blended rows). Remaining Phase 4:
 - Pitcher development review (must be investigated before release): §4b (`804a46e`, gate session) reports the deficit as role mix; awaiting Thomas on its three decisions (PPL SP R², within-role reading of rule (2), fix candidates 2-3).
 - vMLB hitter potential reset tail at 24-26: open, awaiting a decision on whether to scope it (§4c).
 - Upstream top-tail item: open.
@@ -229,6 +265,7 @@ Kept as they are: the measured development rates, the pitcher spine and the midd
   - **Team projection** (spring standings, `evaluation/team_projection.py`): its per-league calibration anchors on stored WAR; re-derive after recalibration and include it in the head-to-head scorecard.
   - **CLI tools used by the agents** (`trade_targets.py`, `trade_assets.py`, `free_agents.py`, `prospect_query.py`, `farm_analysis.py`, `draft_board.py`): replace risk-label columns with Bust % / Star % / If it works, and update the draft-value formula in `.kiro/steering/draft-agent.md` (risk, accuracy and RP terms) to what the code now does.
   - **Value-grade research:** re-run on the new pitcher WAR before any value-grade display ships.
+- [ ] Invariant tests (R-E5, moved from Phase 4 at its close, §4e): FV non-decreasing in ceiling and in current ratings for both player types; hitter and pitcher levels on one scale.
 - [ ] Cross-path consistency test (§7.3): stored row, player page, trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league.
 - [ ] Update `.kiro/steering/draft-agent.md`, `.kiro/steering/trade-analyst.md` and user docs in the same release.
 - [ ] Docs: `evaluation_system_overview.md`, `valuation_model.md`, `system_overview.md`, `tools_reference.md`, changelog; validation report sections renamed (flow = context).
@@ -243,6 +280,9 @@ Kept as they are: the measured development rates, the pitcher spine and the midd
 - [ ] Release with the held outcome-distribution commits (D5); notes state that each league's rates update once per completed season, starting from a common set, and that pitcher prospects show "Run a refresh to compute odds" until their league's next refresh stores their distribution (pitcher evaluation step 8).
 
 ## Later
+- [ ] **Re-measure items triggered by vMLB's second complete season** (data-limited, not deferred for speed; Thomas §4e): (a) the upstream top tail (STATUS §3ii-§3jj, §3pp); (b) surviving starters' decline beyond the spine at 27+ (§3uu, `scripts/research/pitcher_aging_spine.py`); (c) the D1 own-league weight (evidence: §4b (d) split-half, vMLB 24-26 potential reset tail 14-25 % vs PPL 7-11 %, §4c; vMLB's own weight rises to .50 automatically); (d) vMLB SP 22-25 stuff ranking (§4b); (e) the league-season term (§4e: rejected on one cell with df 1; re-measure the between-season spread with a second independent vMLB season or a third PPL season, prototype on `wip/league-season`).
+- [ ] eMLB low at every FV tier while prior-only (D9 test): re-check after its first clean quiet-period season; do not tune.
+- [ ] Not built this release (from the Phase 4 checklist, not on any order since §3yy): accuracy as a measured rate modifier (G8; the flat Acc=L -5 stays); the performance modifier (D8, held as for pitchers); selection growth for hitters (report only); cross-year reversal (D4); the R-I2 diagnostics held-out test (prior-season playing time, young for level, hitter work ethic, potential level on revision).
 - [ ] Pitchers onto the full distribution (`pitcher-outcome-distribution`, now unblocked on rates).
 - [ ] V4 realized debut-class value once ≥ 3 seasons of history exist.
 - [ ] Measure defensive development once fielding history covers a full cycle (storage starts in Phase 1, R-I3). The storage is on this branch only, so live leagues accumulate no fielding history until the release. Port the `ratings_history` fielding columns (schema + refresh write, nothing reads them) to `main` with the item-5 patch so the history starts now. Why it matters (Thomas, Nance case): the paths hold defense flat, so a young catcher's 40 glove stays 40 while an established catcher's 65 framing is fully credited; if catcher defense develops in this engine, young catchers are under-valued.
