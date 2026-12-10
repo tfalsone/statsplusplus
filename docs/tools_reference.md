@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3oo: over-projection diagnosis, aging gate)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (3pp: item 1 + aging held out over PPL years 0-2)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -573,6 +573,18 @@ snapshot and HEAD's built-in aging change; held-out tests vMLB <-> PPL for the r
 age.
 
     python3 scripts/research/overprojection.py --head agH --armc agC --curves-loo data/baselines/aging3nn/curves_loo --out F
+
+`--ppl-year 1954` (or 1955) scores PPL on that season from the 1953-04 as-of copy (STATUS 3pp; players with a stored path year
+in that season only).
+
+### `scripts/research/aging_gate2.py`
+
+Item 1 + additive aging, held out over several horizons (finalization STATUS 3pp; report only). As-of arms scored on vMLB 2034,
+PPL 1953 / 1954 / 1955 and eMLB 2034 (reference) from the captured per-year WAR (`year1_war.json`, the control period extended to
+three years), bias and R² by role and age band (n < 15 reported, not read); the STATUS 3pp rule (a)-(e) per arm against the first;
+V-5 (hitter : pitcher prospect surplus at equal FV) and the golden effects through `aging_gate.golden`.
+
+    python3 scripts/research/aging_gate2.py --asof agH agR agRA --golden golden-agH golden-agR golden-agRA --out F
 
 ### `statsplusplus.data.development_rates` and `scripts/research/development_rates_report.py`
 

@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Item 1 + additive aging: held-out report over several horizons and the pre-declared rule (report only; finalization STATUS
+3pp Step 2).
+
+Held out: the as-of engine runs of ``scorecard_build.py`` (``data/baselines/scorecard/<run>/root/data/<league>``), one per
+arm, scored against the following seasons of ``data/baselines/baseline-s112/frozen`` (the §3a caveat: the as-of copies carry
+the later fielding and listed positions). Horizons: vMLB 2034 (path index 1; the as-of state year is 2033), PPL 1953 / 1954 /
+1955 (path indices 0 / 1 / 2 from the 1953-04-10 copy), eMLB 2034 (reference, partial and rescaled). The projection is the
+captured per-year WAR (``year1_war.json``: the first three projected seasons' WAR with the control period extended to three
+years, so a short contract does not drop a player; the same WAR as the stored path where the path exists). Population: players
+MLB-level at the as-of date in every arm's run, role at the as-of date (``scorecard_score.League.role``), a qualifying line in
+the scored season (hitters >= 130 PA, pitchers >= 30 IP; eMLB 80 / 15, rescaled), so later horizons hold survivors only. Age
+band = age at the as-of date. Cells with n < 15 are reported, not read.
+
+Rule (STATUS 3pp; applied to each arm against H): (a) |bias| shrinks for hitters and SP at 27-29 and 30-32 in vMLB 2034 and
+PPL 1954 and 1955 (readable cells); (b) R^2 not worse by more than .02 in any readable cell; (c) no readable cell's bias
+crosses zero by more than its current magnitude; (d) FV unchanged; (e) the all-ages hitter bias in vMLB 2034 and in PPL (every
+PPL horizon) moves toward 0. Golden effects through ``aging_gate.golden`` (columns H / second arm / third arm) and V-5 (hitter
+: pitcher prospect surplus at equal FV 45 / 50 / 55, org prospects with stat confidence < 0.5).
+
+    python3 scripts/research/aging_gate2.py --asof agH agR agRA --golden golden-agH golden-agR golden-agRA --out F
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import statistics as st
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import aging_gate as ag  # noqa: E402
+import scorecard_score as ss  # noqa: E402
+from statsplusplus.data import evaluation_store as store  # noqa: E402
+
+HORIZONS = (("vmlb", "vMLB", 2034, 1), ("ppl", "PPL", 1953, 0), ("ppl", "PPL", 1954, 1), ("ppl", "PPL", 1955, 2),
+            ("emlb", "eMLB (ref)", 2034, 1))
+RULE_H = (("vmlb", 2034), ("ppl", 1954), ("ppl", 1955))
+BANDS = (("24-26", 24, 26), ("27-29", 27, 29), ("30-32", 30, 32), ("33+", 33, 99), ("all", 0, 99))
+ROLES = ("H", "SP", "RP")
+MIN_READ = 15
+ORG = ("Rookie", "A-Short", "A", "AA", "AAA")
+
+
+def _year1(run: str, lg: str) -> dict[int, list[float]]:
+    raw = json.loads((ss.SC / run / "root" / "data" / lg / "year1_war.json").read_text())
+    return {int(p): [float(x) for x in w] for p, w in raw.items()}
+
+
+def heldout(runs: list[str], labels: list[str]) -> tuple[list[str], dict[tuple[Any, ...], tuple[float, float, int]]]:
+    res: dict[tuple[Any, ...], tuple[float, float, int]] = {}
+    out = ["## Held out: established players' next-season WAR by horizon", "",
+           "Cells: bias (actual - projected) per arm " + " -> ".join(labels) + "; R^2 per arm; n (not read when n < 15). "
+           "As-of caveat (STATUS §3a): later fielding and listed positions.", ""]
+    cache: dict[str, Any] = {}
+    for lg, label, year, k in HORIZONS:
+        if lg not in cache:
+            ss.NEW = runs[0]
+            L = ss.League(lg)
+            evs = []
+            for r in runs:
+                ss.NEW = r
+                evs.append({int(x["player_id"]): x for x in store.evaluation_records(ss.eng_db("new", lg))})
+            cache[lg] = (L, evs, [_year1(r, lg) for r in runs])
+        L, evs, y1 = cache[lg]
+        scaled = L.cfg["scaled"]
+        rows: list[dict[str, Any]] = []
+        for pid, e in evs[0].items():
+            if e["level"] != "MLB" or e["age"] is None or any(pid not in ev or ev[pid]["level"] != "MLB" for ev in evs):
+                continue
+            if any(len(y.get(pid, [])) <= k for y in y1):
+                continue
+            role = L.role(pid)
+            if role == "H":
+                ln = L.o_lines["bat"].get(pid, {}).get(year)
+                if not ln or ln["pa"] < ss.MIN_PA[scaled]:
+                    continue
+                act = ln["war"] * (ss.FULL_PA / ln["pa"]) if scaled else ln["war"]
+            else:
+                ln = L.o_lines["pit"].get(pid, {}).get(year)
+                if not ln or ln["ip"] < ss.MIN_IP[scaled]:
+                    continue
+                act = ln["war"] * (ss.FULL_IP[role] / ln["ip"]) if scaled else ln["war"]
+            rows.append({"role": role, "age": int(e["age"]), "act": act, "proj": [y[pid][k] for y in y1]})
+        out += [f"### {label} {year} (path index {k})", "", "| role | band | n | bias: " + " / ".join(labels) + " | R^2: "
+                + " / ".join(labels) + " |", "|---|---|---|---|---|"]
+        for role in ROLES:
+            for lab, lo, hi in BANDS:
+                rr = [r for r in rows if r["role"] == role and lo <= r["age"] <= hi]
+                n = len(rr)
+                cells_b, cells_r = [], []
+                for i, a in enumerate(labels):
+                    if n < 3:
+                        res[(a, lg, year, role, lab)] = (float("nan"), float("nan"), n)
+                        cells_b.append("-")
+                        cells_r.append("-")
+                        continue
+                    pred = [r["proj"][i] for r in rr]
+                    acts = [r["act"] for r in rr]
+                    b, r2 = st.mean(x - p for x, p in zip(acts, pred)), ss.r2(pred, acts)
+                    res[(a, lg, year, role, lab)] = (r2, b, n)
+                    cells_b.append(f"{b:+.2f}")
+                    cells_r.append(f"{r2:.3f}")
+                out.append(f"| {role} | {lab} | {n}{'' if n >= MIN_READ else ' (not read)'} | " + " / ".join(cells_b) + " | "
+                           + " / ".join(cells_r) + " |")
+        out.append("")
+    return out, res
+
+
+def rule(res: dict[tuple[Any, ...], tuple[float, float, int]], arm: str, fv_ok: bool) -> list[str]:
+    out = [f"### Rule for {arm} against H", ""]
+    a_ok, b_bad, c_bad, e_lines = True, [], [], []
+    for lg, year in RULE_H:
+        for role in ("H", "SP"):
+            for lab in ("27-29", "30-32"):
+                h, n = res[("H", lg, year, role, lab)], res[(arm, lg, year, role, lab)]
+                if h[2] < MIN_READ:
+                    out.append(f"- (a) {lg} {year} {role} {lab}: n {h[2]}, not read"
+                               + ("" if h[1] != h[1] else f" (|bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f})"))
+                    continue
+                ok = abs(n[1]) < abs(h[1])
+                a_ok = a_ok and ok
+                out.append(f"- (a) {lg} {year} {role} {lab}: |bias| {abs(h[1]):.2f} -> {abs(n[1]):.2f} {'shrinks' if ok else 'DOES NOT shrink'}")
+    for key in [k for k in res if k[0] == "H" and k[1] in ("vmlb", "ppl")]:
+        _, lg, year, role, lab = key
+        h, n = res[key], res[(arm, lg, year, role, lab)]
+        if h[2] < MIN_READ or h[0] != h[0]:
+            continue
+        if n[0] < h[0] - 0.02:
+            b_bad.append(f"{lg} {year} {role} {lab} {h[0]:.3f} -> {n[0]:.3f}")
+        if h[1] * n[1] < 0 and abs(n[1]) > abs(h[1]):
+            c_bad.append(f"{lg} {year} {role} {lab} {h[1]:+.2f} -> {n[1]:+.2f}")
+    e_ok = True
+    for lg, year in (("vmlb", 2034), ("ppl", 1953), ("ppl", 1954), ("ppl", 1955)):
+        h, n = res[("H", lg, year, "H", "all")], res[(arm, lg, year, "H", "all")]
+        ok = abs(n[1]) < abs(h[1])
+        e_ok = e_ok and ok
+        e_lines.append(f"{lg} {year} {h[1]:+.2f} -> {n[1]:+.2f}{'' if ok else ' (away)'}")
+    out += ["", f"- (b) R^2 worse by more than .02: {', '.join(b_bad) if b_bad else 'none'}",
+            f"- (c) bias crossing zero by more than its magnitude: {', '.join(c_bad) if c_bad else 'none'}",
+            f"- (d) FV unchanged: {'yes' if fv_ok else 'NO'}",
+            f"- (e) all-ages hitter bias toward 0: {'; '.join(e_lines)}", "",
+            f"**Rule for {arm}: {'PASS' if a_ok and not b_bad and not c_bad and fv_ok and e_ok else 'FAIL'}** "
+            f"((a) {'pass' if a_ok else 'fail'}, (b) {'pass' if not b_bad else 'fail'}, (c) {'pass' if not c_bad else 'fail'}, "
+            f"(d) {'pass' if fv_ok else 'fail'}, (e) {'pass' if e_ok else 'fail'}).", ""]
+    return out
+
+
+def v5(tags: list[str], labels: list[str]) -> list[str]:
+    out = ["## V-5: hitter : pitcher prospect surplus at equal FV (org prospects, stat confidence < 0.5; mean $M H / P (ratio))", "",
+           "| league | arm | FV 45 | FV 50 | FV 55 |", "|---|---|---|---|---|"]
+    for lg, label in ag.LEAGUES:
+        for t, a in zip(tags, labels):
+            c = ag._ro(ag.BASE / t / lg / "league.db")
+            pr = [e for e in store.evaluation_records(c) if e["level"] in ORG and e["fv"] is not None
+                  and e["stat_confidence"] is not None and float(e["stat_confidence"]) < 0.5]
+            cells = []
+            for fv in (45, 50, 55):
+                h = [float(e["surplus"] or 0) for e in pr if e["fv"] == fv and e["bucket"] not in ("SP", "RP")]
+                p = [float(e["surplus"] or 0) for e in pr if e["fv"] == fv and e["bucket"] in ("SP", "RP")]
+                if len(h) >= 5 and len(p) >= 5 and st.mean(p) > 0:
+                    cells.append(f"{st.mean(h) / 1e6:.1f} / {st.mean(p) / 1e6:.1f} ({st.mean(h) / st.mean(p):.2f})")
+                else:
+                    cells.append(f"n {len(h)} / {len(p)}")
+            out.append(f"| {label} | {a} | " + " | ".join(cells) + " |")
+    out.append("")
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--asof", nargs="+", required=True)
+    ap.add_argument("--golden", nargs=3, required=True)
+    ap.add_argument("--labels", nargs="+", default=["H", "R", "RA"])
+    ap.add_argument("--out", type=Path, required=True)
+    a = ap.parse_args()
+    g, fv_ok = ag.golden(dict(zip(ag.ARMS, a.golden)))
+    h, res = heldout(a.asof, a.labels)
+    rules: list[str] = ["## Pre-declared rule (STATUS 3pp)", ""]
+    for arm in a.labels[1:]:
+        rules += rule(res, arm, fv_ok)
+    g_head = [f"## Golden effects (columns: H = {a.golden[0]}, C = {a.golden[1]}, A = {a.golden[2]})", ""]
+    txt = ["# Item 1 + additive aging: " + ", ".join(f"{l} = {r}" for l, r in zip(a.labels, a.asof)), ""] + rules + h \
+        + v5(a.golden, ["H", "C", "A"]) + g_head + g
+    a.out.write_text("\n".join(txt) + "\n")
+    print(a.out, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

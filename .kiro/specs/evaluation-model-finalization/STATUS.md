@@ -3118,3 +3118,116 @@ PPL's scored season (1953) has no midseason ratings snapshot (1953-04-10 and 05-
 2. **Whether the double-count removal and additive aging wait for 1**, or ship with an explicit re-baseline of the vMLB hitter level (that is a calibration change of its own).
 3. **A second held-out test for aging:** PPL's held-out season is path year 0 and cannot see aging. Score path year 1 for PPL (its 1954 season against the 1953-04-10 as-of copy), or a two-year horizon in vMLB.
 4. **Prospects' late control years:** with the additive curve, 25-26-year-old prospects lose 16% of vMLB prospect surplus from the years past 27. Keep (as decided), or revisit once 1 is settled.
+
+## 3pp. Item 1 (established hitters' tool WAR on the anchor chain) with additive aging; held out over PPL years 0-2 (rule FAILED for R and RA) (Session 122; scripts `scripts/research/aging_gate2.py` (new), `overprojection.py` (`--ppl-year`); prototype on `wip/aging-curves` (`"tool_chain"` switch, arms R / RA); reports `data/baselines/aging3nn/{gate_pp,overproj_H_<y>,overproj_RA_<y>}.md`; copies `golden-agR`, `golden-agRA`, `scorecard/agR`, `scorecard/agRA`)
+
+### Decisions recorded (Thomas, §3pp)
+
+- The vMLB hitter level miss (-0.3 to -0.5 WAR at every age) is held item 1: established hitters' tool_war still reads `peak_war_from_score(composite)` -> the survivor-fitted `COMPOSITE_TO_WAR` table (§3o traced +0.44-0.94 WAR to it). Consistent signs: tool WAR over-projects more than stat WAR; vMLB wanted stat weight 0.9-1.0 against PPL's 0.35; PPL under-projected; eMLB -0.49. Item 1 is re-tested on the current build.
+- The double-count fix and additive aging ship ONLY together with item 1 (gated as one unit, committed in separate steps).
+- Aging becomes visible on PPL path years 1-2: PPL scored 1953 / 1954 / 1955 from the 1953-04 as-of copy. vMLB stays at its first scored season (2034) until a second full season exists.
+- Prospects' late control years keep the measured curve.
+
+### Step 1: arms (`wip/aging-curves`)
+
+- **H** = HEAD. **R** = item 1: an established hitter's tool WAR = `outcome_dist.score_to_war(tool_only)` (composite_to_runs -> runs_to_war -> saturate_war, the mapping FV and the outcome points use), then the existing stat blend (`stat_war_weight`, cap 0.30); the year path's development projection reads the same chain. HEAD aging kept. Switch: `aging_curves.json` `{"tool_chain": true, "aging": "none"}`. **RA** = R + the §3oo additive aging (double count removed). **RA+**: not built (the stat-weight test below does not pass its adoption condition), so RA+ = RA.
+- **Readers of `COMPOSITE_TO_WAR` / `peak_war_from_score` after R:** `calibrate.py` still fits and writes `COMPOSITE_TO_WAR` to `model_weights.json` (report output; for one release if R ships); `ModelWeights.composite_to_war` reads it; `war.peak_war_from_score` reads it, and `compute_player_value` still calls it for (i) a league without the run-space calibration (fallback), (ii) pitchers without a calibrated spine (no SP / RP tables exist since step 8, so this is the OVR fallback), (iii) callers that do not pass the switch. `surplus.py` re-exports the name. No web or CLI reader. Research scripts (7) and tests (`test_evaluation`, `test_outcome_point_war`, `test_player_value`, `test_evaluation_pipeline`, `test_player_utils`) read it.
+- The chain is below the table at every composite in both leagues (SS at 55: vMLB 2.63 against 3.05, PPL 3.08 against 3.67; COF at 50: vMLB 1.40 against 2.19, PPL 1.84 against 3.20).
+
+### Step 2: report
+
+**Held out** (as-of engine runs scored on the following seasons; projection = the captured per-year WAR, the control period extended to three years so short contracts do not drop players; population = MLB-level at the as-of date in every arm, a qualifying line in the scored season, so later horizons hold survivors; §3a caveat: the as-of copies carry the later fielding and listed positions). Bias (actual - projected) H / R / RA; R² H / R / RA; cells with n < 15 reported, not read.
+
+| horizon, role, band (n) | bias H / R / RA | R² H / R / RA |
+|---|---|---|
+| vMLB 2034 H 24-26 (120) | -0.57 / -0.02 / -0.00 | .257 / .423 / .423 |
+| vMLB 2034 H 27-29 (43) | -0.89 / -0.16 / -0.09 | -.525 / .161 / .220 |
+| vMLB 2034 H 30-32 (17) | -0.39 / +0.00 / -0.13 | .316 / .621 / .689 |
+| vMLB 2034 H 33+ (21) | -0.38 / +0.00 / -0.22 | .280 / .326 / .381 |
+| vMLB 2034 H all (267) | **-0.49 / +0.03 / +0.00** | **.277 / .474 / .492** |
+| vMLB 2034 SP 24-26 (33) | +0.61 / +0.61 / +0.70 | .186 / .186 / **.126** |
+| vMLB 2034 SP 27-29 (31) | -0.55 / -0.55 / -0.52 | .227 / .227 / .257 |
+| vMLB 2034 SP 33+ (19) | +0.25 / +0.25 / **-1.01** | -.039 / -.039 / **-.618** |
+| vMLB 2034 SP all (114) | +0.00 / +0.00 / -0.20 | .374 / .374 / **.312** |
+| vMLB 2034 RP 33+ (17) / all (150) | +0.12 / +0.12 / -0.07; +0.25 / +0.25 / +0.24 | .005 / .005 / **-.334**; .120 / .120 / .100 |
+| PPL 1953 (year 0) H 24-26 (64) | +0.03 / +0.45 / +0.39 | .361 / .336 / .356 |
+| PPL 1953 H 27-29 (40) | +0.26 / +0.62 / +0.46 | .503 / .444 / .478 |
+| PPL 1953 H all (125) | **+0.13 / +0.54 / +0.35** | **.427 / .305 / .358** |
+| PPL 1953 SP all (52) | -0.00 / -0.00 / -0.15 | .467 / .467 / .489 |
+| PPL 1954 (year 1) H 24-26 (59) | -0.33 / +0.08 / +0.18 | .370 / .532 / .530 |
+| PPL 1954 H 27-29 (35) | -0.16 / +0.13 / +0.13 | .523 / .494 / .485 |
+| PPL 1954 H all (117) | **-0.21 / +0.18 / +0.14** | .389 / .439 / .452 |
+| PPL 1954 SP 24-26 (27) / all (45) | -0.12 / -0.12 / -0.09; -0.35 / -0.35 / -0.50 | .657 (all arms); .570 / .570 / .533 |
+| PPL 1955 (year 2) H 24-26 (56) | -0.28 / +0.01 / +0.28 | .139 / .340 / .325 |
+| PPL 1955 H 27-29 (34) | -0.28 / -0.02 / +0.18 | .506 / .495 / .475 |
+| PPL 1955 H all (110) | **-0.23 / +0.05 / +0.17** | .290 / .352 / .329 |
+| PPL 1955 SP 24-26 (29) / all (48) | -0.04 / -0.04 / +0.06; -0.15 / -0.15 / -0.28 | .485 / .485 / .487; .428 / .428 / .453 |
+| not read (n < 15): PPL H 30-32 (11-14), H 33+ (5-6), SP 27-29 (10-12), SP 30-32 (5-6); vMLB SP 30-32 (10) | PPL H 30-32 1954: -0.07 / +0.52 / +0.04 | |
+| eMLB (ref) 2034 H 24-26 / 27-29 / 30-32 / 33+ | -0.61 / -0.03 / +0.06; -0.16 / +0.39 / +0.43; -0.64 / -0.18 / -0.30; -0.64 / -0.22 / -0.51 | .211 / .391 / .390; .573 / .594 / .606; .245 / .331 / .358; .135 / .138 / .131 |
+
+**Reading.**
+- **Item 1 removes the vMLB hitter level miss:** all-ages bias -0.49 -> +0.03 and R² .277 -> .474, every age band near 0. In PPL it also fixes years 1 and 2 (bias -0.21 -> +0.18, -0.23 -> +0.05; R² up), but moves year 0 the wrong way (+0.13 -> +0.54, R² .427 -> .305). PPL's year 0 is the season that starts at the as-of date (1953-04-10), so its realized WAR is closer to the stat-blended composite than to the tools.
+- **Additive aging on top (RA) helps the hitters further where aging is visible:** vMLB 27-29 R² .161 -> .220, 30-32 .621 -> .689, 33+ .326 -> .381, all .474 -> .492; PPL year 0 all-ages bias +0.54 -> +0.35. In PPL years 1-2 the 24-29 hitters move from slightly under to slightly over (1955 24-26 +0.01 -> +0.28).
+- **The pitcher aging hurts:** vMLB SP 33+ bias +0.25 -> -1.01 and R² -.039 -> -.618, SP all .374 -> .312, RP 33+ .005 -> -.334. R leaves pitchers unchanged by construction.
+
+**Decomposition (§3oo table; scored seasons with a stored path year, so PPL 1954 / 1955 hold contract survivors only):**
+
+| cell (n) | arm | bias | usage | rate | realized ratings change | built-in | rate left |
+|---|---|---|---|---|---|---|---|
+| vMLB H 24-26 (58) | H / RA | -0.55 / -0.01 | +0.04 / +0.04 | -0.59 / -0.05 | -0.08 | -0.07 / -0.06 | -0.51 / +0.03 |
+| vMLB H 27-29 (28) | H / RA | -1.11 / -0.23 | -0.54 / -0.24 | -0.57 / +0.01 | -0.17 | -0.18 / -0.18 | -0.39 / +0.18 |
+| vMLB H 33+ (15) | H / RA | -0.51 / -0.28 | -0.11 / -0.01 | -0.39 / -0.27 | -0.35 | -1.05 / -0.40 | -0.05 / +0.08 |
+| vMLB H all (152) | H / RA | -0.45 / +0.03 | -0.03 / +0.04 | -0.42 / -0.01 | -0.12 | -0.23 / -0.11 | -0.30 / +0.10 |
+| vMLB SP 33+ (11) | H / RA | -0.18 / -1.51 | -0.19 / -0.46 | +0.01 / -1.06 | -0.18 | -1.23 / -0.16 | +0.18 / -0.88 |
+| vMLB SP all (69) | H / RA | +0.02 / -0.19 | +0.12 / +0.07 | -0.10 / -0.26 | -0.01 | -0.30 / -0.14 | -0.09 / -0.25 |
+| PPL 1953 H all (139) | H / RA | +0.14 / +0.33 | -0.01 / -0.01 | +0.16 / +0.34 | not measurable | -0.21 / -0.00 | - |
+| PPL 1954 H all (69) | H / RA | -0.41 / -0.13 | -0.07 / -0.03 | -0.34 / -0.11 | -0.02 | -0.18 / -0.17 | -0.32 / -0.09 |
+| PPL 1955 H all (49) | H / RA | -0.44 / -0.16 | -0.28 / -0.22 | -0.16 / +0.07 | -0.03 | -0.16 / -0.31 | -0.13 / +0.10 |
+| PPL 1954 SP all (26) | H / RA | -0.38 / -0.39 | -0.28 / -0.30 | -0.10 / -0.09 | +0.24 | -0.13 / -0.14 | -0.34 / -0.33 |
+
+- After RA the vMLB hitter rate miss is gone at every age (rate left -0.30 -> +0.10 overall; the 27-29 usage shortfall halves to -0.24). The remaining vMLB SP 33+ miss under RA is the aging: rate -1.06 with a realized ratings decline of -0.18 (n 11; the pitcher curve over-ages the oldest starters on the spine).
+
+**RA+ (stat weight re-tested under RA, held out both ways):**
+
+| role, band | best w: vMLB | best w: PPL 1953 / 1954 / 1955 | vMLB loss: RA -> PPL's w (1954) | PPL 1954 loss: RA -> vMLB's w |
+|---|---|---|---|---|
+| H 24-26 | 0.55 | 0.40 / 0.20 / 0.05 | 1.25 -> 1.31 | 1.66 -> 1.86 |
+| H 27-29 | 0.40 | 0.50 / n < 15 / n < 15 | - | 1.94 -> 1.77 (n 14) |
+| H all | 0.20 | 0.65 / 0.30 / 0.20 | 1.41 -> 1.44 | 1.87 -> 1.84 |
+| SP all | 0.00 | 0.65 / 0.50 / 0.90 | 2.32 -> 2.53 | 4.18 -> 4.68 |
+
+- Under RA the hitter weights now agree: all-ages vMLB 0.20, PPL 0.20-0.30 in years 1-2, both at or just under the current cap of 0.30 (§3oo: vMLB 0.6-1.0 against PPL 0.35 at HEAD). The bias that pushed vMLB toward its stat line is gone with item 1. Cross-applied, no band improves held-out loss both ways. **Not adopted; RA+ = RA, and the stat weight stays.**
+
+**Golden effects (H / R / RA; `gate_pp.md`):**
+- FV / fv_continuous: 0 changes in every league (14,099 vMLB, 8,379 PPL, 11,051 eMLB) for RA; R does not read FV either.
+- Surplus totals: vMLB MLB $24,922M / $23,110M / $21,847M (RA -12%), prospects $26,450M / $26,450M / $22,146M (RA -16%; R leaves prospects unchanged since they price on the distribution); PPL MLB $20.3M / $18.1M / $18.7M, prospects $91.0M / $91.0M / $87.0M.
+- Largest MLB moves (vMLB, R then RA): bat-first young corner hitters fall, mostly at R (Josh See COF 25 $112M -> $50M -> $4M, Tim Hutto COF 25 $125M -> $41M -> $26M, Chris Christensen COF 24 $142M -> $63M -> $46M, Kris Williamson 3B 27 $132M -> $69M -> $47M, Xavier Belmontes COF 28 $70M -> $0); a few rise (Tim Moore C 28 $42M -> $74M -> $92M, Chris Bischoff CF 20 $92M -> $137M -> $141M). The pattern: the table credited bat-first corner composites more than the chain does, glove-and-position profiles less.
+- Largest prospect moves: RA only (aging of control years past 27), as §3oo (Jeff Smith COF 26 $56M -> $28M, Joe Turner 2B 25 $97M -> $71M).
+- Named list (vMLB surplus H -> RA; FV and peak_war unchanged): Chad Nance $93.4M -> $96.6M, Joe Read $116.4M -> $114.4M, Noel Rosner $124.7M -> $121.2M, Rusty Davis $128.6M -> $110.0M, Kevin Mead $65.8M -> $44.9M, Victor Vallejos $64.1M -> $65.8M, Jim Musser $10.6M -> $2.4M; eMLB (ref) Konnor Griffin $51.8M -> $52.0M.
+- Arbitration (R moves established hitters' peak_war, which the hitter fit prices): vMLB 223 of 11,293 controlled paths change; top-20 awards mostly unchanged, the hitters among them fall (Pat Dunn $19.4M -> $15.9M, Mike White $17.6M -> $13.9M, Ben Ford $16.4M -> $12.7M); PPL (perpetual) 1,118 of 6,752 by thousandths of $M; eMLB (ref) 249 of 8,734 (Alec Burleson $14.2M -> $3.5M, Oze Bones $11.7M -> $21.7M).
+- Team projection (mean first-season team WAR, MLB-level players): vMLB 36.9 / 34.0 / 36.7, PPL 47.7 / 43.8 / 48.4 (R lowers year 1 by 3-4 WAR a team; the double-count removal in RA restores it).
+- V-5 (hitter : pitcher prospect surplus at equal FV 45, org prospects): vMLB 0.82 / 0.82 / 0.64, PPL 0.96 / 0.96 / 0.91 (FV 50 / 55 cells have too few pitchers in vMLB; PPL FV 50 0.75 / 0.75 / 0.70, FV 55 0.67 / 0.67 / 0.68). RA lowers hitter prospects (late control years aged) and pitchers less.
+
+**Rule** (vMLB 2034 and PPL 1954 / 1955 for (a); every readable cell for (b) and (c); (e) every PPL horizon):
+
+| part | R | RA |
+|---|---|---|
+| (a) \|bias\| shrinks, H and SP 27-29 / 30-32 | **fail**: hitters shrink everywhere readable (vMLB 0.89 -> 0.16, 0.39 -> 0.00; PPL 1954 0.16 -> 0.13; 1955 0.28 -> 0.02); vMLB SP 27-29 unchanged (0.55; R does not touch pitchers, "shrinks" is strict) | pass (vMLB H 0.89 -> 0.09, 0.39 -> 0.13; SP 0.55 -> 0.52; PPL 1954 H 0.16 -> 0.13; 1955 0.28 -> 0.18) |
+| (b) R² not worse by more than .02 | **fail**: PPL 1953 H 24-26, 27-29, all (.427 -> .305); PPL 1954 H 27-29 (.523 -> .494) | **fail**: vMLB SP 24-26, 33+, all; RP 33+, all; PPL 1953 H 27-29, all; PPL 1954 H 27-29, SP all; PPL 1955 H 27-29 |
+| (c) no bias crossing zero beyond its magnitude | pass | **fail**: vMLB SP 33+ (+0.25 -> -1.01), SP all (+0.00 -> -0.20), PPL 1955 SP 24-26 (-0.04 -> +0.06) |
+| (d) FV unchanged | pass | pass |
+| (e) all-ages hitter bias toward 0 | **fail** on PPL 1953 (+0.13 -> +0.54); passes vMLB (-0.49 -> +0.03), PPL 1954 (-0.21 -> +0.18), 1955 (-0.23 -> +0.05) | **fail** on PPL 1953 (+0.13 -> +0.35); passes vMLB (-0.49 -> 0.00), PPL 1954 (-0.21 -> +0.14), 1955 (-0.23 -> +0.17) |
+| **result** | **FAIL** | **FAIL** |
+
+**What fails, in two places:**
+1. **Pitcher aging.** Every RA failure in vMLB is a pitcher cell (SP 24-26, 33+, all; RP 33+, all). R does not touch pitchers, so these are the spine-tool aging curve; the oldest starters are over-aged (SP 33+ rate -1.06 against a realized ratings decline of -0.18).
+2. **PPL year 0.** Item 1 under-projects PPL's current-season hitters (all-ages +0.54 under R, +0.35 under RA; R² .427 -> .305 / .358) while it fixes PPL years 1-2 and every vMLB band. The 1953 season starts at the as-of date: its WAR is the realized season in progress, which the stat-blended composite (the table's input) tracks better than the current tools. The remaining PPL 1954 H 27-29 R² drop (.523 -> .494 / .485; n 35) is the one hitter cell outside year 0.
+
+**Commits:** none proposed (both arms fail the rule as declared). The prototype is committed on `wip/aging-curves` only.
+
+### Decisions needed (Thomas)
+
+1. **Pitcher aging out of the unit.** A hitter-only arm (R + additive aging for hitters, pitchers on HEAD aging) would remove every vMLB failure on this evidence; it needs its own pre-declared run. Or measure the pitcher spine aging again (the SP 33+ over-aging) before any pitcher change.
+2. **PPL year 0 in the rule.** Year 0 is the season already under way at the as-of date. Keep it as a readable horizon for (b) and (e) (then item 1 cannot pass), or read it as report-only like the vMLB second season, since the rule's (a) already names PPL years 1-2 as the aging horizon.
+3. **The year-0 gap itself:** whether the current season should keep part of the stat-blended composite (an in-season horizon term) or stay tool-based (ratings-first principle); a separate item either way.
+4. Item 1 alone also moves arbitration for established hitters (vMLB top-20 hitter awards -$3.5M to -$3.7M) and lowers team year-1 WAR by 3-4 a team; with the double-count removal team WAR returns to HEAD's level.

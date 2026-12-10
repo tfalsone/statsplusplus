@@ -325,7 +325,12 @@ def main() -> int:
     ap.add_argument("--armc", default="agC")
     ap.add_argument("--curves-loo", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--ppl-year", type=int, default=None,
+                    help="score PPL in this season (STATUS 3pp: 1954 / 1955 from the 1953-04 copy; survivors with a stored "
+                         "path year in that season only)")
     a = ap.parse_args()
+    if a.ppl_year is not None:
+        ss.CFG["ppl"] = {**ss.CFG["ppl"], "out_year": a.ppl_year, "k": a.ppl_year - 1953}
     a.out.write_text("\n".join(section(a.head, a.armc, a.curves_loo)) + "\n")
     print(a.out, flush=True)
     return 0
