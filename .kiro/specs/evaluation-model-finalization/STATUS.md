@@ -3814,3 +3814,89 @@ Every team page in all three leagues is under 2.0 s and its data payload (the fu
 
 ### Remaining Phase 4
 Phase 4 gate (run, §4a `647caba`; awaiting Thomas on its two decisions); fv_calc runtime over R-E2 (21.5 s eMLB vs 15.2 s); the upstream top-tail item; starter decline beyond the spine at 27+ (scoped later); the league-season term (model side; scoring side done §3uu). Graduation cliff and team-page performance DONE. Then Phase 5 (including the old risk column consumer audit).
+
+## 4b. Season-level checkpoint scorecard; pitcher development review (Session 122; report only; code `bd3df8a` (model-branch HEAD), clean `git archive` in `data/baselines/gate4/root_b`, as-of build `scorecard/gate4basof` (`gate4_build.py` + `gate4_post.py`); old engine `main` `f38bd0c` (`scorecard/old`); scripts `scripts/research/gate4b_score.py`, `gate4b_pitchers.py` (new); reports `data/baselines/gate4/{scorecard_4b,pitchers_4b}.md`)
+
+### Step 1: checkpoint scorecard with season-level scoring (`scorecard_4b.md`)
+Every realized WAR in the established-player section x L(ref) / L(scored season) (STATUS 3uu; ref = the as-of state year - 1). Factors hitters / pitchers: vMLB 2034 0.972 / 0.973, PPL 1953 0.839 / 1.176, eMLB 2034 1.059 / 1.022 (the §3uu factors). Prospect, calibration and consistency sections are unchanged by the scoring and equal the §4a ones (the graduation-cliff and team-page commits since `153d85f` do not move them).
+
+| league | role | n | R² old | R² new | new - old [90 %, paired bootstrap] | point within .02 |
+|---|---|---|---|---|---|---|
+| vMLB | H | 152 | .266 | .570 | +.305 [+.194, +.439] | yes |
+| vMLB | SP | 69 | .393 | .458 | +.065 [+.001, +.118] | yes |
+| vMLB | RP | 90 | -.401 | .141 | +.542 [+.188, +.963] | yes |
+| PPL | H | 139 | .310 | .360 | **+.050 [-.066, +.176]** | yes |
+| PPL | SP | 56 | .462 | .411 | **-.051 [-.096, -.004]** | **NO** |
+| PPL | RP | 42 | -2.01 | .091 | +2.10 [+.534, +5.09] | yes |
+| eMLB (ref) | H / SP / RP | 222 / 87 / 114 | .507 / .360 / -.684 | .554 / .374 / .090 | +.048 / +.014 / +.774 | yes |
+
+- **PPL hitters pass** under season-level scoring (+.050; bias old -0.54, new +0.08; at stat confidence .95+ old -0.50, new +0.20).
+- **PPL starters now fail** (-.051, CI [-.096, -.004] excludes 0; n 56): the pitcher factor (1.176) raises every PPL 1953 starter's realized WAR, and the new engine already projected them higher (bias old +0.22, new +0.55 at .95+). The R² point is under the .02 line and the CI includes -.02.
+- **Pass rule (checkpoint): FAIL.** (1) established R²: fails PPL SP only; (2) prospect rank correlation: fails for pitchers in vMLB (tool-grade change -.014, gap closed -.058, arrival -.029) and PPL (arrival -.049), and vMLB hitters' tool-grade change (-.012); (3) calibration within ±10: passes in vMLB, PPL not measurable.
+
+### Step 2: pitcher development review (`pitchers_4b.md`; org pitcher prospects)
+**A. The deficit, by role (new bucket) and age** (Spearman of the ranking key, new - old):
+
+| league | outcome | all | SP all | SP <= 21 | SP 22-25 | RP all | RP <= 21 | RP 22-25 |
+|---|---|---|---|---|---|---|---|---|
+| vMLB | gap closed | -.058 | -.018 | +.006 | **-.030** | +.014 | +.032 | -.003 |
+| vMLB | tool-grade change | -.014 | +.005 | -.002 | **-.035** | +.005 | -.002 | -.020 |
+| vMLB | arrival | -.029 | +.003 | -.000 | +.008 | +.004 | +.005 | +.013 |
+| PPL | arrival | -.049 | +.018 | -.000 | +.049 | -.007 | +.001 | +.023 |
+
+Within each role the new engine is within .02 of the old (or better) in every vMLB and PPL cell except vMLB SP 22-25 (gap closed -.030, tool-grade change -.035; n 230). The pooled deficit is a between-role effect: the new FV is role-aware (relievers grade lower) while the outcomes are role-blind, so pooling SP and RP lowers the pooled rank correlation without either role ranking worse. eMLB (ref) is worse within roles too (SP <= 21 gap closed -.042; RP -.053), see (c).
+
+**B. Where the rank is lost** (pitchers <= 25, org; Spearman with gap closed / tool-grade change / arrival):
+
+| step | vMLB | PPL (arrival) |
+|---|---|---|
+| old: ranking key | .172 / .112 / .270 | .233 |
+| old: composite (floor) | .205 / -.013 / .294 | .252 |
+| old: ceiling | .102 / .141 / .238 | .185 |
+| new: ranking key | .114 / .093 / .248 | .198 |
+| new: peak_war | .105 / .045 / .253 | .203 |
+| new: spine at current (distribution floor) | .092 / -.027 / .261 | .230 |
+| new: spine at potential (distribution ceiling) | .059 / .110 / .196 | .144 |
+| new: development expectation E | .100 / -.042 / .078 | .020 |
+| new: stored ceiling grade | .104 / .142 / .240 | .185 |
+
+- The loss sits in the pitcher spine WAR, not the development step. The spine at current ratings ranks gap closed .092 against the composite's .205 (new composite as floor-only: .203), and the spine at potential .059 against the ceiling grade's .104. Arrival keeps most of its information (spine floor .261 vs composite .294). Pooled over roles; the spine is role-aware (RP WAR lower), so B carries the same between-role mix as A.
+- E (the development expectation) carries little rank on its own (.100 / -.042 / .078) and is not where the old engine's rank came from either.
+
+**(a) Gap dependence** (realized gap slope high - low tercile with 90 % CI, against the other league's cell slope, i.e. what a held-out league draws). The two leagues' gap dependence differs in many cells: vMLB stuff 20-22 growth +.089 [+.060, +.124] vs PPL's -.076; PPL movement 20-22 growth -.207 [-.277, -.139] vs vMLB's +.031; PPL revision slopes are 2-3x vMLB's at 17-22 (movement 17-19 -.851 vs -.260; stuff 20-22 -.398 vs -.177); vMLB control 23-26 growth -.180 / -.195 vs PPL's -.028 / -.014. The age-only rows (no gap term) sit near the middle tercile. Production blends the league's own cells at w = S / (S + 2) (vMLB .33, PPL .50), so a league's own dependence is already partly in.
+
+**(b) vMLB SP 22-25 by tool and level** (FV new - old vs each tool's gap closed): stuff -.058 (FV new .054, old .112, floor-only .095), movement -.006, control +.010. By level the stuff loss is in Rookie (n 31, -.183), A (109, -.052) and AA (49, -.061); AAA -.032. Floor-only beats the new FV on stuff in every level. eMLB (ref): new below old in most SP / RP tool-level cells (SP AAA stuff -.103, RP AA movement -.096).
+
+**(c) eMLB revision upper tail (reference):** realized annual raises above the tie 41.9 % (stuff) / 42.8 % (movement) / 49.5 % (control) of eMLB pitchers 17-25 in the window, against 12.9 / 9.8 / 10.4 % in the pooled prior's rows; P90 +.359 / +.442 / +.387 vs +.324 / .000 / +.194. eMLB re-grades potentials up far more often than vMLB and PPL develop (CCP boosts), which is why the new engine's eMLB pitcher ranking collapses (gap closed -.016); not read.
+
+**(d) Per-league gap term** (held-out pinball, the league's own other half vs the other league's cells): own-half cells are better in 23 of 24 readings (vMLB 12 / 12; PPL 11 / 12, the miss is control revision on one half, .0750 vs .0748). The split is within the same seasons (players by id parity), so it supports a per-league term within a league's measured seasons, not across seasons.
+
+**S. Hitter : pitcher surplus at equal FV** (vMLB org prospects; hitters / pitchers):
+
+| | FV 40 | FV 45 | FV 50 |
+|---|---|---|---|
+| surplus $M, old | 16.0 / 11.3 (1.41) | 45.7 / 35.7 (1.28) | 76.4 / 63.8 (1.20) |
+| surplus $M, new | 8.3 / 10.9 (0.76) | 30.3 / 35.8 (0.85) | 63.0 / 75.9 (0.83) |
+| peak_war, old | 1.36 / 1.12 (1.21) | 2.20 / 1.70 (1.29) | 2.91 / 2.07 (1.41) |
+| peak_war, new | 0.43 / 0.49 (0.88) | 1.15 / 1.12 (1.03) | 1.92 / 1.83 (1.05) |
+| years of control (both engines) | 6.0 / 6.0 | 6.0 / 6.0 | 6.0 / 6.0 |
+| new: effective peak years (path WAR / peak) | 6.44 / 5.17 | 4.62 / 4.99 | 4.60 / 5.23 |
+| new: aging (last path rate / peak) | 1.25 / 0.91 | 0.90 / 0.87 | 0.90 / 0.95 |
+| new: value $M | 23.0 / 25.6 | 50.4 / 55.1 | 83.4 / 92.9 |
+| new: salary / above-minimum (arb) $M | 14.0 / 14.2; 10.0 / 10.2 | 16.6 / 17.2; 12.6 / 13.2 | 20.1 / 21.8; 16.1 / 17.8 |
+
+- **The swing from 1.20-1.41 to 0.76-0.85 is peak WAR at equal FV.** The old engine gave hitters 21-41 % more peak WAR than pitchers of the same FV; the new engine gives the same peak WAR within ±5 % at FV 45-50 (each type's FV is read off its own WAR ladder).
+- **The remaining ratio below 1 at FV 45-50 is years near peak:** pitchers' paths keep 5.0-5.2 effective peak years, hitters' 4.6 (hitter aging from the current age with the known double count, §3oo, and the hitter row engine's later arrival). Arbitration and years of control are nearly equal (arb 16.1 vs 17.8 $M at FV 50; 6 years each).
+- **FV 40 hitters** have path WAR above their peak_war (effective 6.44 years, last-year rate 1.25 x peak): a hitter's stored peak_war at FV 40 (0.43) sits below the WAR his own path reaches by its last year; the FV-40 peak_war comes from the outcome distribution, the path from the mean development.
+
+### Supported fixes (estimated, not built) and what would falsify them
+1. **None for the pitcher development rows from the deficit.** Within each role, vMLB and PPL rank as well as the old engine (A); the pooled deficit is role mix. Falsified if a role-blind outcome is replaced by a role-aware one (for example next-season WAR per role IP for those who arrive) and the new engine still ranks worse within SP and RP.
+2. **The spine at current / potential as a rank signal** loses against the composite in B. A candidate is ordering pitcher prospects within a role by the composite where the spine WAR ties (an ordering change, not a value change). Expected effect: vMLB pitcher gap-closed rho toward the floor-only .20. Not proposed: the spine is the value model and the composite is a grade; this needs Thomas's call. Falsified if the gap persists within role at matched spine WAR.
+3. **A per-league gap term** is supported within seasons (d: 23 of 24). The production D1 blend already gives the own cells weight .33 / .50. A larger own weight is the candidate; expected effect: vMLB and PPL pitcher coverage tails toward 10 % in the cells where the two leagues' slopes differ (a). Falsified if a second measured season's cells, scored on that season, do not beat the pooled cells.
+4. **vMLB SP 22-25 stuff** is the one within-role cell where the new FV ranks worse (-.058, Rookie through AA). No mechanism identified; floor-only leads everywhere there. Falsified as a model issue if the cell's n (230) under a second season shows no gap.
+5. **Hitter : pitcher ratio**: the peak-WAR convergence is by construction (one ladder per type); the years-near-peak part is the hitter aging double count (§3oo), retired for this release with the measured additive curve kept for later. Expected effect of the later aging fix: hitters' effective peak years toward the pitchers'. Falsified if, after that fix, the ratio at FV 45-50 stays below 0.9.
+
+### Decisions needed (Thomas)
+1. **PPL SP R² under season-level scoring** (-.051, CI [-.096, -.004]): accept as the season-shift side effect (the pitcher factor 1.176 for PPL 1953), or treat it as a release blocker.
+2. **The pitcher prospect deficit is role mix**: accept the within-role reading for the release gate (rule (2) then read within role), or keep the pooled rule.
+3. **Fix candidates 2 and 3** (composite tie-break within role; larger own-league weight in the gap cells): scope either, or leave for after the release.

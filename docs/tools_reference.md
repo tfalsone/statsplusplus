@@ -394,6 +394,20 @@ works" and stored-risk readers.
     python3 scripts/research/gate4_spot.py --final golden-final --before golden-ww-head --pre1 golden-ww-pre --out F
     PYTHONPATH=<root>/src python3 scripts/research/gate4_display.py --root data/baselines/gate4/root --out F
 
+### `scripts/research/gate4b_score.py` and `gate4b_pitchers.py` (finalization STATUS 4b)
+
+`gate4b_score.py` is `scorecard_score.py` with season-level scoring of the established players (every realized WAR x L(ref) /
+L(scored season), STATUS 3uu, via `aging_gate2.league_levels` / `season_factor`) and the paired bootstrap 90 % CI of R²(new) - R²(old)
+per league and role; every other section is unchanged. `gate4b_pitchers.py` is the pitcher development review on the same as-of runs:
+the deficit by role and age, each engine step's rank correlation with the outcomes (ranking key, peak_war, the spine at current and at
+potential from the stored outcome points, the development expectation, the old composite / ceiling), the gap dependence of the joint
+rows against each league's own observations (`GAP_CELL_PRIOR`), per-tool and per-level cells, eMLB's revision upper tail against the
+prior, a held-out pinball test of a per-league gap term, and the hitter : pitcher surplus decomposition at equal FV from the stored value
+paths. Both read only; run from a clean archive root with `PYTHONPATH=<root>/src`.
+
+    PYTHONPATH=<root>/src python3 scripts/research/gate4b_score.py --new gate4basof --out F
+    PYTHONPATH=<root>/src python3 scripts/research/gate4b_pitchers.py --new gate4basof --out F [--sections A B a b c d S]
+
 ### `scripts/research/saturation_population_report.py` and `saturation_gate_report.py`
 
 `saturation_population_report.py` (read-only) replicates the population each saturation anchor was fitted on and varies one difference at a
