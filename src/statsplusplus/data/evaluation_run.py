@@ -313,7 +313,8 @@ def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInpu
         x["age"] = int(age)
     if bucket is not None:
         x["sp"] = bucket == "SP"
-    return pdist.pitcher_outcome(space, pdist.table_for(tables, x["age"]), sp=x["sp"], stamina=x["stamina"],
+    gaps = [max(0.0, float(x["pot"][t]) - float(x["cur"][t])) for t in pdist.TOOLS]
+    return pdist.pitcher_outcome(space, pdist.table_for(tables, x["age"], gaps), sp=x["sp"], stamina=x["stamina"],
                                  cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk")
 
 

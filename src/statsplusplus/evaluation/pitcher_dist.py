@@ -10,7 +10,8 @@ already read. Nothing here reads a database, a file or the stored evaluations; n
 from __future__ import annotations
 
 import math
-from typing import Callable, Mapping, Optional, Sequence
+from itertools import product
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from statsplusplus.evaluation.constants import DEVELOPMENT_LAST_AGE, FV_TO_PEAK_WAR_DEFAULT, PITCHER_JOINT_BANDS
 from statsplusplus.evaluation.development_paths import N_PATHS, RATING_MAX, PathTable, build_path_table
@@ -58,8 +59,8 @@ def rows_by_age_of(rates: PitcherToolRates, *, last_age: int = DEVELOPMENT_LAST_
 def tables_from_rows(rows_by_age: Mapping[int, Sequence[Row]], *, last_age: int = DEVELOPMENT_LAST_AGE,
                      n_paths: int = N_PATHS, path_floor: bool = True) -> dict[int, PathTable]:
     """The path table of every start age 17 .. ``last_age`` from the rows drawn at each age (``path_floor``: see
-    ``build_path_table``). Shared by both player types: pitchers' rows hold 3 ratings, hitters' 1 (the bat unit)."""
-    k = next((len(r[0]) // 2 for r in rows_by_age.values() if r), 3)
+    ``build_path_table``)."""
+    k = next((len(r[0]) // 2 for r in rows_by_age.values() if r), 3)   # ratings per row: pitchers 3, hitters 1 (the bat unit)
     return {a: build_path_table(rows_by_age, a, last_age, k=k, n_paths=n_paths, path_floor=path_floor)
             for a in range(MIN_START_AGE, last_age + 1)}
 
@@ -113,12 +114,79 @@ def mean_floor_rows(rows_by_age: Mapping[int, Sequence[Row]], growth: Mapping[in
     return out, shifts
 
 
-def table_for(tables: Mapping[int, PathTable], age: int) -> PathTable:
-    """The table of a player aged ``age``: clamped to the measured start ages (older than the last age: no development)."""
+def table_for(tables: Mapping[int, PathTable], age: int, gaps: Optional[Sequence[float]] = None) -> PathTable:
+    """The table of a pitcher aged ``age``: clamped to the measured start ages (older than the last age: no development).
+
+    ``GapTables`` (the gap-conditioned revision arm) also pick by the band of each rating's starting gap ``gaps`` (the
+    same units as the arm's bands); without ``gaps`` they return the middle-band table."""
     first, last = min(tables), max(tables)
     if age > last:
         return build_path_table({}, age, last, k=tables[last].k, n_paths=tables[last].n)
-    return tables[max(first, age)]
+    a = max(first, age)
+    if isinstance(tables, GapTables) and gaps is not None:
+        combo = tuple(_gap_band(float(g), e) for g, e in zip(gaps, tables.edges))
+        return tables.by_combo[a].get(combo, tables[a])
+    return tables[a]
+
+
+def _gap_band(gap: float, edges: Sequence[float]) -> int:
+    return sum(1 for e in edges if gap >= e)
+
+
+class GapTables(dict):  # type: ignore[type-arg]
+    """Path tables per start age (the middle gap band) plus, per start age, one table per combination of the ratings'
+    starting-gap bands (research arm: gap-conditioned revisions, finalization STATUS 3hh Step 3)."""
+
+    def __init__(self, base: Mapping[int, PathTable], by_combo: Mapping[int, Mapping[tuple[int, ...], PathTable]],
+                 edges: Sequence[Sequence[float]]) -> None:
+        super().__init__(base)
+        self.by_combo = {a: dict(v) for a, v in by_combo.items()}
+        self.edges = [tuple(e) for e in edges]
+
+
+def gap_revision_tables(rows_by_age: Mapping[int, Sequence[Row]], arm: Mapping[str, Any], *,
+                        last_age: int = DEVELOPMENT_LAST_AGE, n_paths: int = N_PATHS, path_floor: bool = True,
+                        shifts: Optional[Mapping[int, tuple[float, float]]] = None) -> GapTables:
+    """Path tables with potential revisions drawn from gap-conditioned cells (research arm, STATUS 3hh Step 3).
+
+    ``arm`` (stored by ``scripts/research/gap_revision_prepare.py``): per rating ``t``, ``edges[t]`` (gap band edges),
+    ``rep[t]`` (the representative starting gap of each band: the pooled median) and ``cells[t]`` ("<age band>|<gap band>"
+    -> the cell's revision-share quantiles, ``len`` equally spaced levels; a missing cell keeps the age-only row). A path's
+    rating in year ``a`` with remaining gap ``rep * keep`` draws the cell's quantile at the drawn row's revision rank.
+
+    Arm G (STATUS 3ss): when the arm holds ``growth_cells`` (same keys, growth-share quantiles) the growth share is drawn
+    the same way at the row's growth rank. ``shifts`` (hitters: the yearly mean floor's (growth, revision) shift per age,
+    ``mean_floor_rows``) is added to the drawn cell values so the floor applies to the conditioned rows too."""
+    from statsplusplus.evaluation.development_paths import build_gap_path_table
+    edges = [list(e) for e in arm["edges"]]
+    reps = [list(r) for r in arm["rep"]]
+    cells = [{k: list(v) for k, v in c.items()} for c in arm["cells"]]
+    k = len(edges)
+    band_of_age = {a: f"{lo}-{hi}" for lo, hi in PITCHER_JOINT_BANDS for a in range(lo, hi + 1)}
+
+    def draw(src: Sequence[Mapping[str, Sequence[float]]], coord: int) -> Callable[[int, int, float, float], Optional[float]]:
+        def f(a: int, t: int, gap: float, u: float) -> Optional[float]:
+            b = band_of_age.get(a)
+            if b is None:
+                return None
+            qs = src[t].get(f"{b}|{_gap_band(gap, edges[t])}")
+            if not qs:
+                return None
+            i = min(len(qs) - 1, int(u * len(qs)))
+            return float(qs[i]) + (shifts[a][coord] if shifts and a in shifts else 0.0)
+        return f
+    q = draw(cells, 1)
+    gcells = arm.get("growth_cells")
+    gq = draw([{k: list(v) for k, v in c.items()} for c in gcells], 0) if gcells else None
+
+    combos = list(product(*(range(len(r)) for r in reps)))
+    mid = tuple(len(r) // 2 for r in reps)
+    by_combo: dict[int, dict[tuple[int, ...], PathTable]] = {}
+    for a in range(MIN_START_AGE, last_age + 1):
+        by_combo[a] = {c: build_gap_path_table(rows_by_age, a, last_age, k=k, start_gaps=[reps[t][c[t]] for t in range(k)],
+                                               revision_q=q, n_paths=n_paths, path_floor=path_floor,
+                                               growth_q=gq) for c in combos}
+    return GapTables({a: by_combo[a][mid] for a in by_combo}, by_combo, edges)
 
 
 def _saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:

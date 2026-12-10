@@ -325,21 +325,37 @@ def hitter_tables_from(raw: Optional[Mapping[str, Any]], rates: Any = None) -> t
     revision are at least the closure chain's floored values (``pitcher_dist.mean_floor_rows``, mirroring
     ``development.effective_closure`` on the league's blended rates, ``development_ages``); there is no per-path floor, so a
     single path may end below the current rating (pitchers keep the per-path floor: a measured difference between the two
-    types within one engine). One rule at every age."""
+    types within one engine). One rule at every age. With stored gap cells (arm G) the rows are drawn by age band x gap
+    tercile."""
     from statsplusplus.evaluation.development import development_ages
     from statsplusplus.evaluation.pitcher_dist import mean_floor_rows, rows_by_age_of, tables_from_rows
     rows_raw = rows_by_age_of(rates if rates is not None else _hitter_row_rates_from(raw))
     ages = development_ages(raw, "hitter")
     rows, shifts = mean_floor_rows(rows_raw, {a: r.growth for a, r in ages.items()},
                                    {a: r.revision for a, r in ages.items()})
+    arm = _gap_cells(raw, "hitter")
+    if arm is not None:
+        from statsplusplus.evaluation.pitcher_dist import gap_revision_tables
+        return gap_revision_tables(rows, arm, path_floor=False, shifts=shifts), shifts
     return tables_from_rows(rows, path_floor=False), shifts
 
 
 @lru_cache(maxsize=1)
 def default_hitter_path_tables() -> Any:
-    """The hitter path tables of the common prior alone (no league rates): the tables a caller without a league context
-    grades on (``fv.calc_fv_with_dist`` without ``hitter_paths``). A constant of the code, built once."""
+    """The hitter path tables of the common prior alone (no league rates, no cells): the tables a caller without a league
+    context grades on (``fv.calc_fv_with_dist`` without ``hitter_paths``). A constant of the code, built once."""
     return hitter_tables_from(None)[0]
+
+
+def _gap_revision_arm(ctx: EvaluationContext, kind: str) -> Optional[dict[str, Any]]:
+    return _gap_cells(ctx.development_rates, kind)
+
+
+def _gap_cells(raw: Optional[Mapping[str, Any]], kind: str) -> Optional[dict[str, Any]]:
+    """The league's stored gap cells of ``kind`` (arm G: ``development_rates.json`` "gap_revision", written by the
+    validation step through ``data.gap_cells``), else None (the age-only rows are drawn)."""
+    node = ((raw or {}).get("gap_revision") or {}).get(kind)
+    return node if isinstance(node, dict) and node.get("cells") else None
 
 
 def pitcher_run_space(ctx: EvaluationContext) -> Any:
@@ -354,8 +370,12 @@ def pitcher_path_tables(ctx: EvaluationContext) -> Any:
     Reads the cached mapped rows of ``development_rates.json`` when their fingerprint matches the league's current
     inputs (the rows change only when the rates file, the prior or the movement tool change); otherwise maps them now.
     """
-    from statsplusplus.evaluation.pitcher_dist import path_tables
-    return path_tables(pitcher_drawn_rates(ctx))
+    from statsplusplus.evaluation.pitcher_dist import gap_revision_tables, path_tables, rows_by_age_of
+    rates = pitcher_drawn_rates(ctx)
+    arm = _gap_revision_arm(ctx, "pitcher")
+    if arm is not None:
+        return gap_revision_tables(rows_by_age_of(rates), arm)
+    return path_tables(rates)
 
 
 def pitcher_drawn_rates(ctx: EvaluationContext) -> Any:
@@ -387,7 +407,10 @@ def pitcher_outcome(ctx: EvaluationContext, tables: Any, *, age: int, sp: bool, 
     space = pitcher_run_space(ctx)
     if space is None:
         raise ValueError("the league has no calibrated pitcher_run_space")
-    return _outcome(space, table_for(tables, age), sp=sp, stamina=stamina, cur=cur, pot=pot, pbabip=pbabip, bottom=bottom)
+    from statsplusplus.evaluation.pitcher_dist import TOOLS
+    gaps = [max(0.0, float(pot[t]) - float(cur[t])) for t in TOOLS]
+    return _outcome(space, table_for(tables, age, gaps), sp=sp, stamina=stamina, cur=cur, pot=pot, pbabip=pbabip,
+                    bottom=bottom)
 
 
 def pitcher_outcome_probs(dist: Any, bucket: str, ctx: Optional[EvaluationContext] = None) -> dict[str, Any]:

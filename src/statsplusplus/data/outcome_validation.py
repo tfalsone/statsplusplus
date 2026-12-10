@@ -357,8 +357,8 @@ def _ensure_hitter_rows(league_dir: Path, ctx: Any, conn: sqlite3.Connection, ra
 
 
 def ensure_development_caches(league_dir: Path) -> None:
-    """The stored development caches the grading reads (pitcher rows, hitter rows), brought up to date before the
-    evaluation runs. Called by calibrate, so the first refresh after an upgrade grades on them; the validation step
+    """The stored development caches the grading reads (pitcher rows, hitter rows, gap cells), brought up to date before
+    the evaluation runs. Called by calibrate, so the first refresh after an upgrade grades on them; the validation step
     refreshes them again after it re-measures. Logs and ignores any failure (the grading then reads what is stored)."""
     try:
         ctx = load_evaluation_context(league_dir)
@@ -367,11 +367,27 @@ def ensure_development_caches(league_dir: Path) -> None:
         conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
         try:
             path = _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates))
-            _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+            path = _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+            _ensure_gap_cells(league_dir, ctx, conn, json.loads(path.read_text()))
         finally:
             conn.close()
     except Exception as e:  # noqa: BLE001 - never fail a refresh for a cache
         logger.warning("development caches failed (ignored): %s", e)
+
+
+def _ensure_gap_cells(league_dir: Path, ctx: Any, conn: sqlite3.Connection, raw: dict[str, Any]) -> Path:
+    """Store the league's gap cells (arm G, ``data.gap_cells``) in ``development_rates.json`` when they are missing or
+    stale, so ``fv_calc`` draws growth and revision by age band x gap tercile. ``raw`` is the stored file."""
+    from statsplusplus.data import gap_cells
+    path = league_dir / "config" / DEVELOPMENT_RATES_NAME
+    fit = (ctx.run_space or {}).get("tool_woba_fit")
+    if gap_cells.cells_current(raw, scale=ctx.ratings_scale, woba_fit=fit, tool_weights=ctx.tool_weights):
+        return path
+    raw["gap_revision"] = gap_cells.gap_cells(conn, raw, scale=ctx.ratings_scale, woba_fit=fit,
+                                              tool_weights=ctx.tool_weights)
+    path = save_development_rates(league_dir, raw)
+    logger.info("development gap cells stored: %s", path)
+    return path
 
 
 def write_development_rates(league_dir: Path) -> Optional[Path]:
@@ -393,7 +409,8 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
             if development_rates.is_current(conn, ctx.development_rates, regime):
                 logger.info("development rates current (no new whole cycle): kept")
                 path = _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates or {}))
-                return _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+                path = _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+                return _ensure_gap_cells(league_dir, ctx, conn, json.loads(path.read_text()))
             from statsplusplus.data.pitcher_perf_data import levels_of
             from statsplusplus.evaluation.service import pitcher_run_space
             rates = development_rates.measure_league(
@@ -405,7 +422,8 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
             path = save_development_rates(league_dir, raw)
             logger.info("development rates written: %s", path)
             path = _ensure_pitcher_rows(league_dir, ctx, json.loads(path.read_text()))
-            return _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+            path = _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+            return _ensure_gap_cells(league_dir, ctx, conn, json.loads(path.read_text()))
         finally:
             conn.close()
     except Exception as e:  # noqa: BLE001 - never fail a refresh for a report-only file

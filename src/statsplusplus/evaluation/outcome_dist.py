@@ -8,8 +8,8 @@ Model: peak WAR = floor_war + F * (ceiling_war - floor_war), one point per devel
   * ceiling = WAR of the true ceiling. Both scores map to WAR through the run-space spine
     (``composite_to_runs`` -> ``runs_to_war`` -> ``saturate_war``).
   * F = the path's progress of the bat unit (``development_paths``): the league's measured per-year rows (the bat unit on
-    the pitchers' row machinery with the yearly mean floor of the closure chain), years independent, to the last
-    development age. A path may end below the floor (F < 0); there is no separate
+    the pitchers' row machinery, the yearly mean floor of the closure chain, and since arm G the age band x gap tercile
+    cells), years independent, to the last development age. A path may end below the floor (F < 0); there is no separate
     stall mass: a bust is a path that ends near or below the floor (finalization STATUS 3dd-3yy).
 """
 
@@ -42,7 +42,7 @@ def hitter_path_outcome(
     comp_mapping: Mapping[str, Any],
     run_anchor: Mapping[str, float],
 ) -> EmpiricalOutcomeDist:
-    """Hitter peak-WAR distribution from one development path table (the player's start age).
+    """Hitter peak-WAR distribution from one development path table (the player's start age and gap band).
 
     peak WAR = floor_war + F * (ceiling_war - floor_war), one point per path, F = the path's progress of the bat unit
     (bounded above at 1, not below). A gap at or below ``gap_point_mass`` (or no WAR above the floor) is a point mass at
@@ -72,7 +72,8 @@ def hitter_outcome(
     run_anchor: Mapping[str, float],
 ) -> EmpiricalOutcomeDist:
     """The hitter outcome distribution every caller builds (FV grade, surplus, odds display, validation report): the
-    league's path tables (``service.hitter_path_tables``) at the player's age."""
+    league's path tables (``service.hitter_path_tables``) at the player's age and starting composite gap."""
     from statsplusplus.evaluation.pitcher_dist import table_for
-    return hitter_path_outcome(float(floor_score), float(ceiling_score), bucket, table_for(paths, int(age)),
+    gap = max(0.0, float(ceiling_score) - float(floor_score))
+    return hitter_path_outcome(float(floor_score), float(ceiling_score), bucket, table_for(paths, int(age), (gap,)),
                                params, comp_mapping, run_anchor)

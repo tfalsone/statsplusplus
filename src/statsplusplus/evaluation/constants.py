@@ -911,6 +911,12 @@ PITCHER_SNAPSHOT_WINDOW_AFTER: int = 75      # ... to this many days after it
 PITCHER_SEASON_MIN_SHARE: float = 0.9        # a season is complete with this share of the median season's games
 
 
+# Arm G (finalization STATUS 3ss / 3yy): development rows conditioned on age band x gap tercile, stored per league in
+# development_rates.json "gap_revision" (data.gap_cells). Each cell is stored as GAP_CELL_N_Q equally spaced quantiles of
+# the gap-weighted shares; the top GAP_CELL_TRIM of growth shares per age is dropped, as the rows do.
+GAP_CELL_N_Q: int = 64
+GAP_CELL_TRIM: float = 0.01
+
 # Hitters' one development rating on the shared row machinery (finalization STATUS 3dd / 3yy): the bat unit, the wOBA of
 # the four hitting tools through the league's tool -> wOBA fit.
 HITTER_ROW_TOOL: str = "bat"
