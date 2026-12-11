@@ -45,7 +45,7 @@ recompute it.
 | Term | Meaning | How to use it |
 |---|---|---|
 | **FV** | The prospect's expected grade, counting the chance he doesn't make it (the risk-adjusted mean of his outcome distribution, on the 20-80 ladder). | The headline grade. FV 45 vs 50 is a meaningful gap. |
-| **Upside / UT** (`fv_if_works`, "Upper tail") | The grade of a 1-in-10 outcome (90th percentile), never below FV. | The upside if things go right; not the expected case. |
+| **Upside** (`fv_if_works`) | The grade of a 1-in-10 outcome (90th percentile), never below FV. | The upside if things go right; not the expected case. |
 | **Risk label** (Low / Medium / High / Very High / Extreme) | How far Upside sits above FV (Upside − FV): a wide gap = a wide range of outcomes. Computed for display (`presentation.upside_risk`); not stored. | Spread, not badness: a High-risk FV 50 can be worth more to a rebuilding team than a Low-risk FV 50. |
 | **Bust %** | Chance his peak lands below the FV-40 role (not a regular). | The downside. Pair with Upside. |
 | **Star %** | Chance his peak reaches the FV-60 role. | The tail a contender pays for. |
@@ -109,7 +109,7 @@ python3 scripts/team_needs.py [--team <abbr>] --aaa-roster  # Full AAA roster in
 ```
 
 - `prospect_query.py team "<team name>"` takes the team NAME (e.g. "Tampa Bay"), not the abbreviation. It reads the
-  graded prospect view (age ≤ 25, stat confidence < 0.5) and prints `FV  UT  Risk  Bust  Surplus  Level  Pos  Age
+  graded prospect view (age ≤ 25, stat confidence < 0.5) and prints `FV  Upside  Risk  Bust  Surplus  Level  Pos  Age
   Name`; older or established players never appear there (`--fv-min N` filters further)
 - `--aaa-roster` shows all AAA players sorted by Ovr, including vets below the FV floor
 - A 42 Ovr AAA vet may be a legitimate callup option that the prospect list misses entirely
@@ -263,7 +263,7 @@ For a specific target:
 
 1. Get target's value: `python3 scripts/contract_value.py <player_id>` (header: composite / ceiling, peak WAR
    (tools, stats), $/WAR, control; then `Season Age WAR Salary Value Surplus` per year and the total). For a prospect,
-   `python3 scripts/prospect_value.py --player <id>` adds `FV | Upper tail | Bust | Star`.
+   `python3 scripts/prospect_value.py --player <id>` adds `FV | Upside | Bust | Star`.
 2. Identify what you can offer: `python3 scripts/trade_assets.py [--min-surplus N]`
    - Also check the other team's assets: `python3 scripts/trade_assets.py --team <abbr>`
    - MLB rows: `Name Age Pos Ovr Status Sal Surp Stats`; farm rows: `Name Age Pos FV Lvl Ovr/Pot Surp`.
@@ -271,10 +271,10 @@ For a specific target:
      contract's final year `OPTION`, `ARB` (another control year) or `FA YEAR` (the only true rental). It matches
      `contract_value.py`'s `Control:` line.
 3. Balance the package: `python3 scripts/trade_calculator.py --trade '<json>'` (or `--offer` / `--receive` with
-   comma-separated IDs or names). Each prospect prints `FV n (UT n, n% bust)`; every player prints base /
-   pessimistic / optimistic surplus, then each side's net and a verdict. UT here is rounded to the 5-point
-   grade; `prospect_value.py` and the draft board print it to the point. The calculator's player records carry
-   `fv_if_works` (the Upper tail) and no risk field.
+   comma-separated IDs or names). Each prospect prints `FV n (Upside n, n% bust)`; every player prints base /
+   pessimistic / optimistic surplus, then each side's net and a verdict. Every tool rounds Upside the way it
+   shows FV (the 5-point grade). The calculator's player records carry
+   `fv_if_works` (Upside) and no risk field.
 4. Propose 2-3 options:
    - **Prospect-heavy**: lower MLB cost, higher farm cost
    - **MLB-heavy**: move a surplus veteran + lesser prospect
@@ -335,7 +335,7 @@ Before recommending a deal:
 | Trade targets by position | `trade_targets.py --bucket <POS>` |
 | Player contract value + surplus | `contract_value.py <player_id>` |
 | Prospect FV, Upside, Bust / Star %, surplus | `prospect_value.py --player <id>` |
-| Prospect lists (FV, UT, risk label, Bust %) | `prospect_query.py top|team|systems` |
+| Prospect lists (FV, Upside, risk label, Bust %) | `prospect_query.py top|team|systems` |
 | Trade package balance | `trade_calculator.py --trade '<json>'` or `--offer X --receive Y` |
 | Pending FAs (my team or league-wide) | `free_agents.py [--my-team] [--bucket POS] [--min-war N]` |
 

@@ -152,7 +152,7 @@ Use the player's most recent FV from `history/prospect_history.json`. If not pre
 
 *These represent the player's projected WAR if they reach the majors and contribute at their projected level. Development risk is handled separately via the development discount (below), not baked into the WAR values.*
 
-> **Hitter prospects (outcome-distribution model):** FV already includes the bust risk, and stored surplus is the expectation over the player's outcome distribution (FV tables are the ladder above at every position). The development discount, certainty multiplier and option value below apply to pitchers and to the hand calculation only. For a hitter, read FV with *If it works* and Bust %.
+> **Hitter prospects (outcome-distribution model):** FV already includes the bust risk, and stored surplus is the expectation over the player's outcome distribution (FV tables are the ladder above at every position). The development discount, certainty multiplier and option value below apply to pitchers and to the hand calculation only. For a hitter, read FV with *Upside* (a 1-in-10 outcome) and Bust %.
 
 ### 3c — Development discount
 

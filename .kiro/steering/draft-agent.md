@@ -64,11 +64,12 @@ One ID per line, no header. Ready for StatsPlus upload.
 
 **CLI:** `python3 scripts/draft_board.py compare "Name1" "Name2" ["Name3"]`
 
-Side-by-side comparison of 2-3 prospects showing FV, Upper tail with its upside label, Bust %, ceiling,
+Side-by-side comparison of 2-3 prospects showing FV, Upside, the risk label, Bust %, ceiling,
 composite, surplus, age, position, accuracy, and full tool breakdown.
 
-**Board columns** (`board`, `available`, `pick`): `# Name Age Pos FV UT <label> Ceil $M ExpRd Flags`, then a
-tools block (`cur/pot`, defense, `Acc=`). UT is the Upper tail (P90 grade) and the label is Upside − FV
+**Board columns** (`board`, `available`, `pick`): `# Name Age Pos FV Upside Risk Ceil $M ExpRd Flags`, then a
+tools block (`cur/pot`, defense, `Acc=`). Upside is the 1-in-10 outcome (P90 grade) on FV's 5-point grade and Risk
+is how far it sits above FV
 (Low / Med / High / VHigh / Extreme); `ExpRd` is the round other GMs are expected to take him (POT rank);
 Flags: `Value`, `Sleeper`, `BUST{n}%`, `ctl<45`, `thin`, `Acc=L!`.
 
@@ -90,7 +91,7 @@ draft_value = FV                 (continuous FV, peak WAR as the tie-break)
 | Component | Value | Condition |
 |-----------|-------|-----------|
 | **FV** | 45-65 | Dominant factor. 5-point gap = 5 points. |
-| **Ceiling bonus** | none | Removed in finalization Phase 5: FV is ceiling-anchored and carries the outcome distribution (Upper tail, Star %); a separate upside preference belongs to the outcome-presentation risk-appetite toggle |
+| **Ceiling bonus** | none | Removed in finalization Phase 5: FV is ceiling-anchored and carries the outcome distribution (Upside, Star %); a separate upside preference belongs to the outcome-presentation risk-appetite toggle |
 | **RP discount** | none | Removed in pitcher evaluation step 4: a reliever's FV is on the absolute ladder, so the role is already in it |
 | **Acc penalty** | -4 | Acc=VL (Acc=L carries no penalty; FV dropped its −5 in finalization §5h) |
 | **Risk penalty** | none | Development risk is inside FV (removed in Phase R step R7) |
@@ -204,7 +205,7 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 
 | Source | What it provides |
 |--------|-----------------|
-| `prospect_fv` table | FV grade, fv_continuous, Bust % (`bust_pct`), Upper tail (`fv_if_works`, the P90 grade), bucket, surplus; the upside label is `presentation.upside_risk(fv_if_works, fv_continuous)` |
+| `prospect_fv` table | FV grade, fv_continuous, Bust % (`bust_pct`), Upside (`fv_if_works`, the P90 grade), bucket, surplus; the upside label is `presentation.upside_risk(fv_if_works, fv_continuous)` |
 | `latest_ratings` view | Full tool ratings (cur/pot), defense, speed, personality, pitches |
 | `players` table | Age, level, team assignment, game position |
 | `config/draft_pool.json` | Uploaded pool — exact player_ids eligible |
@@ -222,7 +223,7 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 1. **FV Grade** — Expected peak outcome. FV 60+ = impact player.
    FV 55 = solid regular. FV 50 = depth/platoon.
 
-2. **Upper tail and Star %** — The upside of the outcome distribution (already inside FV as
+2. **Upside and Star %** — The upside of the outcome distribution (already inside FV as
    its mean). Show them beside FV; the board's value does not add the ceiling again.
 
 3. **Surplus** — Total economic value over control period. Captures age,

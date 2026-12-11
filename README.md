@@ -193,10 +193,17 @@ range. Hitters and pitchers are graded the same way, on the same scale.
   wide his range of outcomes is. A High-risk prospect is not a worse prospect; his outcomes are just more spread out.
 - **Bust %** is the chance he never becomes a regular (his peak lands below the FV 40 role). **Star %** is the chance
   he reaches the FV 60 role.
-- **The FV outcome chart** on the player page shows the whole range as bars, one per grade: `[[chart wording: likely
-  range label, most likely grade label, FV and Upside markers -- final text from the display build]]`.
-- **The Career Outcome panel** beside it shows the same range as the chance of reaching each role at his peak:
-  `[[panel wording: role rows and the middle-half range label -- final text from the display build]]`.
+- **The FV outcome chart** on the player page (Outlook tab) shows the whole range as bars, one per grade: Bust
+  (red), 40, 45, 50, 55, 60 and 65+. The fewest neighbouring grades that together hold half or more of his outcomes
+  are bright ("Half or more of his outcomes: 45-55 (62%)"), the tallest bar is marked "Most likely", and the rest are
+  dim. A white diamond marks his FV ("His expected grade, counting the chance he doesn't make it") and a gold tick his
+  Upside ("1 in 10 chance he reaches this grade or better"). An established player shows one bar at his current grade.
+- **The Career Outcome panel** beside it shows the same range as the chance of reaching each role at his peak
+  (Contributor, Regular, Star, and Bust), the chance of each WAR level, and his "Middle half: x-y WAR" (half of his
+  outcomes fall in this range).
+- **The range chip** on prospect lists, team and minor-league rows and the draft board is the same chart in one small
+  bar: Bust red, the half-or-more grades bright, the rest dim, with FV and Upside marked; hover it for the wording.
+  Lists show FV and Upside on the 5-point grade.
 
 Scouting accuracy does not change FV: low-accuracy prospects develop like everyone else in the leagues we measured,
 so a low-accuracy rating is shown as a less certain read, not a lower grade. FV is a ratings projection; minor-league
