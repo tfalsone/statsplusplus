@@ -481,10 +481,18 @@ def _stored_surplus_detail(conn, pid, eval_date, unified_row, valuation, game_ye
         "flags": ([f"ETA: {path[0].season}"] if prospect and path[0].season > game_year else []),
     }
     if prospect:
-        detail["discount_note"] = ("expected over outcome range" if unified_row.bust_pct is not None
-                                   else "risk-adjusted for development, certainty and scarcity")
-        detail["raw_total"] = sum(round(r.value) - round(r.salary) for r in path)
+        detail.update(_prospect_total_labels(unified_row.bust_pct is not None, path))
     return detail
+
+
+def _prospect_total_labels(has_distribution, path):
+    """The Surplus Projection panel's prospect labels (§5t). With an outcome distribution the path is the expectation
+    over his outcomes (an outcome where he wouldn't stick counts as $0), so one Total, no "Raw Total". Without one
+    (the multiplier stack), the raw sum of Value minus Salary and the adjusted total."""
+    if has_distribution:
+        return {"discount_note": "Averaged over his range of outcomes", "distribution": True}
+    return {"discount_note": "risk-adjusted for development, certainty, scarcity and upside",
+            "raw_total": sum(round(y.value) - round(y.salary) for y in path)}
 
 
 def _evaluate_unstored(conn, pid, age=None, fv_continuous=None, bucket=None, level=None, composite=None, ceiling=None):
@@ -508,10 +516,8 @@ def _surplus_detail_of(ev):
                   "salary": round(y.salary), "surplus": round(y.surplus)} for y in ev.path],
         "total": {"base": ev.surplus or 0},
         "flags": [f"ETA: {ev.path[0].season}"] if ev.path[0].season > int(get_cfg().year) else [],
-        "discount_note": ("expected over outcome range" if ev.bust_pct is not None
-                          else "risk-adjusted for development, certainty and scarcity"),
-        "raw_total": sum(round(y.value) - round(y.salary) for y in ev.path),
     }
+    detail.update(_prospect_total_labels(ev.bust_pct is not None, ev.path))
     return ev.surplus or 0, detail
 
 
