@@ -40,7 +40,8 @@ Importable: `actual_record(team_id, year)` returns `(w, l)` from the `games` tab
 
 ### `scripts/prospect_query.py`
 
-League-wide prospect rankings and farm system comparisons.
+League-wide prospect rankings and farm system comparisons. Columns FV, UT (Upper tail), Risk (the
+upside label) and Bust for prospects graded from an outcome distribution.
 
 ```bash
 # Top prospects league-wide (filterable)
@@ -1268,7 +1269,9 @@ panel; the legacy `career_outcome_probs` engine was retired at pitcher evaluatio
 The player page, draft board and farm report read the stored evaluation only (no on-the-fly FV, odds or surplus for hitters).
 Star odds show `--` when the ceiling WAR is below the
 FV-60 WAR. Web lists render FV, the Upper tail (UT) and Bust % through the shared `web/templates/_prospect_macros.html`
-(`risk_tag`, `if_works`); a NULL `bust_pct` falls back to the risk label.
+(`risk_tag`, `if_works`); a NULL `bust_pct` (league not refreshed on the model) shows "Run a refresh to compute odds"; the
+stored risk label is not read. The top 100, all-prospects and positional lists add a Risk column (the upside label,
+`presentation.upside_risk`) between UT and Bust; the column formerly headed "Bust / Risk" is "Bust".
 
 ### `utils.positions` / `utils.formatting` (shared utilities)
 

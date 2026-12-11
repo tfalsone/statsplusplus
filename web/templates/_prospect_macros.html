@@ -1,6 +1,6 @@
 {# Shared prospect-display macros (outcome-distribution Phase 5).
-   Hitter prospects carry bust_pct / fv_if_works from the distribution; pitchers and
-   leagues not yet refreshed on the new model have bust_pct unset and keep the risk label. #}
+   Hitter and pitcher prospects carry bust_pct / fv_if_works from the outcome distribution; a league not yet
+   refreshed on the model has bust_pct unset and shows the refresh note (the stored risk label is not read). #}
 
 {% macro grade5(v) %}{{ ((v / 5)|round|int) * 5 }}{% endmacro %}
 
@@ -9,13 +9,13 @@
 {# Marker beside an FV. Prospects graded from an outcome distribution: "18%" (compact) or "UT 60 · 18% bust" (word=True);
    the Upper tail (UT) is the 90th-percentile grade of the outcomes, never below FV, and its risk label comes from the
    gap between them (presentation.upside_risk).
-   Pitchers and leagues not yet refreshed: the risk letter / word. #}
+   A prospect without a stored distribution (league not yet refreshed): the refresh note. #}
 {% macro risk_tag(p, word=False) -%}
 {%- if p.get('bust_pct') is not none -%}
 {%- set ur = pres.upside_risk(p.get('fv_if_works'), p.get('fv_continuous')) -%}
 <span style="font-size:10px;margin-left:4px;color:{{ bust_color(p.bust_pct) }}" title="Upper tail: {{ grade5(p.fv_if_works) }}{% if ur %} ({{ ur }} risk){% endif %}. Bust: {{ p.bust_pct|round|int }}% chance he never becomes a big-league part-timer (peaks below an FV 40 role)">{% if word %}UT {{ grade5(p.fv_if_works) }}{% if ur %} {{ ur }}{% endif %} · {{ p.bust_pct|round|int }}% bust{% else %}{{ p.bust_pct|round|int }}% bust{% endif %}</span>
-{%- elif p.risk -%}
-<span style="font-size:10px;margin-left:4px;color:{{ pres.risk_color(p.risk) }}">{{ p.risk if word else p.risk[0] }}</span>
+{%- elif p.get('fv') is not none -%}
+<span class="text-dim" style="font-size:10px;margin-left:4px" title="Run a refresh to compute odds">{{ 'Run a refresh to compute odds' if word else '—' }}</span>
 {%- endif -%}
 {%- endmacro %}
 

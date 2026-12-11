@@ -2061,7 +2061,7 @@ def get_org_overview(team_id):
     prospect_by_pos = defaultdict(list)
     prosp_rows = conn.execute(f"""
         SELECT pf.player_id, p.name, pf.bucket, pf.fv, pf.fv_str, pf.level,
-               p.age, p.pos, pf.prospect_surplus, pf.risk
+               p.age, p.pos, pf.prospect_surplus, pf.bust_pct, pf.fv_if_works, pf.fv_continuous
         FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
         WHERE pf.eval_date = ? AND {ORG_ID_SQL} = ? AND p.level != '1'
@@ -2072,6 +2072,8 @@ def get_org_overview(team_id):
         prospect_by_pos[bucket].append({
             "pid": r["player_id"], "name": r["name"],
             "fv": r["fv"], "fv_str": r["fv_str"],
+            # Bust % and the Upper tail for the depth chart's risk_tag (Phase 5; the stored risk is not read).
+            "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"], "fv_continuous": r["fv_continuous"],
             "level": r["level"], "age": r["age"], "bucket": bucket,
             "surplus": round(r["prospect_surplus"] / 1e6, 1) if r["prospect_surplus"] else 0,
         })

@@ -598,7 +598,7 @@ MLB players use a three-tab layout (Overview / Stats / Contract). Prospects disp
 | `web/percentiles.py` | Percentile rankings — hitter + pitcher, with expected range markers and performance tags |
 | `web/promotion_readiness.py` | Promotion readiness and demotion risk assessment — league-calibrated badges (Ready/Knocking/Overmatched/Struggling) for minor league and MLB players |
 | `web/templates/team.html` | Team page — standings, stats, roster, contracts, farm |
-| `web/templates/_prospect_macros.html` | Shared prospect-display macros: `risk_tag` ("UT 60 High · 18% bust": Upper tail and its upside risk label, falls back to the risk letter when `bust_pct` is NULL), `if_works`, `bust_color`, `grade5`; imported by every prospect list |
+| `web/templates/_prospect_macros.html` | Shared prospect-display macros: `risk_tag` ("UT 60 High · 18% bust": Upper tail and its upside risk label; "Run a refresh to compute odds" when `bust_pct` is NULL, never the stored risk), `if_works`, `bust_color`, `grade5`; imported by every prospect list |
 | `web/templates/player.html` | Player detail template with macros (`grade`, `pctile_grid`) and `toggleSplits()` JS |
 | `web/templates/league.html` | League page — vitals KPIs, standings, power rankings, prospects tab, standings tab (expanded + H2H matrix), rankings tab, Advanced tab (beeswarm distribution ↔ 2D scatter, framework-free SVG), trade tab, draft tab (side-by-side layout: board left, detail/picks sidebar right, settings modal with per-round-group sliders) |
 | `web/static/style.css` | Dark theme, grade bar tiers, percentile styling, rank coloring, draft bar chart styles |

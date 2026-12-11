@@ -147,8 +147,9 @@ def get_top_prospects(n=100):
              "eta": _calc_eta(r[6], r[13], r[14]),
              "height": fmt_ht(r[10]),
              "bats": r[11] or "", "throws": r[12] or "",
-             "composite_score": r[15], "ceiling_score": r[16], "risk": r[17],
-             "bust_pct": r[24], "fv_if_works": r[25],
+             "composite_score": r[15], "ceiling_score": r[16],
+             "bust_pct": r[24], "fv_if_works": r[25], "fv_continuous": r[23],
+             "upside": _pres.upside_risk(r[25], r[23]),
              "dev": _dev_cell(r, 18)}
             for i, r in enumerate(rows)]
 
@@ -555,8 +556,9 @@ def get_all_prospects():
              "eta": _calc_eta(r[6], r[13], r[14]),
              "height": fmt_ht(r[10]),
              "bats": r[11] or "", "throws": r[12] or "",
-             "composite_score": r[15], "ceiling_score": r[16], "risk": r[17],
-             "bust_pct": r[24], "fv_if_works": r[25],
+             "composite_score": r[15], "ceiling_score": r[16],
+             "bust_pct": r[24], "fv_if_works": r[25], "fv_continuous": r[23],
+             "upside": _pres.upside_risk(r[25], r[23]),
              "dev": _dev_cell(r, 18)}
             for r in rows]
 
@@ -1550,7 +1552,7 @@ def get_positional_rankings():
     if _has_dev:
         prospect_rows = conn.execute(f"""
             SELECT p.player_id, p.name, p.age, pf.bucket, p.team_id, p.parent_team_id, p.organization_id,
-                   pf.fv, pf.fv_str, pf.risk, r.true_ceiling, pf.prospect_surplus,
+                   pf.fv, pf.fv_str, pf.fv_continuous, r.true_ceiling, pf.prospect_surplus,
                    ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
                    pf.bust_pct, pf.fv_if_works
             FROM prospect_fv pf
@@ -1563,7 +1565,7 @@ def get_positional_rankings():
     else:
         prospect_rows = conn.execute(f"""
             SELECT p.player_id, p.name, p.age, pf.bucket, p.team_id, p.parent_team_id, p.organization_id,
-                   pf.fv, pf.fv_str, pf.risk, r.true_ceiling, pf.prospect_surplus,
+                   pf.fv, pf.fv_str, pf.fv_continuous, r.true_ceiling, pf.prospect_surplus,
                    NULL, NULL, NULL, NULL, NULL,
                    pf.bust_pct, pf.fv_if_works
             FROM prospect_fv pf
@@ -1642,8 +1644,9 @@ def get_positional_rankings():
                 group["prospects"].append({
                     "pid": r["player_id"], "name": r["name"], "age": r["age"],
                     "team": teams.get(org_id, "?"),
-                    "fv": r["fv"], "fv_str": r["fv_str"], "risk": r["risk"],
+                    "fv": r["fv"], "fv_str": r["fv_str"],
                     "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
+                    "upside": _pres.upside_risk(r["fv_if_works"], r["fv_continuous"]),
                     "ceiling": r["true_ceiling"],
                     "surplus": round(r["prospect_surplus"] / 1e6, 1) if r["prospect_surplus"] else 0,
                     "dev": _dev_cell(r, 12),
