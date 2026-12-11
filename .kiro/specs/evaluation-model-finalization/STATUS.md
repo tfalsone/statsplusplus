@@ -4149,3 +4149,46 @@ Every wip commit and the final model-branch HEAD, full suite forward and reverse
 2. `ratings_history` across the epoch: (a) stamp `ratings_history` with `model_epoch` and suppress composite / ceiling / component deltas across epochs on the player page (tool deltas stay); (b) re-score every stored month on the current model at release; (c) accept and state it in the release notes.
 3. Rule 5: the named targets are not in the pool on this snapshot; confirm the within-role ranking on the next pool (or name current pool players to check).
 4. Commit 8 (stop writing the stored risk): after §5b's decisions.
+
+## 5d. FV-scale outcome view: real-data display mockup (Session 122; display only, no app code; code = clean `git archive` of model-branch `6d7e9fc` in `data/baselines/phase5d/root`, data = `golden-final` read-only; generator `data/vmlb/tmp/fv_outcome_mockup.py` (untracked); mockups `data/vmlb/tmp/fv_outcome_mockup.html`, `data/ppl/tmp/fv_outcome_mockup.html`, numbers beside them in `fv_outcome_mockup.json`)
+
+Each prospect's stored distribution is the one the app reads: hitters are rebuilt by `prospect_valuation._stored_hitter_inputs`, and pitchers come from `player_outcome_points`. Each bucket probability is the difference of `p_at_least` at its two edges. Bucket edges (peak WAR / season, FV ladder, the same in both leagues because the 40+ ladder does not read `war_floor`): below 40 < 0.50 (FV 40 itself, so this bucket is the stored Bust %); 40: 0.50-0.85; 45: 0.85-1.60; 50: 1.60-2.45; 55: 2.45-3.55; 60: 3.55-4.85; 65+ >= 4.85. Above 40 the edges are ladder midpoints. A strict midpoint edge for the lowest bucket (FV 37.5) would no longer equal Bust %. Markers: FV = stored `fv_continuous`; likely range = ladder grades of P25-P75; best case = P90 floored at FV (= Upper tail); the most likely bucket is the tallest bar. Layouts: (A) the chart replaces the Career Outcome panel; (B) it sits beside the app's own panel, rendered from the archive's `outcome_panel` macro. A wording toggle switches between plain and percentile labels. A compact range chip C appears per card and in a list table.
+
+| league | player | type | <40 | 40 | 45 | 50 | 55 | 60 | 65+ | FV (fvc) | most likely | likely range | best case |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| vMLB | Curry | 2B | 0 | 0 | 2.7 | 15.4 | 47.9 | 31.6 | 2.3 | 55 (56.3) | 55 | 53.7-58.4 | 60.6 |
+| vMLB | Nance | C | 2.7 | 2.7 | 10.0 | 31.2 | 40.4 | 12.3 | 0.6 | 55 (52.8) | 55 | 49.6-55.8 | 58.2 |
+| vMLB | Rosner | CF | 0 | 0 | 0 | 8.2 | 78.1 | 13.7 | 0 | 55 (55.6) | 55 | 54.2-56.7 | 57.8 |
+| vMLB | Read | SS | 0 | 0 | 0.2 | 20.3 | 76.6 | 2.9 | 0 | 55 (54.3) | 55 | 52.8-55.5 | 56.6 |
+| vMLB | Davis (finished) | C | 0 | 0 | 0 | 0 | 100 | 0 | 0 | 55 (55.8) | 55 | 55.8 | 55.8 |
+| vMLB | Mead (finished) | SS | 0 | 0 | 0 | 100 | 0 | 0 | 0 | 50 (49.3) | 50 | 49.3 | 49.3 |
+| vMLB | Vallejos | 1B | 9.2 | 9.0 | 28.5 | 34.6 | 17.4 | 1.4 | 0 | 50 (48.1) | 50 | 44.2-51.6 | 54.9 |
+| vMLB | Musser | C | 0 | 100 | 0 | 0 | 0 | 0 | 0 | 40 (41.6) | 40 | 41.6 | 41.6 |
+| vMLB | Serrano (TB P #1) | SP | 0 | 0 | 78.1 | 21.9 | 0 | 0 | 0 | 45 (45.5) | 45 | 42.9-46.2 | 49.2 |
+| vMLB | Mendez (TB P #2) | RP | 48.4 | 32.8 | 18.8 | 0 | 0 | 0 | 0 | 40 (40.3) | **<40** | 37.6-41.8 | 43.0 |
+| vMLB | Bloom (TB P #3) | SP | 73.4 | 12.5 | 12.5 | 1.6 | 0 | 0 | 0 | 40 (38.5) | **<40** | 34.9-40.1 | 43.4 |
+| vMLB | Moore (established C) | C | - | - | - | - | - | - | 100 | none (peak grade 63.0) | 65+ | - | - |
+| PPL | Teeple | 2B | 16.0 | 8.2 | 17.4 | 18.9 | 20.5 | 15.6 | 3.3 | 50 (50.6) | **55** | 42.7-55.9 | 59.8 |
+| PPL | Hall | SP | 1.6 | 1.6 | 6.2 | 7.8 | 12.5 | 18.8 | 51.6 | 60 (57.7) | **65+** | 55.5-69.2 | 72.9 |
+| PPL | Cohen | SP | 7.8 | 6.2 | 7.8 | 10.9 | 12.5 | 15.6 | 39.1 | 60 (59.1) | **65+** | 48.1-66.4 | 71.3 |
+| PPL | Coyle (raw draftee) | SP | 32.8 | 6.2 | 10.9 | 9.4 | 12.5 | 12.5 | 15.6 | 50 (51.5) | **<40** | 36.1-58.8 | 65.8 |
+| PPL | Hubbard (raw draftee) | COF | 23.8 | 8.2 | 18.8 | 19.3 | 19.7 | 8.2 | 2.0 | 50 (48.2) | **<40** | 40.3-53.5 | 57.6 |
+
+Consistency checks (bold = the most likely bucket differs from the rounded FV; each such card states it):
+- **Sum = 1**: holds to 1e-6 for every player.
+- **Hitters**: Bust %, Upper tail and FV match the stored values to their rounding.
+- **Pitchers**: small mismatches, because the 64 stored points stand in for the full path distribution:
+  - Bust % is off by 0.1-0.6 points (Mendez 48.4 vs 48.0, Bloom 73.4 vs 72.9, Hall 1.6 vs 1.0, Cohen 7.8 vs 7.6, Coyle 32.8 vs 33.2). The stored points come in 1/64 = 1.56 % steps, and the app's outcome panel substitutes the stored Bust % for the same reason.
+  - Upper tail is off by at most 0.11.
+  - The mean grade is off by at most 0.05.
+- **Hall (Acc=L)**: the FV marker is the mean grade 62.7 minus the documented -5 accuracy penalty (57.7), so for an Acc=L player the marker sits 5 points below the distribution's own mean. His card says so.
+- **Moore**: an established player has no stored or rebuilt distribution and no app panel. He is drawn as one bucket at his stored peak WAR, labelled "peak grade", with no checks.
+
+Decisions needed:
+- Layout A or B.
+- Plain or percentile wording.
+- The lowest bucket edge: FV 40, which equals Bust % (as built), or the 37.5 midpoint.
+- How the Acc=L penalty shows: the marker at the penalized FV (as built) or at the mean, with the penalty noted.
+- Pitcher buckets: read from the 64 stored points (with the Bust % offset), or rescaled to the stored Bust %.
+- B shows two "most likely" readings side by side: the existing panel's middle-half WAR range and the new tallest bar. One needs renaming.
+- The chip for list rows.
