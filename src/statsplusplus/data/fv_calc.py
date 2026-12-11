@@ -133,6 +133,8 @@ def _create_legacy_views(conn, game_date: str) -> None:
 
     These views provide backward compatibility with all existing web queries
     and CLI tools that reference the legacy table names and column names.
+    Their column lists must match the definitions in ``db.SCHEMA`` (``init_schema``
+    recreates them there); ``tests/test_fv_calc_views.py`` checks it.
     """
     try:
         count = conn.execute(
@@ -156,7 +158,7 @@ def _create_legacy_views(conn, game_date: str) -> None:
         CREATE VIEW prospect_fv AS
         SELECT player_id, eval_date, fv, fv_str, level, bucket,
                surplus AS prospect_surplus, risk, fv_continuous,
-               fv_if_works, bust_pct, star_pct
+               fv_if_works, bust_pct, star_pct, peak_war
         FROM player_evaluation
         WHERE stat_confidence < 0.5
         AND fv IS NOT NULL

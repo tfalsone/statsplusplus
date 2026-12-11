@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5h: Acc=L penalty removed)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5j: fv_calc view columns)
 
 ## Purpose
 
