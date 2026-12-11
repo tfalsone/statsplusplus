@@ -5117,3 +5117,41 @@ PPL: floor .047, ceiling .041, mean .046, FV .047 (value). Each step ranks withi
 1. **Accept the verdict:** the vMLB within-role rating-change and gap-closed misses are an outcome mismatch, and the gate passes on value (FV within -.02 on arrival and value for starters and hitters).
 2. **Starter surplus:** its ranking on value (vMLB -.016 / -.023 vs old) is a known release note, or a follow-up item to check the low-tier starter option value.
 3. **Re-score (c) realized WAR rates** when a second post-as-of season is available, since the n is 23 starters today.
+
+## 5r. Decisions after §5m / §5n / §5o; chip Bust fix, accuracy tables, history fold (Session 122; model branch, then the folded branch)
+
+### Decisions (Thomas, by the §5r brief and its redirect)
+- **§5n / §5o:** the verdict is accepted (the gate passes on value). The PPL SP established R² drop (-.051 [-.096, -.005]) is accepted as a known miss tied to the playing-time item. The season-noise tails, the starter surplus ranking on value (vMLB -.016 value / -.023 arrival) and the FV <= 35 surplus doubling are release notes, not blockers. The surplus rise is accepted.
+- **Chip Bust segment (§5m decision 1):** the red segment is hidden (drawn dim, as an empty segment) when the Bust share is below 0.5 %, so it matches the printed 0 %.
+- **Release notes:** the gate session's draft (`data/baselines/release_gate/release_notes_draft.md`, §5q; that STATUS text was written after `STATUS_gate.md` was merged and deleted, and is lost) gets two edits: the History bullet "Leagues that store injury proneness see development changes on the player page again." and quotes around the UI text "Run a refresh to compute odds" in the first After updating bullet. **Approval follows Thomas's local testing** (redirect): no merge into `main`, no `release.py prepare`, no version bump, no tag this round.
+- **Findings tables:** rebuilt from §5n / §5o (the lost §5p / §5q text is not needed).
+
+### Step 1: commits (`model/outcome-distribution`)
+
+| commit | content | tests | suite (fwd / rev), mypy, `check_docs --strict`, allow-list |
+|---|---|---|---|
+| `5e47918` | Chip segments carry a `zero` flag (`outcome_view.chip`): the Bust segment is `zero` below 0.5 %, the others when empty; the macro and the league-page JS read it. `system_overview.md` macro row; changelog | `test_chip_bust_segment_is_dim_when_bust_prints_as_zero` (0, 0.4, 0.49 % dim; 0.5, 12 % red; other segments dim only when empty); the macro test fixture carries the flag | 1,691 / 1,691; clean; 0; 0 |
+| `cf589a2` | `evaluation_model_findings.md` Model Accuracy replaced: the §5n established next-season WAR R² table (old `f38bd0c` vs new `6cf46b1`, paired 90 % CIs, the last-season-WAR no-model column from `release_gate/scorecard_new.md`) and the §5o within-role value table (FV old / new with CI, floor-only, surplus old / new with CI), each with its baseline commits and the fielding caveat; the Session 79 margin-of-error table kept, marked historical. Registry row; the re-validation task removed from `task_list.md`; changelog | - | 1,691 / 1,691; clean; 0; 0 |
+
+### Step 2: history fold (`model/outcome-distribution-folded`, worktree `statsplusplus-wt-fold`)
+Non-interactive rebase onto the branch base `ea6fc55` (`GIT_SEQUENCE_EDITOR` = `data/baselines/scorecard/jobs/p5r_fold_seq.py`), on the new branch only; `model/outcome-distribution` is untouched at `cf589a2`. 271 -> 268 commits. **`git diff model/outcome-distribution model/outcome-distribution-folded` is empty.** The two Step 1 commits keep their trees (`3391632` = `5e47918`, `3c9af53` = `cf589a2`).
+
+| fold | result |
+|---|---|
+| `681c959` (all three saturation anchors on PA >= 500) into `a1324f4` (top only) | `c6a52c1`: `pick 681c959` + `fixup -C a1324f4` (a1324f4's message; no commit carries the all-three fit). One mechanical STATUS conflict: a1324f4's decision paragraph sits inside `97f2473`'s section. The combined commit keeps 681c959's STATUS; an `exec` right after `97f2473` sets STATUS to a1324f4's, and that commit's tree then equals the original a1324f4's (checked in the rebase, `git diff --quiet a1324f4`) |
+| `01a5db5` into `31d5d39` | **Not as briefed (code conflict).** `01a5db5` patches the usage-factor block that `ff3b251` adds, and `ff3b251` lies between them; the architecture fix of `31d5d39` (`playing_time_report.py` no longer naming `tool_weights.json`) is in `ff3b251` and imports `data.usage_factor`, which `ff3b251` introduces. Folded instead into `ff3b251`, the commit it fixes (`724a92f`, adjacent, no conflict). `31d5d39` still fails the architecture test on its own (1 failed, 8 passed), as before the fold |
+| `039f5bc` (`fixup!`) into `0861286` | `9dba6df`, no conflict |
+
+Per-commit checks on the rewritten commits (scratch worktree `statsplusplus-wt-foldcheck`, `p5r_fold_checks.sh`):
+
+| commit | mypy | `check_docs --strict` | architecture |
+|---|---|---|---|
+| `c6a52c1` (fold 1) | clean | 0 | 7 passed |
+| `724a92f` (fold 2) | clean | 0 (see note) | 9 passed |
+| `9dba6df` (fold 3) | clean | 0 (original `0861286`: 1) | 9 passed |
+
+Note: the rebase gave every rewritten commit nearly the same committer date, so `check_docs` (which compares commit dates) cannot see "code newer than doc" between neighbouring commits on the folded branch; its pass on `724a92f` is not evidence (the original `ff3b251` flags six docs). The tip passes on content.
+
+### Decisions needed (Thomas)
+1. The `01a5db5` fold target (`ff3b251` instead of `31d5d39`), and `31d5d39` failing the architecture test on its own (fixing it in history means writing a new change into that commit).
+2. Release-note approval after local testing.
