@@ -654,7 +654,8 @@ because later stages read the output of earlier stages.
        │
        ▼
    fv_calc.run()
-       Compute FV, risk, and surplus for every player, through evaluation.service.evaluate
+       Compute FV and surplus for every player, through evaluation.service.evaluate
+       (the risk column stays and is written NULL; displays read Bust %, Upper tail and the upside label)
        (implementation: data/evaluation_run.py).
        Write player_evaluation and player_value_path (and the prospect_fv / player_surplus views).
        The path has two WAR figures per year: war (with the playing-time ramp; surplus uses it)
@@ -729,7 +730,7 @@ This is the source of the "opaqueness" concern.
 
 ```
                          player_evaluation
-                      (fv, surplus, peak_war, risk)
+                (fv, surplus, peak_war, bust_pct, fv_if_works)
                                  │
      ┌───────────────┬──────────┼──────────┬────────────────┐
      ▼               ▼          ▼          ▼                ▼

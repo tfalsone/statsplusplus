@@ -393,7 +393,9 @@ def _value_pass(
             fv = pf[1]
             fv_str = pf[2]
             fv_continuous = pf[3] or float(pf[1])
-            risk = pf[6]
+            # The stored risk label is retired (finalization §5c): displays read Bust %, the Upper tail and the
+            # upside label (``presentation.upside_risk``). The column stays, NULL for new rows.
+            risk = None
             # Use prospect_fv's bucket (which may differ from raw assignment)
             bucket = pf[5] or bucket
         else:

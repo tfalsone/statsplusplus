@@ -39,13 +39,36 @@ def test_no_web_or_cli_reader_selects_the_stored_risk_column():
     import re
     pat = re.compile(r"\b(pf|pe|pe2|unified_row|prospect_row|ev|r|p|t|c|pr)\.risk\b|\bpf\.risk\b|\bpe\.risk\b|"
                      r"[\"']risk[\"']\s*:|\[[\"']risk[\"']\]")
+    # §5c (commit 8): every production CLI (top-level scripts/, not the research tier) and the package's web / CLI layers.
+    pkg = ROOT / "src" / "statsplusplus"
     files = [*(ROOT / "web").glob("*.py"), *(ROOT / "web" / "templates").glob("*.html"),
-             *[ROOT / "scripts" / f for f in ("trade_calculator.py", "prospect_value.py", "draft_board.py",
-                                              "prospect_query.py", "farm_analysis.py", "free_agents.py")],
-             ROOT / "src" / "statsplusplus" / "draft" / "board.py"]
+             *(ROOT / "scripts").glob("*.py"), *(pkg / "cli").glob("*.py"), *(pkg / "web").rglob("*.py"),
+             *(pkg / "draft").glob("*.py")]
+    pat_sql = re.compile(r"SELECT[^\n]*\brisk\b", re.I)
     hits = [f"{f.relative_to(ROOT)}:{i}: {line.strip()[:90]}" for f in files for i, line in
-            enumerate(f.read_text().splitlines(), 1) if pat.search(line)]
+            enumerate(f.read_text().splitlines(), 1) if pat.search(line) or pat_sql.search(line)]
     assert not hits, "\n".join(hits)
+
+
+def test_the_batch_no_longer_writes_the_stored_risk():
+    """§5c commit 8: ``player_evaluation.risk`` stays as a column but every new row stores NULL."""
+    from statsplusplus.data import evaluation_run
+    src = Path(evaluation_run.__file__).read_text()
+    assert "risk = pf[6]" not in src
+    import sys
+    sys.path.insert(0, str(ROOT / "tests"))
+    from _fixture_league import build_fixture, remove_fixture
+    from statsplusplus.data import fv_calc
+    from statsplusplus.data.db import get_connection
+    ld = build_fixture("_risk_retired_test", True)
+    try:
+        fv_calc.run(ld)
+        conn = get_connection(ld)
+        n_fv, n_risk = conn.execute("SELECT COUNT(fv), COUNT(risk) FROM player_evaluation").fetchone()
+        conn.close()
+        assert n_fv > 0 and n_risk == 0
+    finally:
+        remove_fixture("_risk_retired_test")
 
 
 def test_fa_cart_reprices_unedited_targets_on_load():

@@ -94,12 +94,6 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
     value), not FV. "Value over the rookie contract" lives in surplus. If that is ever wanted
     in FV, derive FV from the surplus expected control-window WAR (one source, no drift) with
     league-scaled control-window anchors, and validate against realized debut-class WAR.
-- [ ] **Migrate the waiver wire and draft-sim output off the risk label** — both still show
-  the old `risk` letter for hitter prospects; switch them to Bust % (with the risk label
-  kept for pitchers), as the other prospect displays did in outcome-distribution Phase 5.
-- [ ] **NULL the hitter `risk` column** in `fv_calc` once the player page no longer
-  classifies prospect vs MLB on it (`valuation["type"]` in `web/player_queries.py` reads
-  `risk`). Do it in the commit that switches the last reader, never before.
 
 - [ ] **Shared outcome distribution (FV + surplus + Career Outcome panel agree)** — Planned
   (Session 112). Today three engines tell three development-risk stories: FV's `p_dev`
