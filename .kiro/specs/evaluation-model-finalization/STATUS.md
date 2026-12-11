@@ -422,6 +422,10 @@ Expected stars in the pool within H = 8 against the need (inflow x share x 8): c
 - **`39e03c9` (local, Thomas pushes):** the item-5 fix on `main` (`mlb_*` views keep affiliates' MLB history via the
   `affiliate_leagues` table; Gorski- and NPB-shaped tests) plus the fielding-history storage port (`ratings_history`
   fielding columns, nothing reads them), so live leagues start accumulating defensive history.
+- **`a605d59` (local branch `fix/snapshot-deltas-text` on `39e03c9`, Thomas fast-forwards `main` and pushes; §5h):** the
+  player page's development deltas skip text rating columns. The text `prone` column raised in `compute_snapshot_deltas`
+  and the page showed no "since last update" line or tool changes in any league that stores it (every vMLB player).
+  The branch carries the same fix inside the timeline-epoch commit `e8b4a5e`.
 - **Spring caches keyed by `id(conn)` on main** (`web/offseason_queries.py`: calibration, staff innings, league-mean
   WAR): Thomas patches them on `main` separately. The branch keys them by league and evaluation date (`a250ee6`).
 - **The MiLB panel is blank in every league on main** (its season weights read `MILB_LEVEL_DISCOUNTS`, never written).
@@ -4497,3 +4501,51 @@ Shares are < P10 / > P90:
 2. **Surplus:** the +7-19 % prospect surplus comes from the per-season replacement floor (zero-surplus downside seasons), concentrated in FV 35-40 depth arms with Bust % of 60+. Accept it as the honest option value of a talent spread, or apply the residual to the display / FV / Bust distribution only and keep surplus on the HEAD distribution.
 3. **Mockups:** eye test of the "Likely" run (outlined buckets with their true share), "Middle half" on the Career Outcome panel, and the FV marker at the distribution mean (Hall 65).
 4. **Accuracy:** with no measured mean effect (§5b) and no measured spread effect (here), confirm that Acc has no model role once the -5 is removed.
+
+## 5h. Acc=L removal committed; the development-delta crash on main; release-note draft (Session 122; model branch; main fix on a local branch of main; reports under `data/baselines/phase5/`)
+
+### Decisions (Thomas, by the §5h brief)
+- **Acc=L -5 FV penalty removed** (eye test of §5c accepted): the prototype is committed.
+- **Development speed reads composite history across the model change: accepted** (peer-relative; about 7 % of labels change on the release refresh). A release-note line says so (below).
+
+### Step 1: the Acc=L removal (`0861286`, doc fixup `039f5bc`)
+- Code: `fv.fv_penalty` keeps only the weak-platoon -5; the `accuracy` parameter of `fv_penalty`, `calc_fv_with_dist` and `prospect_valuation.ratings_penalty` is removed (it fed only the penalty), `calc_fv_from_dict` no longer reads `Acc`, and three research scripts follow the new signatures. The surplus WAR shift (`penalty_war` / `pitcher_penalty_war`) is unchanged and now carries only the platoon points.
+- Tests: `tests/test_accl_removed.py` (fixture league through `fv_calc`: the same prospect at Acc=L and Acc=A stores identical FV, continuous FV, surplus, peak WAR and odds; a weak contact split still costs exactly 5 FV points with surplus <= unpenalized, and Acc=L adds nothing on top); the Acc=L cases in `test_player_utils.py`, `evaluation/test_evaluation.py` and `evaluation/test_fv_distribution.py` now test the weak-platoon penalty (and that Acc=L no longer moves a pitcher's grade); the penalized <= unpenalized surplus tests are unchanged.
+- Docs: evaluation overview, valuation model, system overview, tools reference, draft-agent steering, changelog.
+- **The doc fixup.** `check_docs --strict` dates a living doc by its last commit; `evaluation_model_findings.md` and `value_grade_research.md` own `evaluation/` and needed their verified line bumped (no content touched the penalty). The gate session's `5c1bf83` (STATUS §5g) landed on top before I could amend, so the bump is `fixup!` commit `039f5bc`: `0861286` alone fails `check_docs --strict` and passes with the fixup. It is added to the release fold list (tasks.md).
+- **eval_baseline** (`scripts/research/eval_baseline.py snapshot --data-from baseline-s112`, tags `p5h-before` = the pre-commit code `e985d7b` (code-identical to `6971a19`) and `p5h-after` = `0861286`; row check `data/baselines/phase5/c5h_eval_baseline.txt`):
+
+| League | rows | rows differing | non-Acc=L rows differing | Acc=L graded players | continuous-FV move |
+|---|---|---|---|---|---|
+| eMLB | 11,051 | 1,104 | 0 | 1,104 | +5.0 every one |
+| vMLB | 14,099 | 448 | 0 | 448 | +5.0 every one |
+| PPL | 8,379 | 1,055 | 0 | 1,055 | +5.0 every one |
+
+  The counts are the eye-test counts (prospect view 1,087 / 433 / 1,043 plus the 17 / 15 / 12 Acc=L players with an FV outside the prospect view). Columns that move: fv, fv_str, fv_continuous, fv_if_works (only where it was floored at the penalized continuous FV), surplus, surplus_yr1, peak_war and tool_war (the surplus WAR shift no longer applies). Bust % and Star % do not move.
+
+### Step 2: the development-delta crash on main
+- **Main has it.** Local `main` HEAD `39e03c9` has the same `compute_snapshot_deltas` (it subtracts every shared column, text `prone` included) and the same page code that swallows the error. The crash predates the model branch (it is not from a branch commit).
+- Reproduced on a snapshot copy (`baseline-s112/frozen/vmlb`, copied into an isolated main worktree `statsplusplus-wt-mainfix`; the app ran only against that copy; `data/baselines/scorecard/jobs/p5h_main_repro.py`): all 17,194 vMLB players with two history points carry text `prone` on both, and `compute_snapshot_deltas` raises on all 17,194. Of 5 rostered players with a composite move >= 3, the page shows the "Since last update" line on 0 at `39e03c9` and on 5 with the fix.
+- **Fix: `a605d59`** on local branch `fix/snapshot-deltas-text` (parent `39e03c9`, not merged into `main`, not pushed): numeric columns only in the tool-delta loop, regression test `tests/test_snapshot_deltas_text.py`, changelog line. Suite on main: full suite forward and reversed 1,168 passed / 1 skipped, mypy clean, `check_docs --strict` 0 (main has no architecture test). Thomas fast-forwards `main` to it (`git merge --ff-only fix/snapshot-deltas-text`) and pushes.
+
+### Step 3: release-note draft (docs only; not yet in user docs)
+Consumer-facing changes since v-current, one sentence each:
+- **Established hitters' value:** an established hitter's projected WAR now comes from his current tool ratings through the same chain as the prospects', so hitters with the same tools are valued the same way at every stage.
+- **Development package:** prospect FV, Bust %, Star % and surplus now come from each league's own measured development (hitters and pitchers), blended with a common starting set until the league has enough seasons of its own.
+- **Upper tail and upside label:** the "If it works" grade is now the Upper tail (the grade of a prospect's 90th-percentile outcome, never below his FV), and the risk label measures how far that tail sits above FV.
+- **Low scouting accuracy:** prospects scouted at low accuracy no longer lose 5 FV points; measured on two leagues' history they develop like everyone else, so their FV, surplus and odds now agree.
+- **Draft board:** rows show the Upper tail, the upside label and a bust flag for hitters and pitchers, and the draft value no longer adds a ceiling bonus or a control penalty for starters (FV already prices both).
+- **Rule 5:** a target's upside is now his FV ranked against his own role (starters, relievers, hitters), so relievers are no longer scored near zero on a hitters' scale.
+- **Free agents:** `free_agents.py --min-war` filters on projected WAR instead of a surplus-based estimate, and lists the WAR.
+- **FA targets cart:** a target you have not edited takes the board's current price each time the page loads.
+- **History across a model change:** stored grades and farm-report history record the model version they were computed under, and the farm and roster reports say "model change" instead of showing a rise or fall across it.
+- **Development timeline:** the player page's development table, chart and "since last update" line no longer show a composite or ceiling move across the model change; tool ratings still show for every update, and leagues that store injury proneness see their development changes again.
+- **Development speed:** the development-speed labels are compared against peers, so they mostly absorb the model change, but about 7 % of them change on the first refresh after the update.
+
+Migration notes (true for every user):
+- Grades, odds and surplus update on each league's next refresh (calibrate, then the evaluation); until then the pages show the previous values, and pitcher prospects show "Run a refresh to compute odds".
+- Each league's development rates start from a common set and update once per completed season.
+- Stored history (ratings history, farm-report history, roster notes) written before the update is marked as the earlier model; deltas start again from the first refresh after the update.
+
+### Checks
+`0861286`: full suite forward and reversed 1,646 passed / 1 skipped, mypy clean, allow-list 0, `check_docs --strict` fails alone (two verified lines; fixed by `039f5bc`). Model-branch HEAD `039f5bc`: full suite forward and reversed 1,646 passed / 1 skipped, mypy clean, `check_docs --strict` 0, allow-list 0.
