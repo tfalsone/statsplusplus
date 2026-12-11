@@ -422,7 +422,8 @@ Expected stars in the pool within H = 8 against the need (inflow x share x 8): c
 - **`39e03c9` (local, Thomas pushes):** the item-5 fix on `main` (`mlb_*` views keep affiliates' MLB history via the
   `affiliate_leagues` table; Gorski- and NPB-shaped tests) plus the fielding-history storage port (`ratings_history`
   fielding columns, nothing reads them), so live leagues start accumulating defensive history.
-- **`a605d59` (local branch `fix/snapshot-deltas-text` on `39e03c9`, Thomas fast-forwards `main` and pushes; §5h):** the
+- **`a605d59` (local branch `fix/snapshot-deltas-text` on `39e03c9`; reaches `main` only through the release flow
+  with the other unpushed `main` commits, §5j):** the
   player page's development deltas skip text rating columns. The text `prone` column raised in `compute_snapshot_deltas`
   and the page showed no "since last update" line or tool changes in any league that stores it (every vMLB player).
   The branch carries the same fix inside the timeline-epoch commit `e8b4a5e`.
@@ -4549,3 +4550,165 @@ Migration notes (true for every user):
 
 ### Checks
 `0861286`: full suite forward and reversed 1,646 passed / 1 skipped, mypy clean, allow-list 0, `check_docs --strict` fails alone (two verified lines; fixed by `039f5bc`). Model-branch HEAD `039f5bc`: full suite forward and reversed 1,646 passed / 1 skipped, mypy clean, `check_docs --strict` 0, allow-list 0.
+
+## 5j. Steering, agent docs and README; fv_calc view defect (Session 122; model branch; CLI outputs from a snapshot copy, `statsplusplus-wt-p5c/data/vmlb` = copy of `p5c-2a` plus `fv_calc` at HEAD; outputs `data/baselines/phase5/c5j_cli.txt`, `c5j_cli2.txt`)
+
+### Decision (Thomas, by the §5j brief)
+- The main fix `a605d59` stays on local branch `fix/snapshot-deltas-text` and reaches `main` only through the release flow, with the other unpushed `main` commits (STATUS §6 updated).
+
+### Defect found while checking the CLI tools: `3cc5722`
+`prospect_query.py top|team`, `draft_board.py available|compare|board` stopped with "no such column: pf.peak_war" on the copy. Cause: `f4ecbcb` (one prospect ranking key) added `peak_war` to the `prospect_fv` view in `db.SCHEMA` but not to the copy of the view that `fv_calc._create_legacy_views` rebuilds after every evaluation. `init_schema` (app start, the start of a refresh) restores the full view, and `fv_calc` (the end of a refresh) drops it again, so after any refresh the draft board, the depth-chart prospect tags (`team_queries` reads `pf.peak_war`) and `prospect_query.py` fail until the app restarts. Fix: the column added to fv_calc's view, a docstring pointing at `db.SCHEMA`, and `tests/test_fv_calc_views.py` (fv_calc's view columns equal `init_schema`'s; fails on the old code). Suite: SUITE_3CC_PLACEHOLDER.
+
+### Step 1: steering (`d8a4c42`, docs plus one stale code comment)
+- **trade-analyst.md:** new "Reading the Model's Grades" (FV = the expected grade counting the chance he doesn't make it; Upside / UT = the 1-in-10 grade, never below FV; risk label from Upside − FV, display-only; Bust % and Star %; the stored risk column gone; established players priced on their WAR projection, `COMPOSITE_TO_WAR` report-only; pitchers on the same ladder; no Acc=L penalty; Rule 5 within role; epoch rule). Each tool's printed fields as run on the copy (`prospect_query`, `free_agents` with the stored peak WAR and `--min-war`, `trade_targets` flags and row layout, `contract_value`, `prospect_value`, `trade_assets`, `trade_calculator`).
+- **draft-agent.md:** checked against the committed `draft_value` (continuous FV with the peak-WAR tie-break, Acc=VL −4, contact −2, SP arsenal, personality, needs; no ceiling bonus, no control −3, no risk, no Acc=L, no RP discount): no drift in the formula. Added the board columns and flags as printed, the Upper tail / label / Bust % in `compare`, and that `available` reads picks live from StatsPlus (needs the API token; without it the CLI warns and treats nobody as taken).
+- **beat-reporter.md:** outcome vocabulary for prose (FV, Upside as a 1-in-10 outcome and never "best case", risk label as range width, Bust % / Star % rounded, "half or more of his outcomes" for the likely range, "most likely grade"), and the epoch rule (no "rose" / "fell" across a model change; the farm scaffold's `[model change ...]` flag).
+- **Drift found and fixed:**
+  - trade-analyst: `prospect_query.py team <abbr>` (the tool matches the team NAME; "TB" finds nothing) -> `team "<team name>"`; "filters by FV ≥ 35" (it reads the graded prospect view, age ≤ 25, stat confidence < 0.5; no FV default); "MiLB stats integrated into FV/surplus (Session 74)" (no evaluation reader since Session 122); `arb_model.estimate_service_time` (now `evaluation.service.service_time`, shown on `contract_value.py`'s Control line); "Acc=L players have unreliable grades" (no FV penalty now); the duplicate step number 4.
+  - `tools_reference.md`: `prospect_query.py team ANA` -> `team "Anaheim"`.
+  - `draft/board.py`: the comment still said the Acc=L −5 is inside FV.
+- **Drift found, not fixed (decisions / display build):**
+  - `trade_assets.py` `Status` reads the contract (`yrs_left <= 1` -> RENTAL), not team control, so a pre-arb player on a one-year minimum deal prints RENTAL (vMLB TB: Jim Dunn RENTAL while `contract_value.py` says pre-arb, 6 yr). Documented in the trade-analyst steering; fix decision needed.
+  - UT rounding differs by tool: `trade_calculator.py` rounds the Upper tail to the 5-point grade (Polizzi "UT 60"), `prospect_value.py` and the draft board print it to the point ("Upper tail 58", "61 Med").
+  - The draft-board CLI's UT + label column shifts by the label's length (cosmetic).
+  - Naming: the app prints "UT" / "Upper tail"; the agreed plain wording and the README say "Upside" (rename in the display build).
+
+### Step 2: README (`21f1c78`)
+"How prospect grades work" replaces the stale "FV Grade, If It Works, and Bust %" section: one range of outcomes per prospect from the league's own development, the same for hitters and pitchers; FV as the expected grade counting the chance he doesn't make it, with the role ladder; Upside as a 1-in-10 outcome; the risk label as range width; Bust % / Star %; the FV outcome chart and the Career Outcome panel with `[[...]]` placeholders for the display build's final wording; accuracy and MiLB stats do not move FV; model updates and history marking. Also fixed: the feature and screenshot lines ("If it works" -> Upside, risk label), the pitcher-prospect surplus sentence (now the same distribution as hitters) and "Composite-to-WAR tables" in calibration. `whats_new` waits for the release step.
+
+### Checks
+`3cc5722`: SUITE_3CC_PLACEHOLDER. HEAD `21f1c78`: SUITE_HEAD_PLACEHOLDER. Docs commits: `check_docs --strict` 0 after each.
+
+### Decisions needed (Thomas)
+1. `trade_assets.py` Status: show team control (pre-arb / arb / FA, as `free_agents.py` and `contract_value.py` do) instead of the contract-length RENTAL, or keep it and rely on the steering note.
+2. One Upper-tail rounding for every tool (the 5-point grade, or to the point), to ship with the "Upside" rename.
+
+## 5i. Smoothing v2: the talent residual as a rate, shrunk by the stat-WAR weight (Session 122; report only; prototype `wip/smooth-outcomes` `6fa5791` on `23ee9d7` (the comparison base for HEAD / v1 / v2; the Acc=L removal of `0861286` is not in it); copies `golden-5fv2`, `scorecard/5fv2asof`; HEAD = `golden-5fhead` / `5fheadasof`, v1 = `golden-5fsmooth` / `5fsmoothasof`; reports `data/baselines/phase5f/{residual_5i,tails5i,surplus_decomp_v2,three_way,scorecard_v2}.md`, `cov_v2.json`)
+
+### Decisions recorded (Thomas, §5g review)
+- **Rule (a) is NOT passed for v1.** vMLB hitters are too wide under the prototype (3.9 / 3.9 vs HEAD 5.9 / 7.2), PPL relievers are above P90 at 19.0 %, and starters fail on innings bias (the held starter-innings item).
+- **Accuracy has no model role this release.** It is untestable: Acc=L players are almost all amateurs without performance samples, and vMLB has 19 qualifying Acc=L hitter seasons. It is recorded as a re-measure item, triggered when the Acc=L draft cohorts have 2+ MiLB seasons. No unmeasured spread multiplier is added.
+- **Mockup wording:** the §5g fixes are accepted pending Thomas's eye test.
+- **Mockup wording change (this round).** The highlighted run of adjacent FV bars stays and is relabelled to say what it is:
+  - chart label "Half or more of his outcomes: <a>-<b> (<N>%)", or "Half or more of his outcomes: <a> (<N>%)" for a one-bar run;
+  - card line "The outlined grades together hold at least half of his likely outcomes; the share shows how much.";
+  - chip C's tooltip uses the same line;
+  - "Likely" is removed from the run and stays only in the Career Outcome panel's "Middle half" line; "Most likely grade" (tallest bar) and "Upside" (P90 tick) are kept.
+
+### Step 1: v2
+**Rate SDs** (`residual_5i.md`, the §3z method on `golden-5fhead`; pooled vMLB + PPL; 90 % player bootstrap):
+
+| type | rate | talent SD | season-noise SD | vMLB / PPL |
+|---|---|---|---|---|
+| hitters | WAR per 600 PA vs the chain | **0.726** [0.602, 0.855] | 1.305 | 0.732 / 0.700 |
+| pitchers | WAR per 9 IP vs the spine at the role's expected IP | **0.050** [0.040, 0.059] | 0.083 | 0.052 / 0.042 |
+| starters / relievers | per 9 IP | 0.036 [0.028, 0.043] / 0.049 [0.031, 0.060] | 0.058 / 0.099 | |
+
+The SP / RP split rule does not hold (the CIs overlap in vMLB and in PPL), so one pitcher rate is used. Constants: hitters 0.73 per 600 PA, pitchers 0.050 per 9 IP.
+
+**Application.**
+- **Hitters:** the chain's peak WAR is on the 600-PA basis the rate is measured on, so the rate enters the distribution as is.
+- **Pitchers:** the rate x the role's expected innings at current stamina / 9 (`pitcher_runs.expected_ip`, the volume the spine's season WAR already uses). That is about 1.0 WAR for a 180-inning starter and about 0.36 for a 65-inning reliever, against the single 0.48 in v1.
+- **Each path year:** the value path then scales every year's WAR by its own playing time (ramp x usage), so the offsets follow each year's expected PA / IP.
+- **Order, as in v1:** offsets in unbent WAR, then the saturation bend, then the replacement floor (FV's floored mean, the per-season WAR floor in the value path).
+
+**Stat-blend shrink:** residual x (1 - `stat_war_weight(career PA, career IP)`), the weight the projection already gives the MLB record (hitters and starters capped at 0.30, relievers at 0.35); 1.0 with no record (`outcome_dist.residual_scale`).
+- **Why it follows from the definition:** the residual is measured against the tool-only chain, so it is the tool-only prediction's error. The projection is (1 - w) x tool-only + w x stat-WAR, so only the (1 - w) tool-only share carries that error. The stat share's own error is the record's sampling noise, which the season-noise term already covers. Nothing is fitted; w is the existing hold-out-set weight.
+- **Caveat:** a variance-weighted reading would give sqrt(1 - w).
+- **Reach in the pipeline:** graded prospects have under 130 AB / 50 IP, so w <= 0.04 and the shrink barely moves them. Its main use is in the established-player scoring below.
+
+**Pipeline:** the real pipeline (`build_golden.py`; as-of `gate4_build.py` + `gate4_post.py`) on the frozen copies, the same as v1.
+
+### Step 2: HEAD / v1 / v2
+**Rule (a) with season noise** (`tails5i.md`; season-level scoring; noise for scoring only, the §5g SDs 1.30 / 1.05 / 0.69 for every arm).
+- v2 talent per row: the rate x the scored season's playing-time share (value path war / war_rate) x (1 - w at the as-of career). Mean talent SD v1 / v2: hitters 0.73 / 0.48 (vMLB), starters 0.48 / 0.65, relievers 0.48 / 0.25.
+- Shares are < P10 / > P90:
+
+| league | role | n | HEAD | v1 | v2 | v2 6-14 % | v2 after IP-tier bias removal (report only) |
+|---|---|---|---|---|---|---|---|
+| vMLB | H | 152 | 5.9 / 7.2 | 3.9 / 3.9 | 5.3 / 6.6 | FAIL (< P10 5.3) | - |
+| vMLB | SP | 69 | 15.9 / 17.4 | 14.5 / 15.9 | 13.0 / 14.5 | (FAIL) | 11.6 / 10.1 |
+| vMLB | RP | 90 | 10.0 / 16.7 | 5.6 / 13.3 | 7.8 / 15.6 | FAIL (> P90 15.6) | 17.8 / 13.3 |
+| PPL | H | 139 | 12.2 / 11.5 | 8.6 / 9.4 | 8.6 / 10.8 | pass | - |
+| PPL | SP | 56 | 28.6 / 35.7 | 26.8 / 33.9 | 26.8 / 33.9 | (FAIL) | 19.6 / 14.3 |
+| PPL | RP | 42 | 19.0 / 21.4 | 9.5 / 19.0 | 16.7 / 21.4 | FAIL | 19.0 / 14.3 |
+| eMLB (ref) | H / SP / RP | 222 / 87 / 114 | 18.5 / 21.6; 11.5 / 33.3; 14.9 / 20.2 | 14.9 / 18.9; 11.5 / 31.0; 12.3 / 14.0 | 17.1 / 21.2; 10.3 / 29.9; 14.0 / 16.7 | - | -; 12.6 / 17.2; 17.5 / 15.8 |
+
+- **vMLB hitters:** v2 brings them from 3.9 / 3.9 to 5.3 / 6.6. Even the noise-only HEAD reads 5.9 / 7.2, so the §5g noise SD (per 600 PA, applied to raw season WAR of 130+ PA) is itself on the wide side there.
+- **Relievers** narrow to 0.25 and miss on the upper tail in both leagues (vMLB 15.6, PPL 21.4).
+- **Starters** after removing the per-IP-tier bias: vMLB 11.6 / 10.1, inside the band; PPL 19.6 / 14.3, not. That bias belongs to the innings item.
+
+**Surplus** (`surplus_decomp_v2.md`; same seven in-memory evaluations as §5g, with the offsets-after-the-bend variant now using each player's own SD; reproduction exact in every league):
+
+| league | prospects $M HEAD -> v1 -> v2 | v2 change | season replacement floor | release floor | bend | other |
+|---|---|---|---|---|---|---|
+| vMLB | 25,282.6 -> 27,904.5 -> 28,120.7 | +2,838.2 (+11.2 %) | +4,852.4 | -206.1 | -1,909.8 | +101.7 |
+| PPL | 85.1 -> 91.4 -> 93.9 | +8.8 (+10.3 %) | +11.7 | -0.0 | -7.0 | +4.1 |
+| eMLB (ref) | 10,695.7 -> 12,702.0 -> 13,416.5 | +2,720.8 (+25.4 %) | +5,184.2 | -394.1 | -2,353.6 | +284.3 |
+
+- **Hitters vs pitchers:** the hitter part is unchanged from v1 (vMLB +2,112.1 vs +2,113.8). The pitcher part grows (vMLB +508 -> +726) because starters now carry about 1.0 WAR of residual.
+- **The 20 largest v2 movers** are starters in every league, with no relievers in any list. vMLB: Campbell 7.0 -> 13.5 (season floor +10.1, bend -5.2), Jamie Smith 3.9 -> 10.1, Sterner 13.5 -> 19.4, Fleming 13.6 -> 19.5, Diemer 16.7 -> 22.5.
+- **Relievers fall back:** Woodworth 5.2 -> 10.8 (v1) -> 8.2 (v2); Rockhold 5.1 -> 10.7 -> 8.3.
+
+**FV, Bust %, Upside, label** (`three_way.md`; vs HEAD):
+
+| league | arm | FV grade changed (up / down) | mean fvc | mean Bust % | mean Star % | mean Upside | label changes |
+|---|---|---|---|---|---|---|---|
+| vMLB | v1 / v2 | 259 / 291 (all up) | +0.18 / +0.19 | -0.83 / -0.84 | +0.01 / +0.01 | +0.70 / +0.74 | 1,307 / 1,380 (Low -> Medium 1,011, Medium -> High 339) |
+| PPL | v1 / v2 | 318 / 449 (1 down) | +0.34 / +0.42 | -1.45 / -1.33 | +0.06 / +0.15 | +1.32 / +1.59 | 1,539 / 1,824 (Low -> Medium 929, Medium -> High 651) |
+| eMLB (ref) | v1 / v2 | 248 / 398 (all up) | +0.25 / +0.33 | -1.71 / -2.19 | +0.01 / +0.02 | +0.85 / +1.08 | 1,128 / 1,435 |
+
+**Named** (HEAD / v1 / v2; the full table with labels and surplus is in `three_way.md`):
+- **TB hitters:**
+  - Rosner fvc 55.6 / 55.5 / 55.5, Upside 57.8 / 59.3 / 59.3, label Low -> Medium.
+  - Mead Bust 0 / 3.1 / 3.1, Upside 49.3 / 54.4 / 54.4.
+  - Vallejos Bust 9.2 / 14.6 / 14.6.
+  - Jobe, Sutton, Jones, Bulger: Bust 0 -> 9-16 %, Upside +5.5 (v1 = v2 for hitters).
+- **TB pitchers:**
+  - Serrano fvc 45.5 / 45.6 / 46.0, Bust 0 / 5.6 / 16.0, Upside 49.3 / 50.6 / 53.1, Medium -> High.
+  - Mendez Bust 48.0 / 46.8 / 46.3.
+  - Bloom Bust 72.9 / 71.4 / 66.4, surplus 11.2 / 12.5 / 16.7.
+  - Calhoun Bust 92.0 / 72.6 / 65.8.
+  - Phil Martin and Tarpey FV 35 / 35 / 40.
+  - Relievers Reynolds and Cole: Bust 94.1 / 78.7 / 85.4 and 91.4 / 82.8 / 86.4 (v2 narrower than v1).
+- **Others:**
+  - Curry fvc 56.3 / 56.1 / 56.1, Bust 0 / 0.4 / 0.4, Upside 60.6 / 61.2 / 61.2.
+  - Nance fvc 52.8 throughout, Bust 2.7 / 4.4 / 4.4.
+  - Davis fvc 55.8 / 55.7 / 55.7, Upside 55.8 / 58.8 / 58.8.
+  - Musser Bust 0 / 34.4 / 34.4.
+  - Teeple fvc 50.6 / 50.7 / 50.7, Bust 16.0 / 18.9 / 18.9.
+  - Hall fvc 57.7, Bust 1.0 / 1.5 / 2.7, Upside 73.0 / 73.0 / 73.4.
+  - Cohen fvc 59.1, Bust 7.6 / 8.7 / 9.9.
+  - Griffin (eMLB) fvc 50.9 / 51.0 / 51.0.
+  - Woodworth surplus 5.2 / 10.8 / 8.2; Rockhold 5.1 / 10.7 / 8.3.
+
+**V1 rating coverage:** byte-identical JSON on `5fheadasof` and `5fv2asof` (the residual is on WAR).
+
+**Guardrail** (scorecard section 2, FV Spearman, HEAD -> v2):
+- vMLB org hitters: tool change .090 -> .089, gap closed .115 -> .119, arrival .228 -> .230.
+- vMLB org pitchers: .095 -> .100, .118 -> .128, .247 -> .249.
+- PPL arrival: hitters .223 -> .223, pitchers .180 -> .177.
+- Largest FV drop in vMLB / PPL: -.003 (PPL org all arrival). Largest surplus-Spearman drop: -.020 (vMLB org hitters, tool change), the same as v1.
+
+### Rule (pre-declared, v2): FAIL on (a)
+
+| part | result |
+|---|---|
+| (a) hitters and relievers within 6-14 % in vMLB and PPL (starters after bias removal, report only) | **FAIL**: vMLB H < P10 5.3; vMLB RP > P90 15.6; PPL RP 16.7 / 21.4. Pass: PPL H 8.6 / 10.8. Starters after IP-tier bias removal: vMLB 11.6 / 10.1, PPL 19.6 / 14.3 |
+| (b) V1 unchanged | pass |
+| (c) FV moves explained by the floor and bend mechanisms | pass: in every prospect the fv_continuous change equals the replacement-floor term (offsets after the bend vs HEAD) plus the bend term, with residual 0.000. Largest move +2.06 (vMLB Chris Jordan: floor +2.87, bend -0.81); PPL +1.83 (Marc Julious: +4.03 / -2.21); largest bend 2.59 (vMLB) / 2.72 (PPL) |
+| (d) guardrail drop <= .02 | pass on FV (largest -.003); surplus Spearman -.020, at the limit |
+
+### Mockups (from v2; `data/vmlb/tmp/fv_outcome_mockup_smooth.html`, `data/ppl/tmp/fv_outcome_mockup_smooth.html`)
+- Layout B, plain wording, now (HEAD) vs smoothed (v2), with the app's Career Outcome panel from the same data ("Middle half").
+- The outlined run carries the new label "Half or more of his outcomes: <a>-<b> (<N>%)" and its card line; chip C has the same line in its tooltip.
+- "Likely" appears only inside "his likely outcomes" (the card line) and "Most likely grade". No mean / sigma / percentile / penalty words.
+- The FV marker is the distribution mean for everyone (Hall 65).
+- Consistency: buckets sum to 1, and Bust % / Upside / FV match the stored values exactly (hitters) or within 0.2 (pitchers, 256 points).
+
+### Decisions needed (Thomas)
+1. **Relievers:** the rate basis shrinks the reliever residual to about 0.25 WAR, and their upper tail misses in both leagues (more relievers beat P90). Two options: measure a reliever-only rate SD (the split rule does not support one now), or treat it as the reliever counterpart of the innings item (a 70+ IP reliever runs +0.40 / +0.52 above the prediction).
+2. **vMLB hitters** miss only < P10 at 5.3 %, with HEAD's noise-only scoring at 5.9 %. Decide whether the per-600-PA noise SD is the right scale for part-time seasons in the scoring, or accept the miss as within the band's tolerance.
+3. **Starters:** v2 gives a 180-inning starter about 1.0 WAR of residual, so starters now carry most of the surplus rise. Accept, or wait for the innings item.
+4. **Surplus:** +10-11 % (vMLB / PPL), again from the per-season replacement floor. The §5g question (surplus on the smooth or the HEAD distribution) is still open.
+5. Eye test of the v2 mockups and the new "Half or more" label.
