@@ -107,13 +107,26 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 **Order after §3y (Session 122).** T DONE (`64280a9`, `7a0c344`, `173eb3b`; validated on a held-out table re-measure) -> anchor estimator decision (spread matching vs regression, its own scoped step; §3y Step 5 evidence) -> fielding curve (arm F, held behind the anchor) -> star-gate re-baseline (definition (ii), horizon-matched, T(4)) -> item 8. The error-term drop (arm TE) is measured and not committed (fails (c) in PPL by 0.02 in one cell). Expected PA by tier stays held.
 
-**Order after §5h (Session 122; supersedes the §5c Phase 5 order below).** Decisions (Thomas, §5h): the Acc=L -5 FV penalty is removed (eye test of §5c accepted; committed `0861286`, doc fixup `039f5bc`); development speed reading composite history across the model change is accepted (peer-relative, about 7 % of labels change on the release refresh; release-note line in §5h). The development-delta crash on the text `prone` column is on `main` too (predates the branch): fixed on local branch `fix/snapshot-deltas-text` as `a605d59` (parent `39e03c9`), Thomas fast-forwards `main` and pushes (STATUS §6). Release-note draft in STATUS §5h.
+**Order after §5j (Session 122; supersedes the §5h Phase 5 order below).** The main fix `a605d59` stays on local branch `fix/snapshot-deltas-text` and reaches `main` only through the release flow, with the other unpushed `main` commits (Thomas, §5j brief). Steering and agent docs DONE (`d8a4c42`); README "How prospect grades work" DONE (`21f1c78`, chart / panel wording left as placeholders for the display build); `whats_new` waits for the release step. Defect found while checking the CLI tools on a snapshot copy and fixed: fv_calc rebuilt the `prospect_fv` view without `peak_war` (`f4ecbcb` added it to `db.SCHEMA` only), so after a refresh the draft board, depth chart and `prospect_query.py` failed until `init_schema` ran again (`3cc5722`, test that fv_calc's views match `init_schema`'s).
+
+| Phase 5 item | Status | Pointer |
+|---|---|---|
+| Steering: trade-analyst, draft-agent, beat-reporter | DONE | `d8a4c42`, §5j |
+| User docs: README section | DONE (placeholders for the chart / panel wording) | `21f1c78`, §5j |
+| fv_calc `prospect_fv` view missing `peak_war` | FIXED | `3cc5722`, §5j |
+| `trade_assets.py` Status reads the contract, not team control (a pre-arb player on a one-year minimum deal shows RENTAL) | FOUND, documented in trade-analyst steering; fix decision with Thomas | §5j |
+| Display naming: the app prints "UT" / "Upper tail", the plain wording and README say "Upside" | rename in the display build | §5g, §5j |
+| Draft-board CLI column alignment (UT + label column shifts by the label length) | cosmetic, display build | §5j |
+
+**Phase 5 order (remaining):** (1) smoothing after Thomas's eye test of §5i; (2) display build (layout B + chip C, the "Upside" rename, README / steering placeholders filled); (3) the release-gate scorecard on the final code (rule (2) within role); (4) `whats_new` and the tag notes from the §5h draft; (5) history fold (the survivor-anchor refit, `01a5db5` into `31d5d39`, `039f5bc` into `0861286`); (6) release (`main`'s unpushed commits, `a605d59` included, go out with it).
+
+**Order after §5h (Session 122; supersedes the §5c Phase 5 order below; its Phase 5 order superseded by §5j above).** Decisions (Thomas, §5h): the Acc=L -5 FV penalty is removed (eye test of §5c accepted; committed `0861286`, doc fixup `039f5bc`); development speed reading composite history across the model change is accepted (peer-relative, about 7 % of labels change on the release refresh; release-note line in §5h). The development-delta crash on the text `prone` column is on `main` too (predates the branch): fixed on local branch `fix/snapshot-deltas-text` as `a605d59` (parent `39e03c9`), Thomas fast-forwards `main` and pushes (STATUS §6). Release-note draft in STATUS §5h.
 
 | Phase 5 item | Status | Pointer |
 |---|---|---|
 | Acc=L -5 removal | DONE | `0861286` + fixup `039f5bc`, §5h |
 | Development speed across the model change | ACCEPTED (release-note line) | §5c, §5h |
-| Dev-history delta crash on `main` | FIXED locally, awaits Thomas's push | `a605d59`, §5h, STATUS §6 |
+| Dev-history delta crash on `main` | FIXED locally (`fix/snapshot-deltas-text`); reaches `main` through the release flow (§5j) | `a605d59`, §5h, STATUS §6 |
 | Release-note draft | DRAFTED (STATUS §5h); moves into the user docs and `whats_new` at release | §5h |
 | Outcome smoothing | gate session (§5f / §5g) | §5f, §5g |
 | Display build: FV-bucket chart layout B, compact rows chip C | WAITS for smoothing | §5c, §5d |
@@ -310,7 +323,7 @@ Kept as they are: the measured development rates, the pitcher spine and the midd
   - **Value-grade research:** re-run on the new pitcher WAR before any value-grade display ships.
 - [ ] Invariant tests (R-E5, moved from Phase 4 at its close, §4e): FV non-decreasing in ceiling and in current ratings for both player types; hitter and pitcher levels on one scale.
 - [ ] Cross-path consistency test (§7.3): stored row, player page, trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league.
-- [ ] Update `.kiro/steering/draft-agent.md`, `.kiro/steering/trade-analyst.md` and user docs in the same release.
+- [x] Update `.kiro/steering/draft-agent.md`, `.kiro/steering/trade-analyst.md` and user docs in the same release (§5j: `d8a4c42` steering incl. beat-reporter, `21f1c78` README; chart / panel wording and `whats_new` at the display build and release).
 - [ ] Docs: `evaluation_system_overview.md`, `valuation_model.md`, `system_overview.md`, `tools_reference.md`, changelog; validation report sections renamed (flow = context).
 - [ ] Carry `main`'s `f38bd0c` onto the branch's writers: `player_evaluation` (and every table the batch writes) is inserted with named columns, so a DB written by a newer or older version stays writable. The live DBs already hold 25 columns from pre-rebase branch code (written 2026-12-03, when local `main` pointed at `feba5fe`), and `main`'s positional 22-value insert failed on them.
 - [ ] **Head-to-head scorecard, old engine vs new (release gate; also run as the Phase 4 checkpoint).** Run the pre-program engine (the commit before `evaluation-model-finalization` Phase 1) and the final branch on the same as-of frozen data (ratings and stats through the end of 2033 for vMLB and eMLB, 1954 for PPL; `data/baselines/asof` or a rebuilt as-of copy) and score both against the following season. Scripts in `scripts/research/`; report only, nothing tuned toward it; the floor-only baseline beside every prospect row.
