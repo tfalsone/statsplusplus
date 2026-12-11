@@ -267,8 +267,9 @@ For a specific target:
 2. Identify what you can offer: `python3 scripts/trade_assets.py [--min-surplus N]`
    - Also check the other team's assets: `python3 scripts/trade_assets.py --team <abbr>`
    - MLB rows: `Name Age Pos Ovr Status Sal Surp Stats`; farm rows: `Name Age Pos FV Lvl Ovr/Pot Surp`.
-   - **The `Status` column reads the contract, not team control:** a pre-arb player on a one-year minimum deal shows
-     `RENTAL`. Check `contract_value.py`'s `Control:` line (pre-arb / arb, years) before calling anyone a rental.
+   - **`Status` is team control:** `PRE-ARB ny` / `ARB ny` (years of control left), `CONTRACT ny`, and in a
+     contract's final year `OPTION`, `ARB` (another control year) or `FA YEAR` (the only true rental). It matches
+     `contract_value.py`'s `Control:` line.
 3. Balance the package: `python3 scripts/trade_calculator.py --trade '<json>'` (or `--offer` / `--receive` with
    comma-separated IDs or names). Each prospect prints `FV n (UT n, n% bust)`; every player prints base /
    pessimistic / optimistic surplus, then each side's net and a verdict. UT here is rounded to the 5-point

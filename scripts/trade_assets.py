@@ -45,6 +45,25 @@ def _resolve_team(team_arg):
     raise ValueError(f"Team not found: {team_arg}")
 
 
+def control_status(conn, pid, control, yrs_left, has_option):
+    """Team-control label: PRE-ARB n y / ARB n y (stored ctrl_type, years_control), CONTRACT n y for a multi-year
+    deal, and in a contract's final year OPTION, ARB (fewer than six service years: another year of control) or
+    FA YEAR (a true rental). A pre-arb player on a one-year minimum deal reads PRE-ARB, not a rental."""
+    ctrl, years = control or ("contract", yrs_left)
+    if ctrl == "pre-arb":
+        return f"PRE-ARB {years}y"
+    if ctrl == "arb":
+        return f"ARB {years}y"
+    if ctrl == "fa":
+        return "FA"
+    if yrs_left > 1:
+        return f"CONTRACT {yrs_left}y"
+    if has_option:
+        return "OPTION"
+    from statsplusplus.evaluation.service import service_time
+    return "FA YEAR" if service_time(conn, pid).is_free_agent_eligible else "ARB"
+
+
 def get_assets(team_id=None, bucket=None, min_surplus_m=0,
                prospects_only=False, mlb_only=False):
     team_id = team_id or _cfg.my_team_id
@@ -76,6 +95,9 @@ def get_assets(team_id=None, bucket=None, min_surplus_m=0,
             ORDER BY s.surplus DESC
         """, (_cfg.year, _cfg.year, ed_s, team_id)).fetchall()
 
+        # Team control from the stored evaluation (the same ctrl_type / years_control contract_value.py prints)
+        control = {pid: (e.ctrl_type, e.years_control)
+                   for pid, e in store.get_evaluations(conn, [r["player_id"] for r in rows], ed_s).items()}
         seen = set()
         for r in rows:
             if r["player_id"] in seen:
@@ -89,9 +111,7 @@ def get_assets(team_id=None, bucket=None, min_surplus_m=0,
             yrs_left = (r["years"] or 1) - (r["current_year"] or 0)
             has_opt = r["last_year_team_option"] or r["last_year_player_option"]
             ext_m = (r["ext_salary"] or 0) / 1e6
-            status = "RENTAL" if yrs_left <= 1 and not has_opt else \
-                     "RENTAL+EXT" if yrs_left <= 1 and ext_m > 0 else \
-                     "OPTION" if yrs_left <= 1 and has_opt else "CONTROLLED"
+            status = control_status(conn, r["player_id"], control.get(r["player_id"]), yrs_left, bool(has_opt))
             is_pitcher = r["bucket"] in ("SP", "RP")
             mlb.append({
                 "pid": r["player_id"], "name": r["name"], "age": r["age"],

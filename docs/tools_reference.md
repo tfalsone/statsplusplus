@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5j: steering and agent docs)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5k: trade_assets team control)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -141,8 +141,12 @@ python3 scripts/trade_assets.py --prospects-only
 python3 scripts/trade_assets.py --mlb-only
 ```
 
-Output: MLB players ranked by surplus (with contract status, salary, stats) and farm prospects
+Output: MLB players ranked by surplus (with team-control status, salary, stats) and farm prospects
 ranked by surplus (with FV, level, Ovr/Pot). Complements `trade_targets.py` for package construction.
+Status is team control, from the stored evaluation (the `ctrl_type` / `years_control` that `contract_value.py`
+prints): `PRE-ARB ny`, `ARB ny`, `CONTRACT ny` (a multi-year deal), and in a contract's final year `OPTION`, `ARB`
+(fewer than six service years: another year of control) or `FA YEAR` (a true rental); `+EXT$xM` marks a signed
+extension. A pre-arb player on a one-year minimum deal reads `PRE-ARB`, not a rental.
 
 ### `scripts/trade_targets.py`
 

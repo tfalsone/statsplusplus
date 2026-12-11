@@ -6,6 +6,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ## Session 122 — Pooled pitcher spine for single-snapshot leagues
 
+- **`trade_assets.py` shows team control (bug).** The Status column read only the contract length, so a pre-arb player on a one-year minimum deal was listed as a rental. It now shows years of team control (`PRE-ARB 6y`, `ARB 2y`, `CONTRACT 4y`) and, in a contract's final year, `OPTION`, `ARB` or `FA YEAR`, matching `contract_value.py`.
 - **Draft board, depth chart and `prospect_query.py` failed after a refresh (bug).** The evaluation step rebuilt the prospect view without the expected-WAR column those readers sort on, so they stopped with "no such column: pf.peak_war" until the app was restarted. The view now has the same columns wherever it is built.
 - **Low scouting accuracy no longer lowers FV.** Prospects scouted at low accuracy lost 5 FV points (and the matching surplus). Measured on two leagues' development history, low-accuracy prospects develop at the same rate and with the same spread as the rest, so the penalty is removed: they move up 5 FV points, and FV now matches their Bust % and outcome odds. The weak-platoon penalty is unchanged.
 - **The old risk label is no longer stored.** Every page and tool already reads Bust %, the Upper tail and the upside label instead; the evaluation now writes the risk column empty (the column stays, so a database written by an older version still opens).
