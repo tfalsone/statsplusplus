@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5k: talent residual)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5k: talent residual, 256 pitcher points)
 
 ## Purpose
 
@@ -335,7 +335,7 @@ All other analysis scripts are read-only against the DB.
 | `fielding_stats` | `refresh.py` | Player fielding stats by position (G, IP, TC, E, ZR, framing, arm). `league_id` column for MiLB. |
 | `player_value_path` | `fv_calc.py` | Per-year value path (Phase R step R3, decision A2): `player_id, eval_date, year_index, season, age, war, salary, value, surplus, war_rate`, written from the same `evaluate()` call as `player_evaluation`. `surplus` is each year's share of `player_evaluation.surplus`: for hitter prospects the expectation over the distribution points whose total is above the release floor (0), so the years sum to the total to within $1 of rounding; a floored player is 0 in every year. `war` is the expected realized WAR (with the playing-time ramp; surplus and the player page use it); `war_rate` is the full-season talent WAR (development + aging, no ramp; the depth chart and spring use it, since they allocate playing time). `season` = evaluation year + years to MLB + `year_index`. Cleared and rewritten each run. |
 | `arb_fit` | `fv_calc.py` | The league's arbitration fits (`kind` `pitcher` / `hitter`; `a, b, c, n, w, smear_sp, smear_rp`; none in a perpetual-arbitration league), written with `player_evaluation` and read through `evaluation_store.get_arb_fit` by `service.projected_arb_salary`. Cleared and rewritten each run. |
-| `player_outcome_points` | `fv_calc.py` | Pitcher prospects' outcome distribution (pitcher evaluation step 8): `player_id, eval_date, floor_war, ceiling_war, points` (JSON list of `OUTCOME_POINTS_N` = 64 equal-weight mid-quantiles of peak WAR), from the same `evaluate()` call as `player_evaluation`. The outcome panel reads it. Cleared and rewritten each run. |
+| `player_outcome_points` | `fv_calc.py` | Pitcher prospects' outcome distribution (pitcher evaluation step 8): `player_id, eval_date, floor_war, ceiling_war, points` (JSON list of `OUTCOME_POINTS_N` = 256 equal-weight mid-quantiles of the full, residual-smoothed peak-WAR distribution; finalization §5k, 64 before), from the same `evaluate()` call as `player_evaluation`. The outcome panel reads it. Cleared and rewritten each run. |
 | `prospect_fv` | `fv_calc.py` | FV grades for prospects and rookie-eligible MLB players (<130 AB, <50 IP, age ≤ 24). Includes `fv_continuous` (pre-rounding FV for interpolated surplus) and, for hitter prospects, `fv_if_works` / `bust_pct` / `star_pct` (Session 115; view on `player_evaluation`). Cleared and rewritten each run. |
 | `player_surplus` | `fv_calc.py` | Surplus value for all MLB players. Cleared and rewritten each run. |
 | `dev_speed` | `fv_calc.py` | Development-speed metric per player — how fast the developmentally-relevant component (offensive grade for hitters, composite for pitchers) is moving vs same-group/age/league peers, from longitudinal `ratings_history`, as a z-score + POT-gap context + confidence tier. A **separate axis, not blended into FV/surplus** (avoids double-counting). Pure logic in `evaluation/dev_speed.py`; spec at `.kiro/specs/development-speed-metric/design.md`. Cleared and rewritten each run. |

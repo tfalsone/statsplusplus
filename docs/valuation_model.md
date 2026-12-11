@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5k: talent residual)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5k: talent residual, 256 pitcher points)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -87,8 +87,8 @@ distribution spans the owned floor (pure tool grade) to the ceiling:
   grade of the P90 peak WAR, floored at fv_continuous; R-C3, finalization STATUS 3uu / 3yy), `bust_pct` (P(peak below the FV-40 role)),
   `star_pct` (P(peak at the FV-60 role or above)). Displays show the *Upper tail* (with its upside risk label: Low < 3, Medium 3-6, High 6-10, Very High 10-14, Extreme ≥ 14 grade points above FV) and Bust %
   for hitters (pitchers store them too since step 4; their display panel moves at step 8); the risk label
-  is still written for everyone and is the fallback before a league's first refresh on this model. Star % displays `--` when the ceiling WAR is below
-  the FV-60 WAR (the upside tail is not modeled); the stored value is unchanged.
+  is still written for everyone and is the fallback before a league's first refresh on this model. Star % displays `--` when the whole distribution
+  stays below the FV-60 WAR (`star_capped`, finalization §5k); the stored value is unchanged.
 - **Gap closure is the measured effective closure by age 27** (stall and potential cuts included); the former 23+ caps are retired. Ages after the end of development have closure 0.
 - **Hitter-prospect surplus is an expectation over the same distribution** (Session
   115, Phase 4b): see Prospect Surplus below.

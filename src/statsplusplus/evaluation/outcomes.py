@@ -44,7 +44,8 @@ def hitter_outcome_probs(dist: OutcomeDist, bucket: str, pos_avg_war: Optional[f
     meter narrows exactly when the bars do (a point mass reads 100%).
     """
     lo, hi = dist.quantile(0.25), dist.quantile(0.75)
-    max_war = max(5.0, 0.125 * ceil(dist.ceiling_war / 0.125))
+    top = max(dist.ceiling_war, dist.quantile(1.0))   # the talent residual (STATUS 5f) can reach past the ceiling's WAR
+    max_war = max(5.0, 0.125 * ceil(top / 0.125))
     tiers: list[dict[str, Any]] = []
     for k in range(1, int(round(max_war / 0.125)) + 1):
         w = round(k * 0.125, 3)
@@ -64,7 +65,7 @@ def hitter_outcome_probs(dist: OutcomeDist, bucket: str, pos_avg_war: Optional[f
         "bust": round(dist.bust_prob, 3),
         # Display only: the ceiling cannot reach the FV-60 WAR (the upside tail is not modeled),
         # so a Star percentage would read as a real zero. Stored star_pct is unchanged.
-        "star_capped": dist.ceiling_war < dist.war_star,
+        "star_capped": top < dist.war_star,
         "confidence": round(min(1.0, max(0.05, 1.0 - spread / 6.0)), 2),
         "likely_range": (round(lo, 1) + 0.0, round(hi, 1) + 0.0),   # + 0.0 turns -0.0 into 0.0
         # The position-average marker: the chain WAR of an average (52) player at the position, from the caller

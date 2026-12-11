@@ -501,8 +501,10 @@ ARB_DEEP_SALARY_THRESHOLD: int = 5_500_000
 # (vMLB -0.43, t -3.4; eMLB +0.22, t 1.5), so it is not used. The prior is the pooled vMLB + eMLB fit on the frozen
 # leagues (n 212, R^2 .39; scripts/research/pitcher_arb_fit.py); a league's own fit shrinks toward it by
 # n / (n + ARB_FIT_SHRINK_K). Hitters keep ARB_HITTER_*; perpetual arbitration keeps arb_salary_perpetual.
-# Pitcher prospects' stored outcome distribution (step 8): this many equal-weight mid-quantiles of the 512 paths.
-OUTCOME_POINTS_N: int = 64
+# Pitcher prospects' stored outcome distribution (step 8): this many equal-weight mid-quantiles of the full (smoothed)
+# distribution (finalization §5k: 64 -> 256, so the stored points resolve the residual-smoothed distribution; the
+# points' share below a line is within 0.5 / 256 of the distribution's; the panel shows the stored Bust / Star %).
+OUTCOME_POINTS_N: int = 256
 # Talent residual (finalization STATUS 5f / 5i; measured with the research scripts of wip/smooth-outcomes 6fa5791,
 # residual_5f.py / tail_calib_5i.py): the SD of a player's true talent around what his ratings say, measured on
 # established players' ratings -> WAR residual with the season-to-season noise removed, as a RATE pooled over vMLB and

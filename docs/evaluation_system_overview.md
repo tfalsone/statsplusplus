@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5k: talent residual)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5k: talent residual, 256 pitcher points)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -469,7 +469,8 @@ stored values through `data/prospect_valuation.py` (`stored_outcome_display`), w
 distribution stored in `player_outcome_points`, pitcher evaluation step 8). `prospect_valuation` is
 the one pricing entry point, so the stored surplus, the player-page breakdown and the
 trade calculator agree. The templates share `_prospect_macros.html`. Star % displays
-`--` when the ceiling WAR is below the FV-60 WAR, because the upside tail is not modeled.
+`--` when the whole distribution stays below the FV-60 WAR (`star_capped`; with the talent residual a player can
+reach past his ceiling's WAR, so the display axis runs to the distribution's top, finalization §5k).
 
 - **Inputs:** the floor (`tool_only_score`), the ceiling (`true_ceiling`), age, bucket,
   the league run-space calibration, and the league's hitter path tables
