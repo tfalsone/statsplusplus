@@ -1516,8 +1516,16 @@ def get_player(pid):
                 **_comp_kw)
     except Exception:
         pass
-    # A graded pitcher prospect without a stored distribution (league evaluated before the current model).
+    # A graded prospect without a stored outcome view (league evaluated before the current model).
     odds_note = _svc.odds_refresh_note(conn, pid) if outcome_probs is None else None
+    # The FV outcome chart (finalization §5m), beside the Career Outcome panel: the stored view of his distribution, or
+    # for an established player without one a single "current grade" bar at his stored peak WAR.
+    outcome_chart = None
+    _view = store.get_outcome_view(conn, pid)
+    if _view is not None and unified_row is not None and unified_row.fv_continuous:
+        outcome_chart = _svc.outcome_chart(_view, unified_row.fv_continuous)
+    elif _view is None and unified_row is not None and unified_row.fv is None and unified_row.peak_war is not None:
+        outcome_chart = _svc.current_grade_chart(unified_row.peak_war)
 
     # Scouting summary
     summary = None
@@ -1966,6 +1974,7 @@ def get_player(pid):
         "bat_career": bat_career, "pit_career": pit_career,
         "bat_splits": bat_splits, "pit_splits": pit_splits,
         "surplus_detail": surplus_detail, "outcome_probs": outcome_probs, "odds_note": odds_note,
+        "outcome_chart": outcome_chart,
         "percentiles": percentiles,
         "pctile_splits": pctile_splits, "fielding_stats": fielding_stats, "fielding_career": fielding_career,
         "fielding_pctiles": fielding_pctiles, "fld_pctile_years": fld_pctile_years,

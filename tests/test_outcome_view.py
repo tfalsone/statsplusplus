@@ -60,3 +60,20 @@ def test_tie_break_takes_the_run_with_the_most_likely_bucket():
     p = (0.0, 0.25, 0.25, 0.0, 0.3, 0.2, 0.0)
     assert most_likely(p) == 4 and likely_run(p)[:2] == (4, 5)
     assert list(itertools.accumulate(p))[-1] == pytest.approx(1.0)
+
+
+def test_chart_and_chip_payloads_carry_the_stored_values():
+    from statsplusplus.evaluation.outcome_view import chart, chip, current_grade_chart, grade_position
+    from statsplusplus.models.outcome import OutcomeView
+    p = (0.1, 0.1, 0.2, 0.35, 0.15, 0.1, 0.0)
+    first, last, share = likely_run(p)
+    v = OutcomeView(p, first, last, share, most_likely(p), 1.0, 2.5, 3.4, 57.6, {})
+    c = chart(v, 51.3)
+    assert c["run"] == run_label(v) and [b["pct"] for b in c["bars"]] == [10, 10, 20, 35, 15, 10, 0]
+    assert c["fv"] == 51 and c["upside"] == 58 and [b["kind"] for b in c["bars"]][0] == "bust"
+    assert sum(b["most_likely"] for b in c["bars"]) == 1 and c["bars"][3]["most_likely"]
+    k = chip(v, 51.3, 50)
+    assert k["fv"] == 50 and k["upside"] == 60 and k["run"] == c["run"]
+    assert 0.0 <= grade_position(30) < grade_position(40) < grade_position(51.3) < grade_position(70) <= 1.0
+    e = current_grade_chart(2.0)
+    assert e["current"] and [b["prob"] for b in e["bars"]] == [0, 0, 0, 1, 0, 0, 0] and e["current_label"] == "50"

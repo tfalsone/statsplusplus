@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: outcome view)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: FV outcome chart)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -953,7 +953,7 @@ each function below delegates to the module named, so a model change swaps in on
 |---|---|
 | Batch | `run_batch(league_dir)` (`fv_calc.run`; the settings page's re-evaluation after a ratings-scale change) |
 | Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)` (the one arbitration salary reader: the stored league fit on stored peak WAR, never below the prior salary; the composite curve without a stored fit; the perpetual model in perpetual leagues), `payroll_adjusted_performance(ctx, war, salary, team_games)` |
-| Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (the stored distribution: hitters rebuilt from stored inputs, pitcher prospects read from `player_outcome_points`; None without one, since the legacy career-outcome engine is retired; the other arguments are ignored), `hitter_outcome_probs(dist, bucket, ctx=None)` / `pitcher_outcome_probs(dist, bucket, ctx=None)` (the odds payload of a distribution; same definitions; with `ctx` the position-average marker), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `chain_war_of_score(ctx, score, bucket)` (a hitter's chain WAR at a composite score; None for pitchers or without run-space calibration), `position_average_war(ctx, bucket)` (the panel's marker: the chain at 52, pitchers the spine at 52 tools), `comp_war(ctx, ev)` (a prospect comp's ratings WAR: hitters the chain, pitchers the stored spine tool WAR) |
+| Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (the Career Outcome panel payload stored with the outcome view, `player_outcome_view`, plus the position-average marker; None without one; the other arguments are ignored), `outcome_chart(view, fv_continuous)` / `current_grade_chart(peak_war)` (the player page's FV outcome chart), `outcome_chip(view, fv_continuous, fv_grade)` (the list chip), `grade5(value)` (FV's 5-point rounding), `hitter_outcome_probs(dist, bucket, ctx=None)` / `pitcher_outcome_probs(dist, bucket, ctx=None)` (the odds payload of a distribution; same definitions; with `ctx` the position-average marker), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `chain_war_of_score(ctx, score, bucket)` (a hitter's chain WAR at a composite score; None for pitchers or without run-space calibration), `position_average_war(ctx, bucket)` (the panel's marker: the chain at 52, pitchers the spine at 52 tools), `comp_war(ctx, ev)` (a prospect comp's ratings WAR: hitters the chain, pitchers the stored spine tool WAR) |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
 | Ratings analysis | `player_inputs(conn, role_map, ids, **kw)` (pitchers: bucket from `pitcher_role`: usage, else label, else listed position; plus `usage_role`, `role_source`, `stamina`, `pbabip`, `hra`, `pot_hra`), `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, *, is_pitcher)` (the player page's MiLB panel: prior-season line at the level played most vs what the ratings predict, `{metric FIP|OPS, resid, sample, sample_unit, level, level_name, season}`; no level discount table; None without a qualifying line), `pitcher_performance(conn, ctx, pid)` (prior-season `PerfObs`: FIP vs his level and the residual on the spine's prediction from his ratings), `hitter_performance(conn, ctx, pid)` (prior-season `HitterPerfObs`: OPS above his level, residualized on the ratings' projected wOBA), `odds_refresh_note(conn, pid)` ("Run a refresh to compute odds" for a graded pitcher prospect without a stored distribution, else None) |
 
@@ -1274,9 +1274,9 @@ ctrl, sals, pre_arb = estimate_control(conn, player_id, age, salary)   # → (in
 
 `statsplusplus.evaluation.outcomes.hitter_outcome_probs(dist, bucket, pos_avg_war=None)` / `pitcher_outcome_probs(dist, bucket, pos_avg_war=None)` adapt an
 `OutcomeDist` to the odds payload (thresholds `Contributor` / `Regular` / `Star` on the FV ladder, plus `bust`);
-`statsplusplus.data.prospect_valuation.stored_outcome_display(conn, eval_ctx, pid)` builds it from the stored evaluation:
-hitters rebuild the distribution from the stored inputs, pitcher prospects read `player_outcome_points` (never a live build),
-with Bust and Star set to the stored `bust_pct` / `star_pct`. None for established players and unrefreshed leagues (no
+`statsplusplus.data.prospect_valuation.stored_outcome_display(conn, eval_ctx, pid)` returns the payload the batch stored
+in `player_outcome_view` (computed from the full distribution, hitters and pitchers; never a page-time build), plus the
+position-average marker. None for established players and unrefreshed leagues (no
 panel; the legacy `career_outcome_probs` engine was retired at pitcher evaluation step 8).
 The player page, draft board and farm report read the stored evaluation only (no on-the-fly FV, odds or surplus for hitters).
 Star odds show `--` when the ceiling WAR is below the

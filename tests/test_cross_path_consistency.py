@@ -103,6 +103,8 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
 
     conn = get_connection(league_dir)
     stored = {p: store.get_evaluation(conn, p) for p in pids}
+    views = store.get_outcome_views(conn, pids)
+    client = flask_app.test_client()
     # The pitcher sample through the service path (``evaluation.service.evaluate``, as the what-if pages and the
     # trade calculator call it): it must reproduce the stored FV, Bust % and surplus (pitcher evaluation step 5).
     from statsplusplus.config.evaluation_context import load_evaluation_context
@@ -144,6 +146,26 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
         detail = page.get("surplus_detail")
         if detail:
             check("player page", pid, "surplus", detail["total"]["base"], ev.surplus)
+        # finalization §5m: the FV outcome chart and the Career Outcome panel read the stored view; the rendered page
+        # shows the same values.
+        view = views.get(pid)
+        chart = page.get("outcome_chart")
+        if view is not None:
+            from statsplusplus.evaluation.outcome_view import run_label
+            check("player chart", pid, "run", (chart or {}).get("run"), run_label(view))
+            check("player chart", pid, "bars", [b["pct"] for b in (chart or {}).get("bars", [])],
+                  [round(100 * x) for x in view.probs])
+            check("player chart", pid, "fv", (chart or {}).get("fv"), round(ev.fv_continuous))
+            check("player chart", pid, "upside", (chart or {}).get("upside"), round(view.upside))
+            oc = page.get("outcome_probs") or {}
+            check("player panel", pid, "middle half", tuple(oc.get("likely_range") or ()),
+                  (round(view.p25_war, 1) + 0.0, round(view.p75_war, 1) + 0.0))
+            html = client.get(f"/player/{pid}").get_data(as_text=True)
+            for want in (f"Half or more of his outcomes: <strong>{run_label(view)}</strong>",
+                         f"FV {round(ev.fv_continuous)}</span>", f"Upside {round(view.upside)}</span>",
+                         f"Middle half: <strong>{oc.get('likely_range', ('', ''))[0]}–{oc.get('likely_range', ('', ''))[1]} WAR",
+                         "Brighter bars hold half or more of his outcomes."):
+                check("rendered page", pid, want, want in html, True)
 
         trade = tc["value_player"]({"player_id": pid})["data"]
         check("trade calculator", pid, "fv", trade["fv"], ev.fv)
@@ -366,7 +388,7 @@ def test_a_pitcher_prospect_s_outcome_panel_reads_the_stored_distribution(synthe
         none_est = service.outcome_display(conn, ectx, est, fv=None, age=None, level=None, bucket="RP")
         assert conn.execute("SELECT COUNT(*) FROM player_outcome_points WHERE player_id=?", (est,)).fetchone()[0] == 0
         conn.execute("SAVEPOINT s")
-        conn.execute("DELETE FROM player_outcome_points WHERE player_id=?", (pid,))
+        conn.execute("DELETE FROM player_outcome_view WHERE player_id=?", (pid,))   # the panel reads the stored view (§5m)
         none_gone = service.outcome_display(conn, ectx, pid, fv=None, age=None, level=None, bucket="SP")
         note_gone = service.odds_refresh_note(conn, pid)
         conn.execute("ROLLBACK TO s")
@@ -380,5 +402,5 @@ def test_a_pitcher_prospect_s_outcome_panel_reads_the_stored_distribution(synthe
     assert oc is not None and oc["bust"] == pytest.approx(pe[0] / 100.0, abs=1e-3)
     assert oc["thresholds"]["Star"] == pytest.approx(pe[1] / 100.0, abs=1e-3)
     assert none_est is None and none_gone is None
-    # Step 8 review: a graded pitcher prospect without a stored distribution says why there are no odds.
+    # Step 8 review / §5m: a graded prospect without a stored outcome view says why there are no odds.
     assert note_gone == "Run a refresh to compute odds" and note_kept is None

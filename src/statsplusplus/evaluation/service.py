@@ -134,20 +134,44 @@ def outcome_display(conn: Any, ctx: EvaluationContext, player_id: int, *, fv: An
                     bucket: Any, ovr: Any = None, pot: Any = None, def_rating: Any = None,
                     offensive_grade: Any = None, offensive_ceiling: Any = None, defensive_value: Any = None,
                     durability_score: Any = None) -> Optional[dict[str, Any]]:
-    """Outcome odds for display from the stored evaluation (``stored_outcome_display``): the hitter distribution
-    rebuilt from its stored inputs, the pitcher distribution read from ``player_outcome_points``; None (no panel)
-    otherwise. The legacy career-outcome engine is retired (pitcher evaluation step 8): a league evaluated before the
-    upgrade shows no outcome panel until its next refresh. The remaining arguments are accepted for the callers'
+    """Outcome odds for display from the stored evaluation (``stored_outcome_display``): the Career Outcome panel
+    payload stored with the player's outcome view (``player_outcome_view``, finalization §5m; no distribution is
+    rebuilt at page time), plus the position-average marker; None (no panel) otherwise. A league evaluated before the
+    view existed shows the refresh note until its next refresh. The remaining arguments are accepted for the callers'
     signature and ignored."""
     from statsplusplus.data.prospect_valuation import stored_outcome_display
     return stored_outcome_display(conn, ctx, player_id)
 
 
 def odds_refresh_note(conn: Any, player_id: int) -> Optional[str]:
-    """"Run a refresh to compute odds" where a graded pitcher prospect has no stored distribution, else None
-    (``prospect_valuation.odds_refresh_note``)."""
+    """"Run a refresh to compute odds" where a prospect graded from a distribution has no stored outcome view, else
+    None (``prospect_valuation.odds_refresh_note``)."""
     from statsplusplus.data.prospect_valuation import odds_refresh_note as _note
     return _note(conn, player_id)
+
+
+def outcome_chart(view: Any, fv_continuous: float) -> dict[str, Any]:
+    """The player page's FV outcome chart from a stored view (``outcome_view.chart``)."""
+    from statsplusplus.evaluation.outcome_view import chart
+    return chart(view, fv_continuous)
+
+
+def current_grade_chart(peak_war: float) -> dict[str, Any]:
+    """An established player's one-bar "current grade" chart (``outcome_view.current_grade_chart``)."""
+    from statsplusplus.evaluation.outcome_view import current_grade_chart as _chart
+    return _chart(peak_war)
+
+
+def outcome_chip(view: Any, fv_continuous: float, fv_grade: int) -> dict[str, Any]:
+    """The list chip (chip C) from a stored view (``outcome_view.chip``)."""
+    from statsplusplus.evaluation.outcome_view import chip
+    return chip(view, fv_continuous, fv_grade)
+
+
+def grade5(value: float) -> int:
+    """A continuous grade on the 5-point scale, rounded as FV is (``outcome_view.grade5``)."""
+    from statsplusplus.evaluation.outcome_view import grade5 as _g
+    return _g(value)
 
 
 def model_epoch() -> int:

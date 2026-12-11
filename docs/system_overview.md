@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: outcome view)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: FV outcome chart)
 
 ## Purpose
 
@@ -458,7 +458,7 @@ evaluated player and stored in `player_evaluation` / `player_value_path` (see `e
 what-ifs through `evaluate(..., Overrides)` (Phase R step R8 removed their own contract and prospect surplus engines, including
 the CLI-only handling of pending `contract_extensions`; see task list).
 
-**Career outcome probabilities** — read from the stored evaluation by `service.outcome_display` (`prospect_valuation.stored_outcome_display`): hitters rebuild their outcome distribution from the stored inputs (`hitter_outcome_probs()`), pitcher prospects read the distribution the batch stored in `player_outcome_points` (`pitcher_outcome_probs()`; never a live build), with Bust % and Star % equal to the stored grade's percentages. FV-ladder thresholds; Star % shows `--` when the ceiling WAR is below the FV-60 WAR. Displayed as cumulative P(WAR ≥ threshold) bars on the player page. The legacy three-scenario engine (`career_outcome_probs`) was retired at pitcher evaluation step 8: a player without a stored distribution (an established player, or a league not yet refreshed on the new code) shows no odds.
+**Career outcome probabilities** — read from the stored outcome view by `service.outcome_display` (`prospect_valuation.stored_outcome_display`): the panel payload the batch computed from the full distribution (hitters and pitchers; `player_outcome_view`, finalization §5m), so Bust % and Star % equal the stored grade's percentages and no page rebuilds a distribution. FV-ladder thresholds; the range line reads "Middle half: x-y WAR" ("Half of his outcomes fall in this range"); Star % shows `--` when no outcome reaches the FV-60 WAR. **FV outcome chart** (layout B, beside the panel on the Outlook tab; `service.outcome_chart` / `current_grade_chart`): seven grade bars (Bust red, the half-or-more run bright, the rest dim, "Most likely" over the tallest), the run label "Half or more of his outcomes: a-b (N%)", the FV diamond and the Upside tick to the point; an established player without a distribution shows one bar at his stored peak WAR's grade, "current grade". Displayed as cumulative P(WAR ≥ threshold) bars on the player page. The legacy three-scenario engine (`career_outcome_probs`) was retired at pitcher evaluation step 8: a player without a stored distribution (an established player, or a league not yet refreshed on the new code) shows no odds.
 
 **$/WAR** — FA market rate. Calibrated from multi-year contracts to players aged 28+ (past arbitration, salary ≥$5M). Represents the true open-market price for WAR. Falls back to all contracts if <30 FA deals available. Stored in `config/league_averages.json`, recalculated each league refresh.
 

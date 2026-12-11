@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: outcome view)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: FV outcome chart)
 > **Scope note:** The empirical WAR-driver findings, defense/aging insights, and
 > calibration architecture below are durable and current. The **Model Accuracy**
 > R² tables are a Session 79 baseline (pre-run-space / pre-ceiling-anchored FV) —

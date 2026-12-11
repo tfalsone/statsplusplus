@@ -66,3 +66,64 @@ def run_label(view: Optional[OutcomeView]) -> Optional[str]:
     a, b = OUTCOME_BUCKETS[view.run_first], OUTCOME_BUCKETS[view.run_last]
     share = f"{round(100 * view.run_share)}%"
     return f"{a} ({share})" if view.run_first == view.run_last else f"{a}-{b} ({share})"
+
+
+# ---------------------------------------------------------------------------
+# Display payloads (player-page chart, list chip): plain values only, built from the stored view
+# ---------------------------------------------------------------------------
+
+def grade_position(grade: float) -> float:
+    """Horizontal position (0-1) of a grade on the seven equal-width bucket columns, at the same edges as the buckets
+    (Bust below 40; 40 spans 40-42.5; 45 / 50 / 55 / 60 span 5 grade points around their grade; 65+ from 62.5)."""
+    g = float(grade)
+    if g < 40.0:
+        col, frac = 0, (g - 35.0) / 5.0
+    elif g < 42.5:
+        col, frac = 1, (g - 40.0) / 2.5
+    elif g < 62.5:
+        col = 2 + int((g - 42.5) // 5.0)
+        frac = (g - (42.5 + 5.0 * (col - 2))) / 5.0
+    else:
+        col, frac = 6, (g - 62.5) / 7.5
+    return (col + min(1.0, max(0.0, frac))) / len(OUTCOME_BUCKETS)
+
+
+def _bars(probs: tuple[float, ...], first: int, last: int, top: int) -> list[dict[str, Any]]:
+    return [{"label": OUTCOME_BUCKETS[i], "prob": p, "pct": round(100 * p),
+             "kind": "bust" if i == 0 else ("run" if first <= i <= last else "other"),
+             "most_likely": i == top}
+            for i, p in enumerate(probs)]
+
+
+def chart(view: OutcomeView, fv_continuous: float) -> dict[str, Any]:
+    """The player page's FV outcome chart: seven bars (Bust red, the half-or-more run bright, the rest dim, the most
+    likely bar labelled), the run label, and the FV diamond / Upside tick, both to the point."""
+    return {"bars": _bars(view.probs, view.run_first, view.run_last, view.most_likely), "run": run_label(view),
+            "fv": round(float(fv_continuous)), "fv_x": grade_position(fv_continuous),
+            "upside": round(view.upside), "upside_x": grade_position(view.upside), "current": False}
+
+
+def current_grade_chart(peak_war: float) -> dict[str, Any]:
+    """An established player without a distribution: one bar at his stored peak WAR's grade, "current grade"."""
+    i = bucket_of_war(float(peak_war))
+    probs = tuple(1.0 if k == i else 0.0 for k in range(len(OUTCOME_BUCKETS)))
+    bars = _bars(probs, i, i, i)
+    for b in bars:
+        b["most_likely"] = False
+    return {"bars": bars, "run": None, "fv": None, "fv_x": None, "upside": None, "upside_x": None, "current": True,
+            "current_label": OUTCOME_BUCKETS[i]}
+
+
+def grade5(value: float) -> int:
+    """A continuous grade on the 5-point scale, rounded as the FV grade is (``fv.calc_fv_with_dist``)."""
+    return int(round(float(value) / 5) * 5)
+
+
+def chip(view: OutcomeView, fv_continuous: float, fv_grade: int) -> dict[str, Any]:
+    """The list chip (chip C): the seven segments (bust / run / other) as widths, the run label, the FV marker and the
+    Upside tick on the grade axis. FV is the stored grade and Upside follows its 5-point rounding."""
+    return {"segments": [{"label": b["label"], "kind": b["kind"], "pct": b["pct"], "prob": b["prob"]}
+                         for b in _bars(view.probs, view.run_first, view.run_last, view.most_likely)],
+            "run": run_label(view), "fv_x": grade_position(fv_continuous), "upside_x": grade_position(view.upside),
+            "fv": int(fv_grade), "upside": grade5(view.upside),
+            "most_likely": OUTCOME_BUCKETS[view.most_likely]}

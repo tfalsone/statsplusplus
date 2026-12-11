@@ -181,72 +181,41 @@ def _stored_hitter_inputs(
     return {"pe": pe, "r": r, "ctx": octx, "w": w, "pa": pa, "ip": ip, "dist": dist}
 
 
-def stored_outcome_display(
-    conn: sqlite3.Connection,
-    ctx: EvaluationContext,
-    player_id: int,
-) -> Optional[dict[str, Any]]:
-    """Display payload (``hitter_outcome_probs`` / ``pitcher_outcome_probs``) for a stored prospect, else None.
+def stored_outcome_display(conn: sqlite3.Connection, ctx: Optional[EvaluationContext],
+                           player_id: int) -> Optional[dict[str, Any]]:
+    """Career Outcome panel payload for a stored prospect, else None.
 
-    Hitters rebuild their distribution from the stored inputs (cheap). Pitchers read the stored distribution
-    (``player_outcome_points``; pitcher evaluation step 8): never a live build, because the pitcher rates reader and path
-    tables cost seconds per league. Bust and Star come from the stored percentages, so they match the stored grade exactly.
-    None (no panel) for established players and for leagues or rows from before the upgrade.
+    Read from the stored outcome view (``player_outcome_view``, finalization §5m): the panel was computed by the batch
+    from the full distribution (hitters and pitchers), so Bust / Star / the middle half match the stored row exactly and
+    no distribution is rebuilt here. The position-average marker comes from the league context. None (no panel) for
+    established players and for leagues or rows from before the view.
     """
-    from statsplusplus.evaluation.outcomes import hitter_outcome_probs
+    from statsplusplus.data.evaluation_store import get_outcome_view
     from statsplusplus.evaluation.service import position_average_war
-    pit = _stored_pitcher_display(conn, player_id, ctx)
-    if pit is not None:
-        return pit
-    inp = _stored_hitter_inputs(conn, ctx, player_id)
-    if not inp:
+    view = get_outcome_view(conn, player_id)
+    if view is None:
         return None
-    bucket = inp["pe"]["bucket"]
-    return hitter_outcome_probs(inp["dist"], bucket, position_average_war(ctx, bucket))
+    out = dict(view.panel)
+    out["likely_range"] = tuple(out.get("likely_range") or (round(view.p25_war, 1), round(view.p75_war, 1)))
+    bucket = str(out.get("bucket") or "")
+    pos = position_average_war(ctx, bucket) if ctx is not None and bucket else None
+    out["pos_avg_war"] = round(pos, 1) if pos is not None else None
+    return out
 
 
 ODDS_REFRESH_NOTE = "Run a refresh to compute odds"
 
 
 def odds_refresh_note(conn: sqlite3.Connection, player_id: int) -> Optional[str]:
-    """``ODDS_REFRESH_NOTE`` for a graded pitcher prospect with no stored distribution (a league evaluated before pitcher
-    evaluation step 8, when the odds came from the retired legacy engine), else None."""
-    from statsplusplus.data.evaluation_store import get_outcome_points
+    """``ODDS_REFRESH_NOTE`` for a graded prospect (a stored FV) with no stored outcome view (a league evaluated before
+    finalization §5m), else None."""
+    from statsplusplus.data.evaluation_store import get_outcome_view
     try:
         pe = conn.execute(
-            "SELECT bucket, fv FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
+            "SELECT fv FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
             (player_id,)).fetchone()
     except sqlite3.OperationalError:
         return None
-    if pe is None or pe[0] not in ("SP", "RP") or pe[1] is None:
+    if pe is None or pe[0] is None:
         return None
-    return ODDS_REFRESH_NOTE if get_outcome_points(conn, player_id) is None else None
-
-
-def _stored_pitcher_display(conn: sqlite3.Connection, player_id: int,
-                            ctx: Optional[EvaluationContext] = None) -> Optional[dict[str, Any]]:
-    from statsplusplus.data.evaluation_store import get_outcome_points
-    from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L
-    from statsplusplus.evaluation.outcomes import pitcher_outcome_probs
-    from statsplusplus.models.outcome import EmpiricalOutcomeDist
-    try:
-        pe = conn.execute(
-            "SELECT bucket, bust_pct, star_pct FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-            (player_id,)).fetchone()
-    except sqlite3.OperationalError:
-        return None
-    if pe is None or pe[0] not in ("SP", "RP") or pe[1] is None:
-        return None
-    pts = get_outcome_points(conn, player_id)
-    if pts is None:
-        return None
-    floor, ceiling, q = pts
-    vals = tuple(sorted(q))
-    dist = EmpiricalOutcomeDist(floor, ceiling, vals, tuple([1.0 / len(vals)] * len(vals)), L[40], L[50], L[60])
-    from statsplusplus.evaluation.service import position_average_war
-    out = pitcher_outcome_probs(dist, pe[0], position_average_war(ctx, pe[0]) if ctx is not None else None)
-    out["bust"] = round(float(pe[1]) / 100.0, 3)
-    out["thresholds"]["Contributor"] = round(1.0 - float(pe[1]) / 100.0, 3)
-    if pe[2] is not None:
-        out["thresholds"]["Star"] = round(float(pe[2]) / 100.0, 3)
-    return out
+    return ODDS_REFRESH_NOTE if get_outcome_view(conn, player_id) is None else None
