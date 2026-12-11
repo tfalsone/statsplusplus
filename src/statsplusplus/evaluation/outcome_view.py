@@ -121,8 +121,11 @@ def grade5(value: float) -> int:
 
 def chip(view: OutcomeView, fv_continuous: float, fv_grade: int) -> dict[str, Any]:
     """The list chip (chip C): the seven segments (bust / run / other) as widths, the run label, the FV marker and the
-    Upside tick on the grade axis. FV is the stored grade and Upside follows its 5-point rounding."""
-    return {"segments": [{"label": b["label"], "kind": b["kind"], "pct": b["pct"], "prob": b["prob"]}
+    Upside tick on the grade axis. FV is the stored grade and Upside follows its 5-point rounding. A segment is
+    ``zero`` (drawn dim) when it holds nothing; the Bust segment also when its share prints as 0 % (below 0.5 %), so
+    the red segment matches the printed Bust %."""
+    return {"segments": [{"label": b["label"], "kind": b["kind"], "pct": b["pct"], "prob": b["prob"],
+                          "zero": b["prob"] < 0.005 if b["kind"] == "bust" else b["prob"] <= 0}
                          for b in _bars(view.probs, view.run_first, view.run_last, view.most_likely)],
             "run": run_label(view), "fv_x": grade_position(fv_continuous), "upside_x": grade_position(view.upside),
             "fv": int(fv_grade), "upside": grade5(view.upside),

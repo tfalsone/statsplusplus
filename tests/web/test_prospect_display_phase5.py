@@ -103,7 +103,7 @@ def test_chip_macro_renders_the_stored_chip():
     m = _macros()
     chip = {"segments": [{"label": "Bust", "kind": "bust", "pct": 12, "prob": 0.12},
                          *({"label": str(g), "kind": "run" if g in (45, 50) else "other", "pct": 10, "prob": 0.1}
-                           for g in (40, 45, 50, 55, 60)), {"label": "65+", "kind": "other", "pct": 0, "prob": 0.0}],
+                           for g in (40, 45, 50, 55, 60)), {"label": "65+", "kind": "other", "pct": 0, "prob": 0.0, "zero": True}],
             "run": "45-50 (52%)", "fv_x": 0.4, "upside_x": 0.6, "fv": 50, "upside": 55, "most_likely": "50"}
     out = str(m.chip({"chip": chip}))
     assert "Half or more of his outcomes: 45-50 (52%)" in out and "Most likely grade: 50" in out

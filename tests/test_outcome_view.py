@@ -77,3 +77,17 @@ def test_chart_and_chip_payloads_carry_the_stored_values():
     assert 0.0 <= grade_position(30) < grade_position(40) < grade_position(51.3) < grade_position(70) <= 1.0
     e = current_grade_chart(2.0)
     assert e["current"] and [b["prob"] for b in e["bars"]] == [0, 0, 0, 1, 0, 0, 0] and e["current_label"] == "50"
+
+
+@pytest.mark.parametrize("p_bust,dim", [(0.0, True), (0.004, True), (0.0049, True), (0.005, False), (0.12, False)])
+def test_chip_bust_segment_is_dim_when_bust_prints_as_zero(p_bust, dim):
+    """§5r: the red Bust segment is hidden (drawn dim) when the Bust share is below 0.5 %, so it matches the printed
+    0 %; every other segment is dim only when it holds nothing."""
+    from statsplusplus.evaluation.outcome_view import chip
+    from statsplusplus.models.outcome import OutcomeView
+    p = (p_bust, 0.0, 0.2, 0.35, 0.25 - p_bust, 0.2, 0.0)
+    first, last, share = likely_run(p)
+    segs = chip(OutcomeView(p, first, last, share, most_likely(p), 1.0, 2.5, 3.4, 57.6, {}), 51.3, 50)["segments"]
+    assert segs[0]["kind"] == "bust" and segs[0]["zero"] is dim
+    assert segs[0]["pct"] == round(100 * p_bust)
+    assert [s["zero"] for s in segs[1:]] == [x <= 0 for x in p[1:]]

@@ -29,6 +29,6 @@
 {% macro chip(p) -%}
 {%- set c = p.get('chip') -%}
 {%- if c -%}
-<span class="chipc" title="Half or more of his outcomes: {{ c.run }}&#10;Most likely grade: {{ c.most_likely }}&#10;FV {{ c.fv }}: His expected grade, counting the chance he doesn't make it&#10;Upside {{ c.upside }}: 1 in 10 chance he reaches this grade or better&#10;Bust: {{ c.segments[0].pct }}%"><span class="chipc-bar">{% for s in c.segments %}<span class="chipc-seg chipc-{{ s.kind }}{% if s.prob <= 0 %} chipc-zero{% endif %}"></span>{% endfor %}<span class="chipc-fv" style="left:{{ (c.fv_x * 100)|round(1) }}%">&#9670;</span><span class="chipc-up" style="left:{{ (c.upside_x * 100)|round(1) }}%"></span></span><span class="chipc-label">{{ c.run }}</span></span>
+<span class="chipc" title="Half or more of his outcomes: {{ c.run }}&#10;Most likely grade: {{ c.most_likely }}&#10;FV {{ c.fv }}: His expected grade, counting the chance he doesn't make it&#10;Upside {{ c.upside }}: 1 in 10 chance he reaches this grade or better&#10;Bust: {{ c.segments[0].pct }}%"><span class="chipc-bar">{% for s in c.segments %}<span class="chipc-seg chipc-{{ s.kind }}{% if s.zero %} chipc-zero{% endif %}"></span>{% endfor %}<span class="chipc-fv" style="left:{{ (c.fv_x * 100)|round(1) }}%">&#9670;</span><span class="chipc-up" style="left:{{ (c.upside_x * 100)|round(1) }}%"></span></span><span class="chipc-label">{{ c.run }}</span></span>
 {%- endif -%}
 {%- endmacro %}
