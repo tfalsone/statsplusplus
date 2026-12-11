@@ -4712,3 +4712,99 @@ The SP / RP split rule does not hold (the CIs overlap in vMLB and in PPL), so on
 3. **Starters:** v2 gives a 180-inning starter about 1.0 WAR of residual, so starters now carry most of the surplus rise. Accept, or wait for the innings item.
 4. **Surplus:** +10-11 % (vMLB / PPL), again from the per-season replacement floor. The §5g question (surplus on the smooth or the HEAD distribution) is still open.
 5. Eye test of the v2 mockups and the new "Half or more" label.
+
+## 5l. FV-bucket chart colour variants (Session 122; mockups only, no code changes; data = the smoothing v2 prototype's golden copy `golden-5fv2`, code `wip/smooth-outcomes` `6fa5791`, read-only)
+
+**Files** (re-rendered, the same paths as §5i; generator `data/vmlb/tmp/fv_outcome_mockup_smooth.py`, untracked):
+- `data/vmlb/tmp/fv_outcome_mockup_smooth.html`
+- `data/ppl/tmp/fv_outcome_mockup_smooth.html`
+
+**Layout.** Each card shows the v2 distribution three ways, side by side: Variant 1 (intensity), Variant 2 (four colours), and the app's Career Outcome panel rendered from the same data (layout B, plain wording, "Middle half"). Chip C sits in the card header and in the list table. The "now (HEAD)" rows of §5i are dropped from this file.
+
+Both variants keep:
+- the label "Half or more of his outcomes: <a>-<b> (<N>%)";
+- the white FV diamond (`#ffffff`) and the gold Upside tick (`#d4ac0d`);
+- the footer legend line "Brighter bars hold half or more of his outcomes.";
+- no outline.
+
+| element | Variant 1 (intensity) | Variant 2 (four colours) |
+|---|---|---|
+| Bust bar | red `#e94560` | red `#e94560` |
+| "Half or more" run | bright green `#4ecca3` | blue `#5dade2` |
+| Other grades | dim desaturated green `#4f7a6d` | dark green `#2e8b57` |
+| Most likely bar | bright green `#4ecca3`, small bold "Most likely" label above it (`#e0e0e0`) | lavender `#c39bd3` |
+| Key | the footer line only | the footer line plus four swatches: Bust, Other grades, Half or more of his outcomes, Most likely grade |
+| Chip C | bust `#e94560`, run `#4ecca3`, other `#4f7a6d` | the same (Variant 1's treatment in both) |
+
+**Contrast** (WCAG 2.x contrast ratio against the panel surface `#16213e` / page background `#1a1a2e`; the non-text target is 3:1):
+
+| colour | vs `#16213e` | vs `#1a1a2e` |
+|---|---|---|
+| `#e94560` | 4.15 | 4.46 |
+| `#4ecca3` | 7.94 | 8.52 |
+| `#4f7a6d` | 3.28 | 3.52 |
+| `#2e8b57` | 3.74 | 4.02 |
+| `#5dade2` | 6.46 | 6.94 |
+| `#c39bd3` | 6.77 | 7.27 |
+| `#d4ac0d` (Upside) | 7.35 | 7.88 |
+| `#ffffff` (FV) | 15.89 | 17.06 |
+| `#e0e0e0` (labels) | 12.04 | 12.92 |
+
+- **Contrast:** every colour clears 3:1 on both backgrounds. The dim green `#4f7a6d` is the closest at 3.28, which is deliberate: it is the dimmest that still passes.
+- **Colour-vision caveat:** the red Bust bar and the greens rely partly on hue, which red-green colour-blind readers may not separate. Bust is also labelled "Bust" under its bar, and Variant 1 additionally separates the run from the other grades by brightness (7.94 vs 3.28).
+
+## 5k. Smoothing v2 committed; trade_assets team control (Session 122; model branch; reports under `data/baselines/phase5/c5k/`; §5l merged from the gate session's `STATUS_gate.md`, now deleted)
+
+### Decisions (Thomas, by the §5k brief)
+- **Smoothing v2 approved** after the eye test, recorded as a rule decision made after seeing the data: v2 is better calibrated than HEAD in 5 of 6 established-player tail cells (the exception, vMLB hitters' low tail 5.9 -> 5.3, was already below band under HEAD). The remaining misses are playing-time variance (realized IP / PA are outcome-correlated; the by-realized-innings table is partly selection). **Open item:** "playing-time variance (starter innings, reliever usage, part-time hitters)", evidence §5g / §5i.
+- **Surplus is priced on the smoothed distribution** (one distribution for FV, surplus and the panel). No reliever-only rate. Accuracy has no role this release (re-measure item).
+- **trade_assets.py Status shows team control** (pre-arb / arb / FA year / option), as `free_agents.py` and `contract_value.py` do.
+- **Upside rounding follows FV's rounding on each surface** (the 5-point grade where FV shows as a grade; to the point where `fv_continuous` is shown), applied in the display build with the "UT" / "Upper tail" -> "Upside" rename.
+- **Display colouring: intensity** (Variant 1 of §5l); built in the next round.
+- Note: `831598c` (the gate session's §5i commit) also carried one pending §5h line; it is intact.
+
+### Step 1: trade_assets.py team control (`274796e`)
+Status comes from the stored evaluation's `ctrl_type` / `years_control` (the line `contract_value.py` prints): `PRE-ARB ny`, `ARB ny`, `CONTRACT ny` for a multi-year deal, and in a contract's final year `OPTION`, `ARB` (fewer than six service years: another control year) or `FA YEAR`; `+EXT$xM` as before. Test `tests/test_trade_assets_control.py` (fixture: a pre-arb hitter on a one-year minimum deal reads `PRE-ARB {years_control}y`; a multi-year deal reads its contract years). Steering, `tools_reference.md`, changelog updated.
+
+Before / after on the vMLB snapshot copy (`c5k/trade_assets.md`): 867 of 873 MLB rows change: RENTAL -> PRE-ARB 418, RENTAL -> ARB 225, CONTROLLED -> CONTRACT 168, RENTAL -> FA YEAR 51, CONTROLLED -> PRE-ARB 5 (multi-year minor deals of players the evaluation treats as pre-arb). TB (team 57): Jim Dunn RENTAL -> **PRE-ARB 6y** (stored pre-arb, 6 yr); Joe Read, Pat Showalter, Pat Wines, Steve Sewell PRE-ARB 6y; Wimberly / Viste PRE-ARB 4y; Cardenas CONTRACT 6y; Moore CONTRACT 5y; the final-year arb players (Owen, Otanez, Flores, Moening, Teschler, Kerwin...) read ARB. Ten others: Lewis CONTRACT 7y, Whitman PRE-ARB 5y, Woodard CONTRACT 3y, Cook PRE-ARB 4y, Jones PRE-ARB 5y, McKinney CONTRACT 3y, Parker ARB, Quantrill CONTRACT 2y, Havelka FA YEAR, Benshoof CONTRACT 7y.
+
+### Step 2: smoothing v2 rebuilt on HEAD (`wip/smooth-port`, worktree `statsplusplus-wt-smoothport`)
+`6fa5791`'s model code (`git diff 23ee9d7 6fa5791 -- src/`) applied cleanly on `274796e`; real pipeline on `baseline-s112/frozen` (`build_golden.py`) -> **`golden-smooth`**. Compared with the v2 prototype's copy (`c5k/rebuild_vs_5fv2.txt`). The brief named `golden-5fsmooth`, which is v1 (§5i); the v2 prototype's copy is `golden-5fv2`, so the comparison is against `golden-5fv2`.
+
+| League | rows | differing (evaluation / value path / outcome points) | non-Acc=L | Acc=L continuous-FV move |
+|---|---|---|---|---|
+| vMLB | 14,099 | 448 / 445 / 0 | 0 | +5.0 every one |
+| PPL | 8,379 | 1,055 / 750 / 0 | 0 | +5.0 every one |
+| eMLB | 11,051 | 1,104 / 1,104 / 0 | 0 | +5.0 every one |
+
+Exactly the Acc=L players (the +5 removal) and nothing else. Outside the compared columns, `risk` differs on every graded row (commit 8 writes it NULL) and `model_epoch` is 1 on both; both expected.
+
+### Step 3: commits
+- **`96850c8` Talent residual.** `OUTCOME_RESIDUAL_SD` (hitters 0.73 WAR / 600 PA, pitchers 0.050 WAR / 9 IP; pooled vMLB + PPL, starters with relievers, season noise excluded) in `constants.py` with the measurement pointer (§5f / §5i, `wip/smooth-outcomes` research scripts); 32 equal-weight normal offsets added in unbent WAR before the bend (`outcome_dist.convolve_residual`, `unsaturate_war`; pitchers scaled to the role's expected innings in `pitcher_dist.pitcher_outcome`); replacement floor last; shrunk by the stat-WAR weight (`outcome_dist.residual_scale`); `p_at_least` by bisect (same sum). Tests `tests/evaluation/test_talent_residual.py`: SD 0 reproduces the development-path distribution exactly; a point mass becomes a spread with the same pre-floor (unbent) mean; a reliever's WAR spread < a starter's at the same per-9 rate; an established player's residual shrinks by the stat weight. The development-path tests in `test_outcome_dist.py`, `test_outcomes_adapter.py`, `test_pitcher_dist.py` and `test_fv_distribution.py` now build with `residual_scale=0` (the prototype had left them failing).
+- **`6cf46b1` 256 stored pitcher points + display axis.** `OUTCOME_POINTS_N` 64 -> 256 mid-quantiles of the full smoothed distribution; `hitter_outcome_probs` runs its WAR axis to the distribution's top and `star_capped` reads the whole distribution. Test `tests/evaluation/test_stored_pitcher_points.py`. **Deviation from the brief's test:** "Bust % from stored points equals the distribution's within 1e-6" cannot hold for equal-weight points (the share below a line moves in 1/256 steps). The test asserts the exact bound, within 0.5 / 256 for Bust, the role lines and the median; the panel shows the stored Bust / Star % themselves (`_stored_pitcher_display`), so the displayed values match the stored ones exactly.
+- Suites: `274796e` 1,648, `96850c8` 1,652, `6cf46b1` 1,654 passed / 1 skipped, both orders; mypy clean, `check_docs --strict` 0, allow-list 0 on each.
+
+**Reproduction:** a copy built from `6cf46b1` (`golden-smooth-repro`) reproduces `golden-smooth` exactly: 0 rows differ in evaluation, value path or outcome points, risk or epoch, in all three leagues (`c5k/repro.txt`).
+
+**eval_baseline** (`p5k-before` = `274796e`, `p5k-after` = `6cf46b1`, data `baseline-s112`; `c5k/eval_baseline.md`):
+
+| | vMLB | PPL | eMLB |
+|---|---|---|---|
+| Graded players | 10,828 | 6,539 | 8,144 |
+| Grades up / down | 291 / 0 | 446 / 1 | 398 / 0 |
+| Mean FV move, Bust 0-4 % / 50-79 % / 80-100 % | +0.31 / +0.74 / +0.16 | +0.39 / +0.71 / +0.36 | +0.47 / +0.77 / +0.29 |
+| Mean Bust move, Bust 0-4 % / 80-100 % | +20.4 / -1.7 pts | +16.5 / -3.5 | +26.4 / -2.8 |
+| Mean Upside move, Bust 0-4 % / 80-100 % | +4.71 / +0.50 | +4.73 / +1.12 | +4.80 / +0.87 |
+| Risk label one step wider | 1,322 (+20 two steps) | 1,663 (+62) | 1,352 (+26) |
+| FV 50+ / 55+ / 60+ | 111 -> 114, 23 -> 23, 1 -> 1 | 233 -> 252, 38 -> 39, 6 -> 5 | 28 -> 30, 9 -> 10, 1 -> 1 |
+| Prospect surplus, hitters | $20.04B -> $22.05B (+10.0 %) | $48M -> $52M | $5.25B -> $6.66B (+26.7 %) |
+| Prospect surplus, pitchers | $3.70B -> $4.32B (+16.7 %) | $39M -> $43M | $5.39B -> $6.62B (+22.9 %) |
+
+- The low-Bust band gains Bust (a sure-thing prospect now has a real downside: +16 to +26 points) and Upside (+4.7 to +4.8); the high-Bust band loses a little Bust. No label narrows; labels widen by one or two steps for 12-26 % of graded players.
+- FV rises slightly everywhere (the replacement floor applied after the spread adds value at the bottom); grades move up, never down, except one PPL player.
+- Surplus rises, most in the deep tails of the draft-heavy eMLB pool: the residual adds upside that the convex pricing (per-year WAR floored at 0) keeps while the bottom is floored. This is the §5i surplus decomposition's direction; it is now the priced model.
+- Named (FV, continuous, Bust %, Upside, label, surplus): Curry 55, 56.3 -> 56.2, 0.0 -> 0.4, 60.6 -> 61.2, Medium, $132.7M -> $131.1M; Nance 55, 52.9 -> 52.8, 2.7 -> 4.4, Medium -> High; Rosner 55, Low -> Medium, Upside 57.8 -> 59.3; Read 55, Low -> Medium; Davis 55, Upside 55.8 -> 58.8, Low -> Medium; Mead 50, Bust 0 -> 3.1, Low -> Medium; Vallejos 50, Bust 9.2 -> 14.5; **Musser 40, Bust 0.0 -> 34.4** (a finished FV-40 catcher now has a real chance of landing below the line), Upside 41.6 -> 47.2; Serrano 45, Bust 0 -> 16.2, Medium -> High; Mendez 40, Bust 48.2 -> 45.6; Bloom 40, 38.4 -> 39.7, Bust 73.2 -> 66.6; Moore (established) unchanged. PPL: Teeple 50, Bust 16.4 -> 19.0; Hall 65, 62.7 -> 62.6, Bust 2.3 -> 3.6, Very High; Cohen 60, Bust 10.0 -> 10.9; Coyle 50, Very High -> Extreme; Hubbard 50, Bust 24.0 -> 25.7.
+
+### Decisions needed (Thomas)
+1. The stored-points test bound (0.5 / 256 instead of 1e-6; the panel shows the stored values exactly).
+2. Surplus totals rise 10-27 % with the smoothed distribution (deep tails of the draft pools); confirm this is the intended effect of pricing on one distribution before the scorecard.
