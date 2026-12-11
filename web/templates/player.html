@@ -423,12 +423,13 @@
   <div class="fv-chart-run">Half or more of his outcomes: <strong>{{ ch.run }}</strong></div>
   <div class="fv-chart-line">The brighter grades together hold at least half of his likely outcomes; the share shows how much.</div>
   {% endif %}
+  {% set mx = [ch.bars|map(attribute='prob')|max, 0.0001]|max %}
   <div class="fv-bars">
     {% for b in ch.bars %}
     <div class="fv-col">
       <div class="fv-ml">{% if b.most_likely %}Most likely{% endif %}</div>
       <div class="fv-pct">{% if b.prob > 0 %}{{ b.pct }}%{% endif %}</div>
-      <div class="fv-track"><div class="fv-bar fv-{{ b.kind }}" style="height:{{ (b.prob * 100)|round(1) }}%"></div></div>
+      <div class="fv-track"><div class="fv-bar fv-{{ b.kind }}" style="height:{{ (b.prob / mx * 100)|round(1) }}%" title="{{ b.label }}: {{ b.pct }}% of his outcomes"></div></div>
       <div class="fv-lab">{% if ch.current and b.prob > 0 %}current grade{% else %}{{ b.label }}{% endif %}</div>
     </div>
     {% endfor %}
