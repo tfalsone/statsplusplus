@@ -88,6 +88,24 @@ def test_above_minimum_deal_under_3_service_is_not_renewed_at_the_minimum(league
     assert sal[0] == 1_700_000 and all(s >= 1_700_000 for s in sal[1:]), sal
 
 
+def test_arbitration_years_are_indexed_by_service(league):
+    """§5y: path year y of a player already in arbitration is arbitration year (service - 3) + y + 1 on the fitted
+    curve (it prices on peak WAR, which service does not change): service 4's year 0 is service 3's year 1."""
+    _, s3 = _evaluate(league, service_years=3, contract=(1, MIN_SAL))
+    _, s4 = _evaluate(league, service_years=4, contract=(1, MIN_SAL))
+    _, s5 = _evaluate(league, service_years=5, contract=(1, MIN_SAL))
+    assert len(s3) == 3 and len(s4) == 2 and len(s5) == 1
+    assert s3[0] < s3[1] < s3[2]                                     # service 3 starts at arbitration year 1
+    assert s4 == s3[1:] and s5 == s3[2:], (s3, s4, s5)
+
+
+def test_one_year_arbitration_deal_later_years_follow_service(league):
+    """Case (3) with service 4: year 0 the known salary, year 1 arbitration year 3 (floored at the prior)."""
+    _, s3 = _evaluate(league, service_years=3, contract=(1, MIN_SAL))
+    _, sal = _evaluate(league, service_years=4, contract=(1, 1_000_000))
+    assert sal == [1_000_000, max(s3[2], 1_000_000)], (sal, s3)
+
+
 def test_service_6_one_year_deal_stays_a_one_year_contract(league):
     ev, sal = _evaluate(league, service_years=6, contract=(1, 4_000_000))
     assert ev.ctrl_type == "contract" and ev.years_control == 1 and sal == [4_000_000]

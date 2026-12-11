@@ -78,3 +78,7 @@ def test_a_hitter_priced_with_the_fit_is_paid_the_fitted_award_and_never_cut():
     r = compute_player_value(bucket="SS", arb_fit=f, **kw)
     assert [x["salary"] for x in r["breakdown"]] == [f.salary(1.5, y, MIN) for y in (1, 2, 3)]
     assert compute_player_value(bucket="SS", **kw)["breakdown"][0]["salary"] != r["breakdown"][0]["salary"]
+    # §5y: a player already in arbitration (service 4: pre_arb_years = 3 - 4 = -1) starts at arbitration year 2.
+    kw4 = dict(kw, years_control=2, pre_arb_years=-1)
+    r4 = compute_player_value(bucket="SS", arb_fit=f, **kw4)
+    assert [x["salary"] for x in r4["breakdown"]] == [f.salary(1.5, y, MIN) for y in (2, 3)]

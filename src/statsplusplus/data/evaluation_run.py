@@ -343,7 +343,7 @@ def _value_pass(
     from statsplusplus.evaluation.surplus import fv_from_peak_war
     from statsplusplus.evaluation.development import development_ages
     from statsplusplus.evaluation.war import stat_peak_war
-    from statsplusplus.evaluation.arb import pre_arb_years_left
+    from statsplusplus.evaluation.arb import arb_year_offset, pre_arb_years_left
     from statsplusplus.evaluation.constants import ARB_ELIGIBILITY_SERVICE_YEARS, FREE_AGENCY_SERVICE_YEARS
 
     weights = ctx.weights
@@ -471,16 +471,18 @@ def _value_pass(
                     elif svc_years < FREE_AGENCY_SERVICE_YEARS:
                         years_ctrl = max(1, FREE_AGENCY_SERVICE_YEARS - svc_years)
                         ctrl_type = "arb"
+                        pre_arb = arb_year_offset(svc_years)    # year 0 = his actual arbitration year (§5y)
                     else:
                         years_ctrl = 1
                         ctrl_type = "contract"
                 elif contract_years_left == 1 and svc_years < FREE_AGENCY_SERVICE_YEARS:
                     # A 1-year deal above the minimum before free agency (an arbitration year): its known salary
-                    # this year, then his remaining arbitration years priced by the arbitration model (pre_arb 0:
-                    # a player already paid above the minimum is not renewed at it; each later year is an
-                    # arbitration year after this one, never a cut on the fitted curve).
+                    # this year, then his remaining arbitration years priced by the arbitration model, indexed by
+                    # his service (§5y); never back at the minimum (a player already paid above it is not renewed
+                    # at it), and on the fitted curve each later year is floored at the prior.
                     years_ctrl = max(1, FREE_AGENCY_SERVICE_YEARS - svc_years)
                     ctrl_type = "arb"
+                    pre_arb = min(0, arb_year_offset(svc_years))
                     arb_first_salary = contract_salary
                 else:
                     years_ctrl = contract_years_left

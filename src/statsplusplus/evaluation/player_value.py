@@ -268,7 +268,9 @@ def compute_player_value(
             year (a one-year arbitration deal: its known salary, then the projected arbitration years).
         development_rates: The league's per-age growth / revision (``development_ages``) for this
             player's type: the one development source. None uses the common prior.
-        pre_arb_years: Years of pre-arb control remaining (for salary estimation).
+        pre_arb_years: Years of pre-arb control remaining (for salary estimation). Negative for a player already in
+            arbitration (``arb.arb_year_offset``: 3 minus service), so path year y is arbitration year
+            ``y - pre_arb_years + 1``.
         dpw: Dollars per WAR for this league.
         min_sal: League minimum salary.
         perpetual_arb: Whether this is a perpetual arb league.

@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5x: perpetual arbitration inputs)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5y: arbitration years indexed by service)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -652,7 +652,11 @@ Key rules:
   minimum before 6 service years is an arbitration year: its known salary, then the
   remaining arbitration years priced by the model. A longer deal uses its contract
   salaries. No contract at all is the arbitration default: 3 years, all priced by the
-  arbitration model. Super Two is not modeled. In a perpetual-arbitration league each
+  arbitration model. A player already in arbitration is priced at his actual
+  arbitration year: path year y is arbitration year (service − 3) + y + 1
+  (`arb.arb_year_offset`, passed as a negative `pre_arb_years`); the no-contract
+  default, with no service read, starts at arbitration year 1. Super Two is not
+  modeled. In a perpetual-arbitration league each
   year is priced by the league's calibrated `ARB_SALARY_MODEL` on career WAR to date
   (`arb_fit.career_war` plus the projected path so far), the inputs the player page and
   arbitration board use.

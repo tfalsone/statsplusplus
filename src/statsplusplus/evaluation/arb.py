@@ -306,6 +306,13 @@ def pre_arb_years_left(svc_years: int) -> int:
     return max(0, ARB_ELIGIBILITY_SERVICE_YEARS - int(svc_years))
 
 
+def arb_year_offset(svc_years: int) -> int:
+    """``compute_player_value``'s ``pre_arb_years`` for a player with ``svc_years`` completed service: 3 minus
+    service. Positive = minimum seasons left; 0 or negative = already arbitration-eligible, so path year y is
+    arbitration year (service - 3) + y + 1 (§5y; Super Two not modeled)."""
+    return ARB_ELIGIBILITY_SERVICE_YEARS - int(svc_years)
+
+
 def estimate_control(
     conn: Any,
     player_id: int,
