@@ -20,6 +20,8 @@ player IDs cross-referenced with `prospect_fv` grades.
 
 The draft is in progress. Other players have been taken. Use the StatsPlus API
 to identify which players are already selected, then recommend from remaining.
+`available` reads the picks live from StatsPlus (needs the league's API token in Settings); without it the CLI warns
+("could not fetch draft picks") and treats nobody as taken.
 
 ### Mode 2: Pre-Draft Ranked List (Fixed Pick Position)
 
@@ -62,8 +64,13 @@ One ID per line, no header. Ready for StatsPlus upload.
 
 **CLI:** `python3 scripts/draft_board.py compare "Name1" "Name2" ["Name3"]`
 
-Side-by-side comparison of 2-3 prospects showing FV, ceiling, composite, surplus,
-age, position, accuracy, and full tool breakdown.
+Side-by-side comparison of 2-3 prospects showing FV, Upper tail with its upside label, Bust %, ceiling,
+composite, surplus, age, position, accuracy, and full tool breakdown.
+
+**Board columns** (`board`, `available`, `pick`): `# Name Age Pos FV UT <label> Ceil $M ExpRd Flags`, then a
+tools block (`cur/pot`, defense, `Acc=`). UT is the Upper tail (P90 grade) and the label is Upside − FV
+(Low / Med / High / VHigh / Extreme); `ExpRd` is the round other GMs are expected to take him (POT rank);
+Flags: `Value`, `Sleeper`, `BUST{n}%`, `ctl<45`, `thin`, `Acc=L!`.
 
 ---
 

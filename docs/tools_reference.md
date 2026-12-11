@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5h: Acc=L penalty removed)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5j: steering and agent docs)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -51,7 +51,7 @@ python3 scripts/prospect_query.py top [--n 20] [--bucket SP] [--age-max 22] [--f
 python3 scripts/prospect_query.py systems [--n 10]
 
 # Single team's prospect list
-python3 scripts/prospect_query.py team ANA [--n 15] [--fv-min 40] [--sort {fv,surplus}]
+python3 scripts/prospect_query.py team "Anaheim" [--n 15] [--fv-min 40] [--sort {fv,surplus}]
 ```
 
 Output: Ranked prospect tables with FV, surplus, level, position, age. Systems view

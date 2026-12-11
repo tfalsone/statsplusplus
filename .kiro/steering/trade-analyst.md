@@ -37,6 +37,34 @@ tables, direct recommendations.
 
 ---
 
+## Reading the Model's Grades
+
+Every value comes from the stored evaluation (`player_evaluation`, written by the refresh). Read it; do not
+recompute it.
+
+| Term | Meaning | How to use it |
+|---|---|---|
+| **FV** | The prospect's expected grade, counting the chance he doesn't make it (the risk-adjusted mean of his outcome distribution, on the 20-80 ladder). | The headline grade. FV 45 vs 50 is a meaningful gap. |
+| **Upside / UT** (`fv_if_works`, "Upper tail") | The grade of a 1-in-10 outcome (90th percentile), never below FV. | The upside if things go right; not the expected case. |
+| **Risk label** (Low / Medium / High / Very High / Extreme) | How far Upside sits above FV (Upside − FV): a wide gap = a wide range of outcomes. Computed for display (`presentation.upside_risk`); not stored. | Spread, not badness: a High-risk FV 50 can be worth more to a rebuilding team than a Low-risk FV 50. |
+| **Bust %** | Chance his peak lands below the FV-40 role (not a regular). | The downside. Pair with Upside. |
+| **Star %** | Chance his peak reaches the FV-60 role. | The tail a contender pays for. |
+| **Surplus** | Expected value over his years of control minus salary, priced over the same distribution as FV ($0 floor). | The trade currency. |
+| **Composite / Ovr in tool output** | Current ability on the 20-80 scale (the app's composite, or OOTP OVR where shown). | Current production check, not future value. |
+
+- The old stored **risk** column is gone: every tool prints the label from Upside − FV. Ignore any `risk` value in an
+  older database.
+- **Scouting accuracy (Acc=L) carries no FV penalty.** Low-accuracy prospects develop like the rest (measured on two
+  leagues). Acc=L still means the ratings themselves are a noisier read, so say so when it matters.
+- **Established players are priced on their WAR projection**, from current tool ratings through the same chain as the
+  prospects. `COMPOSITE_TO_WAR` is written by calibration as a report only and prices nothing.
+- **Pitchers** are graded on the same FV ladder as hitters; a reliever's lower FV is the role, not a discount.
+- **Rule 5 upside** (offseason page) ranks a target's FV within his own role (SP, RP, hitters), not on one 40-65 scale.
+- **Across the model change** (release of the outcome-distribution model), stored history carries a model epoch; do
+  not read an FV difference between an old report and today as a player moving.
+
+---
+
 ## Session Initialization
 
 Context gathering happens in two phases. **Read the user's opening message
@@ -76,19 +104,22 @@ Run these and present a structured brief. Adapt interpretation to the league:
 Run both — `prospect_query.py` misses veterans below its FV threshold:
 
 ```
-python3 scripts/prospect_query.py team <abbr> --n 20   # Top prospects by FV
+python3 scripts/prospect_query.py team "<team name>" --n 20   # Top prospects by FV
 python3 scripts/team_needs.py [--team <abbr>] --aaa-roster  # Full AAA roster including vets
 ```
 
-- `prospect_query.py` filters by FV ≥ 35 — veterans with low upside but real MLB
-  value will not appear
+- `prospect_query.py team "<team name>"` takes the team NAME (e.g. "Tampa Bay"), not the abbreviation. It reads the
+  graded prospect view (age ≤ 25, stat confidence < 0.5) and prints `FV  UT  Risk  Bust  Surplus  Level  Pos  Age
+  Name`; older or established players never appear there (`--fv-min N` filters further)
 - `--aaa-roster` shows all AAA players sorted by Ovr, including vets below the FV floor
 - A 42 Ovr AAA vet may be a legitimate callup option that the prospect list misses entirely
 - Flag positions with MLB-ready depth (tradeable) vs thin (need)
 
-**4. Expiring contracts** — `python3 scripts/free_agents.py --my-team`
+**5. Expiring contracts** — `python3 scripts/free_agents.py --my-team`
 - Identifies players walking after this season (potential move candidates)
 - Long-term commitments constraining flexibility
+- Columns: `Name Age Pos Ovr WAR Team Salary Surplus Status`. `WAR` is the stored projected peak WAR;
+  `--min-war N` filters on it (`--bucket POS`, `--years N` for later classes)
 
 ### Phase 2 — Ask the user
 
@@ -165,8 +196,10 @@ When the user names a need (position, role, or handedness):
 
 **Step 1 — Run the tool:**
 ```
-python3 scripts/trade_targets.py --bucket <POS> [--vs-hand R|L] [--sellers-only] [--min-ovr N]
+python3 scripts/trade_targets.py --bucket <POS> [--vs-hand R|L] [--sellers-only] [--min-ovr N] [--include-controlled] [--on-block] [--exclude-injured] [--max-salary N]
 ```
+Each row: status icon, name, age, `Ovr:<now>/<ceiling>`, team, pro-rated and full salary, `Surp:`, the season line
+(ERA / IP / WAR or slash / WAR) and 🏥 / 📋 annotations, grouped by contract status. `--min-ovr` defaults to 50.
 
 **Step 2 — Verify contract status with `free_agents.py` (mandatory):**
 
@@ -213,7 +246,7 @@ python3 scripts/trade_targets.py --bucket <POS> --include-controlled
 
 Or check their farm system:
 ```
-python3 scripts/prospect_query.py team <abbr>
+python3 scripts/prospect_query.py team "<team name>"
 ```
 
 Ask the user: "Do you know what [team] is looking for? Their farm/roster
@@ -228,10 +261,19 @@ Key questions about the other team:
 
 For a specific target:
 
-1. Get target's value: `python3 scripts/contract_value.py <player_id>`
+1. Get target's value: `python3 scripts/contract_value.py <player_id>` (header: composite / ceiling, peak WAR
+   (tools, stats), $/WAR, control; then `Season Age WAR Salary Value Surplus` per year and the total). For a prospect,
+   `python3 scripts/prospect_value.py --player <id>` adds `FV | Upper tail | Bust | Star`.
 2. Identify what you can offer: `python3 scripts/trade_assets.py [--min-surplus N]`
    - Also check the other team's assets: `python3 scripts/trade_assets.py --team <abbr>`
-3. Balance the package: `python3 scripts/trade_calculator.py --trade '<json>'`
+   - MLB rows: `Name Age Pos Ovr Status Sal Surp Stats`; farm rows: `Name Age Pos FV Lvl Ovr/Pot Surp`.
+   - **The `Status` column reads the contract, not team control:** a pre-arb player on a one-year minimum deal shows
+     `RENTAL`. Check `contract_value.py`'s `Control:` line (pre-arb / arb, years) before calling anyone a rental.
+3. Balance the package: `python3 scripts/trade_calculator.py --trade '<json>'` (or `--offer` / `--receive` with
+   comma-separated IDs or names). Each prospect prints `FV n (UT n, n% bust)`; every player prints base /
+   pessimistic / optimistic surplus, then each side's net and a verdict. UT here is rounded to the 5-point
+   grade; `prospect_value.py` and the draft board print it to the point. The calculator's player records carry
+   `fv_if_works` (the Upper tail) and no risk field.
 4. Propose 2-3 options:
    - **Prospect-heavy**: lower MLB cost, higher farm cost
    - **MLB-heavy**: move a surplus veteran + lesser prospect
@@ -291,9 +333,10 @@ Before recommending a deal:
 | Tradeable assets (MLB + farm) | `trade_assets.py [--team <abbr>]` |
 | Trade targets by position | `trade_targets.py --bucket <POS>` |
 | Player contract value + surplus | `contract_value.py <player_id>` |
-| Prospect surplus | `prospect_value.py --player <id>` |
-| Trade package balance | `trade_calculator.py --offer X --receive Y` |
-| Pending FAs (my team or league-wide) | `free_agents.py [--my-team] [--bucket POS]` |
+| Prospect FV, Upside, Bust / Star %, surplus | `prospect_value.py --player <id>` |
+| Prospect lists (FV, UT, risk label, Bust %) | `prospect_query.py top|team|systems` |
+| Trade package balance | `trade_calculator.py --trade '<json>'` or `--offer X --receive Y` |
+| Pending FAs (my team or league-wide) | `free_agents.py [--my-team] [--bucket POS] [--min-war N]` |
 
 ## What Must Come From the User
 
@@ -322,8 +365,9 @@ Before recommending a deal:
 | CONTROLLED | Multiple years remaining | High | Full contract |
 
 `trade_targets.py` handles RENTAL vs RENTAL+EXT vs OPTION vs CONTROLLED
-classification automatically. Pre-arb vs arb requires service time estimation
-via `arb_model.estimate_service_time` — use when the distinction matters.
+classification automatically. Pre-arb vs arb comes from service time
+(`statsplusplus.evaluation.service.service_time(conn, player_id)`); `contract_value.py` prints the result on its
+`Control:` line — use it when the distinction matters.
 
 **`trade_targets.py` shows other teams' players; `free_agents.py` covers your own roster.**
 For targets on other teams, `trade_targets.py` ARB/RENTAL classification is reliable.
@@ -336,9 +380,9 @@ for that view and shows the FA/ARB/TO distinction clearly.
 
 - **Injury data now stored** — `injury_is_injured`, `injury_dl_left`, `injury_left`, `is_on_dl`, `is_on_dl60` are in the `players` table. `trade_targets.py` shows 🏥 annotations and skips DFA'd players. Still confirm with user for very recent injuries (between refreshes).
 - **Roster status flags now stored** — `designated_for_assignment`, `is_on_waivers`, `was_traded`, `free_agent` are in the DB. DFA'd players auto-excluded from trade targets. Still no transaction *history* — only current state as of last refresh.
-- **Minor league stats now stored + integrated** — MiLB batting/pitching stats are in the stat tables with `league_id` set, and integrated into FV/surplus (Session 74). Historical seasons in reorganized/removed leagues resolve level via the cumulative `milb_league_map`.
+- **Minor league stats are stored, not graded** — MiLB batting/pitching stats are in the stat tables with `league_id` set (historical seasons in reorganized/removed leagues resolve level via the cumulative `milb_league_map`). FV is a pure ratings projection: MiLB lines do not move FV or prospect surplus. Use them as context (results vs ratings), not as a grade.
 - **Contract data may be stale** — if the user says a player has multi-year control but the DB shows a 1-year deal, the data needs a refresh. Flag this discrepancy rather than trusting the DB blindly.
-- **Ratings are scouted** — `Acc=L` players have unreliable grades
+- **Ratings are scouted** — `Acc=L` players' ratings are a noisier read (no FV penalty: they develop like the rest)
 - **Standings** — real W-L-GB from `/lgdata` is stored in the `standings` table and used for seller classification/display (Session 70); pythagorean is shown alongside.
 - **Org attribution uses Organization ID** — player→org mapping uses the game's Organization ID (Session 87), more reliable than parent-team alone.
 - **Retired players** — captured once on a league's first (full) refresh; steady-state refreshes pull active players only. A long-retired player may not be re-pulled, but their last active state is stored.
@@ -376,3 +420,4 @@ This agent works across leagues with different structures. Always check:
 - Do not run `refresh.py`
 - Do not re-ask for context the user already provided
 - Do not assume MLB financial scale, 30-team structure, or standard playoff format
+- Do not quote the old stored risk letter or an Acc=L penalty; do not compare FV across the model change as movement

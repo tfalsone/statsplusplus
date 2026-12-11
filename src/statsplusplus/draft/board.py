@@ -240,10 +240,9 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
     # No reliever discount: on the absolute FV ladder a reliever's FV already carries the role (pitcher evaluation
     # step 4 removed the former -5 / -2 "tweener" block and its slider, which counted the role twice).
 
-    # Development risk and the documented Acc=L -5 penalty are inside every prospect's FV
-    # (hitters: the outcome distribution; pitchers and the legacy path: gap closure x bust
-    # discount), so the board adds no risk-label or Acc=L penalty of its own (Phase R step R7;
-    # before, pitchers paid both twice). Acc=VL is not in FV and keeps its penalty.
+    # Development risk is inside every prospect's FV (the outcome distribution), so the board adds no risk-label
+    # penalty of its own (Phase R step R7). Acc=L carries no penalty anywhere (finalization §5h: no measured effect on
+    # development). Acc=VL keeps its board penalty.
     acc_scale = params["acc_scale"] if params else 1.0
     if (r["acc"] or "") == "VL":
         val -= 4 * acc_scale
