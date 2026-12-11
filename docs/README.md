@@ -90,11 +90,11 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (5x: control years follow service time) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5x: control years follow service time) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (5x: control years follow service time) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (5x: control years follow service time) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (5x: control years follow service time) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (5x: perpetual arbitration inputs) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5x: perpetual arbitration inputs) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (5x: perpetual arbitration inputs) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (5x: perpetual arbitration inputs) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (5x: perpetual arbitration inputs) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (5u: 2026-12 ratings export formats) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (5u: 2026-12 ratings export formats) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (5u: development timeline across a model update) |

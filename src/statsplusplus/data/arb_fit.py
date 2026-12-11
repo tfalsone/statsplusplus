@@ -161,10 +161,22 @@ def hitter_arb_fit(conn: sqlite3.Connection, bat_hist: dict[int, list[dict[str, 
     return ArbFit(fa, fb, fc, n, w, smear, smear)
 
 
+_CAREER_BAT_WAR = "SELECT player_id, COALESCE(SUM(war), 0) FROM mlb_batting_stats WHERE split_id=1"
+_CAREER_PIT_WAR = ("SELECT player_id, COALESCE(SUM((war + COALESCE(ra9war, war)) / 2.0), 0) "
+                   "FROM mlb_pitching_stats WHERE split_id=1")
+
+
 def career_war(conn: sqlite3.Connection, player_id: int) -> float:
     """Cumulative career MLB WAR (batting plus blended pitching) for the perpetual-arbitration model."""
-    bat = conn.execute("SELECT COALESCE(SUM(war), 0) FROM mlb_batting_stats WHERE player_id=? AND split_id=1",
-                       (player_id,)).fetchone()[0] or 0
-    pit = conn.execute("SELECT COALESCE(SUM((war + COALESCE(ra9war, war)) / 2.0), 0) "
-                       "FROM mlb_pitching_stats WHERE player_id=? AND split_id=1", (player_id,)).fetchone()[0] or 0
+    bat = conn.execute(_CAREER_BAT_WAR + " AND player_id=?", (player_id,)).fetchone()[1] or 0
+    pit = conn.execute(_CAREER_PIT_WAR + " AND player_id=?", (player_id,)).fetchone()[1] or 0
     return float(bat + pit)
+
+
+def career_war_by_player(conn: sqlite3.Connection) -> dict[int, float]:
+    """``career_war`` for every player with MLB stats, in two queries (the batch's perpetual-arbitration start)."""
+    out: dict[int, float] = {}
+    for sql in (_CAREER_BAT_WAR, _CAREER_PIT_WAR):
+        for pid, war in conn.execute(sql + " GROUP BY player_id"):
+            out[pid] = out.get(pid, 0.0) + float(war or 0)
+    return out

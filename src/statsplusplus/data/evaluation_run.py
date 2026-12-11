@@ -350,6 +350,15 @@ def _value_pass(
     dpw = ctx.dollars_per_war
     min_sal = ctx.league_minimum
     perpetual_arb = ctx.perpetual_arb
+    # Perpetual arbitration (§5x, bug B): the league's calibrated model and each player's career WAR to date, the
+    # inputs the player page and arbitration board use (service.projected_arb_salary); the batch had passed
+    # neither, so every arbitration year priced at the minimum.
+    perp_model = weights.get("ARB_SALARY_MODEL") if perpetual_arb else None
+    if perpetual_arb:
+        from statsplusplus.data.arb_fit import career_war_by_player
+        career_wars = career_war_by_player(conn)
+    else:
+        career_wars = {}
     out_ctx = outcome_context(ctx)
     dev_ages = {k: development_ages(ctx.development_rates, k) for k in ("hitter", "pitcher")}   # one development source
     war_floor = out_ctx.war_floor if out_ctx is not None else None
@@ -576,6 +585,8 @@ def _value_pass(
                 dpw=dpw,
                 min_sal=min_sal,
                 perpetual_arb=perpetual_arb,
+                perp_model=perp_model,
+                career_war_start=career_wars.get(pid, 0.0),
                 weights=weights,
                 facet_runs=facet_runs,
                 dev_pace=dev_pace,

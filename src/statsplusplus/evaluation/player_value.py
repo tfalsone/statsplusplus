@@ -226,6 +226,7 @@ def compute_player_value(
     min_sal: int = 840_000,
     perpetual_arb: bool = False,
     perp_model: Optional[dict[str, Any]] = None,
+    career_war_start: float = 0.0,
     weights: Optional[ModelWeights] = None,
     # Evaluation modifiers
     def_rating: Optional[int] = None,
@@ -271,7 +272,10 @@ def compute_player_value(
         dpw: Dollars per WAR for this league.
         min_sal: League minimum salary.
         perpetual_arb: Whether this is a perpetual arb league.
-        perp_model: Perpetual arb model parameters.
+        perp_model: Perpetual arb model parameters (the league's calibrated ``ARB_SALARY_MODEL``; None uses the
+            defaults).
+        career_war_start: The player's career MLB WAR before the path (perpetual arbitration prices each year on
+            career WAR to date: this plus the projected path so far).
         weights: Calibrated model weights.
         def_rating: Defensive potential rating (for scarcity adjustment).
         scarcity_table: Override scarcity table.
@@ -543,7 +547,7 @@ def compute_player_value(
         if known_salary is not None:
             salary = known_salary
         elif perpetual_arb:
-            cum_war = sum(r["war"] for r in rows) + war
+            cum_war = career_war_start + sum(r["war"] for r in rows) + war
             salary = arb_salary_perpetual(
                 int(player_age), war, dpw, min_sal,
                 career_war=cum_war, model=perp_model,
