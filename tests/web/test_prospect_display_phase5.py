@@ -48,6 +48,17 @@ def test_no_web_or_cli_reader_selects_the_stored_risk_column():
     assert not hits, "\n".join(hits)
 
 
+def test_fa_cart_reprices_unedited_targets_on_load():
+    """Phase 5 commit 6: a stored target the user has not edited takes the board's current AAV / years on load (estimates
+    move with refreshes and model changes); one the user edited keeps the user's numbers."""
+    src = (TEMPLATES / "offseason.html").read_text()
+    i = src.index("(function reprice()")
+    block = src[i:src.index("})();", i)]
+    assert "if (t.edited) return;" in block
+    assert "data-aav" in block and "data-years" in block and "save(targets)" in block
+    assert src.index("(function reprice()") < src.index("function render()")
+
+
 def test_prospect_templates_do_not_read_the_stored_risk():
     assert "p.risk" not in (TEMPLATES / "_prospect_macros.html").read_text()
     league = (TEMPLATES / "league.html").read_text()

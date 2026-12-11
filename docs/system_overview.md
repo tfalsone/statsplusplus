@@ -274,7 +274,8 @@ demand, which the API doesn't expose). The same recommended contract shows on th
 WAR/value/surplus projection over the proposed deal (single source of truth). A
 **localStorage per-league targets cart** (`spp_fa_targets_<slug>`) draws down
 `fa_budget` by each target's AAV (single-offseason money), with per-target
-AAV/years override. Endpoints:
+AAV/years override; on load, a target the user has not edited takes the board's current
+estimate (Phase 5), an edited one keeps the user's numbers. Endpoints:
 `GET`/`POST /api/finance-settings` (shared `finance_payload`). The
 pipeline-aware length / market-tax refinement of the estimate and a needs-first
 positional-grid front door are deferred.

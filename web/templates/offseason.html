@@ -1406,6 +1406,21 @@
   function save(t) { localStorage.setItem(KEY, JSON.stringify(t)); }
 
   var targets = load();  // { pid: {name, pos, age, bt, aav, years, edited} }
+  // Re-price estimates on load: a target whose AAV / years the user has not set takes the board's current estimate
+  // (it changes with each refresh and with model changes); one the user set keeps the user's numbers.
+  (function reprice() {
+    var changed = false;
+    Object.keys(targets).forEach(function (pid) {
+      var t = targets[pid];
+      if (t.edited) return;
+      var row = table.querySelector('tr.fa-row[data-pid="' + pid + '"]');
+      if (!row) return;
+      var aav = parseFloat(row.getAttribute('data-aav')) || 0;
+      var years = parseInt(row.getAttribute('data-years'), 10) || 1;
+      if (aav !== t.aav || years !== t.years) { t.aav = aav; t.years = years; changed = true; }
+    });
+    if (changed) save(targets);
+  })();
 
   // Live row lookup — pos/age/bt always come from the table row in the DOM, so
   // carts saved before these fields existed still display correctly.
