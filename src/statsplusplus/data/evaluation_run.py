@@ -343,6 +343,8 @@ def _value_pass(
     from statsplusplus.evaluation.surplus import fv_from_peak_war
     from statsplusplus.evaluation.development import development_ages
     from statsplusplus.evaluation.war import stat_peak_war
+    from statsplusplus.evaluation.arb import pre_arb_years_left
+    from statsplusplus.evaluation.constants import ARB_ELIGIBILITY_SERVICE_YEARS, FREE_AGENCY_SERVICE_YEARS
 
     weights = ctx.weights
     dpw = ctx.dollars_per_war
@@ -421,6 +423,7 @@ def _value_pass(
         ab = inp.career_ab
         ip_career = inp.career_ip
         c = inp.contract
+        arb_first_salary: Optional[int] = None    # a 1-year arbitration deal's known salary (year 0)
         if (p.get("free_agent") and (p.get("team_id") or 0) == 0
                 and not (is_draft_amateur(p) or pid in env.draft_pool)):
             # Free agent: unsigned, zero years of team control. A controlled-asset
@@ -434,28 +437,42 @@ def _value_pass(
             # through to the pre-arb branch below (ab/ip are 0 for an amateur).
             years_ctrl = 0
             ctrl_type = "fa"
+            pre_arb = 0
         elif ab < 130 and ip_career < 50:
             years_ctrl = 6
             ctrl_type = "pre-arb"
+            pre_arb = pre_arb_years_left(0)              # 3 of the 6 at the minimum, then arbitration
         else:
-            # Check contract
+            # Check contract. Pre-arb seasons left at the minimum follow the player's service (arb.pre_arb_years_left,
+            # the rule estimate_control uses); arbitration years are priced by the arbitration model (§5x: the default
+            # of compute_player_value, 3 minimum years, priced arbitration-eligible players at the minimum).
+            pre_arb = 0
             if c and c.years:
                 contract_years_left = max(1, c.years - c.current_year)
                 contract_salary = c.salaries[0] or 0
-                # If it's a 1-year deal at min salary, player is likely pre-arb
-                # Use service time to estimate true control
-                if contract_years_left == 1 and contract_salary <= min_sal * 1.1:
+                if contract_years_left == 1:
                     from statsplusplus.evaluation.arb import service_time as _svc
                     svc_years = _svc(conn, pid).completed_years
-                    if svc_years < 3:
-                        years_ctrl = max(1, 6 - svc_years)
+                if contract_years_left == 1 and contract_salary <= min_sal * 1.1:
+                    # A 1-year deal at the minimum: pre-arb or arbitration control by service time.
+                    if svc_years < ARB_ELIGIBILITY_SERVICE_YEARS:
+                        years_ctrl = max(1, FREE_AGENCY_SERVICE_YEARS - svc_years)
                         ctrl_type = "pre-arb"
-                    elif svc_years < 6:
-                        years_ctrl = max(1, 6 - svc_years)
+                        pre_arb = pre_arb_years_left(svc_years)
+                    elif svc_years < FREE_AGENCY_SERVICE_YEARS:
+                        years_ctrl = max(1, FREE_AGENCY_SERVICE_YEARS - svc_years)
                         ctrl_type = "arb"
                     else:
                         years_ctrl = 1
                         ctrl_type = "contract"
+                elif contract_years_left == 1 and svc_years < FREE_AGENCY_SERVICE_YEARS:
+                    # A 1-year deal above the minimum before free agency (an arbitration year): its known salary
+                    # this year, then his remaining arbitration years priced by the arbitration model (pre_arb 0:
+                    # a player already paid above the minimum is not renewed at it; each later year is an
+                    # arbitration year after this one, never a cut on the fitted curve).
+                    years_ctrl = max(1, FREE_AGENCY_SERVICE_YEARS - svc_years)
+                    ctrl_type = "arb"
+                    arb_first_salary = contract_salary
                 else:
                     years_ctrl = contract_years_left
                     ctrl_type = "contract"
@@ -464,9 +481,11 @@ def _value_pass(
                 ctrl_type = "arb"
 
         # Get salary schedule from contract if available
-        salaries = None
+        salaries: Optional[list[Optional[int]]] = None
+        if arb_first_salary is not None:
+            salaries = [arb_first_salary] + [None] * (years_ctrl - 1)
         if ctrl_type == "contract" and c is not None:
-            sals = []
+            sals: list[Optional[int]] = []
             for i in range(c.current_year, c.years):
                 if i < len(c.salaries):
                     sals.append(c.salaries[i] or min_sal)
@@ -510,7 +529,7 @@ def _value_pass(
         if ov.salaries is not None:
             salaries = list(ov.salaries) or None
         if ov.salary_retention and salaries:
-            salaries = [max(0, int(s * (1 - ov.salary_retention))) for s in salaries]
+            salaries = [max(0, int(s * (1 - ov.salary_retention))) if s is not None else None for s in salaries]
         if ov.stat_war is not None:
             sw = ov.stat_war
         if ov.career_pa is not None:
@@ -553,6 +572,7 @@ def _value_pass(
                 stat_war=sw,
                 years_control=years_ctrl,
                 salaries=salaries,
+                pre_arb_years=pre_arb,
                 dpw=dpw,
                 min_sal=min_sal,
                 perpetual_arb=perpetual_arb,

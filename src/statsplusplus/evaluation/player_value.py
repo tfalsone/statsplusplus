@@ -219,7 +219,7 @@ def compute_player_value(
     stat_war: Optional[float] = None,
     # Control/contract inputs
     years_control: int = 6,
-    salaries: Optional[list[int]] = None,
+    salaries: Optional[list[Optional[int]]] = None,
     pre_arb_years: int = 3,
     # League context
     dpw: int = 7_000_000,
@@ -263,7 +263,8 @@ def compute_player_value(
         career_ip: Career MLB innings pitched.
         stat_war: Peak WAR from stat history (None if no qualifying MLB stats).
         years_control: Estimated remaining years of team control.
-        salaries: Known salary schedule (len >= years_control). If None, estimated.
+        salaries: Known salary schedule (len >= years_control). If None, estimated; a None entry estimates that
+            year (a one-year arbitration deal: its known salary, then the projected arbitration years).
         development_rates: The league's per-age growth / revision (``development_ages``) for this
             player's type: the one development source. None uses the common prior.
         pre_arb_years: Years of pre-arb control remaining (for salary estimation).
@@ -538,9 +539,9 @@ def compute_player_value(
         mkt_val = market_value(war, dpw, min_sal) * time_discount
 
         # Salary estimation
-        if use_known_salaries:
-            assert salaries is not None  # guaranteed by use_known_salaries
-            salary = salaries[yr]
+        known_salary = salaries[yr] if use_known_salaries and salaries is not None else None
+        if known_salary is not None:
+            salary = known_salary
         elif perpetual_arb:
             cum_war = sum(r["war"] for r in rows) + war
             salary = arb_salary_perpetual(

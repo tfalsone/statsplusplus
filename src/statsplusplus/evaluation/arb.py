@@ -26,6 +26,7 @@ from statsplusplus.evaluation.constants import (
     DEFAULT_MINIMUM_SALARY,
     SERVICE_DAYS_PER_YEAR,
     FREE_AGENCY_SERVICE_YEARS,
+    ARB_ELIGIBILITY_SERVICE_YEARS,
     SERVICE_GAMES_HITTER,
     SERVICE_STARTS_SP,
     SERVICE_GAMES_RP,
@@ -299,6 +300,12 @@ def _estimate_service_time_from_games(conn: Any, player_id: int) -> float:
     return total
 
 
+def pre_arb_years_left(svc_years: int) -> int:
+    """Seasons left at the league minimum before arbitration, from completed MLB service years (0 once
+    arbitration-eligible). The one rule for the batch's control period and ``estimate_control``."""
+    return max(0, ARB_ELIGIBILITY_SERVICE_YEARS - int(svc_years))
+
+
 def estimate_control(
     conn: Any,
     player_id: int,
@@ -345,8 +352,7 @@ def estimate_control(
         if age >= 30 or (age >= 28 and svc_years >= 3) or svc_years >= FREE_AGENCY_SERVICE_YEARS:
             return None, None, None  # type: ignore[return-value]
         remaining = max(1, FREE_AGENCY_SERVICE_YEARS - svc_years)
-        pre_arb_left = max(0, 3 - svc_years)
-        return remaining, [None] * remaining, pre_arb_left
+        return remaining, [None] * remaining, pre_arb_years_left(svc_years)
 
     if age >= 30:
         return None, None, None  # type: ignore[return-value]

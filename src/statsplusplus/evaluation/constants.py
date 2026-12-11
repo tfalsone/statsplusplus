@@ -562,6 +562,8 @@ ARB_FIT_MIN_SEASON_CONTRACTS: int = 50   # the contract season is the newest wit
 # free agency is reached at 6 completed years. See docs/ootp/financial_model.md.
 SERVICE_DAYS_PER_YEAR: int = 172
 FREE_AGENCY_SERVICE_YEARS: int = 6
+# Completed MLB service years at which a player becomes arbitration-eligible (OOTP: 3-5 years; Super Two not modeled).
+ARB_ELIGIBILITY_SERVICE_YEARS: int = 3
 
 SERVICE_GAMES_HITTER: int = 162
 SERVICE_STARTS_SP: int = 32
