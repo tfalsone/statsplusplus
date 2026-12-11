@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 118 (affiliate league ids, fielding ratings history)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (dev-history deltas skip text columns)
 
 ## Purpose
 

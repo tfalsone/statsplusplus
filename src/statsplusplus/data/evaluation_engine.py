@@ -1192,7 +1192,8 @@ def compute_snapshot_deltas(
             continue
         cur_val = current.get(key)
         prev_val = previous.get(key)
-        if cur_val is not None and prev_val is not None:
+        # Numeric ratings only: text columns (e.g. ``prone``) raised here and the player page dropped every delta
+        if isinstance(cur_val, (int, float)) and isinstance(prev_val, (int, float)):
             tool_deltas[key] = cur_val - prev_val
 
     # Composite and ceiling deltas
