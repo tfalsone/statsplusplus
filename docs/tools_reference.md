@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (3yy: development package, Upper tail)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5b: phase5_modifiers; star_check_gate port)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -407,6 +407,17 @@ paths. Both read only; run from a clean archive root with `PYTHONPATH=<root>/src
 
     PYTHONPATH=<root>/src python3 scripts/research/gate4b_score.py --new gate4basof --out F
     PYTHONPATH=<root>/src python3 scripts/research/gate4b_pitchers.py --new gate4basof --out F [--sections A B a b c d S]
+
+### `scripts/research/phase5_modifiers.py` (finalization STATUS 5b)
+
+The four development modifiers deferred from Phase 4, report only: the hitter MiLB performance modifier (D8, level-relative OPS
+residual on the bat unit, faded by stat confidence), scouting accuracy as a measured modifier (against the flat Acc=L FV penalty),
+hitter selection growth for a qualifying (>= 150 PA) MiLB line, and the R-I2 diagnostics (work ethic, intelligence, prior playing time,
+pitcher injury proneness, age-for-level). Observations come from `development_rates.collect`; each covariate is tested by the held-out
+pinball loss over P10 / P50 / P90 (fit vMLB score PPL and the reverse) against age band x gap band cells, with a player bootstrap 90 %
+CI of its effect per league. eMLB reported, never read. Reads the frozen golden copy only; run from a clean archive root.
+
+    PYTHONPATH=<root>/src python3 scripts/research/phase5_modifiers.py --golden golden-final --out F
 
 ### `scripts/research/saturation_population_report.py` and `saturation_gate_report.py`
 

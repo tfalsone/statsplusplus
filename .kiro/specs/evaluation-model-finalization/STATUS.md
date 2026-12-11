@@ -4040,3 +4040,80 @@ Star gate (`star_check_gate.py`, definition (ii), prospects vs T_sub at K = 3 / 
 tasks.md "Order after §4e" holds every Phase 4 item with its final status and pointer (done, rejected, data-limited with a trigger, moved to Phase 5 or to Later). Items on the original Phase 4 checklist that were never on an order block since §3yy (accuracy as a rate modifier, the performance modifier D8, hitter selection growth, the cross-year reversal D4, the R-I2 diagnostics held-out test) are moved to Later as not built in this release; the R-E5 invariant tests move to Phase 5.
 
 **Phase 5 order:** (1) consumer audit first, from the gate session's §4d reader map (draft board first: risk letter and missing Upper tail; then the prospect-list "Bust / Risk" header, the farm page and the old stored risk column readers); (2) the release-gate scorecard on the final code, rule (2) within role; (3) docs; (4) history fold (the survivor-anchor refit); (5) release.
+
+## 5b. The four deferred development modifiers (Session 122; research only, no production code; code = clean `git archive` of model-branch `440d41b` in `data/baselines/phase5_model/root`, data = the frozen leagues of `golden-final`; script `scripts/research/phase5_modifiers.py` (new); report `data/baselines/phase5_model/modifiers.md`)
+
+### Standard (pre-declared, Thomas)
+A modifier ships only if it improves held-out loss in BOTH directions (fit on vMLB score PPL, and the reverse; pinball over P10 / P50 / P90 of the realized next-cycle shares), the two leagues' estimates agree within their CIs, and it is bounded and explainable (monotone where baseball says it should be). eMLB has no usable year-apart cycle (reported, never read). Implemented as: base = cell quantiles by age band (17-19 / 20-22 / 23-24 / 25-26) x gap band (hitters the composite gap 6 / 16, pitchers the pooled mean-tool gap terciles 8.3 / 15.0); modifier = the same cells split by the covariate's band (terciles of the fitting league, categories as they are); cells under 40 players fall back. Effect = stratified gap-weighted mean difference within base cells, 90 % CI by player bootstrap (200). For a categorical covariate the pass is on the whole model (every comparison's CIs overlap, the ordering baseball implies holds in both leagues). Observations: the D3 measurement's one-year cycles, ages 17-26 (vMLB hitters 10,423 / 5,351 players, pitchers 9,035; PPL 13,929 / 3,992, pitchers 10,012).
+
+### Item 1: hitter performance modifier (D8)
+D8 residual = level-relative MiLB OPS (minus the PA-weighted OPS of the player's MiLB league-season, most-PA league of the season before the cycle, >= 150 PA) minus its least-squares fit on the current bat unit within the league-season, faded by PA / (PA + 300). n 2,900 vMLB / 2,736 PPL.
+
+| coordinate | top - bottom tercile, vMLB [90 %] | PPL [90 %] | CIs overlap | monotone | held-out vMLB->PPL base / +mod | PPL->vMLB | result |
+|---|---|---|---|---|---|---|---|
+| growth | +.082 [+.049, +.115] | +.073 [+.050, +.099] | yes | yes | .0558 / .0556 | .0870 / .0868 | **PASS** |
+| revision | +.061 [+.023, +.094] | +.086 [+.052, +.120] | yes | yes | .0792 / .0785 | .0998 / .1007 | fail (PPL->vMLB worse) |
+
+- **Growth passes, by a small margin** (held-out loss -0.4 % and -0.2 %). Revision has the same direction and agreeing estimates but loses held out one way.
+- **One-sidedness:** in vMLB the growth effect is one-sided (middle - bottom +.080, top - middle +.005: underperformers grow less, overperformers no more than average); in PPL it is symmetric (+.038 / +.035). Revision is symmetric in both (+.029 / +.030 vMLB, +.053 / +.036 PPL). The FV effect of a growth modifier would therefore be mostly downward in vMLB and both ways in PPL.
+
+### Item 2: accuracy as a measured modifier (Acc is the current `latest_ratings` value: no history is stored, a proxy)
+
+| type | coordinate | L - A, vMLB [90 %] | PPL [90 %] | H - A / VH - A (vMLB; PPL) | held-out vMLB->PPL / PPL->vMLB (base / +mod) | result |
+|---|---|---|---|---|---|---|
+| hitters | growth | -.007 [-.028, +.017] | -.012 [-.028, +.003] | +.034 / -.003; +.013 / +.026 | .0424 / .0430; .0614 / .0614 | fail (worse held out; VH CIs do not overlap) |
+| hitters | revision | -.002 [-.029, +.024] | -.007 [-.023, +.012] | +.010 / +.007; +.005 / +.014 | .0519 / .0521; .0666 / .0666 | fail |
+| pitchers | growth | -.008 [-.022, +.008] | -.036 [-.052, -.020] | +.063 / +.024; +.011 / +.027 | .0454 / .0457; .0449 / .0453 | fail (H CIs do not overlap; worse held out) |
+| pitchers | revision | +.011 [-.017, +.038] | -.018 [-.036, +.002] | -.005 / +.002; -.019 / -.022 | .0607 / .0607; .0534 / .0537 | fail |
+
+- **Mean:** Acc = L development is not measurably slower than Acc = A for hitters in either league, or for pitchers in vMLB; PPL pitchers -.036. Implied FV points (difference x years to 27 x mean gap of the Acc = L players): hitters -0.9 (vMLB) / -1.7 (PPL), pitchers -1.3 / -5.4, against the flat -5.
+- **Spread** (P90 - P10 within age x gap band): Acc = L is NOT wider. Hitters vMLB L .348 / A .530 / H .653 / VH .493 growth; PPL .347 / .315 / .381 / .429. Pitchers L narrowest in both leagues (vMLB .172 vs A .221; PPL .167 vs .184). Observed changes are on the scouted ratings, which move less often for low-accuracy reports.
+- **Reading:** the measured effect belongs in neither the mean nor the spread. The flat Acc = L -5 is about 3-5 times the measured mean effect except for PPL pitchers. (The -5 may still be justified as a penalty for the uncertainty of the current reading itself, which this test does not measure; that is a separate question from development.)
+
+### Item 3: hitter selection growth (report only)
+Gap-weighted mean growth share per year; rows = the mean of the rows a held-out league draws (leave-one-out prior, yearly mean floor).
+
+| league | age band | qualifying (>= 150 MiLB PA): n / realized | not qualifying: n / realized | rows | qualifying - rows [90 %] | qualifying - not, within gap band [90 %] |
+|---|---|---|---|---|---|---|
+| vMLB | 17-19 | 293 / +.142 | 3,207 / +.041 | +.075 | +.068 [+.051, +.084] | +.095 [+.077, +.114] |
+| vMLB | 20-22 | 1,324 / +.229 | 3,225 / +.164 | +.146 | +.083 [+.069, +.099] | +.058 [+.042, +.073] |
+| vMLB | 23-24 | 806 / +.118 | 659 / +.094 | +.091 | +.026 [+.003, +.056] | +.033 [-.009, +.081] |
+| vMLB | 25-26 | 477 / -.011 | 432 / -.036 | .000 | -.011 [-.046, +.021] | +.024 [-.020, +.069] |
+| vMLB | all | 2,900 / +.175 | 7,523 / +.084 | +.111 | **+.064 [+.055, +.075]** | +.045 [+.028, +.058] |
+| PPL | 17-19 | 440 / +.136 | 5,433 / +.039 | +.094 | +.042 [+.031, +.052] | +.099 [+.087, +.109] |
+| PPL | 20-22 | 1,059 / +.172 | 3,259 / +.124 | +.177 | -.006 [-.017, +.008] | +.047 [+.030, +.064] |
+| PPL | 23-24 | 827 / +.119 | 1,449 / +.084 | +.094 | +.026 [+.006, +.047] | +.037 [+.008, +.061] |
+| PPL | 25-26 | 410 / +.014 | 1,052 / -.010 | .000 | +.014 [-.013, +.038] | +.027 [-.004, +.059] |
+| PPL | all | 2,736 / +.139 | 11,193 / +.060 | +.122 | **+.017 [+.009, +.025]** | +.066 [+.052, +.077] |
+
+- **Yes for hitters, as for pitchers:** hitters with a qualifying MiLB line grow +.045 / +.066 of the gap a year more than non-qualifiers in the same gap band (both leagues), and more than the drawn rows' mean (+.064 vMLB, +.017 PPL). The excess is largest at 17-22 and gone by 25-26. The vMLB size (.06-.08 at 17-22) is in the range found for pitchers (.07-.16).
+- Playing time (Item 4) measures the same thing continuously and fails the standard (below), so the selection effect is real but its size differs by league.
+
+### Item 4: R-I2 diagnostics (each alone and added to age + gap band)
+
+| type | covariate | coordinate | effect vMLB / PPL (main comparison) | CIs overlap | ordering | held-out (added): vMLB->PPL / PPL->vMLB | alone | result |
+|---|---|---|---|---|---|---|---|---|
+| hitters | work ethic (current, proxy) | growth | L - N -.025 / -.016; H - N +.000 / +.002 | yes | yes (L < N <= H) | .0424 / .0429; .0614 / .0616 | not both | fail (worse held out) |
+| hitters | work ethic | revision | L - N +.017 / -.004 | yes | no | .0519 / .0522; .0666 / .0667 | not both | fail |
+| hitters | prior-season PA (none / <= median / above) | growth | above - none +.099 / +.063 | **no** | yes | .0428 / .0428; .0611 / .0607 | better both | fail (CIs) |
+| hitters | prior-season PA | revision | above - none -.076 / -.054 | yes | no | .0525 / .0523; .0681 / .0684 | not both | fail |
+| hitters | age-for-level (terciles) | growth | top - bottom +.006 / +.022 | yes | no | .0542 / .0537; .0802 / .0801 | better both | fail (not monotone) |
+| hitters | age-for-level | revision | top - bottom -.093 / -.046 | yes | no | .0723 / .0717; .0849 / .0863 | not both | fail |
+| pitchers | work ethic | growth | L - N -.032 / -.018; H - N +.013 / -.004 | yes | **no** (PPL H < N) | .0454 / .0451; .0449 / .0447 | better both | fail (ordering) |
+| pitchers | work ethic | revision | L - N +.006 / -.020 | yes | no | .0607 / .0609; .0534 / .0536 | not both | fail |
+| pitchers | prior-season IP | growth | above - none +.146 / +.051 | **no** | yes | .0448 / .0466; .0453 / .0454 | not both | fail |
+| pitchers | prior-season IP | revision | above - none -.013 / -.023 | yes | no | .0596 / .0598; .0541 / .0549 | not both | fail |
+| pitchers | age-for-level | growth | top - bottom +.074 / +.008 | yes | no | .0552 / .0541; .0612 / .0618 | not both | fail |
+| pitchers | age-for-level | revision | top - bottom +.000 / -.037 | yes | no | .0672 / .0681; .0657 / .0658 | not both | fail |
+| pitchers | injury proneness (`ratings_history.prone`) | both | vMLB only: PPL stores no proneness | - | - | - | - | not testable |
+
+- Intelligence (reference) fails everywhere (ordering and held-out). The post-hoc "work ethic L vs not L" variant for pitchers (information only, not under the standard) does not improve PPL -> vMLB (.0449 / .0449).
+- Work ethic L slows growth by about .02-.03 of the gap a year in both leagues for both types, but adding it does not improve held-out loss (hitters) or breaks ordering (pitchers): too small against the cell noise.
+
+### Items that pass and their proposed form (not built)
+- **D8 growth (hitters) only.** Form: for a hitter prospect whose before-season MiLB line has >= 150 PA, the next cycle's drawn growth shares are shifted by beta x clamp(z, -1, 1), z = the faded residual over its league-season SD, beta from the pooled tercile spread (about +/-.04 of the gap a year; vMLB +.082 and PPL +.073 top - bottom), applied to the first path year only (persistence is weak: growth rho +.12, §3ll), stored per league with D1 blending toward the pooled value. Revision unchanged (fails held out). Estimated FV effect: a .04 shift on a 15-point composite gap moves a prospect about 0.6 composite points, under 1 FV point; downward-weighted in vMLB (the effect is one-sided there). Falsified if a second season's cycles do not reproduce a positive top - bottom spread in both leagues or the held-out gain turns negative in either direction.
+
+### Decisions needed (Thomas)
+1. **D8 growth:** build it (the gain is real but small: held-out -0.4 % / -0.2 %; FV effect under 1 point, one-sided in vMLB), or record it as measured and not worth the complexity for this release.
+2. **Acc = L -5:** the measured development effect is about -1 to -2 FV points (PPL pitchers -5) and the spread is not wider. Keep the flat -5 (as a penalty on the reliability of the current reading, which this does not test), reduce it to the measured size, or remove it.
+3. **Selection growth for hitters:** real in both leagues at 17-22 (+.05 to +.10 of the gap a year over non-qualifiers) but with league-dependent size; the continuous playing-time term fails the CI agreement. Leave it (the rows already contain these players), or scope a qualifying-line term with its own D1 blend.
