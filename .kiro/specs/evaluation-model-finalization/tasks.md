@@ -107,7 +107,22 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 **Order after §3y (Session 122).** T DONE (`64280a9`, `7a0c344`, `173eb3b`; validated on a held-out table re-measure) -> anchor estimator decision (spread matching vs regression, its own scoped step; §3y Step 5 evidence) -> fielding curve (arm F, held behind the anchor) -> star-gate re-baseline (definition (ii), horizon-matched, T(4)) -> item 8. The error-term drop (arm TE) is measured and not committed (fails (c) in PPL by 0.02 in one cell). Expected PA by tier stays held.
 
-**Order after §5k (Session 122; supersedes the §5j Phase 5 order below).** Decisions (Thomas, §5k): smoothing v2 APPROVED after the eye test (a rule decision made after seeing the data: better calibrated than HEAD in 5 of 6 established-player tail cells; the remaining misses are playing-time variance); surplus priced on the smoothed distribution (one distribution for FV, surplus and the panel), no reliever-only rate, accuracy has no role this release; `trade_assets.py` Status shows team control; Upside rounding follows FV's on each surface (display build); display colouring = intensity (§5l Variant 1). Only the main session commits `STATUS.md` (the gate session's §5l merged, `STATUS_gate.md` deleted).
+**Order after §5m (Session 122; supersedes the §5k Phase 5 order below).** Decisions (Thomas, §5m brief): the stored-points test bound and the surplus rise accepted, subject to the surplus-by-tier check (§5n Step 2: no flag); layout B, the seven buckets, intensity colouring, the run label, Most likely, FV diamond and Upside tick, "Middle half", one "current grade" bar for established players, chip C on every compact surface, "Upside" on FV's rounding everywhere. The gate session's §5n (release-gate scorecard) and §5o (prospects scored on value) merged into STATUS, `STATUS_gate.md` deleted.
+
+| Phase 5 item | Status | Pointer |
+|---|---|---|
+| Stored outcome view (`player_outcome_view`) | DONE | `cc09e74`, §5m |
+| Player page: FV outcome chart beside the Career Outcome panel | DONE | `4c7610d`, `3745daf`, §5m |
+| Chip C, the Upside rename, CLI alignment | DONE | `4f0103b`, `93397c7` (league-page JS fix + template script parse test), §5m |
+| README and steering wording | DONE | `af46177`, §5m |
+| Render check | DONE: 22 of 22 players match, chips visible | `data/baselines/phase5/display_render.md`, §5m |
+| Release-gate scorecard (gate session) | REPORTED, decisions open | §5n (within-role prospect rule fails in vMLB on rating outcomes), §5o (passes on value: outcome mismatch); the display build changes no model value (§5m) |
+
+**Phase 5 order (remaining):** (1) Thomas's decisions on §5n (1-5), §5o (1-3) and §5m (1); (2) `whats_new` and the tag notes from the §5h draft plus the §5n Step 3 drafts and the §5k / §5m lines (smoothing, trade_assets team control, the outcome chart, chip C, Upside); `evaluation_model_findings.md` tables from the §5n draft; (3) history fold (the survivor-anchor refit, `01a5db5` into `31d5d39`, `039f5bc` into `0861286`); (4) release, with `fix/snapshot-deltas-text` (`a605d59`) merged into `main` at prepare with `main`'s other unpushed commits.
+
+**Open items (Later):** playing-time variance (§5k); starter surplus ranking on value, low-tier starter option value (§5o caveat); re-score realized WAR rates with a second post-as-of season (§5o).
+
+**Order after §5k (Session 122; supersedes the §5j Phase 5 order below; its Phase 5 order superseded by §5m above).** Decisions (Thomas, §5k): smoothing v2 APPROVED after the eye test (a rule decision made after seeing the data: better calibrated than HEAD in 5 of 6 established-player tail cells; the remaining misses are playing-time variance); surplus priced on the smoothed distribution (one distribution for FV, surplus and the panel), no reliever-only rate, accuracy has no role this release; `trade_assets.py` Status shows team control; Upside rounding follows FV's on each surface (display build); display colouring = intensity (§5l Variant 1). Only the main session commits `STATUS.md` (the gate session's §5l merged, `STATUS_gate.md` deleted).
 
 | Phase 5 item | Status | Pointer |
 |---|---|---|

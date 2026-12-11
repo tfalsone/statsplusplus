@@ -4808,3 +4808,312 @@ Exactly the Acc=L players (the +5 removal) and nothing else. Outside the compare
 ### Decisions needed (Thomas)
 1. The stored-points test bound (0.5 / 256 instead of 1e-6; the panel shows the stored values exactly).
 2. Surplus totals rise 10-27 % with the smoothed distribution (deep tails of the draft pools); confirm this is the intended effect of pricing on one distribution before the scorecard.
+
+## 5m. Display build: stored outcome view, FV outcome chart (layout B), chip C, Upside rename (Session 122; model branch; render check `data/baselines/phase5/display_render.md`; §5n / §5o merged below from the gate session's `STATUS_gate.md`, now deleted)
+
+### Decisions (Thomas, by the §5m brief)
+- **Accepted:** the stored-points test bound (half a 1/256 step, §5k decision 1) and the surplus rise (§5k decision 2), subject to the gate session's surplus-by-tier check (§5n Step 2: no flag).
+- **Layout B:** the FV-bucket chart beside the Career Outcome panel, both read from the same stored distribution. Plain wording; no percentile, mean or sigma words.
+- **Buckets:** Bust (below 40, = Bust %), 40, 45, 50, 55, 60, 65+. Edges as §5d: FV 40 itself is the lowest edge, ladder midpoints above. WAR edges (0.5, 0.85, 1.6, 2.45, 3.55, 4.85).
+- **Intensity colouring:** Bust red `#e94560`, labelled "Bust" under the bar. The smallest run of adjacent buckets holding 50 % or more is bright green `#4ecca3`; other grades dim green `#4f7a6d`. The most likely bar keeps the run colour and carries a "Most likely" label (`#e0e0e0`) above it. Run tie-break: the run containing the most likely bucket, then the larger share, then the lower grades.
+- **Text:** run label "Half or more of his outcomes: <a>-<b> (<N>%)" (one bar: "<a> (<N>%)"); card line "The brighter grades together hold at least half of his likely outcomes; the share shows how much."; footer "Brighter bars hold half or more of his outcomes."
+- **Markers:** FV diamond `#ffffff` at `fv_continuous` ("FV: His expected grade, counting the chance he doesn't make it"); Upside tick `#d4ac0d` at P90 ("Upside: 1 in 10 chance he reaches this grade or better").
+- **Career Outcome panel:** "Middle half: x-y WAR" with "Half of his outcomes fall in this range".
+- **Established players with no distribution:** one bar at the stored peak grade, labelled "current grade".
+- **Chip C** on prospect lists, team / farm / minors rows and the draft board: the same run and share, bright / dim / red segments, FV marker, Upside tick, and a tooltip with the same plain lines.
+- **Rename:** "UT" / "Upper tail" -> "Upside" everywhere. Rounding follows FV's on each surface: the 5-point grade where FV shows as a grade (lists, CLI tools, chip C; `presentation.grade5`, `round(v/5)*5`), to the point where `fv_continuous` is shown (player page).
+
+### Commits (`model/outcome-distribution`, after `4b42897`)
+
+| commit | content | tests | suite (fwd / rev), mypy, `check_docs --strict`, allow-list |
+|---|---|---|---|
+| `cc09e74` | **Storage.** New table `player_outcome_view` written by fv_calc with `model_epoch`: `p_bust`, `p40`…`p65`, `run_first`, `run_last`, `run_share`, `most_likely`, `p25_war` / `p75_war` / `p90_war`, `upside` (= `fv_if_works`) and `panel` (the `hitter_outcome_probs` JSON). Pure `evaluation/outcome_view.py`; `OutcomeView` / `OUTCOME_BUCKETS` in `models/outcome.py`; `PlayerEvaluation.outcome_view`; typed readers `evaluation_store.get_outcome_view(s)`; `db.SCHEMA`; architecture `BASE_TABLES` += the table | `tests/test_outcome_view.py` (edges, probabilities sum to 1 with Bust = the distribution's Bust, a point distribution is one bucket, the run is minimal, adjacent and holds half, tie-break); batch test in `tests/test_cross_path_consistency.py` on the synthetic league (one view per stored distribution, pitchers included, `model_epoch` current, Bust = stored Bust %, Upside = stored `fv_if_works`, P25 <= P75 <= P90, panel middle half; the plain fixture league produces no distributions) | 1,665 / 1,665; clean; 0; 0 |
+| `4c7610d` | **Player page.** `fv_chart_panel` macro (`player.html`, Outlook tab: chart left, panel right, MLB comps below); service `outcome_chart`, `current_grade_chart`, `outcome_chip`, `grade5`; `prospect_valuation` reads the stored view (no page-time distribution rebuild; `stored_outcome_display` returns the stored panel plus the `pos_avg_war` marker; `_stored_pitcher_display` removed); `odds_refresh_note` fires for any graded prospect without a stored view; panel reads "Middle half" | rendered-page checks in the cross-path test (chart run, bars, FV, Upside and the panel's middle half equal the stored view; the page HTML carries the run label, FV, Upside, middle half and footer); `test_chart_and_chip_payloads_carry_the_stored_values` | 1,666 / 1,666; clean; 0; 0 |
+| `4f0103b` | **Chip C plus the rename.** `pm.chip` macro; `outcome_chips` (`web_league_context.py`) applied in the `queries.py` / `team_queries.py` builders; `chipHTML` / `upside5` in `league.html`; CSS `.chipc*`; "Upside" in templates and the CLI tools (`draft_board`, `prospect_query`, `prospect_value`, `trade_calculator`); draft-board CLI prints Upside (width 6) and the risk label (left, width 7) as separate columns; draft pool entries carry `fv_continuous` | grep tests in `tests/test_cli_smoke.py` (CLI output) and `tests/web/test_prospect_display_phase5.py` (templates and `scripts/`): no "Upper tail", "UT", "If it works" or "best case"; the chip macro renders the stored chip (run, tooltip lines, seven segments, zero segment) | 1,668 / 1,668; clean; 0; 0 |
+| `af46177` | **Docs.** README "How prospect grades work" placeholders filled with the built wording; steering (trade-analyst, draft-agent, beat-reporter); `trade_analysis_guide.md`; changelog | - | 1,668 / 1,668; clean; 0; 0 |
+| `3745daf` | **Render-check fix.** Chart bar heights scale to the tallest bucket (the printed percentages unchanged; a 35 % bar was a thin sliver at full-scale 100 %); bar tooltips; `system_overview.md` verified line | - | 1,668 / 1,668; clean; 0; 0 |
+| `93397c7` | **Render-check fix (bug from `4f0103b`).** The draft-board Upside header tooltip "on FV's 5-point grade" sat in a single-quoted JS string; the apostrophe was a syntax error ("Unexpected identifier 's'") that stopped the whole league-page script, so the prospect lists rendered no visible chips. Escaped as `&#39;`; `system_overview.md` verified line (the first run of this commit failed `check_docs --strict` on the template change; the bump was amended into it before anything else was built on it) | `tests/web/test_template_js_syntax.py`: every inline `<script>` in `web/templates/*.html` parses under `node --check` (Jinja stripped; skipped without node). 18 blocks pass; the pre-fix `league.html` fails | 1,686 / 1,686; clean; 0 (after the amend); 0. This commit and the STATUS commit after it are re-run as a chain (`suite_c5m7`, `suite_c5m8`) |
+
+Golden copy: `data/baselines/golden-5m` (vMLB, PPL, eMLB) built from `af46177` with `build_golden.py`; the later commits are template / test only, so its data is current. **The display build changes no model value:** every `player_evaluation` column of `golden-5m` equals the gate session's `golden-rgnew` (`6cf46b1`, the engine §5n / §5o scored) in all three leagues (0 of 14,099 / 8,379 / 11,051 rows differ), so the scorecard holds for the final code.
+
+### Render check (`data/baselines/phase5/display_render.md`, code `93397c7`)
+Headless Chromium against a werkzeug server that served only the snapshot copies of `golden-5m` in `statsplusplus-wt-p5c/data` (each carries `.snapshot_copy_of_golden_5m`; the script refuses any other league dir). Values were read from the rendered DOM and compared with the stored `player_outcome_view` / `player_evaluation` rows. Screenshots: `data/baselines/phase5/display_shots/` (one per player, plus `vmlb_league.png`, `vmlb_prospect_list.png`, `vmlb_team57_farm.png`).
+
+| league | players | match | examples (run, share) |
+|---|---|---|---|
+| vMLB | 12 (11 prospects + Moore) | 12 | Curry 55-60 (72 %); Rosner 55-60 (77 %); Davis 55 (56 %, one bar); Musser Bust-40 (59 %); Bloom Bust (66 %); Moore one "current grade" bar at 65+ (stored peak WAR 4.97) |
+| PPL | 5 | 5 | Hall 65+ (53 %); Cohen 60-65+ (54 %); Coyle Bust-50 (60 %) |
+| eMLB | 5 | 5 | Griffin 45-55 (60 %); Sampayo 50-60 (59 %); Park 50-55 (50 %) |
+
+- **Mismatches: 0 of 22.** Run, the seven bar percentages, FV (to the point, as stored `fv_continuous` rounds), Upside and the middle half agree on every player.
+- **Chips:** vMLB TB team page 15 rendered, 15 visible on the Player Development tab; vMLB league page 3,009 rendered, 100 visible on the Prospects tab (Top 100), no page errors. Before `93397c7`: 0 visible.
+- **Observation (not changed):** a Bust share that prints as 0 % but is above zero still draws a full red chip segment (vMLB Rosner on the Top 100: Bust 0 %, red segment; Polizzi, Bust exactly 0, grey). The chart prints "0" over a zero-height bar, so the two surfaces agree on the number; the chip shows presence, not size.
+
+### Decisions needed (Thomas)
+1. The chip's Bust segment for a share above 0 that rounds to 0 % (red as now, or dim / grey below 0.5 %).
+
+## 5n. Release-gate head-to-head scorecard (Session 122; gate session, report only; merged from `STATUS_gate.md`)
+
+### Sources
+- **New engine:** a clean `git archive` of model-branch `6cf46b1` in `data/baselines/release_gate/root_new` (the display build does not change model values).
+- **Old engine:** `main` `f38bd0c` (`scorecard/old`).
+- **Before smoothing:** an archive of `a177dd1` (274796e's parent) in `root_before`.
+- **Copies:**
+  - `scorecard/rgnewasof` (`gate4_build.py` + `gate4_post.py`)
+  - `golden-rgnew` and `golden-rgbefore` (`build_golden.py`)
+- **Reports:** `data/baselines/release_gate/{scorecard_new,release_gate,tier_surplus}.md`.
+- **Scripts:** `release_gate_5n.py`, `tier_surplus_5n.py` and `tail_calib_5i.py` on `wip/smooth-outcomes`, run from the archive root.
+
+> **Caveat (STATUS 3ll / 3mm, the §3a fielding caveat):** the as-of prospect evaluations used fielding ratings and listed positions from 1.5-2.6 seasons later. The as-of copies were rebuilt from `ratings_history`, which held no fielding then. Every hitter prospect result below carries this bias.
+
+All scoring is on the following season. It uses season-level scoring (§3uu): realized WAR x L(ref) / L(season), with factors vMLB 0.972 / 0.973, PPL 0.839 / 1.176 and eMLB 1.059 / 1.022. eMLB is reference only. The scorecard report's header still names "branch 1612901", but the engine scored is `6cf46b1`.
+
+### Step 1a: established players, next-season WAR
+Cells show R² old -> new and the difference new - old with its paired bootstrap 90 % CI (1,000 draws).
+
+| league | H | SP | RP |
+|---|---|---|---|
+| vMLB | .266 -> .570, +.305 [+.195, +.439] | .393 -> .457, +.065 [+.001, +.117] | -.401 -> .141, +.542 [+.189, +.964] |
+| PPL | .310 -> .361, +.051 [-.065, +.176] | **.462 -> .411, -.051 [-.096, -.005]** | -2.010 -> .091, +2.101 [+.533, +5.090] |
+| eMLB (ref) | .507 -> .554, +.048 [+.013, +.091] | .360 -> .374, +.014 [-.049, +.066] | -.684 -> .089, +.773 [+.469, +1.206] |
+
+**Bias by stat-confidence band.** Mean actual - projected at stat confidence .95-1.00, new engine (old in brackets):
+
+| role | vMLB | PPL |
+|---|---|---|
+| H | -0.06 (-0.78) | +0.20 (-0.50) |
+| SP | -0.02 (+0.03) | +0.60 (+0.23) |
+| RP | +0.01 (-0.67) | +0.26 (-1.56) |
+
+Low-confidence relievers (vMLB, stat confidence < .30) run +0.49 (n 12). The full table is in `scorecard_new.md`.
+
+### Step 1b: prospects within role
+Each cell is the Spearman correlation of FV with the outcome, old -> new, then FV new - old with a paired 90 % CI. Floor-only and surplus correlations are in `release_gate.md`.
+
+| league | pop | role | rating change | share of gap closed | MLB arrival |
+|---|---|---|---|---|---|
+| vMLB | org | hitters | .102 -> .079, **-.022** [-.031, -.012] | .071 -> .111, +.040 | .203 -> .232, +.029 |
+| vMLB | org | SP | .091 -> .052, **-.039** [-.061, -.015] | .169 -> .120, **-.049** [-.072, -.027] | .246 -> .248, +.003 |
+| vMLB | org | SP 17-21 | .134 -> .085, **-.049** | .168 -> .137, **-.031** | .113 -> .113, .000 |
+| vMLB | org | SP 22-25 (recorded miss) | .014 -> -.032, **-.046** | .093 -> .054, **-.039** | .332 -> .339, +.007 |
+| vMLB | org | RP | .123 -> .133, +.011 | .179 -> .169, **-.010** [-.029, +.010] | .298 -> .306, +.008 |
+| vMLB | org | pooled (ref) | - | .108 -> .095, -.013 | .232 -> .230, -.002 |
+| vMLB | amateur | hitters / SP / RP | +.019 / +.026 / **-.049** | +.020 / +.032 / **-.034** | - |
+| PPL | org | hitters / SP / RP | - | - | .185 -> .223 (+.038) / .239 -> .257 (+.018) / .215 -> .223 (+.008) |
+| PPL | amateur | SP | - | - | .082 -> .084, +.002 |
+| eMLB (ref) | org | hitters / SP / RP | +.001 / -.007 / +.006 | +.031 / -.030 / -.053 | +.049 / +.007 / +.003 |
+
+- **PPL** has no progress window (a 280-day snapshot gap), so MLB arrival is its only outcome.
+- **Surplus within role** (vMLB org, old -> new):
+
+  | role | rating change | gap closed | arrival |
+  |---|---|---|---|
+  | hitters | .087 -> .066 | .054 -> .063 | .234 -> .247 |
+  | SP | .006 -> .039 | .134 -> .112 | .286 -> .263 |
+  | RP | .060 -> .072 | .131 -> .145 | .330 -> .389 |
+
+- **Floor-only** (current ratings, no development) leads FV on gap closed and arrival in every vMLB and PPL cell, as it did in §4a. For example, vMLB org SP gap closed: floor .191 vs FV .120.
+
+### Step 1c: calibration (new engine)
+**Development distribution** (scorecard §3). Each cell gives the share of realized next-season rating outcomes at or below the predicted P10 / P50 / P90. It is a range where realized values tie at "no change". The share inside P10-P90 is the P90 share minus the P10 share.
+
+| league | group | growth P10 / P50 / P90 | revision P10 / P50 / P90 | largest miss | within +-10 |
+|---|---|---|---|---|---|
+| vMLB | hitters: batting tools | 9-14 / 39-56 / 83-84 % | 14-15 / 47-49 / 86-90 % | 5.5 | yes |
+| vMLB | pitchers: stuff | 4-63 / 4-68 / 88 % | 6 / 19-87 / 86-90 % | 3.5 | yes |
+| vMLB | pitchers: movement | 3-16 / 3-76 / 89-91 % | 7-8 / 29-83 / 71-86 % | 4.2 | yes |
+| vMLB | pitchers: control | 2-31 / 3-80 / 90 % | 11 / 27-87 / 65-91 % | 0.8 | yes |
+| PPL | all | not measurable (no window) | | | - |
+| eMLB (ref) | movement / control | | | 18.0 / 19.6 | NO |
+
+The vMLB pitcher rows use the PPL-only prior.
+
+**Established WAR tails with season noise** (as in §5i). Noise of 1.30 / 1.05 / 0.69 is added for scoring only. The new engine's spread is its talent residual plus that noise. Cells give the share below P10 / above P90.
+
+| league | H | SP | RP | SP / RP after IP-tier bias removal (report only) |
+|---|---|---|---|---|
+| vMLB | 5.3 / 6.6 (FAIL, low tail) | 13.0 / 14.5 | 7.8 / 15.6 (FAIL) | 11.6 / 10.1; 17.8 / 13.3 |
+| PPL | 8.6 / 10.8 (pass) | 26.8 / 33.9 | 16.7 / 21.4 (FAIL) | 19.6 / 14.3; 19.0 / 14.3 |
+| eMLB (ref) | 17.1 / 21.2 | 10.3 / 29.9 | 14.0 / 16.7 | 12.6 / 17.2; 17.5 / 15.8 |
+
+These are identical to §5i v2. `6cf46b1` reproduces the v2 prototype's values; the only difference is the Acc=L removal, which no established player carries.
+
+### Step 1d: consistency
+Org prospects; mean surplus in $M by FV, hitters / pitchers, with the ratio in brackets.
+
+| league | engine | FV 40 | FV 45 | FV 50 | pitcher share of prospect surplus | pitcher share of last-season MLB WAR |
+|---|---|---|---|---|---|---|
+| vMLB | old | 16.0 / 11.3 (1.41) | 45.7 / 35.7 (1.28) | 76.4 / 63.8 (1.20) | 34.4 % | 41.8 % |
+| vMLB | new | 7.1 / 10.2 (0.69) | 30.3 / 33.7 (0.90) | 63.3 / 74.4 (0.85) | 26.1 % | 41.8 % |
+| PPL | old | (0.40) | (0.86) | (1.05) | 22.7 % | 55.4 % |
+| PPL | new | (0.54) | (0.74) | (0.83) | 35.7 % | 55.4 % |
+| eMLB (ref) | old / new | (0.59) / (1.28) | (0.85) / (0.95) | (1.10) / (1.04) | 36.3 % / 42.7 % | 35.3 % |
+
+### Pass rule (pre-declared, tasks.md)
+
+| part | result |
+|---|---|
+| Established R² no worse than old within .02 in any league and role (a miss whose CI includes -.02 is reported, not blocking) | **pass with one reported miss.** PPL SP is -.051 [-.096, -.005]; the CI includes -.02, so it is reported. The CI's upper bound is below 0. Every other vMLB / PPL cell improves, by +.051 to +2.1. |
+| Prospect rank correlation better or equal within role, vMLB and PPL (vMLB SP 22-25 is a recorded miss) | **FAIL in vMLB, beyond the recorded cell.** Org SP is worse at all ages, not only 22-25 (rating change -.039, gap closed -.049). Org hitters' rating change is -.022 [-.031, -.012]. Org RP gap closed is -.010 (its CI includes 0). Amateur RP is -.049 / -.034. Arrival is better or equal in every vMLB and PPL role, and PPL (arrival only) passes in every role. |
+| Calibration within +-10 points | **pass in vMLB** (largest miss 5.5). PPL is not measurable; eMLB (ref) fails movement and control. |
+
+The vMLB pitcher rating-change and gap-closed deficits predate the package. §4a had org pitchers at .109 -> .095 and .176 -> .118 at `153d85f`, and smoothing moved them up (§5i). This gate reads them within role for the first time.
+
+### Step 2: prospect surplus by tier
+From `tier_surplus.md`: `golden-rgbefore` (`a177dd1`) -> `golden-rgnew` (`6cf46b1`). Bands use each side's own FV; values in $M.
+
+| league | FV band | n before / after | surplus before -> after | share before -> after | same players (before band) |
+|---|---|---|---|---|---|
+| vMLB | <= 35 | 9,773 / 9,524 | 1,034.7 -> 1,115.8 | 4.1 -> 3.9 % | 1,034.7 -> 2,017.8 |
+| vMLB | 40 | 671 / 883 | 6,879.9 -> 8,301.9 | 27.0 -> 29.3 % | 6,879.9 -> 8,343.5 |
+| vMLB | 45 | 273 / 307 | 8,796.7 -> 9,982.4 | 34.6 -> 35.3 % | 8,796.7 -> 9,227.2 |
+| vMLB | 50 | 88 / 91 | 6,247.2 -> 6,441.6 | 24.6 -> 22.8 % | 6,247.2 -> 6,253.2 |
+| vMLB | 55+ | 23 / 23 | 2,487.2 -> 2,451.4 | 9.8 -> 8.7 % | 2,487.2 -> 2,451.4 |
+
+**FV <= 40 share of total prospect surplus:**
+
+| league | total $M before -> after | share before -> after | by type |
+|---|---|---|---|
+| vMLB | 25,445.7 -> 28,293.2 | **31.1 -> 33.3 % (+2.2 pp)** | hitters +2.2 pp, pitchers +1.1 pp |
+| PPL | 92.9 -> 101.9 | **29.7 -> 29.6 % (-0.0 pp)** | hitters +0.7 pp, pitchers -0.9 pp |
+| eMLB (ref) | 11,132.8 -> 13,917.9 | 58.5 -> 60.2 % (+1.7 pp) | hitters +4.9 pp |
+
+PPL by own band (<= 35 / 40 / 45 / 50 / 55+): 3.4 / 24.2 / 35.0 / 22.1 / 8.3 -> 2.7 / 27.5 / 38.7 / 24.6 / 8.3.
+
+- **By the before Bust band:**
+  - vMLB hitters: 0 % +2 %, 30-60 % +13 %, 60+ % +56 % ($1,975.8M -> $3,090.9M).
+  - vMLB pitchers: 60+ % +50 %.
+  - PPL 60+ %: hitters +29 %, pitchers +27 %.
+- **The 20 largest $ gainers** are starters with FV 35-40, floor WAR about 0 and Bust 60-90 %:
+
+  | league | player | detail | surplus $M |
+  |---|---|---|---|
+  | vMLB | Campbell | SP 25, floor 0.26, Bust 76.8 -> 64.3 | 7.0 -> 13.5 |
+  | vMLB | Jamie Smith | SP 26, FV 35 -> 40, Bust 88 -> 71 | 3.9 -> 10.1 |
+  | vMLB | Sterner | SP | 13.5 -> 19.4 |
+  | vMLB | Fleming | SP | 13.6 -> 19.5 |
+  | PPL | Archuleta, Braxton, Kelly | SP 23-24, FV 45 | +0.01 each |
+
+- **Flag** (FV <= 40 share rises by more than 5 pp in vMLB or PPL): **no flag.** vMLB +2.2 pp, PPL -0.0 pp. Holding the cohort fixed, the before-FV <= 35 group's surplus roughly doubles in vMLB ($1.03B -> $2.02B). Part of that group moves into the FV 40 band, so the own-band share barely changes.
+
+### Step 3: drafts (not applied to the docs)
+
+**Release notes (draft):**
+- **Prospect outcomes are smoother and wider.** Every prospect's outcome distribution now carries the measured gap between what ratings predict and what players produce. That gap is 0.73 WAR per 600 PA for hitters and 0.050 WAR per 9 IP for pitchers, scaled to playing time and reduced once a player has an MLB record. Finished prospects no longer show a single spike, and outcome bars no longer drop from 100 % to 0 % in one step.
+- **FV can move up slightly.** FV is the expected grade, counting the chance he doesn't make it, so a wider spread can raise it. The rise is at most about two points, for depth prospects. The FV-bucket chart and the Career Outcome panel read the same distribution.
+- **Prospect surplus rises about 10 %** (vMLB / PPL). Most of the rise is the option value of seasons a player could still have above replacement, and it lands mainly on FV 35-40 starters. The share of surplus held by FV 40 and below changes by under 3 points.
+- **Next-season WAR projections are more accurate.** The new projection beats the old one in every vMLB and PPL role except PPL starters (R² .462 -> .411).
+- **No accuracy penalty.** Scouting accuracy (Acc=L) no longer lowers FV; it had no measured effect on development.
+
+**`evaluation_model_findings.md`, replacing the Session 79 tables (draft):**
+
+| measure | league | old engine (`f38bd0c`) | release (`6cf46b1`) |
+|---|---|---|---|
+| Next-season WAR R², hitters | vMLB / PPL | .266 / .310 | .570 / .361 |
+| Next-season WAR R², starters | vMLB / PPL | .393 / .462 | .457 / .411 |
+| Next-season WAR R², relievers | vMLB / PPL | -.401 / -2.010 | .141 / .091 |
+| Prospect FV vs MLB arrival (Spearman), org hitters / SP / RP | vMLB | .203 / .246 / .298 | .232 / .248 / .306 |
+| Prospect FV vs MLB arrival, org hitters / SP / RP | PPL | .185 / .239 / .215 | .223 / .257 / .223 |
+| Prospect FV vs share of gap closed, org hitters / SP / RP | vMLB | .071 / .169 / .179 | .111 / .120 / .169 |
+| Development calibration (largest miss, P10 / P50 / P90) | vMLB | - | 5.5 points |
+| Pitcher share of prospect surplus (MLB WAR share) | vMLB / PPL | 34.4 / 22.7 % | 26.1 / 35.7 % (41.8 / 55.4 %) |
+
+- Method: season-level scoring (the scored season's WAR scaled to the reference season's league level), as-of copies, paired bootstrap CIs, and the fielding caveat above.
+- Floor-only (current ratings, no development) still out-ranks FV on gap closed and arrival; FV adds development on top of that floor.
+
+### Decisions needed (Thomas)
+1. **Prospect within-role rule.** It fails in vMLB beyond the recorded SP 22-25 cell:
+   - org SP rating change and gap closed are worse at every age;
+   - org hitters' rating change is -.022, and its CI excludes -.02 only at the upper end;
+   - amateur RP is worse.
+
+   Record these as known misses and release, or hold for the pitcher-prospect ranking work. The deficit predates smoothing.
+2. **PPL SP established R²** is -.051 (CI [-.096, -.005], which includes -.02). Accept it as reported under the CI rule.
+3. **Season-noise tails** (not in the pass rule): vMLB hitters' low tail and relievers' high tail miss, as in §5i. Keep them as release notes, not blockers.
+4. **Surplus by tier:** no flag. Accept the roughly 10 % prospect surplus rise for the release.
+5. **Drafts:** approve the release-note and findings drafts above, or edit them.
+
+## 5o. Prospects scored on value, within role (Session 122; gate session, report only; merged from `STATUS_gate.md`)
+
+**Setup.**
+- **Builds:** the same as §5n: the new engine = clean archive of `6cf46b1` (`release_gate/root_new`), the old engine = `main` `f38bd0c` (`scorecard/old`), the as-of copy = `scorecard/rgnewasof`.
+- **Report:** `data/baselines/release_gate/value_gate.md`.
+- **Script:** `value_gate_5o.py` on `wip/smooth-outcomes`, run from the archive root.
+- **Fielding caveat** (§3a / §3ll): it applies to every hitter row.
+- **Population:** the scorecard's prospects (non-MLB, graded by both engines, stat confidence < .5).
+- **Role:** the new engine's as-of bucket.
+- **Ranking keys:** FV is the shared ranking key. Paired 90 % bootstrap CIs (400 draws) are given for FV new - old and surplus new - old.
+
+**Outcomes.**
+- (a) MLB arrival in the scored season.
+- (b) Realized value in the scored season: MLB WAR if he reached MLB, else 0 (replacement).
+- (c) Realized WAR rate for those with an MLB line (50+ PA per 600 PA; 15+ IP per role IP, 180 SP / 65 RP by usage).
+- (d) The starters' split by role change and by as-of gap.
+
+### Step 1: value outcomes, org prospects (Spearman)
+
+| league | role | outcome | n (non-zero) | FV old | FV new | surplus old | surplus new | floor old / new | FV new - old [90 %] | surplus new - old [90 %] |
+|---|---|---|---|---|---|---|---|---|---|---|
+| vMLB | hitters | (a) arrival | 3,355 (93) | .203 | .232 | .234 | .247 | .251 / .250 | **+.029** [+.023, +.036] | +.013 [+.004, +.022] |
+| vMLB | hitters | (b) value | 3,355 (93) | .101 | .110 | .121 | .123 | .107 / .108 | **+.009** [+.001, +.016] | +.002 [-.008, +.012] |
+| vMLB | hitters | (c) rate | 79 | .502 | .550 | .514 | .542 | .540 / .556 | +.048 [-.020, +.115] | +.029 [-.024, +.090] |
+| vMLB | SP | (a) arrival | 1,109 (27) | .246 | .248 | .286 | .263 | .264 / .262 | **+.003** [-.002, +.007] | -.023 [-.030, -.015] |
+| vMLB | SP | (b) value | 1,109 (27) | .156 | .155 | .180 | .164 | .169 / .166 | **-.001** [-.006, +.004] | -.016 [-.023, -.007] |
+| vMLB | SP | (c) rate | 23 | .272 | .200 | .331 | .295 | .137 / .052 | -.073 [-.297, +.154] | -.036 [-.268, +.205] |
+| vMLB | RP | (a) arrival | 1,348 (51) | .298 | .306 | .330 | .389 | .316 / .308 | +.008 [+.002, +.014] | +.059 [+.035, +.085] |
+| vMLB | RP | (b) value | 1,348 (51) | .103 | .105 | .131 | .155 | .101 / .098 | +.002 [-.003, +.008] | +.024 [-.001, +.051] |
+| vMLB | RP | (c) rate | 45 | -.075 | -.094 | .154 | -.019 | -.115 / -.134 | -.019 [-.218, +.159] | -.173 [-.526, +.167] |
+| PPL | hitters | (a) / (b) | 1,301 (48) | .185 / .041 | .223 / .025 | .159 / .063 | .201 / .044 | .235 / .022 | +.038 [+.024, +.053] / -.016 [-.031, -.001] | +.042 / -.019 |
+| PPL | SP | (a) / (b) | 478 (12) | .239 / .050 | .257 / .047 | .237 / .051 | .229 / .052 | .261 / .051 | +.018 [+.002, +.033] / -.004 [-.020, +.014] | -.008 / +.001 |
+| PPL | RP | (a) / (b) | 457 (12) | .215 / -.026 | .223 / -.030 | .206 / -.002 | .205 / -.031 | .232 / -.018 | +.008 / -.004 [-.020, +.011] | -.001 / -.029 |
+| eMLB (ref) | hitters / SP / RP | (b) value | 3,576 / 1,744 / 1,303 | .042 / .070 / .030 | .044 / .072 / .033 | | | | +.003 / +.002 / +.003 | -.016 / -.013 / +.056 |
+
+- **Amateurs** have 0-1 arrivals per league (no information). PPL rates have n of 21 or fewer.
+- **The outcome is mostly arrival.** Value (b) has only 27 non-zero vMLB starters and 93 hitters.
+- **(c) is too small to read:** n 23 starters, with a CI of ±.22.
+
+**(d) Starters.**
+- **Role change.** No later projected role is available for non-arrivals: the later copy labels 1,655 of 1,657 as-of SP prospects as starters (game role 11; its evaluation bucket says the same). Among those who reached MLB, 10 of 27 (vMLB) and 6 of 13 (PPL) were used in relief, too few to split.
+- **By as-of gap,** value (b), FV old -> new:
+
+| league | gap <= 6 | gap 6-16 | gap > 16 |
+|---|---|---|---|
+| vMLB | n 283 (20 arrivals): .232 -> .207, -.025 [-.056, +.003] | n 369 (6): .136 -> .137, +.001 | n 457 (1): .081 -> .081, .000 |
+| PPL | n 97 (7): .094 -> .074, -.020 [-.106, +.066] | n 180 (3): .074 -> .075, +.001 | n 201 (2): .001 -> .002, +.001 |
+
+  The value outcome lives almost entirely in the small-gap, near-ready starters. There the new FV is -.025, with a CI that includes 0 and -.02.
+
+**Decomposition** (vMLB org starters, the new engine's stored distribution, Spearman with value (b) / arrival; reported for completeness, the flaw branch is not triggered):
+
+| step | value (b) | arrival (a) |
+|---|---|---|
+| floor WAR (spine at current) | .159 | .250 |
+| ceiling WAR (spine at potential) | .133 | .215 |
+| distribution mean | .155 | .249 |
+| median | .156 | .249 |
+| FV new / FV old | .156 / .155 | .249 / .249 |
+| floor-only composite | .166 | .262 |
+
+PPL: floor .047, ceiling .041, mean .046, FV .047 (value). Each step ranks within .01 of the floor except the ceiling.
+
+### Step 2: verdict (pre-declared)
+- **Rule:** if FV new >= old - .02 within role on (a) and (b) in vMLB for starters and hitters, the rating-change miss is an outcome mismatch and the gate passes on value.
+- **Starters:** (a) +.003, (b) -.001.
+- **Hitters:** (a) +.029, (b) +.009.
+- **Not triggered:** the flaw branch (new < old - .02 on (b) for starters, CI excluding -.02).
+- **Verdict: outcome mismatch; the gate passes on value.** The §5n within-role rating-change miss (vMLB SP -.039, hitters -.022) and the SP gap-closed miss (-.049) are recorded as an outcome mismatch.
+
+**Evidence:**
+1. On value, the new FV ranks vMLB starters as the old FV does (-.001 [-.006, +.004]), and hitters better (+.009 [+.001, +.016]).
+2. The one-year rating outcomes reward the raw gap, not value. The floor-only baseline is negative on rating change (vMLB org SP -.039 / -.031, hitters -.021, §5n) yet the best single predictor of value and arrival (SP .166 / .262).
+3. Among the new distribution's steps, the ceiling (the term the old FV leaned on) is the weakest predictor of value: .133 vs floor .159. The new FV moves the ranking toward the measured value predictor, which costs it on gap-driven rating outcomes.
+4. In PPL, every role passes on arrival. Value (b) is within -.02 for every role, with hitters at -.016 [-.031, -.001].
+
+**Caveats (reported, not part of the verdict):**
+- **Starter surplus** ranks worse on value than the old surplus: vMLB SP (b) -.016 [-.023, -.007], (a) -.023 [-.030, -.015]. eMLB shows the same direction. FV is the ranking key, and surplus adds the smoothing's option value on FV 35-40 starters (§5n Step 2). That likely reshuffles low-tier starters, and it is worth a look before surplus is used to rank pitcher prospects.
+- **Sample size:** the value outcome has few non-zero values (27 vMLB starters reached MLB). The verdict rests on arrival-dominated ranking, and the realized-rate check (c) is too small to confirm it either way.
+
+### Decisions needed (Thomas)
+1. **Accept the verdict:** the vMLB within-role rating-change and gap-closed misses are an outcome mismatch, and the gate passes on value (FV within -.02 on arrival and value for starters and hitters).
+2. **Starter surplus:** its ranking on value (vMLB -.016 / -.023 vs old) is a known release note, or a follow-up item to check the low-tier starter option value.
+3. **Re-score (c) realized WAR rates** when a second post-as-of season is available, since the n is 23 starters today.
