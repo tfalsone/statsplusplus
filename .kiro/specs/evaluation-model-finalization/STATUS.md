@@ -5208,3 +5208,148 @@ Tests: `tests/test_player_fallbacks.py` (main's two assertions with an `eval_lea
 ### Decisions needed (Thomas)
 1. Local testing on `rc/outcome-distribution` (start: `.venv/bin/python3 web/app.py` from the main checkout), then release-note approval.
 2. The ratings-CSV format follow-up (known formats), this release or later.
+
+## 5v. Eye-test spot checks of the rc output (gate session, report only; merged from `STATUS_gate.md`)
+
+**Data.** The three live league.db files (rc model, refreshed) were copied with the sqlite3 backup API to
+`data/baselines/eyetest_rc/<lg>/league.db`, together with `config/`; all work used these copies. The old model is
+`data/baselines/pre_rc_backup/<lg>/league.db`. vMLB (2035-07-27) and PPL (1956-05-28) have the same game date in old
+and new, so for them the diff is a pure model diff. eMLB moved 3 days (2034-08-25 to 08-28), so it is reference only.
+**Code.** rc `faa3830` (`rc/outcome-distribution`), unchanged. The research scripts are
+`scripts/research/eyetest_{copy,5v,classify,pitchers,spotcheck}_5v.py` on `wip/smooth-outcomes`.
+
+**Pre-declared cutoffs.** These were written in `data/baselines/eyetest_rc/README.md` and the `eyetest_5v.py` header
+before any result was read:
+- Young = age ≤ level median − 2; old = age ≥ level median.
+- Tools are on the 20-80 scale. Below average < 45, strong ≥ 55, elite potential ≥ 70.
+- RAW = 3 of 4 hitter tools, or 2 of 3 pitcher tools, below 45, with no 70 potential. Expected: FV 40-45 and
+  Upside − FV ≥ 6.
+- ELITE-RAW expected: Upside − FV ≥ 6.
+- ADVANCED = 2 or more current tools ≥ 55. Expected: FV ≥ 50 and risk Low/Medium.
+- NEAR-READY = old with a gap ≤ 4. Expected: |fvc − composite| ≤ 5 and risk Low.
+- Flagged: an org top-10 FV-vs-surplus disagreement of 3 or more ranks; an MLB |projected WAR − last-3 (5/4/3)| of 2.0
+  or more; a pre-arb star (peak_war ≥ 4.2) outside the top 30 surplus; an FA with surplus; an arb player priced at
+  current salary only; a player aged 33+ whose path war_rate rises by more than 0.05 from year 0 to year 1.
+
+**Honesty note.** The classification rules in the `eyetest_classify_5v.py` header were written after the data was
+seen. Most of them turn a flag into EXPECTED. Each rule names its mechanism, and none changes a number. Read the
+EXPECTED counts with that in mind.
+
+**List shape (readings only).**
+- vMLB Top 100: FV 45 34 / 50 50 / 55 16; 8 pitchers (1 RP); mostly AAA hitters aged 22-24.
+- PPL: FV 50 80 / 55 19 / 60 1; 40 SP.
+- eMLB: FV 45 69 / 50 25 / 55+ 6; 38 SP; 35 ELITE-RAW and 26 RAW (a young pool).
+- vMLB fallers are relievers (Sergio Rodriguez rank 61→1276, Zinkan, Doar, Eastman). Cause: reliever WAR on the
+  absolute ladder.
+- vMLB risers are AAA hitters aged 23-25 with unchanged composite and ceiling (Al Wiles 761→88, Kaden Jackson,
+  Kevin Mead). Cause: measured development paths, with the discount applied only to the remaining gap.
+
+**Team check** (Spearman / r, summed projected MLB WAR vs win %):
+
+| league | n | new | old |
+|---|---|---|---|
+| vMLB | 30 | .501 / .557 | .485 / .555 |
+| PPL | 16 | .706 / .710 | .698 / .554 |
+| eMLB | 34 | .847 / .867 | .809 / .838 |
+
+The new model is equal or better in all three leagues.
+
+**Flag counts by class.** No pre-arb-star, FA-surplus or 33+-improve flag fired. Surplus is stored floored at 0, so
+the bottom 15 by surplus are zeros (for example Red Ditt, eMLB: 8.1 WAR on a $56.5M salary).
+
+| league | archetype EXP / KNOWN | org order EXP / KNOWN | WAR gap EXP / KNOWN | UNEXPLAINED |
+|---|---|---|---|---|
+| vMLB | 65 / 5 | 12 / 28 | 7 / 6 | 32 |
+| PPL | 18 / 0 | 6 / 6 | 4 / 21 | 6 |
+| eMLB | 35 / 2 | 7 / 10 | 3 / 9 | 54 |
+
+Each KNOWN flag names a recorded item:
+- defense re-measure: RAW catchers, and RAW hitters with composite ≥ 50;
+- surplus multiplier stack audit: ceiling-keyed scarcity table, m ≤ 0.6;
+- low-tier starter option value (§5n/§5o): high surplus at FV ≤ 40, or Bust ≥ 30 %;
+- playing-time variance: part-time players and starter innings;
+- season-noise / upstream top tail: last-3 ≥ 8;
+- pitcher path decision: offsets for pitcher NEAR-READY.
+
+**UNEXPLAINED: one item, a candidate bug that predates rc.** An `ctrl_type='arb'` player gets a flat league-minimum
+salary in every path year.
+- Mechanism: `data/evaluation_run.py` (around lines 425-475) sets ctrl_type and years_ctrl but never passes
+  `pre_arb_years`. `compute_player_value` therefore keeps its default of 3. With years_control ≤ 3, every year takes
+  the `yr < pre_arb_years → min_sal` branch.
+- The same pattern is on `main` (`fv_calc.py:663/672`), so rc did not introduce it.
+- Size: the flagged sums are vMLB 32 players / $719M (84 arb players in total) and eMLB 54 / $740M. The largest case
+  is Bobby Willison (DET SS, 23) at $112.4M. PPL has 6 players on a flat $7,000 via `arb_salary_perpetual`, with
+  negligible impact ($0.2M).
+- First diagnostics: (1) re-run Willison with `pre_arb_years=0` and compare the path salaries and surplus;
+  (2) for PPL, compare `arb_salary_perpetual` with actual PPL arb salaries.
+
+**Spot-check lists** (top 5 of the Top 100, named players, 2 per archetype, the 3 largest UNEXPLAINED, 2 KNOWN
+multiplier-stack cases, the 2 largest WAR gaps, 2 risers, 2 fallers, the top 2 MLB by projected WAR):
+`data/baselines/eyetest_rc/{vmlb,ppl,emlb}_spotcheck.md`, with 24 / 24 / 22 players.
+- Rosner has graduated (MLB, composite 53, ceiling 62, 2.7 WAR, $108.2M).
+- Musser is FV 40 (42.1) at age 26, so he is outside `prospect_fv`; surplus $13.5M.
+- Hall (PPL) is in the draft pool: FV 60 (58.1), ceiling 80.
+
+**Decisions needed (Thomas).** (1) The arb pre_arb_years bug: fix it before release, or record it as a known issue
+that predates rc. (2) Whether to run the PPL perpetual-arb salary check now or later.
+
+## 5v-b. PPL perpetual arb: why the 6 flagged players price at the minimum (gate session, report only; merged from `STATUS_gate.md`)
+
+**Data and code.** Read-only on `data/baselines/eyetest_rc/ppl/` (game year 1956, $/WAR $19,783, minimum $7,000).
+The script is `scripts/research/eyetest_perp_arb_5vb.py` (`wip/smooth-outcomes` `6fc5c72`), and its output is
+`data/baselines/eyetest_rc/ppl_perp_arb_5vb.md`. rc is unchanged.
+
+**Path.** In `compute_player_value`, the perpetual branch (`elif perpetual_arb`) comes before `yr < pre_arb_years`.
+So the `pre_arb_years` default that breaks standard-arb players in 5v does not touch PPL. PPL years always go through
+`arb_salary_perpetual`.
+
+**Cause: the inputs. The function is not the problem.** `evaluation_run.py` calls `compute_player_value` with
+`perpetual_arb=True` but drops two inputs:
+1. It passes no `perp_model`, so the function runs on its default constants: k 2400, discount 7.0, ceiling_pct 0.35.
+   The league's calibrated `ARB_SALARY_MODEL` in `model_weights.json` is never used: k 2561, discount 4.0,
+   ceiling_pct 0.588, n 245, R² 0.61.
+2. It passes no career-WAR start, so `career_war` is `cum_war`: the projected path WAR only, starting from 0.
+
+The growth term pays nothing until career WAR clears the discount. With a 0 start and a 7.0 discount, a 2-3 year path
+almost never clears it. Priced the pipeline's way (career WAR 0, default constants), all 184 actual PPL arb players
+come out at the minimum (184 of 184). The web service path, `evaluation/service.py` (`_perp`), passes both inputs, so
+the batch surplus and the player-page salary disagree. Main has the same pattern (`fv_calc.py:727`), so rc did not
+introduce it.
+
+**Actual PPL arb-year salaries** (3-5 completed service years, 1-year major deal above the minimum, n 184), compared
+with the fully fed model D (calibrated model + actual career WAR):
+
+| career WAR | n | actual (median) | D predicted | pipeline style | D at the minimum |
+|---|---|---|---|---|---|
+| < 0.5 | 97 | $10,000 | $7,000 | $7,000 | 97 |
+| 0.5-4 | 32 | $11,500 | $7,000 | $7,000 | 32 |
+| 4-10 | 32 | $15,232 | $10,403 | $7,000 | 11 |
+| 10+ | 23 | $24,000 | $22,113 | $7,000 | 1 |
+
+Caveat: many players in the < 0.5 band (pids 32xxx) have no MLB-view WAR, probably because their history sits in a
+co-resident league that the `mlb_*` views exclude. Read that band as a lower bound.
+
+**Model form (secondary, by design).** Even when fully fed, the model pays the minimum to anyone under about 4 career
+WAR, while PPL pays them 1.4-1.6× the minimum. The growth term is zero below the discount, and the fit used career
+WAR ≥ 0.5. This matters far less than the dropped inputs.
+
+**The 6 flagged players** (path salary per year):
+
+| player | career WAR | pipeline | D (calibrated + career) |
+|---|---|---|---|
+| Kost, Wilson, Parsons | 0.5-1.2 | $7,000 | $7,000 (correct under the model's form; the actual salaries are $7,500) |
+| Dieckman | 2.3 | $7,000 | $7,000 / $7,402 |
+| Santamaria | 5.0 | $7,000 | $12,133 / $14,093 |
+| Munoz | 3.8 | $7,000 | $11,536 / $14,553 / $17,009 |
+
+The surplus impact is small: about $5-25K per player, against a total PPL arb-flagged surplus of about $0.2M. The
+paths are currently priced at $0.01M after rounding.
+
+**First fix to try** (not applied). In `evaluation_run.py`, pass `perp_model=weights.get("ARB_SALARY_MODEL")` and a
+career-WAR start (new `compute_player_value` parameter: `cum_war = career_war_start + path`, read with
+`arb_fit.career_war` as `service.py` already does). Check: the path salaries of Santamaria and Munoz match D, and the
+batch and player-page salaries agree. Second, separately: refit the perpetual model with an arb-year base above the
+minimum, for the 0-4 career-WAR band. That changes model form, so it needs its own round.
+
+**§5w** is on hold until the main session's §5x writes `data/baselines/eyetest_rc_v2/`. §5w will then run on the v2
+copies.
