@@ -1385,16 +1385,40 @@ def _clamp01(x):
     return 0.0 if x < 0 else 1.0 if x > 1 else x
 
 
-def _rule5_target_score(fv, age, perf):
+def _rule5_role(bucket):
+    """Role group for the within-role FV scale: the evaluation bucket's role (the role FV is graded in on the ladder):
+    starters, relievers, hitters."""
+    return bucket if bucket in ("SP", "RP") else "H"
+
+
+def _rule5_fv_within_role(targets):
+    """Each target's FV as its mid-rank percentile among the pool's targets of the same role (SP, RP, hitters), 0..1;
+    tied FVs share their mean rank. On the one absolute FV ladder a reliever's FV tops out near 45, so a fixed 40-65
+    scale gave relievers almost no upside credit (finalization Phase 5, Thomas: FV normalised within role, not Star %).
+    No fitted constant: the scale is the pool's own order within the role."""
+    by_role = {}
+    for t in targets:
+        by_role.setdefault(_rule5_role(t.get("bucket")), []).append(t)
+    for group in by_role.values():
+        vals = sorted(t["fv_c"] for t in group)
+        n = len(vals)
+        for t in group:
+            lo = sum(1 for v in vals if v < t["fv_c"])
+            eq = sum(1 for v in vals if v == t["fv_c"])
+            t["fv_role"] = (lo + eq / 2) / n
+
+
+def _rule5_target_score(fv_role, age, perf):
     """Composite ranking score for a Rule 5 target (readiness already gates the
     pool to MLB-ready for the top strip). Blends:
       performance (recent, level-adjusted) — RESULTS-FIRST (user direction),
-      upside (FV + youth)                  — the tiebreak among similar performers.
+      upside (FV within role + youth)      — the tiebreak among similar performers.
+    ``fv_role`` is the FV's percentile within the target's role (``_rule5_fv_within_role``).
     Performance is weighted enough to reorder across a ~5-point FV gap so a
     proven FV-45 arm outranks an FV-50 arm with a poor line, while FV/age still
     tilt between comparable performers. Higher = better.
     """
-    fv_s = _clamp01((fv - 40) / (65 - 40))          # FV 40→0, 65→1
+    fv_s = _clamp01(fv_role)
     age_s = _clamp01((26 - (age or 26)) / (26 - 20))  # 26→0, 20→1 (youth = upside)
     upside = 0.75 * fv_s + 0.25 * age_s
     return 0.60 * perf + 0.40 * upside              # results-first blend
@@ -1543,7 +1567,7 @@ def get_rule5(team_id):
         readiness = _rule5_readiness(r["level"], r["age"], r["mlb_service_years"], r["bucket"])
         targets.append({
             "pid": r["player_id"], "name": r["name"], "age": r["age"],
-            "pos": pos,
+            "pos": pos, "bucket": r["bucket"],
             "fv": r["fv"] or 0, "fv_c": store.prospect_rank_score(r["fv_c"] if r["fv_c"] is not None else float(r["fv"] or 0), r["peak_war"]), "fv_str": r["fv_str"] or str(r["fv"] or 0),
             "level": r["level"] or "",
             "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
@@ -1565,7 +1589,9 @@ def get_rule5(team_id):
         # Results-first ranking signal (level-adjusted recent performance) + the
         # composite target score that blends it with FV/age upside.
         t["perf"] = _rule5_perf_score(sl)
-        t["score"] = _rule5_target_score(t["fv_c"], t["age"], t["perf"])
+    _rule5_fv_within_role(targets)
+    for t in targets:
+        t["score"] = _rule5_target_score(t["fv_role"], t["age"], t["perf"])
 
     # Rank the whole pool by the composite score (results-first), not raw FV —
     # so a proven arm outranks a shiny-FV mirage with a poor line.

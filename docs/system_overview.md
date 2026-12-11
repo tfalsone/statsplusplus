@@ -123,7 +123,8 @@ The panel has three sections, all **advisory** (no auto-decisions):
   (`_rule5_protect_rec`), each with readiness, a level-qualified season stat line as
   evidence, and a SP→RP role label.
 - **Draft-targets side** — other orgs' eligible players, ranked **results-first**
-  (`_rule5_target_score` = 0.60 × level-adjusted performance + 0.40 × upside(FV, age))
+  (`_rule5_target_score` = 0.60 × level-adjusted performance + 0.40 × upside(FV, age); the FV term is the FV's
+  percentile within the target's role, starters / relievers / hitters, `_rule5_fv_within_role`, since Phase 5)
   so proven upper-level arms outrank FV-mirages; a top-targets strip gated to
   upper-level reps, a sortable pool with pos/level/FV pills, and a readiness filter
   (default: exclude Distant). Need-fill is a ★ flag only, not a ranking key (Rule 5

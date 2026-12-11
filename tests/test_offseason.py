@@ -2089,3 +2089,18 @@ def test_spring_caches_key_on_league_and_evaluation_date(q, monkeypatch):
     assert q._spring_calibration(conn, 1.83) == 2
     monkeypatch.setattr(q, "_eval_date", lambda c: "2033-08-01")
     assert q._spring_calibration(conn, 1.83) == 3
+
+
+def test_rule5_fv_upside_is_normalised_within_role():
+    """Phase 5: the Rule 5 upside term is the FV's percentile within the target's role (SP, RP, hitters), so the best
+    reliever in the pool gets the same FV credit as the best starter although relievers top out lower on the ladder."""
+    import offseason_queries as oq
+    ts = [{"bucket": "RP", "fv_c": 40.3}, {"bucket": "RP", "fv_c": 38.4}, {"bucket": "SP", "fv_c": 53.5},
+          {"bucket": "SP", "fv_c": 45.0}, {"bucket": "SS", "fv_c": 50.0}, {"bucket": "COF", "fv_c": 50.0}]
+    oq._rule5_fv_within_role(ts)
+    assert ts[0]["fv_role"] == ts[2]["fv_role"] == 0.75          # top of a two-player role
+    assert ts[1]["fv_role"] == ts[3]["fv_role"] == 0.25
+    assert ts[4]["fv_role"] == ts[5]["fv_role"] == 0.5           # hitters share one group; ties share the mean rank
+    s_rp = oq._rule5_target_score(ts[0]["fv_role"], 23, 0.5)
+    s_sp = oq._rule5_target_score(ts[2]["fv_role"], 23, 0.5)
+    assert s_rp == s_sp
