@@ -4192,3 +4192,138 @@ Decisions needed:
 - Pitcher buckets: read from the 64 stored points (with the Bust % offset), or rescaled to the stored Bust %.
 - B shows two "most likely" readings side by side: the existing panel's middle-half WAR range and the new tallest bar. One needs renaming.
 - The chip for list rows.
+
+## 5f. Smooth, measured outcome distributions: talent residual prototype (Session 122; prototype `wip/smooth-outcomes` `1c56c3a` from model-branch `23ee9d7`, not on the model branch; HEAD = clean `git archive` of `23ee9d7` in `data/baselines/phase5f/root_head`; copies `golden-5fhead` / `golden-5fsmooth` (`build_golden.py`), as-of `scorecard/5fheadasof` / `5fsmoothasof` (`gate4_build.py` + `gate4_post.py`); reports `data/baselines/phase5f/{shape_head,shape_smooth,residual,tails_head,tails_smooth,compare,scorecard_head,scorecard_smooth}.md`; scripts `outcome_shape.py`, `residual_5f.py`, `tail_calib_5f.py`, `smooth_compare_5f.py` (on the wip branch))
+
+### Step 1: diagnostics (HEAD, `golden-5fhead`; distinct values / largest single-value probability / P10-P90 width / largest drop on the outcome panel's 0.125-WAR grid)
+
+| league | type | n | distinct, median | top mass >= .25 | P10-P90 width, median WAR | width < .25 WAR | panel step, p90 |
+|---|---|---|---|---|---|---|---|
+| vMLB | hitters | 5,663 | 503 of 512 | 16 % | 0.26 | 49 % | .115 |
+| vMLB | pitchers | 5,165 | 57 of 64 | 18 % | 0.18 | 65 % | .047 |
+| PPL | hitters | 4,017 | 510 | 11 % | 0.87 | 15 % | .156 |
+| PPL | pitchers | 2,522 | 64 | 11 % | 0.64 | 17 % | .188 |
+| eMLB (ref) | hitters / pitchers | 4,258 / 3,886 | 510 / 62 | 10 / 11 % | 0.76 / 0.36 | 16 / 34 % | .057 / .172 |
+
+- **Where the jaggedness sits.** Hitters 17-22 are not clustered (vMLB median 503-506 distinct values of 512, top mass .014-.020). The spikes are the point masses: every gap 0-2 hitter (vMLB 858, PPL 410) and every 27+ prospect is one value, and vMLB hitters 25-26 have a median top mass of 1.0. Older pitchers are the other cluster: vMLB 25-26 have a median of 12 distinct values, with 81 % having top mass >= .25.
+- **Named examples** (10 jagged and 10 cliffs per league in `shape_head.md`):
+  - Jagged: Phil Lawson (SP 26, 7 values, panel step .78), Steve Brown (SP 24, 8 values, top .56), Eric Somodi (3B 26, 43 values, step .64); PPL Billy Bennett and Kevin Hula (SP 25, 6 values, step .75-.77).
+  - Cliffs: Davis, Mead, Polizzi, Mysliwiec, Nakamura (one value, step 1.0).
+  - Rosner and Read are not cliffs: width 1.1 / 1.0 WAR, step .13 / .14.
+
+### Step 2: talent residual on the current code (`residual.md`; the §3z method; hitters per 600 PA vs the chain, pitchers' realized WAR scaled to the role's expected IP vs the stored spine `tool_war`; season noise removed; 400-draw player bootstrap)
+
+| type | cell | vMLB | PPL | vMLB + PPL | eMLB (ref) |
+|---|---|---|---|---|---|
+| hitters | all (seasons / players) | **0.73** [0.58, 0.86] (838 / 416) | **0.70** [0.39, 0.92] (382 / 191) | **0.73** [0.60, 0.86] | 0.66 [0.43, 0.82] |
+| hitters | age <= 25 / 26+ | 0.67 [0.43, 0.84] / 0.81 [0.50, 1.03] | 1.22 [0.62, 1.58] / 0.56 [0.00, 0.83] | 0.79 / 0.70 | 0.30 / 0.80 |
+| hitters | stat conf < .95 / >= .95 | n 18 / 0.70 | n 2 / 0.71 | - / 0.71 | - / 0.66 |
+| hitters | start MLB / not | 0.63 / n 161 single-season | 0.72 / n 71 | 0.67 / - | 0.65 / - |
+| pitchers | all | **0.46** [0.34, 0.57] (923 / 487) | **0.48** [0.00, 0.69] (332 / 183) | **0.48** [0.37, 0.57] | 0.35 [0.13, 0.46] |
+| pitchers | age <= 25 / 26+ | 0.43 / 0.36 | 0.49 / 0.40 | 0.49 / 0.39 | 0.00 / 0.36 |
+| pitchers | start MLB / not | 0.47 / 0.59 [0.00, 0.85] | 0.46 / n 83 | 0.49 / 0.74 | 0.44 / 0.33 |
+| pitchers | SP / RP | 0.60 [0.41, 0.76] / 0.42 [0.28, 0.52] | 0.78 [0.45, 1.02] / 0.23 [0.00, 0.40] | 0.69 / 0.38 | 0.59 / 0.21 |
+
+- **Split rule** (a split only where its CIs exclude each other in both vMLB and PPL): none passes. SP/RP excludes in PPL only. The stat-confidence and not-MLB cells are too small: almost every qualified season is at stat confidence >= .95, and players who started outside MLB have mostly one season, so the season noise cannot be removed. Used: one pooled SD per type, **hitters 0.73, pitchers 0.48** WAR.
+- The vMLB and PPL estimates agree (hitters .73 / .70, pitchers .46 / .48), and §3z's hitter numbers reproduce (.72 / .70).
+
+### Step 3: prototype
+- **Form.** Each path / point carries 32 equal-weight normal offsets: the mid-quantiles of N(0, 1), rescaled to variance exactly 1 (±2.20 at the ends). They are deterministic and `OutcomeDist`'s interface is unchanged. Equal raw values are merged into bins of 0.125 x SD at their weighted mean before the offsets, for speed; the mean is exact.
+- **Order:** the offsets are added in unbent WAR, then the saturation bend, then the FV grade's replacement floor (`mean_war_floored(0)`).
+  - Hitters: each path's bent WAR is unbent (the exact inverse of `saturate_war`), offset and re-bent.
+  - Pitchers: the offset goes on the linear spine WAR, before the role's bend.
+  - Why this order: the bend maps talent onto the WAR scale's limits, so offsetting after it could place points past the caps it enforces. The floor is part of the FV definition, so it applies last.
+- **Point masses** (gap 0-2) become 32 points.
+- **Stored pitcher points:** `OUTCOME_POINTS_N` 64 -> 256, so the stored points resolve the convolved distribution. vMLB DB +17 MB.
+- **Pitcher Bust % / Star %** come from the full convolved distribution, as before.
+- **Outcome panel:** the axis and the Star "--" test read the distribution's top value instead of the ceiling, since the residual reaches past the ceiling's WAR.
+- **SD = 0** reproduces HEAD exactly, through the same code path as before.
+
+**Diagnostics after** (`shape_smooth.md`):
+
+| league | type | top mass >= .25 | width < .25 WAR | median width | panel step p90 |
+|---|---|---|---|---|---|
+| vMLB | hitters / pitchers | 16 -> 0 % / 18 -> 0 % | 49 -> 22 % / 65 -> 32 % | 0.26 -> 0.64 / 0.18 -> 0.36 | .115 -> .073 / .047 -> .059 |
+| PPL | hitters / pitchers | 11 -> 0 % / 11 -> 0 % | 15 -> 2 % / 17 -> 3 % | 0.87 -> 1.34 / 0.64 -> 1.01 | .156 -> .084 / .188 -> .109 |
+| eMLB (ref) | hitters / pitchers | 10 -> 0 % / 11 -> 0 % | 16 -> 2 % / 34 -> 14 % | 0.76 -> 1.26 / 0.36 -> 0.64 | .057 -> .049 / .172 -> .141 |
+
+- **Named.** Davis, Mead and Polizzi go from 1 value (step 1.0) to 32 (step .06-.09); Lawson goes from 7 values (step .78) to 64 (step .11). Rosner's and Read's P10-P90 width roughly doubles: 1.1 -> 2.0 WAR.
+- **Remaining steps.** A former point mass still shows 3.1 % steps (32 offsets). On the 0.125-WAR grid its largest step is about 9 %.
+
+**Calibration of the spread** (`tails_*.md`; established players on the as-of copies, season-level scoring; the app builds no established distribution, so "before" is the point prediction and "after" is that point convolved exactly as the prototype convolves a point mass). Shares are < P10 / > P90, and the expectation is about 10 % each.
+
+| league | role | n | before | after (talent SD) | per-season SD (reported only) |
+|---|---|---|---|---|---|
+| vMLB | H | 152 | 50.0 / 50.0 | 24.3 / 23.0 | 3.9 / 3.9 |
+| vMLB | SP | 69 | 49.3 / 50.7 | 40.6 / 31.9 | 18.8 / 18.8 |
+| vMLB | RP | 90 | 44.4 / 55.6 | 20.0 / 24.4 | 5.6 / 13.3 |
+| PPL | H | 139 | 51.1 / 48.9 | 23.0 / 24.5 | 8.6 / 9.4 |
+| PPL | SP | 56 | 50.0 / 50.0 | 41.1 / 42.9 | 32.1 / 35.7 |
+| PPL | RP | 42 | 54.8 / 45.2 | 26.2 / 28.6 | 9.5 / 11.9 |
+| eMLB (ref) | H / SP / RP | 222 / 87 / 114 | 44.6 / 55.4; 41.4 / 58.6; 43.0 / 57.0 | 29.3 / 31.1; 24.1 / 46.0; 21.9 / 34.2 | 14.9 / 20.3; 11.5 / 36.8; 9.6 / 10.5 |
+
+The talent residual excludes season noise by definition (§3z), while a realized season includes it. A talent-only spread therefore leaves 20-43 % in each tail. The last column uses the measured per-season SD (hitters 1.51, pitchers 1.01: talent plus season noise). It is reported, not fitted, and not part of the prototype. Starters miss even with it (18-36 %), because the starter next-season prediction error is larger than the residual's per-season spread.
+
+**V1 rating coverage:** `gate4_coverage.py --engine final` gives byte-identical JSON on `5fheadasof` and `5fsmoothasof`. The residual is on WAR only.
+
+**FV and the other columns** (`compare.md`):
+
+| league | graded | FV grade changed | mean fvc change | moved down | surplus, prospects $M |
+|---|---|---|---|---|---|
+| vMLB | 10,828 | 259 (all up) | +0.18 | 36, largest -0.19 | 25,282.6 -> 27,904.5 (+10.4 %) |
+| PPL | 6,539 | 318 (317 up) | +0.34 | 12, largest -0.10 | 85.1 -> 91.4 (+7.4 %) |
+| eMLB (ref) | 8,144 | 248 (all up) | +0.25 | 8, largest -0.11 | 10,695.7 -> 12,702.0 (+18.8 %) |
+
+| vMLB, by HEAD Bust band | n | mean fvc | floor-only | bend | Bust % | Star % | Upper tail |
+|---|---|---|---|---|---|---|---|
+| 0 % | 273 | +0.27 | +0.23 | +0.04 | +21.4 | +0.2 | +4.6 |
+| 0-10 % | 83 | +0.19 | +0.13 | +0.06 | +10.3 | +0.2 | +2.8 |
+| 10-30 % | 116 | +0.36 | +0.40 | -0.04 | +9.3 | +0.3 | +2.3 |
+| 30-60 % | 262 | +0.48 | +0.64 | -0.16 | +1.1 | +0.1 | +2.0 |
+| 60+ % | 10,094 | +0.17 | +0.47 | -0.30 | -1.7 | 0.0 | +0.5 |
+
+(PPL has the same shape: Bust band 0 % Bust +13.5, 60+ % fvc +0.35, floor-only +0.85, bend -0.50.)
+
+- **Largest moves:** the FV-35 depth players at the bottom of the ladder, e.g. vMLB Chris Jordan 35.0 -> 37.1 (floor-only +2.87, bend -0.81), with Bust % 100 -> 84 and Upper tail 35 -> 41.
+- **Named** (fvc / Bust % / Star % / Upper tail / surplus $M):
+  - Curry 56.3 -> 56.1, 0 -> 0.4, 13.5 -> 17.8, 60.6 -> 61.2, 132.5 -> 131.0
+  - Nance 52.8 -> 52.8, 2.7 -> 4.4, 4.3 -> 6.6, 58.2 -> 59.1
+  - Davis 55.8 -> 55.7, 0 -> 0, 0 -> 3.1, 55.8 -> 58.8, 128.6 -> 126.6
+  - Mead 49.3 -> 49.3, 0 -> 3.1, UT 49.3 -> 54.4
+  - Rosner 55.6 -> 55.5, Star 0 -> 6.3, UT 57.8 -> 59.3
+  - Vallejos 48.1 -> 48.2, Bust 9.2 -> 14.6
+  - Musser 41.6 -> 42.0, Bust 0 -> 34.4
+  - TB hitters Jobe / Sutton / Jones / Bulger: Bust 0 -> 9-16 %, UT +5.5
+  - TB pitchers Serrano 45.5 -> 45.6 (Bust 0 -> 5.6), Mendez 40.3 -> 40.6, Bloom 38.5 -> 38.9, Calhoun Bust 92 -> 73
+  - Teeple 50.6 -> 50.7 (Bust 16.0 -> 18.9); Hall 57.7 -> 57.7; Cohen 59.1 -> 59.1; Griffin (eMLB) 50.9 -> 51.0
+
+**Guardrail** (scorecard section 2, FV Spearman, `5fheadasof` -> `5fsmoothasof`; floor-only unchanged):
+- vMLB org hitters: tool change .090 -> .089, gap closed .115 -> .119, arrival .228 -> .230.
+- vMLB org pitchers: .095 -> .110, .118 -> .143, .247 -> .257.
+- vMLB amateur hitters: .041 -> .040, -.026 -> -.028.
+- PPL arrival: hitters .223 -> .224, pitchers .180 -> .191.
+- Largest FV drop: .002. The surplus Spearman for vMLB org hitters drops .087 -> .067 (tool change) and .083 -> .064 (gap closed).
+
+### Rule (pre-declared): FAIL on (a) and (c)
+
+| part | result |
+|---|---|
+| (a) established next-season P10 / P90 tails each 6-14 % in vMLB and PPL, H and P | **FAIL**: 20-43 % per tail with the talent SD. The rule scores a talent spread against realized seasons, which include season noise. |
+| (b) V1 rating coverage unchanged | pass (identical JSON) |
+| (c) FV moves explained by the replacement floor only | **FAIL as worded**: the bend adds to the floor effect. 226 vMLB / 310 PPL players exceed the floor-only move by > 0.05. The largest excess is +0.21 (vMLB Eddie Butz) / +0.19 (PPL Rob Meek). The largest bend term is -1.26 (vMLB Lamers) / -1.20 (PPL Peacock), which moves the player less than the floor-only move. |
+| (d) guardrail rank correlation drop <= .02 | pass on FV (largest drop .002); surplus Spearman drops by up to .020 |
+
+### Wording correction (Thomas, for the re-rendered mockups)
+"Best case" is wrong for P90, since 1 in 10 outcomes exceed it. The plain labels are:
+- **Upside** (P90 = stored Upper tail): "1 in 10 chance he reaches this grade or better".
+- **Likely range** (P25-P75): "Half of his outcomes fall in this range".
+- **Most likely grade**: the tallest bar. The Career Outcome panel keeps its "most likely range".
+- **FV**: "His expected grade, counting the chance he doesn't make it".
+
+The plain variant uses no percentile, mean or sigma words. Chip C's tooltip uses the same labels. These labels are applied in `data/vmlb/tmp/fv_outcome_mockup_smooth.html` and `data/ppl/tmp/fv_outcome_mockup_smooth.html`: layout B, plain wording, now vs smoothed per player, with the app's Career Outcome panel rendered from the same data. The generator is `data/vmlb/tmp/fv_outcome_mockup_smooth.py`. Consistency on the smoothed side: buckets sum to 1, and Bust % / Upper tail / FV match the stored values within 0.1 (pitchers, 256 points) or exactly (hitters).
+
+### Decisions needed (Thomas)
+1. **Rule (a):** score established players against a predictive spread (talent plus season noise, measured: hitters 1.51, pitchers 1.01) instead of the talent spread, or keep the talent spread and re-declare (a). Starters fail either way.
+2. **Rule (c):** whether a bend term (net -0.30 / -0.50 at Bust 60+, up to +0.21 for no-bust players) is acceptable, or the offsets should be applied after the bend (floor-only by construction, but points can then pass the caps).
+3. **Display effects:** finished and no-bust players gain Bust % (vMLB band 0 %: +21 points; Musser 0 -> 34 %, Bobby Jones 0 -> 16 %), and prospect surplus rises +7-19 %. Accept these as the honest consequence of the residual, or apply it to the display distribution only.
+4. Eye test of the two mockups.
