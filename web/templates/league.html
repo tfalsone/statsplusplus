@@ -2929,7 +2929,7 @@ document.querySelector('[data-tab="waivers"]').addEventListener('click', () => {
         let notes = [];
         if (p.was_dfa) notes.push('DFA');
         if (p.injured) notes.push('🏥');
-        if (p.risk) notes.push(p.risk.charAt(0));
+        if (p.bust_pct != null) notes.push(Math.round(p.bust_pct) + '% bust');
         html += '<tr>';
         html += `<td class="left"><a href="/player/${p.player_id}">${p.name}</a></td>`;
         html += `<td>${p.pos}</td>`;

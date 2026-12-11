@@ -800,9 +800,8 @@ def get_player(pid):
         valuation["fv"] = unified_row.fv
         valuation["fv_str"] = unified_row.fv_str
         valuation["fv_continuous"] = unified_row.fv_continuous
-        valuation["risk"] = unified_row.risk
-        # Prospects graded from an outcome distribution: the Upper tail grade (stored as fv_if_works) and Bust % replace
-        # the stored risk label (NULL = not yet refreshed on the distribution model, which keeps the risk label).
+        # Prospects graded from an outcome distribution: the Upper tail grade (stored as fv_if_works) and Bust %; the stored
+        # risk label is not read (Phase 5; NULL = not yet refreshed on the distribution model: the page says so).
         valuation["fv_if_works"] = unified_row.fv_if_works
         valuation["bust_pct"] = unified_row.bust_pct
         valuation["star_pct"] = unified_row.star_pct
@@ -816,7 +815,7 @@ def get_player(pid):
         sc = unified_row.stat_confidence or 0
         if sc >= 0.75:
             valuation["type"] = "MLB"
-        elif unified_row.risk:
+        elif unified_row.fv is not None:   # graded prospect (the stored risk was set exactly when FV is)
             valuation["type"] = "prospect"
         else:
             valuation["type"] = "MLB"
@@ -830,7 +829,6 @@ def get_player(pid):
         valuation["surplus"] = round(prospect_row.prospect_surplus / 1e6, 1) if prospect_row.prospect_surplus else 0
         valuation["type"] = "prospect"
         valuation["level"] = prospect_row.level
-        valuation["risk"] = prospect_row.risk
         valuation["fv_continuous"] = prospect_row.fv_continuous
         valuation["ovr"] = (rd.get("composite_score") if rd else None) or (ratings["ovr"] if ratings else None)
         valuation["pot"] = (rd.get("true_ceiling") or rd.get("ceiling_score") if rd else None) or (ratings["pot"] if ratings else None)
@@ -849,7 +847,6 @@ def get_player(pid):
         valuation["surplus"] = round(prospect_row.prospect_surplus / 1e6, 1) if prospect_row.prospect_surplus else 0
         valuation["type"] = "prospect"
         valuation["level"] = prospect_row.level
-        valuation["risk"] = prospect_row.risk
         valuation["fv_continuous"] = prospect_row.fv_continuous
         valuation["ovr"] = (rd.get("composite_score") if rd else None) or (ratings["ovr"] if ratings else None)
         valuation["pot"] = (rd.get("true_ceiling") or rd.get("ceiling_score") if rd else None) or (ratings["pot"] if ratings else None)

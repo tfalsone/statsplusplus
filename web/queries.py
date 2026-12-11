@@ -112,7 +112,7 @@ def get_top_prospects(n=100):
                pf.fv, pf.fv_str, pf.bucket,
                pf.level, pf.prospect_surplus, p.pos, p.player_id,
                r.height, r.bats, r.throws, r.ovr, r.pot,
-               r.composite_score, r.ceiling_score, pf.risk,
+               r.composite_score, r.ceiling_score, NULL,
                ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
                pf.fv_continuous, pf.bust_pct, pf.fv_if_works
         FROM prospect_fv pf
@@ -521,7 +521,7 @@ def get_all_prospects():
                pf.fv, pf.fv_str, pf.bucket,
                pf.level, pf.prospect_surplus, p.pos, p.player_id,
                r.height, r.bats, r.throws, r.ovr, r.pot,
-               r.composite_score, r.ceiling_score, pf.risk,
+               r.composite_score, r.ceiling_score, NULL,
                ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
                pf.fv_continuous, pf.bust_pct, pf.fv_if_works
         FROM prospect_fv pf
@@ -572,14 +572,14 @@ def get_prospect_summary(pid):
         SELECT pf.fv, pf.fv_str, pf.bucket, pf.level, pf.prospect_surplus,
                p.name, p.age,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id),
-               p.role, pf.risk
+               p.role
         FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id
         WHERE pf.eval_date=? AND pf.player_id=?
     """, (ed, pid)).fetchone()
     if not pf:
         return None
 
-    fv, fv_str, bucket, level, surplus, name, age, tid, role, risk = pf
+    fv, fv_str, bucket, level, surplus, name, age, tid, role = pf
 
     r = conn.execute("SELECT * FROM latest_ratings WHERE player_id=?", (pid,)).fetchone()
     if not r:
@@ -1681,7 +1681,7 @@ def get_waiver_wire():
                p.injury_is_injured, p.injury_left,
                r.composite_score, r.true_ceiling, r.ceiling_score, r.ovr, r.pot,
                r.bats, r.throws,
-               pf.fv, pf.bucket, pf.risk, pf.prospect_surplus,
+               pf.fv, pf.bucket, pf.bust_pct, pf.prospect_surplus,
                c.years AS contract_years, c.current_year AS contract_current_year,
                c.salary_0, p.organization_id
         FROM players p
@@ -1748,7 +1748,7 @@ def get_waiver_wire():
             "injured": bool(row[13]) and (row[14] or 0) > 0,
             "fv": row[22],
             "bucket": row[23],
-            "risk": row[24],
+            "bust_pct": row[24],   # Phase 5: Bust %, not the stored risk label
             "surplus": row[25],  # prospect_surplus from pf table
             "service": _st.display() if _st.total_days > 0 else None,
             "salary": salary,

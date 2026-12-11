@@ -95,7 +95,8 @@ python3 scripts/trade_calculator.py --trade '{"my_team_send": [...], "my_team_re
 ```
 
 Output: Per-player surplus breakdown (pessimistic/base/optimistic), net surplus for each side,
-verdict. Team name derived from `config/state.json`. Legacy `angels_send`/`angels_receive` keys
+verdict. Each player's JSON carries `fv`, `fv_display`, `bust_pct` and `fv_if_works` (the Upper tail: the P90 grade of the
+outcome distribution, never below FV); the stored risk label is no longer sent (Phase 5). Team name derived from `config/state.json`. Legacy `angels_send`/`angels_receive` keys
 still accepted.
 
 Trade package surplus balance evaluator.

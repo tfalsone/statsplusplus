@@ -122,7 +122,7 @@
           <span class="sr-prospect-fv {{ fv_class(pr.fv) }}">{{ pr.fv_str }}</span>
           <span class="sr-prospect-meta">
             <span class="sr-prospect-name">{{ pr.name }}</span>
-            <span class="sr-prospect-sub">{{ pr.pos }} · age {{ pr.age }} · {{ pr.level }}{% if pr.bust_pct is not none %} · {{ pr.bust_pct|round|int }}% bust{% elif pr.risk %} · {{ pr.risk }} risk{% endif %}</span>
+            <span class="sr-prospect-sub">{{ pr.pos }} · age {{ pr.age }} · {{ pr.level }}{% if pr.bust_pct is not none %} · {{ pr.bust_pct|round|int }}% bust{% endif %}</span>
           </span>
         </div>
         {% if pr.stints %}
@@ -170,7 +170,7 @@
         </div>
         <div class="sr-contrib-body">
           <div class="sr-contrib-name">{{ c.name }} <span class="sr-chip fv">FV {{ c.fv_str }}</span></div>
-          <div class="sr-contrib-sub">{{ c.pos }} · {{ c.level }} · age {{ c.age }}{% if c.bust_pct is not none %} · {{ c.bust_pct|round|int }}% bust{% elif c.risk %} · {{ c.risk }} risk{% endif %}</div>
+          <div class="sr-contrib-sub">{{ c.pos }} · {{ c.level }} · age {{ c.age }}{% if c.bust_pct is not none %} · {{ c.bust_pct|round|int }}% bust{% endif %}</div>
           <div class="sr-contrib-tags">
             <span class="sr-tag {{ c.role_class }}">{{ c.role }}</span>
             <span class="sr-tag eta">ETA: {{ c.eta }}</span>
@@ -491,7 +491,7 @@
       <span class="r5-fv r5-fv-{{ p.rec_class }}">{{ p.fv_str }}</span>
       <div class="r5-card-id">
         <a class="r5-card-name player-link" href="/player/{{ p.pid }}">{{ p.name }}</a>
-        <div class="r5-card-sub">{{ p.pos }} · age {{ p.age }} · {{ p.level }}{% if p.bust_pct is not none %} · {{ p.bust_pct|round|int }}% bust{% elif p.risk %} · {{ p.risk }} risk{% endif %}</div>
+        <div class="r5-card-sub">{{ p.pos }} · age {{ p.age }} · {{ p.level }}{% if p.bust_pct is not none %} · {{ p.bust_pct|round|int }}% bust{% endif %}</div>
       </div>
       <span class="r5-ready r5-ready-{{ p.readiness|replace('-','')|lower }}">{{ p.readiness }}</span>
     </div>
@@ -619,7 +619,7 @@
         <th data-sort="text" class="left">Readiness</th>
         <th data-sort="num" class="left">FV</th>
         <th class="left" title="Last season's line and the level it was accrued at">Last season</th>
-        <th data-sort="text" class="left">Bust / Risk</th>
+        <th data-sort="text" class="left">Bust</th>
         <th data-sort="num" class="center" title="Fills a need for your org">Need</th>
       </tr></thead>
       <tbody>
@@ -633,7 +633,7 @@
           <td class="left">{{ t.readiness }}</td>
           <td class="left" data-sort-value="{{ t.fv }}"><span class="r5-fv-pill r5-fvp-{{ 'hi' if t.fv >= 55 else 'mid' if t.fv >= 45 else 'lo' }}">{{ t.fv_str }}</span></td>
           <td class="left r5-pool-stat">{% if t.stat_line %}<span class="r5-stat-lvl">{{ t.stat_level }}</span> {{ t.stat_line }}{% else %}<span class="r5-dim">—</span>{% endif %}</td>
-          <td class="left">{% if t.bust_pct is not none %}{{ t.bust_pct|round|int }}% bust{% else %}{{ t.risk }}{% endif %}</td>
+          <td class="left">{% if t.bust_pct is not none %}{{ t.bust_pct|round|int }}% bust{% else %}<span class="r5-dim">—</span>{% endif %}</td>
           <td class="center r5-need-cell" data-sort-value="{{ 1 if t.fills_need else 0 }}">{% if t.fills_need %}★{% endif %}</td>
         </tr>
         {% endfor %}

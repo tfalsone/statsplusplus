@@ -141,7 +141,9 @@ def value_player(spec):
             "player_id": pid, "name": name, "bucket": pe.bucket,
             "age": age, "ovr": composite,
             "fv": fv_int, "fv_display": pe.fv_str or str(fv_int),
-            "level": pe.level, "risk": pe.risk,
+            # fv_if_works = the Upper tail (the P90 grade of the outcome distribution, never below FV); the stored risk
+            # label is no longer sent (Phase 5).
+            "level": pe.level,
             "fv_if_works": pe.fv_if_works, "bust_pct": pe.bust_pct,
             "years_left": pe.years_control or 1,
             "total_surplus": total_surplus,
@@ -166,7 +168,7 @@ def value_player(spec):
         "player_id": pid, "name": name, "bucket": ev.bucket,
         "age": age, "ovr": composite,
         "fv": fv_int, "fv_display": str(fv_int) if fv_int is not None else "—",
-        "level": ev.level, "risk": ev.risk,
+        "level": ev.level,
         "years_left": ev.years_control,
         "total_surplus": total_surplus,
         "retention_pct": retention,

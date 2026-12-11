@@ -333,7 +333,7 @@ def _farm_contributors(conn, tid, ed):
     rows = conn.execute(f"""
         SELECT p.player_id AS pid, p.name AS name, p.age AS age, p.role AS grole,
                pe.fv AS fv, pe.fv_str AS fv_str, pe.bucket AS bucket, pe.level AS level,
-               pe.peak_war AS peak_war, pe.risk AS risk, pe.bust_pct AS bust_pct, pe.fv_if_works AS fv_if_works, lr.stm AS stm,
+               pe.peak_war AS peak_war, pe.bust_pct AS bust_pct, pe.fv_if_works AS fv_if_works, lr.stm AS stm,
                lr.cntct_l, lr.cntct_r, lr.pow_l, lr.pow_r,
                lr.gap_l, lr.gap_r, lr.eye_l, lr.eye_r
         FROM evaluated_player pe JOIN players p ON pe.player_id = p.player_id
@@ -365,7 +365,6 @@ def _farm_contributors(conn, tid, ed):
             "exp_mid": round(rate * frac, 1) if rate is not None else None,
             "eta": "next season" if eta <= 0.5 else "1–2 years",
             "eta_sort": eta,
-            "risk": r["risk"] or "",
             "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "role": role, "role_class": role_class,
         })
@@ -390,7 +389,7 @@ def _farm_development(conn, tid, year, cfg):
     for r in conn.execute(f"""
         SELECT p.player_id AS pid, p.name AS name, p.age AS age, p.role AS role,
                pf.fv AS fv, pf.fv_str AS fv_str, pf.bucket AS bucket,
-               pf.risk AS risk, pf.level AS level, pf.bust_pct AS bust_pct, pf.fv_if_works AS fv_if_works
+               pf.level AS level, pf.bust_pct AS bust_pct, pf.fv_if_works AS fv_if_works
         FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id
         WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND pf.fv >= ?
         ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC, p.age ASC
@@ -401,7 +400,7 @@ def _farm_development(conn, tid, year, cfg):
             "pid": r["pid"], "name": r["name"], "age": r["age"],
             "pos": _display_pos(r["bucket"]) if r["bucket"] else "?",
             "fv": r["fv"] or 0, "fv_str": r["fv_str"] or str(r["fv"] or 0),
-            "risk": r["risk"] or "", "level": r["level"] or "",
+            "level": r["level"] or "",
             "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "stints": _prospect_season_line(conn, r["pid"], is_pitcher, year,
                                             level_map, team_names),
@@ -1473,7 +1472,7 @@ def get_rule5(team_id):
     protect = []
     for r in conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.mlb_service_years, p.role,
-               pe.fv, pe.fv_str, pe.bucket, pe.risk, pe.surplus, pe.level,
+               pe.fv, pe.fv_str, pe.bucket, pe.surplus, pe.level,
                pe.bust_pct, pe.fv_if_works
         FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
@@ -1486,7 +1485,7 @@ def get_rule5(team_id):
         protect.append({
             "pid": r["player_id"], "name": r["name"], "age": r["age"],
             "pos": _rule5_role_label(r["bucket"], r["role"]),
-            "fv": fv, "fv_str": r["fv_str"] or str(fv), "risk": r["risk"] or "",
+            "fv": fv, "fv_str": r["fv_str"] or str(fv),
             "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "level": r["level"] or "",
             "surplus": r["surplus"] or 0,  # raw $ — template money filter
@@ -1533,7 +1532,7 @@ def get_rule5(team_id):
     targets = []
     for r in conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.mlb_service_years, p.role,
-               pe.fv, pe.fv_continuous AS fv_c, pe.peak_war, pe.fv_str, pe.bucket, pe.risk, pe.level, pe.bust_pct, pe.fv_if_works, {ORG_ID_SQL} AS org_id
+               pe.fv, pe.fv_continuous AS fv_c, pe.peak_war, pe.fv_str, pe.bucket, pe.level, pe.bust_pct, pe.fv_if_works, {ORG_ID_SQL} AS org_id
         FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} != ? AND {eligible}
@@ -1546,7 +1545,7 @@ def get_rule5(team_id):
             "pid": r["player_id"], "name": r["name"], "age": r["age"],
             "pos": pos,
             "fv": r["fv"] or 0, "fv_c": store.prospect_rank_score(r["fv_c"] if r["fv_c"] is not None else float(r["fv"] or 0), r["peak_war"]), "fv_str": r["fv_str"] or str(r["fv"] or 0),
-            "risk": r["risk"] or "", "level": r["level"] or "",
+            "level": r["level"] or "",
             "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "team": abbr.get(r["org_id"], "?"),
             "readiness": readiness,
