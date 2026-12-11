@@ -14,10 +14,11 @@ from bisect import bisect_right
 from itertools import product
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from statsplusplus.evaluation.constants import DEVELOPMENT_LAST_AGE, FV_TO_PEAK_WAR_DEFAULT, PITCHER_JOINT_BANDS
+from statsplusplus.evaluation.constants import (DEVELOPMENT_LAST_AGE, FV_TO_PEAK_WAR_DEFAULT, OUTCOME_RESIDUAL_SD,
+                                                PITCHER_JOINT_BANDS)
 from statsplusplus.evaluation.development_paths import N_PATHS, RATING_MAX, PathTable, build_path_table
 from statsplusplus.evaluation.development_tools import Row, band_of
-from statsplusplus.evaluation.pitcher_runs import anchor_of, linear_form
+from statsplusplus.evaluation.pitcher_runs import anchor_of, expected_ip, linear_form
 from statsplusplus.models.development import PitcherToolRates
 from statsplusplus.models.outcome import EmpiricalOutcomeDist
 from statsplusplus.models.pitcher_runs import PitcherRunSpace
@@ -259,7 +260,7 @@ def _saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
 
 def pitcher_outcome(space: PitcherRunSpace, table: PathTable, *, sp: bool, stamina: Optional[float],
                     cur: Mapping[str, float], pot: Mapping[str, float], pbabip: Optional[float],
-                    bottom: str = ANCHOR_DEFAULT) -> EmpiricalOutcomeDist:
+                    bottom: str = ANCHOR_DEFAULT, residual_scale: float = 1.0) -> EmpiricalOutcomeDist:
     """Peak season WAR distribution of a pitcher.
 
     ``cur`` / ``pot`` hold the current and potential 20-80 ratings of ``stuff``, ``movement`` (the league's movement tool)
@@ -272,9 +273,17 @@ def pitcher_outcome(space: PitcherRunSpace, table: PathTable, *, sp: bool, stami
     ps = [max(cur[t], min(RATING_MAX, pot[t])) for t in TOOLS]
     base = const + sum(coef[t] * c for t, c in zip(TOOLS, cs))
     a0, a1, a2 = (coef[t] * (p - c) for t, p, c in zip(TOOLS, ps, cs))
-    values = sorted(sat(base + a0 * x + a1 * y + a2 * z) for x, y, z in table.progress)
-    n = len(values)
     floor = sat(base)
     ceiling = sat(base + a0 + a1 + a2)
     ladder = (FV_TO_PEAK_WAR_DEFAULT[40], FV_TO_PEAK_WAR_DEFAULT[50], FV_TO_PEAK_WAR_DEFAULT[60])
-    return EmpiricalOutcomeDist(floor, ceiling, tuple(values), tuple([1.0 / n] * n), *ladder)
+    # The talent residual is a rate (WAR per 9 IP, STATUS 5i) scaled to the role's expected innings (the same volume the
+    # spine's season WAR uses), times ``residual_scale`` (1 - the stat-WAR weight for a player with an MLB record).
+    sd = float(OUTCOME_RESIDUAL_SD["pitcher"]) * expected_ip(space, sp, stamina) / 9.0 * float(residual_scale)
+    if sd <= 0.0:
+        values = sorted(sat(base + a0 * x + a1 * y + a2 * z) for x, y, z in table.progress)
+        n = len(values)
+        return EmpiricalOutcomeDist(floor, ceiling, tuple(values), tuple([1.0 / n] * n), *ladder)
+    # The talent residual (STATUS 5f) is added to each path's linear (unbent) WAR, before the role's bend.
+    from statsplusplus.evaluation.outcome_dist import convolve_residual
+    vals, wts = convolve_residual([base + a0 * x + a1 * y + a2 * z for x, y, z in table.progress], sd, sat)
+    return EmpiricalOutcomeDist(floor, ceiling, vals, wts, *ladder)

@@ -178,8 +178,10 @@ POT = {"stuff": 60.0, "movement": 55.0, "control": 58.0}
 
 
 def _dist(space: pr.PitcherRunSpace, tables: dict[int, dp.PathTable], cur: Any = CUR, pot: Any = POT, age: int = 20,
-          sp: bool = True, bottom: str = "shrunk") -> EmpiricalOutcomeDist:
-    return pd.pitcher_outcome(space, pd.table_for(tables, age), sp=sp, stamina=55.0, cur=cur, pot=pot, pbabip=50.0, bottom=bottom)
+          sp: bool = True, bottom: str = "shrunk", residual_scale: float = 0.0) -> EmpiricalOutcomeDist:
+    # The development paths alone (residual_scale=0); the talent residual is tested in test_talent_residual.py.
+    return pd.pitcher_outcome(space, pd.table_for(tables, age), sp=sp, stamina=55.0, cur=cur, pot=pot, pbabip=50.0, bottom=bottom,
+                              residual_scale=residual_scale)
 
 
 def test_path_tables_cover_every_start_age_and_the_old_have_none(tables: dict[int, dp.PathTable]) -> None:

@@ -17,8 +17,9 @@ ANCHOR = {"runs_per_win": 9.214, "replacement_runs": 14.28,
           "sat_top": 8.58, "sat_bot": -1.44, "sat_mid": 1.9}
 
 
-def _dist(floor=35.0, ceil=62.0, age=20, level="A"):
-    return hitter_outcome(floor, ceil, age, "SS", default_hitter_path_tables(), None, MAPPING, ANCHOR)
+def _dist(floor=35.0, ceil=62.0, age=20, level="A", residual_scale=0.0):
+    # The development paths alone (residual_scale=0); the talent residual is tested in test_talent_residual.py.
+    return hitter_outcome(floor, ceil, age, "SS", default_hitter_path_tables(), None, MAPPING, ANCHOR, residual_scale)
 
 
 def test_thresholds_are_the_distribution_probabilities():

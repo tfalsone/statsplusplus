@@ -61,8 +61,9 @@ def prospect_dist(
     """The hitter outcome distribution with the same inputs the FV grade uses (``outcome_dist.hitter_outcome`` on the
     league's development paths). ``level`` and the career sample are accepted for the callers' signature: the paths carry
     the stall (a path that ends at or below the floor), so no separate bust mass is drawn."""
+    from statsplusplus.evaluation.outcome_dist import residual_scale
     return hitter_outcome(float(tool_only), float(ceiling), float(age), bucket, ctx.hitter_paths, ctx.prior,
-                          ctx.comp_mapping, ctx.run_anchor)
+                          ctx.comp_mapping, ctx.run_anchor, residual_scale(career_pa, career_ip, bucket))
 
 
 def facet_runs_from_grades(offensive_grade: Any, baserunning_value: Any,

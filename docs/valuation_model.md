@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5h: Acc=L penalty removed)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5k: talent residual)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -154,6 +154,9 @@ penalties reach surplus too:** a weak-platoon penalty becomes a WAR shift
 every point before pricing, so FV and surplus tell the same story. One function
 (`data/prospect_valuation.py`) prices the stored surplus, the player-page breakdown
 and `trade_calculator.py`, so they agree exactly.
+
+**Both distributions carry the talent residual** (finalization §5k; `evaluation_system_overview.md` §5.4), so
+surplus is priced on the same smoothed distribution as FV and the odds display. There is no reliever-only rate.
 
 **Pitcher prospects (pitcher evaluation step 5): expected value** over the pitcher
 distribution, with the same multipliers off. The points are equal-weight

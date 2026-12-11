@@ -87,7 +87,8 @@ def test_expected_value_is_the_weighted_point_prices():
 
 
 def test_finished_player_expectation_is_its_single_point():
-    dist = _fv(50, 51, 24, "aaa")[3]
+    # The development paths alone (residual_scale=0); the talent residual is tested in test_talent_residual.py.
+    dist = _fv(50, 51, 24, "aaa", residual_scale=0.0)[3]
     assert dist.is_point_mass
     exp = compute_prospect_expected_value(dist, war_floor=ANCHOR["sat_bot"], **{**_KW, "composite": 50, "ceiling": 51})
     point = compute_player_value(
@@ -153,8 +154,8 @@ def test_grading_without_league_tables_uses_the_common_prior_paths():
 def test_a_league_table_replaces_the_prior():
     from statsplusplus.evaluation.pitcher_dist import tables_from_rows
     flat = tables_from_rows({a: ((0.30, 0.0),) for a in range(17, 27)}, path_floor=False)
-    a = _fv(30, 60, 20, "a")
-    b = _fv(30, 60, 20, "a", hitter_paths=flat)
+    a = _fv(30, 60, 20, "a", residual_scale=0.0)
+    b = _fv(30, 60, 20, "a", hitter_paths=flat, residual_scale=0.0)
     assert a[2] != b[2]
     # one row per year closing 30% of the remaining gap: every path closes 1 - 0.7^7 by 27
     assert b[3].values[0] == pytest.approx(b[3].values[-1])

@@ -28,6 +28,8 @@ ANCHOR = {"runs_per_win": 9.214, "replacement_runs": 14.28,
 
 
 def dist(floor=35.0, ceil=60.0, age=20, **kw) -> EmpiricalOutcomeDist:
+    # The development paths alone (residual_scale=0); the talent residual is tested in test_talent_residual.py.
+    kw.setdefault("residual_scale", 0.0)
     return hitter_outcome(floor, ceil, age, "SS", default_hitter_path_tables(), None, MAPPING, ANCHOR, **kw)
 
 
@@ -125,7 +127,7 @@ def test_model_weights_override_merges():
     p = mw.outcome_prior
     assert p["gap_point_mass"] == 5.0 and "bogus" not in p
     assert OUTCOME_PRIOR["gap_point_mass"] != 5.0                                      # not mutated
-    assert hitter_outcome(50, 54, 22, "SS", default_hitter_path_tables(), p, MAPPING, ANCHOR).is_point_mass
+    assert hitter_outcome(50, 54, 22, "SS", default_hitter_path_tables(), p, MAPPING, ANCHOR, 0.0).is_point_mass
 
 
 def test_score_to_war_increasing():

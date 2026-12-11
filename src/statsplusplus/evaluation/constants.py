@@ -503,6 +503,18 @@ ARB_DEEP_SALARY_THRESHOLD: int = 5_500_000
 # n / (n + ARB_FIT_SHRINK_K). Hitters keep ARB_HITTER_*; perpetual arbitration keeps arb_salary_perpetual.
 # Pitcher prospects' stored outcome distribution (step 8): this many equal-weight mid-quantiles of the 512 paths.
 OUTCOME_POINTS_N: int = 64
+# Talent residual (finalization STATUS 5f / 5i; measured with the research scripts of wip/smooth-outcomes 6fa5791,
+# residual_5f.py / tail_calib_5i.py): the SD of a player's true talent around what his ratings say, measured on
+# established players' ratings -> WAR residual with the season-to-season noise removed, as a RATE pooled over vMLB and
+# PPL, starters and relievers together (a reliever-only rate failed the split rule): hitters WAR per 600 PA (the
+# chain's peak-WAR basis, applied as is), pitchers WAR per 9 IP (scaled to the role's expected innings,
+# pitcher_runs.expected_ip). Every outcome distribution carries it as OUTCOME_RESIDUAL_K equal-weight normal offsets
+# (mean zero, unit variance) added in unbent WAR, BEFORE the saturation bend; the replacement floor is applied last (FV
+# and surplus read mean_war_floored). A player with an MLB record keeps only the (1 - stat-WAR weight) share
+# (outcome_dist.residual_scale). One distribution feeds FV, surplus and the odds display. 0 = off.
+OUTCOME_RESIDUAL_SD: dict[str, float] = {"hitter": 0.73, "pitcher": 0.050}
+OUTCOME_RESIDUAL_K: int = 32
+OUTCOME_RESIDUAL_BIN: float = 0.125    # raw outcomes merged into bins of this x SD before the offsets (speed; mean exact)
 PITCHER_ARB_PRIOR: dict[str, float] = {"a": 0.7199, "b": 0.3822, "c": 0.4058}
 # Hitter arbitration salaries (finalization Phase 4; data/arb_fit.py): the same form, ln(salary / minimum) = a + b * record WAR +
 # c * (arbitration year - 1), fitted per league and shrunk toward this pooled vMLB + eMLB prior by n / (n + ARB_FIT_SHRINK_K), k = 40

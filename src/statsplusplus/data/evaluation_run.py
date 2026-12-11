@@ -206,7 +206,9 @@ def _fv_pass(
                 continue                      # no calibrated pitcher spine, or ratings missing: no FV grade
             p["_pitcher_dist"] = pdist
         else:
+            from statsplusplus.evaluation.outcome_dist import residual_scale
             p["_hitter_paths"] = hitter_paths_for(ctx, env)
+            p["_residual_scale"] = residual_scale(inp.career_pa, inp.career_ip, bucket)
         adjusted_ceilings[pid] = int(p.get("Pot") or 0)
         p["_stat_confidence"] = stat_conf(inp.career_pa, inp.career_ip)
         fv_base, fv_risk = calc_fv(p, scale=scale, ctx=ctx)
@@ -314,8 +316,10 @@ def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInpu
     if bucket is not None:
         x["sp"] = bucket == "SP"
     gaps = [max(0.0, float(x["pot"][t]) - float(x["cur"][t])) for t in pdist.TOOLS]
+    from statsplusplus.evaluation.outcome_dist import residual_scale
+    rscale = residual_scale(inp.career_pa, inp.career_ip, "SP" if x["sp"] else "RP")
     return pdist.pitcher_outcome(space, pdist.table_for(tables, x["age"], gaps), sp=x["sp"], stamina=x["stamina"],
-                                 cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk")
+                                 cur=x["cur"], pot=x["pot"], pbabip=x["pbabip"], bottom="shrunk", residual_scale=rscale)
 
 
 # ---------------------------------------------------------------------------

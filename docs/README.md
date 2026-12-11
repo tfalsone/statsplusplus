@@ -90,11 +90,11 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (5j: fv_calc view columns) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5j: steering and agent docs) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (5h: Acc=L penalty removed) |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (5h: Acc=L penalty removed) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (5h: Acc=L penalty removed) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (5k: talent residual) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5k: talent residual) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (5k: talent residual) |
+| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (5k: talent residual) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (5k: talent residual) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (5k: trade_assets team control) |

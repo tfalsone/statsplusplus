@@ -83,6 +83,7 @@ def calc_fv_with_dist(
     stat_confidence: float = 0.0,
     pitcher_dist: Any = None,
     hitter_paths: Optional[Mapping[int, Any]] = None,
+    residual_scale: float = 1.0,
 ) -> tuple[int, str, float, Optional["OutcomeDist"]]:
     """Compute FV grade, risk label and (hitters) the outcome distribution.
 
@@ -170,7 +171,8 @@ def calc_fv_with_dist(
         else:
             from statsplusplus.evaluation.service import default_hitter_path_tables
             paths = default_hitter_path_tables()
-        dist = hitter_outcome(_floor, float(pot), float(age), bucket, paths, params, comp_mapping, run_anchor)
+        dist = hitter_outcome(_floor, float(pot), float(age), bucket, paths, params, comp_mapping, run_anchor,
+                              residual_scale)
         fv = fv_from_peak_war(
             dist.mean_war_floored(REPLACEMENT_WAR), bucket, None, war_floor=run_anchor.get("sat_bot"))
     else:
@@ -410,6 +412,7 @@ def calc_fv_from_dict(
         stat_confidence=float(p.get("_stat_confidence", 0.0)),
         pitcher_dist=p.get("_pitcher_dist"),
         hitter_paths=p.get("_hitter_paths"),
+        residual_scale=float(p.get("_residual_scale", 1.0)),
     )
 
     # Mutate player dict (legacy behavior)

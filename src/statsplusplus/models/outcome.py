@@ -183,8 +183,9 @@ class EmpiricalOutcomeDist:
         return sum(w * max(v, floor) for w, v in zip(self.weights, self.values))
 
     def p_at_least(self, war: float) -> float:
-        """P(peak WAR >= ``war``). Monotone non-increasing in ``war``."""
-        return sum(w for w, v in zip(self.weights, self.values) if v >= war)
+        """P(peak WAR >= ``war``). Monotone non-increasing in ``war``. ``values`` are ascending, so the tail starts at the
+        first value >= ``war`` (bisect); summed in the same order as before, so the result is unchanged."""
+        return sum(self.weights[bisect_left(self.values, war):])
 
     @cached_property
     def _cumulative(self) -> Optional[tuple[float, ...]]:
