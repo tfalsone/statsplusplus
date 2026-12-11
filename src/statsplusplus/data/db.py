@@ -770,6 +770,8 @@ def _migrate_ratings_history(conn: sqlite3.Connection) -> None:
         "composite_score", "ceiling_score",
         "offensive_grade", "baserunning_value", "defensive_value",
         "durability_score", "offensive_ceiling",
+        # constants.MODEL_EPOCH the row's composite / ceiling / components were written under (NULL = epoch 0)
+        "model_epoch",
     ]
     for col in new_cols:
         if col not in existing:

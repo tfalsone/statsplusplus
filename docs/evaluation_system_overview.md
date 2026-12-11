@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5c: timeline epoch, stored risk retired)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -676,7 +676,9 @@ script and the whole web layer read these tables. They never recompute value.
 `constants.MODEL_EPOCH` it was computed under (NULL = epoch 0, before the stamp; read with
 `evaluation_store.stored_model_epoch`). Bump the constant on every model change that moves stored
 grades. Stored history (`history/prospects.json` entries, `history/roster_notes.json` notes) is
-stamped with it, and a delta compares entries of one epoch only (`evaluation/history.py`).
+stamped with it, and a delta compares entries of one epoch only (`evaluation/history.py`). The engine stamps
+the `ratings_history` row whose scores it rewrites, so the player page's development timeline and riser flag
+never read a composite move across a model change (tool moves are game ratings and stay).
 
 ### The Code Map
 

@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS ratings_history (
     ovr INTEGER, pot INTEGER,
     cntct INTEGER, gap INTEGER, pow INTEGER, eye INTEGER, ks INTEGER,
     speed INTEGER, stf INTEGER, mov INTEGER, ctrl INTEGER,
+    model_epoch INTEGER,
     PRIMARY KEY (player_id, snapshot_date)
 );
 CREATE TABLE IF NOT EXISTS contracts (

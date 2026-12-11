@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5c: timeline epoch, stored risk retired)
 
 ## Purpose
 
@@ -487,7 +487,7 @@ tool grades and how projection models interpret raw inputs.
 - `farm_analysis.py` reads `history/prospects.json` — dev signals (FV movement, stagnation, new season)
 - `roster_analysis.py` reads `history/roster_notes.json` — Ovr movement ±5 and season-based refresh triggers
 
-**Model epoch** (finalization Phase 5) — `constants.MODEL_EPOCH` is bumped on every model change that moves stored grades. `fv_calc` stamps it on every `player_evaluation` row (`model_epoch`, nullable; NULL = epoch 0, written before the stamp); `evaluation_store.stored_model_epoch(conn)` reads it. The farm report stamps each `history/prospects.json` entry with the stored epoch and compares FV only within one epoch (rules in `evaluation/history.py`, reached through `evaluation.service`); across a boundary it prints "model change (epoch a -> b)" instead of a move. A `roster_notes.json` note written under another epoch gets a rewrite flag. Not stamped: `ratings_history` composites (the player page's development timeline and snapshot deltas).
+**Model epoch** (finalization Phase 5) — `constants.MODEL_EPOCH` is bumped on every model change that moves stored grades. `fv_calc` stamps it on every `player_evaluation` row (`model_epoch`, nullable; NULL = epoch 0, written before the stamp); `evaluation_store.stored_model_epoch(conn)` reads it. The farm report stamps each `history/prospects.json` entry with the stored epoch and compares FV only within one epoch (rules in `evaluation/history.py`, reached through `evaluation.service`); across a boundary it prints "model change (epoch a -> b)" instead of a move. A `roster_notes.json` note written under another epoch gets a rewrite flag. The evaluation engine also stamps the `ratings_history` row whose composite / ceiling / components it rewrites (`ratings_history.model_epoch`, nullable; older rows keep theirs). The player page's development timeline shows Comp / Ceil only for the points of the newest point's epoch (a note counts the hidden ones; tool ratings show for every point), and `compute_snapshot_deltas` returns zero composite / ceiling / component deltas, no riser or reduced-ceiling flag and `model_change = (a, b)` across an epoch boundary. Not covered: `dev_speed` (its window reads composite / offensive-grade history across epochs).
 
 ---
 

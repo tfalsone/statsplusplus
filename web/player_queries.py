@@ -1227,14 +1227,22 @@ def get_player(pid):
                     ("speed", None, "Spd"),
                 ]
 
+            # Composite and ceiling are model scores: only the points written under the newest point's model epoch
+            # are shown (older ones are on another model's scale, so a move across the boundary is not development).
+            # Tool ratings are game ratings and are shown for every point.
+            _dh_epochs = [_svc.history_entry_epoch(dict(zip(_dh_cols, r))) for r in _dh_rows]
+            _cur_epoch = _dh_epochs[-1]
+            _hidden = sum(1 for e in _dh_epochs if e != _cur_epoch)
             snapshots = []
             for i, row in enumerate(_dh_rows):
                 d = dict(zip(_dh_cols, row))
+                _same = _dh_epochs[i] == _cur_epoch
                 snap = {
                     "date": d["snapshot_date"],
                     "date_short": d["snapshot_date"][5:],  # "MM-DD"
-                    "composite": d.get("composite_score"),
-                    "ceiling": d.get("ceiling_score"),
+                    "composite": d.get("composite_score") if _same else None,
+                    "ceiling": d.get("ceiling_score") if _same else None,
+                    "prior_model": not _same,
                     "tools": {},
                 }
                 # Days since previous snapshot
@@ -1263,6 +1271,8 @@ def get_player(pid):
                 "snapshots": snapshots,
                 "tools": _dh_tools,  # [(key, label), ...]
                 "tool_pairs": _dh_pairs,  # [(cur_key, pot_key, label), ...]
+                # Points whose composite / ceiling come from an earlier model (not shown; tools are).
+                "prior_model_points": _hidden,
             }
 
             # Compute chart-ready data: x positions proportional to time

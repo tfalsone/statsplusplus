@@ -999,6 +999,12 @@ def identify_red_flag_tools(tools: dict, composite: int) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+_MODEL_SCORE_KEYS = frozenset({
+    "composite_score", "ceiling_score", "offensive_grade", "baserunning_value", "defensive_value",
+    "durability_score", "offensive_ceiling",
+})
+
+
 def compute_snapshot_deltas(
     current: dict[str, int | None],
     previous: dict[str, int | None],
@@ -1035,18 +1041,29 @@ def compute_snapshot_deltas(
         - ``"top_component_change"``: str — name of the component with the
           largest absolute delta ("offensive", "baserunning", or "defensive").
           Empty string if all component deltas are 0.
+        - ``"model_change"``: ``(previous epoch, current epoch)`` when the two snapshots' ``model_epoch`` differ
+          (missing = 0), else None. Across epochs every model-score delta (composite, ceiling, components) is 0 and
+          neither flag is raised; tool deltas are unaffected.
     """
     # Compute tool-level deltas for all shared non-None keys
     tool_deltas: dict[str, int] = {}
     # Exclude meta keys and component score keys — only compute deltas for tool keys
-    _meta_keys = {"player_id", "snapshot_date"}
+    _meta_keys = {"player_id", "snapshot_date", "model_epoch"}
+    # Model scores (composite, ceiling, components) written under different model epochs are not comparable: their
+    # deltas are 0 and no riser / reduced-ceiling flag is raised; tool deltas are game ratings and stay.
+    from statsplusplus.evaluation.history import entry_epoch
+    epochs = (entry_epoch(previous), entry_epoch(current))
+    if epochs[0] != epochs[1]:
+        current = {k: v for k, v in current.items() if k not in _MODEL_SCORE_KEYS}
+        previous = {k: v for k, v in previous.items() if k not in _MODEL_SCORE_KEYS}
     _component_keys = {"offensive_grade", "baserunning_value", "defensive_value"}
     for key in current:
         if key in _meta_keys or key in _component_keys:
             continue
         cur_val = current.get(key)
         prev_val = previous.get(key)
-        if cur_val is not None and prev_val is not None:
+        # Numeric ratings only: text columns (e.g. ``prone``) raised here and the player page dropped every delta
+        if isinstance(cur_val, (int, float)) and isinstance(prev_val, (int, float)):
             tool_deltas[key] = cur_val - prev_val
 
     # Composite and ceiling deltas
@@ -1090,6 +1107,7 @@ def compute_snapshot_deltas(
         "baserunning_delta": baserunning_delta,
         "defensive_delta": defensive_delta,
         "top_component_change": top_component_change,
+        "model_change": epochs if epochs[0] != epochs[1] else None,
     }
 
 
@@ -2418,11 +2436,17 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
                 for hu in history_updates
                 if hu[-2] in latest_hist_date
             ]
-            conn.executemany("""
+            # The row is stamped with the model epoch its scores were computed under, so the dev-history timeline
+            # never compares composites across a model change (older rows keep theirs; unstamped = epoch 0).
+            from statsplusplus.evaluation.constants import MODEL_EPOCH
+            epoch_sql = ", model_epoch = ?" if "model_epoch" in hist_cols else ""
+            if epoch_sql:
+                remapped = [hu[:-2] + (MODEL_EPOCH,) + hu[-2:] for hu in remapped]
+            conn.executemany(f"""
                 UPDATE ratings_history
                 SET composite_score = ?, ceiling_score = ?,
                     offensive_grade = ?, baserunning_value = ?, defensive_value = ?,
-                    durability_score = ?, offensive_ceiling = ?
+                    durability_score = ?, offensive_ceiling = ?{epoch_sql}
                 WHERE player_id = ? AND snapshot_date = ?
             """, remapped)
     except Exception:

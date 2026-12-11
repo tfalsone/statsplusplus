@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit; 5b: phase5_modifiers; star_check_gate port)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5c: timeline epoch, stored risk retired)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1169,7 +1169,8 @@ from evaluation_engine import (
     classify_archetype,         # Tool profile archetype (contact-first, power-over-hit, etc.)
     identify_carrying_tools,    # Tools rated 15+ above composite
     identify_red_flag_tools,    # Tools rated 15+ below composite
-    compute_snapshot_deltas,    # Tool-level deltas between two rating snapshots (riser/reduced ceiling flags)
+    compute_snapshot_deltas,    # Tool-level deltas between two rating snapshots (riser/reduced ceiling flags;
+                                #   model-score deltas 0 and model_change=(a, b) across a model_epoch boundary)
     is_two_way_player,          # Detect two-way players (both hitting + pitching tools)
     compute_two_way_scores,     # Dual scoring for two-way players
     compute_combined_value,     # Combined value from primary + secondary role scores

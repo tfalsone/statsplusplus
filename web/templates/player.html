@@ -964,6 +964,9 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
     .dh-table tr:not(:last-child) td { border-bottom:1px solid var(--border); }
     .dh-table .dh-delta-row td { border-top:2px solid var(--border); font-weight:600; font-size:11px; }
   </style>
+  {% if p.dev_history.prior_model_points %}
+  <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px">Comp and Ceil are hidden for the {{ p.dev_history.prior_model_points }} earlier update{{ 's' if p.dev_history.prior_model_points != 1 }}: they were graded by an earlier version of the model, so a change against them is not development. Tool ratings are shown for every update.</div>
+  {% endif %}
   <div style="overflow-x:auto">
   <table class="dh-table">
     <thead>
