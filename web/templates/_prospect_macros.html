@@ -1,25 +1,34 @@
-{# Shared prospect-display macros (outcome-distribution Phase 5).
-   Hitter and pitcher prospects carry bust_pct / fv_if_works from the outcome distribution; a league not yet
+{# Shared prospect-display macros (outcome-distribution Phase 5; finalization §5m).
+   Hitter and pitcher prospects carry bust_pct / fv_if_works (Upside) from the outcome distribution; a league not yet
    refreshed on the model has bust_pct unset and shows the refresh note (the stored risk label is not read). #}
 
-{% macro grade5(v) %}{{ ((v / 5)|round|int) * 5 }}{% endmacro %}
+{% macro grade5(v) %}{{ pres.grade5(v) }}{% endmacro %}
 
 {% macro bust_color(b) %}{{ pres.bust_color(b) }}{% endmacro %}
 
-{# Marker beside an FV. Prospects graded from an outcome distribution: "18%" (compact) or "UT 60 · 18% bust" (word=True);
-   the Upper tail (UT) is the 90th-percentile grade of the outcomes, never below FV, and its risk label comes from the
-   gap between them (presentation.upside_risk).
-   A prospect without a stored distribution (league not yet refreshed): the refresh note. #}
+{# Marker beside an FV. Prospects graded from an outcome distribution: "18% bust" (compact) or "Upside 60 · 18% bust"
+   (word=True). Upside is a 1-in-10 outcome (never below FV), on FV's 5-point rounding; the risk label is how far it
+   sits above FV (presentation.upside_risk). A prospect without a stored distribution: the refresh note. #}
 {% macro risk_tag(p, word=False) -%}
 {%- if p.get('bust_pct') is not none -%}
 {%- set ur = pres.upside_risk(p.get('fv_if_works'), p.get('fv_continuous')) -%}
-<span style="font-size:10px;margin-left:4px;color:{{ bust_color(p.bust_pct) }}" title="Upper tail: {{ grade5(p.fv_if_works) }}{% if ur %} ({{ ur }} risk){% endif %}. Bust: {{ p.bust_pct|round|int }}% chance he never becomes a big-league part-timer (peaks below an FV 40 role)">{% if word %}UT {{ grade5(p.fv_if_works) }}{% if ur %} {{ ur }}{% endif %} · {{ p.bust_pct|round|int }}% bust{% else %}{{ p.bust_pct|round|int }}% bust{% endif %}</span>
+<span style="font-size:10px;margin-left:4px;color:{{ bust_color(p.bust_pct) }}" title="Upside {{ grade5(p.fv_if_works) }}: 1 in 10 chance he reaches this grade or better{% if ur %} ({{ ur }} risk){% endif %}. Bust: {{ p.bust_pct|round|int }}% chance he never becomes a big-league part-timer (peaks below an FV 40 role)">{% if word %}Upside {{ grade5(p.fv_if_works) }}{% if ur %} {{ ur }}{% endif %} · {{ p.bust_pct|round|int }}% bust{% else %}{{ p.bust_pct|round|int }}% bust{% endif %}</span>
 {%- elif p.get('fv') is not none -%}
 <span class="text-dim" style="font-size:10px;margin-left:4px" title="Run a refresh to compute odds">{{ 'Run a refresh to compute odds' if word else '—' }}</span>
 {%- endif -%}
 {%- endmacro %}
 
-{# Upper tail grade (prospects graded from an outcome distribution). #}
+{# Upside grade (prospects graded from an outcome distribution), on FV's 5-point rounding. #}
 {% macro if_works(p) -%}
-{%- if p.get('fv_if_works') is not none -%}{%- set ur = pres.upside_risk(p.get('fv_if_works'), p.get('fv_continuous')) -%}<span title="Upper tail: the grade of the 90th percentile of his outcomes, never below his FV{% if ur %} ({{ ur }} risk){% endif %}">UT {{ grade5(p.fv_if_works) }}</span>{%- endif -%}
+{%- if p.get('fv_if_works') is not none -%}{%- set ur = pres.upside_risk(p.get('fv_if_works'), p.get('fv_continuous')) -%}<span title="Upside: 1 in 10 chance he reaches this grade or better{% if ur %} ({{ ur }} risk){% endif %}">Upside {{ grade5(p.fv_if_works) }}</span>{%- endif -%}
+{%- endmacro %}
+
+{# Chip C (finalization §5m): seven grade cells (Bust, 40-65+) on one axis, Bust red, the smallest run of adjacent
+   grades holding half or more bright, the rest dim; the FV diamond and the Upside tick on the same axis. From the
+   stored outcome view (p.chip); nothing without one. #}
+{% macro chip(p) -%}
+{%- set c = p.get('chip') -%}
+{%- if c -%}
+<span class="chipc" title="Half or more of his outcomes: {{ c.run }}&#10;Most likely grade: {{ c.most_likely }}&#10;FV {{ c.fv }}: His expected grade, counting the chance he doesn't make it&#10;Upside {{ c.upside }}: 1 in 10 chance he reaches this grade or better&#10;Bust: {{ c.segments[0].pct }}%"><span class="chipc-bar">{% for s in c.segments %}<span class="chipc-seg chipc-{{ s.kind }}{% if s.prob <= 0 %} chipc-zero{% endif %}"></span>{% endfor %}<span class="chipc-fv" style="left:{{ (c.fv_x * 100)|round(1) }}%">&#9670;</span><span class="chipc-up" style="left:{{ (c.upside_x * 100)|round(1) }}%"></span></span><span class="chipc-label">{{ c.run }}</span></span>
+{%- endif -%}
 {%- endmacro %}

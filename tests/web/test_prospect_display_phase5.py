@@ -20,7 +20,7 @@ def test_risk_tag_reads_bust_and_the_upside_label():
     m = _macros()
     p = {"fv": 50, "fv_continuous": 50.2, "fv_if_works": 58.0, "bust_pct": 18.0, "risk": "Extreme"}
     word = str(m.risk_tag(p, word=True))
-    assert "UT 60" in word and "High" in word and "18% bust" in word
+    assert "Upside 60" in word and "High" in word and "18% bust" in word
     assert "Extreme" not in word
     assert "18% bust" in str(m.risk_tag(p))
 
@@ -87,3 +87,27 @@ def test_prospect_templates_do_not_read_the_stored_risk():
     league = (TEMPLATES / "league.html").read_text()
     assert "fvBadge(p.fv, p.fv_str, hasDist ? null : p.risk)" not in league
     assert "Bust / Risk" not in league
+
+
+def test_no_old_upside_wording_left_in_templates_or_cli_tools():
+    """finalization §5m: "UT" / "Upper tail" / "If it works" / "best case" are renamed "Upside" everywhere users read."""
+    import re
+    old = re.compile(r"Upper tail|\bUT\b|If it works|best case", re.I)
+    files = [*(TEMPLATES).glob("*.html"), *(ROOT / "scripts").glob("*.py")]
+    hits = [f"{f.relative_to(ROOT)}:{i}: {line.strip()[:90]}" for f in files for i, line in
+            enumerate(f.read_text().splitlines(), 1) if old.search(line)]
+    assert not hits, "\n".join(hits)
+
+
+def test_chip_macro_renders_the_stored_chip():
+    m = _macros()
+    chip = {"segments": [{"label": "Bust", "kind": "bust", "pct": 12, "prob": 0.12},
+                         *({"label": str(g), "kind": "run" if g in (45, 50) else "other", "pct": 10, "prob": 0.1}
+                           for g in (40, 45, 50, 55, 60)), {"label": "65+", "kind": "other", "pct": 0, "prob": 0.0}],
+            "run": "45-50 (52%)", "fv_x": 0.4, "upside_x": 0.6, "fv": 50, "upside": 55, "most_likely": "50"}
+    out = str(m.chip({"chip": chip}))
+    assert "Half or more of his outcomes: 45-50 (52%)" in out and "Most likely grade: 50" in out
+    assert "FV 50: His expected grade, counting the chance he doesn&#39;t make it" in out or "FV 50: His expected grade, counting the chance he doesn't make it" in out
+    assert "Upside 55: 1 in 10 chance he reaches this grade or better" in out and "Bust: 12%" in out
+    assert out.count("chipc-seg") == 7 and "chipc-bust" in out and "chipc-zero" in out
+    assert str(m.chip({})) == ""

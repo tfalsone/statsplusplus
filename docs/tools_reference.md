@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: FV outcome chart)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: chip C, Upside rename)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -40,7 +40,7 @@ Importable: `actual_record(team_id, year)` returns `(w, l)` from the `games` tab
 
 ### `scripts/prospect_query.py`
 
-League-wide prospect rankings and farm system comparisons. Columns FV, UT (Upper tail), Risk (the
+League-wide prospect rankings and farm system comparisons. Columns FV, Upside (on FV's 5-point grade), Risk (the
 upside label) and Bust for prospects graded from an outcome distribution.
 
 ```bash
@@ -75,7 +75,7 @@ Output: peak WAR (tools / stats), control type and years, contract flags (NTC, o
 Prospect value: a thin CLI over the stored evaluation (R8; it had its own surplus and option-value engine before).
 
 ```bash
-python3 scripts/prospect_value.py --player <id>                          # stored FV, Upper tail, Bust %, Star %, surplus, path
+python3 scripts/prospect_value.py --player <id>                          # stored FV, Upside, Bust %, Star %, surplus, path
 python3 scripts/prospect_value.py --player <id> --fv 55 --level AA       # what-if through evaluate(..., Overrides)
 ```
 
@@ -95,7 +95,7 @@ python3 scripts/trade_calculator.py --trade '{"my_team_send": [...], "my_team_re
 ```
 
 Output: Per-player surplus breakdown (pessimistic/base/optimistic), net surplus for each side,
-verdict. Each player's JSON carries `fv`, `fv_display`, `bust_pct` and `fv_if_works` (the Upper tail: the P90 grade of the
+verdict. Each player's JSON carries `fv`, `fv_display`, `bust_pct` and `fv_if_works` (Upside: the P90 grade of the
 outcome distribution, never below FV); the stored risk label is no longer sent (Phase 5). Team name derived from `config/state.json`. Legacy `angels_send`/`angels_receive` keys
 still accepted.
 
@@ -235,7 +235,7 @@ python3 scripts/draft_board.py sim PICK [--rounds 7] [--seed S]  # Draft simulat
 Draft value formula: `FV + Acc(VL:-4) + contact(-2 if cnt<50,pow≥80,eye<70) + arsenal(-2 to +1, SP) + personality(±0.9) + needs(Rd3+)`
 (FV = the continuous FV with peak WAR as the tie-break). The ceiling bonus `(ceiling-55)×0.2` and the SP `pot_ctrl < 45` −3
 were removed in finalization Phase 5: FV is ceiling-anchored and carries the outcome distribution, and the pitcher spine prices
-control (`ctl<45` stays as a CLI flag only). The CLI shows the Upper tail with its upside label (`UT`, e.g. `58 Med`) where it showed
+control (`ctl<45` stays as a CLI flag only). The CLI shows Upside on FV's 5-point grade and the risk label in its own column (`Upside` / `Risk`, e.g. `60` / `Med`) where it showed
 the stored risk label, and flags `BUST{n}%` for hitters and pitchers (Bust >= 60 % on FV 40+).
 Development risk is inside every prospect's FV, so `draft_value` adds no risk-label penalty (Phase R step R7), and
 scouting accuracy L carries no penalty anywhere (finalization §5h: no measured effect on development, §5b).
@@ -1008,7 +1008,7 @@ The one presentation adapter (Phase R step R7): display thresholds and labels fo
 it as the Jinja global `pres` (registered in `web/app.py`); CLI tools import it. Constants: `BUST_FLAG_PCT` /
 `BUST_FLAG_MIN_FV` (draft-board and CLI bust flag), `BUST_COLOR_BANDS`, `RISK_COLORS`, `UPSIDE_RISK_BANDS`, the `PROFILE_*` cut-offs of the
 draft-board profile pill (hitter and legacy-pitcher variants). Functions: `bust_flag(bust_pct, fv)`,
-`bust_color(bust_pct)`, `risk_color(risk)`, `upside_risk(upper_tail, fv_continuous)` (the upside risk label: the band of Upper tail − fv_continuous, Low < 3 ≤ Medium < 6 ≤ High < 10 ≤ Very High < 14 ≤ Extreme; None without a distribution; display only). Model thresholds (FV ladder, outcome tiers) stay in the model.
+`bust_color(bust_pct)`, `risk_color(risk)`, `upside_risk(upper_tail, fv_continuous)` (the upside risk label: the band of Upside − fv_continuous, Low < 3 ≤ Medium < 6 ≤ High < 10 ≤ Very High < 14 ≤ Extreme; None without a distribution; display only). Model thresholds (FV ladder, outcome tiers) stay in the model.
 
 ### `statsplusplus.projections`
 
@@ -1280,10 +1280,10 @@ position-average marker. None for established players and unrefreshed leagues (n
 panel; the legacy `career_outcome_probs` engine was retired at pitcher evaluation step 8).
 The player page, draft board and farm report read the stored evaluation only (no on-the-fly FV, odds or surplus for hitters).
 Star odds show `--` when the ceiling WAR is below the
-FV-60 WAR. Web lists render FV, the Upper tail (UT) and Bust % through the shared `web/templates/_prospect_macros.html`
+FV-60 WAR. Web lists render FV, Upside and Bust % through the shared `web/templates/_prospect_macros.html`
 (`risk_tag`, `if_works`); a NULL `bust_pct` (league not refreshed on the model) shows "Run a refresh to compute odds"; the
 stored risk label is not read. The top 100, all-prospects and positional lists add a Risk column (the upside label,
-`presentation.upside_risk`) between UT and Bust; the column formerly headed "Bust / Risk" is "Bust".
+`presentation.upside_risk`) between Upside and Bust, and chip C (the `Range` column; `pm.chip`, `chipHTML`) after Bust; the column formerly headed "Bust / Risk" is "Bust".
 
 ### `utils.positions` / `utils.formatting` (shared utilities)
 

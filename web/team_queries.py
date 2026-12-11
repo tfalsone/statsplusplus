@@ -15,6 +15,7 @@ from statsplusplus.evaluation import service as _svc
 from statsplusplus.utils.positions import ROLE_MAP
 from statsplusplus.config.league_config import DEFAULT_MINIMUM_SALARY
 from statsplusplus.data.db import ORG_ID_SQL
+from web_league_context import outcome_chips as _outcome_chips  # the list chip (chip C, finalization §5m)
 from web_league_context import (get_db, get_cfg, team_abbr_map, team_names_map,
                                  level_map, pos_map, pos_order, pyth_exp, my_team_id,
                                  mlb_team_ids, league_averages as _load_la,
@@ -670,7 +671,7 @@ def get_farm(team_id=None):
         return (*store.prospect_rank_key(r[17] if r[17] is not None else r[3], r[20]), -(r[6] or 0))
 
     rows = sorted(rows, key=sort_key)[:15]
-    return [{"rank": i + 1, "name": r[0], "age": r[1],
+    return _outcome_chips([{"rank": i + 1, "name": r[0], "age": r[1],
              "level": level_map().get(str(r[2]), str(r[2])),
              "fv": r[3], "fv_str": r[4],
              "bucket": _display_pos(r[5], r[8]),
@@ -680,7 +681,7 @@ def get_farm(team_id=None):
              "composite_score": r[9], "ceiling_score": r[10],
              "fv_continuous": r[11], "bust_pct": r[18], "fv_if_works": r[19],
              "dev": _dev_cell(r, 12)}
-            for i, r in enumerate(rows)]
+            for i, r in enumerate(rows)])
 
 
 def get_team_stats(team_id):
@@ -2078,6 +2079,9 @@ def get_org_overview(team_id):
             "surplus": round(r["prospect_surplus"] / 1e6, 1) if r["prospect_surplus"] else 0,
         })
 
+    for _lst in prospect_by_pos.values():
+        _outcome_chips(_lst)
+
     # Build position depth rows
     # SP shows top 5, RP top 3, position players show 1 MLB + 1 prospect
     of_buckets = {"LF", "CF", "RF", "OF"}
@@ -2425,7 +2429,7 @@ def get_minor_league_roster(team_id):
     except Exception:
         pass
 
-    return {"hitters": hitters, "pitchers": pitchers}
+    return {"hitters": _outcome_chips(hitters), "pitchers": _outcome_chips(pitchers)}
 
 
 def get_org_minor_league_roster(parent_team_id):
@@ -2570,7 +2574,7 @@ def get_org_minor_league_roster(parent_team_id):
     except Exception:
         pass
 
-    return {"hitters": hitters, "pitchers": pitchers}
+    return {"hitters": _outcome_chips(hitters), "pitchers": _outcome_chips(pitchers)}
 
 
 def get_minor_league_notables(team_id):
@@ -2670,7 +2674,7 @@ def get_minor_league_notables(team_id):
             "on_40man": pid in forty_man_pids,
         })
 
-    return notables
+    return _outcome_chips(notables)
 
 
 def get_head_to_head_matrix(year=None):

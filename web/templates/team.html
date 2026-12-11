@@ -871,7 +871,7 @@
             <td data-sort-value="{{ p.pos_order }}">{{ p.bucket }}</td>
             <td><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td>
             <td>{{ p.age }}</td>
-            <td class="left">{{ p.fv_str }}{{ pm.risk_tag(p, word=False) }}</td>
+            <td class="left">{{ p.fv_str }}{{ pm.risk_tag(p, word=False) }}{{ pm.chip(p) }}</td>
             <td{% if p.dev %} data-sort-value="{{ p.dev.z }}"{% endif %}>{% if p.dev %}<span class="dev-{{ p.dev.css_class }}"{% if p.dev.dim %} style="opacity:0.5"{% endif %} title="{{ p.dev.label }} ({{ p.dev.z }} SD · {{ p.dev.confidence }} conf)">{{ p.dev.icon }}</span>{% endif %}</td>
             <td class="left">{{ p.level }}</td>
             <td>${{ p.surplus }}M</td>

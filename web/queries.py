@@ -29,6 +29,7 @@ def _norm_floor(val, floor=20):
 
 
 from web_league_context import dev_cell as _dev_cell  # shared dev-speed cell builder
+from web_league_context import outcome_chips as _outcome_chips  # the list chip (chip C, finalization §5m)
 
 # Legacy module-level aliases — used by app.py and re-export consumers.
 # These are properties that re-evaluate each access via get_cfg().
@@ -136,7 +137,7 @@ def get_top_prospects(n=100):
         inch = round((cm % 30.48) / 2.54)
         return f"{ft}'{inch}\""
 
-    return [{"rank": i + 1, "name": r[0], "age": r[1],
+    return _outcome_chips([{"rank": i + 1, "name": r[0], "age": r[1],
              "team": _abbr.get(r[2], "FA"), "tid": r[2],
              "team_name": _names.get(r[2], ""),
              "fv": r[3], "fv_str": r[4],
@@ -151,7 +152,7 @@ def get_top_prospects(n=100):
              "bust_pct": r[24], "fv_if_works": r[25], "fv_continuous": r[23],
              "upside": _pres.upside_risk(r[25], r[23]),
              "dev": _dev_cell(r, 18)}
-            for i, r in enumerate(rows)]
+            for i, r in enumerate(rows)])
 
 
 def _build_league_team_sets():
@@ -545,7 +546,7 @@ def get_all_prospects():
         inch = round((cm % 30.48) / 2.54)
         return f"{ft}'{inch}\""
 
-    return [{"name": r[0], "age": r[1],
+    return _outcome_chips([{"name": r[0], "age": r[1],
              "team": _abbr.get(r[2], "FA"), "tid": r[2],
              "team_name": _names.get(r[2], ""),
              "fv": r[3], "fv_str": r[4],
@@ -560,7 +561,7 @@ def get_all_prospects():
              "bust_pct": r[24], "fv_if_works": r[25], "fv_continuous": r[23],
              "upside": _pres.upside_risk(r[25], r[23]),
              "dev": _dev_cell(r, 18)}
-            for r in rows]
+            for r in rows])
 
 
 def get_prospect_summary(pid):
@@ -1323,6 +1324,7 @@ def get_draft_pool():
             # Prospects: Bust % and the Upper tail grade (stored as fv_if_works, same distribution).
             entry["bust_pct"] = pf_bust
             entry["fv_if_works"] = pf_iiw
+            entry["fv_continuous"] = fv_cont if pf_row else None   # chip C's FV marker (finalization §5m)
             # Upper-tail value: the point price of the Upper tail outcome (its P90 grade), with the
             # prospect development/certainty/option multipliers off. Hitter and pitcher prospects (one ladder).
             if pf_iiw is not None:
@@ -1415,7 +1417,7 @@ def get_draft_pool():
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
-        return {"state": state, "players": results, "picks": [], "year": draft_year}
+        return {"state": state, "players": _outcome_chips(results), "picks": [], "year": draft_year}
 
     elif state == "active":
         # Use draft API player IDs as the definitive pool
@@ -1427,7 +1429,7 @@ def get_draft_pool():
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
-        return {"state": state, "players": results, "picks": picks, "year": draft_year}
+        return {"state": state, "players": _outcome_chips(results), "picks": picks, "year": draft_year}
 
     elif state == "pre_draft" and amateur_levels:
         # Scouting approximation: top 800 amateurs by Pot. Discard API picks — stale from prior draft.
@@ -1441,7 +1443,7 @@ def get_draft_pool():
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
-        return {"state": state, "players": results, "picks": [], "year": draft_year}
+        return {"state": state, "players": _outcome_chips(results), "picks": [], "year": draft_year}
 
     return {"state": "no_data", "players": [], "picks": [], "year": draft_year}
 
@@ -1653,6 +1655,7 @@ def get_positional_rankings():
                     "rank": len(group["prospects"]) + 1,
                 })
 
+        _outcome_chips(group["prospects"])
         result.append((key, group))
 
     return result

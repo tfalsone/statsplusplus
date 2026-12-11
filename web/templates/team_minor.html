@@ -36,7 +36,7 @@
       {% if p.fv_str %}
       <div style="margin-bottom:6px; font-size:12px">
         <span style="font-weight:600">FV {{ p.fv_str }}</span>
-        {{ pm.risk_tag(p, word=True) }}
+        {{ pm.risk_tag(p, word=True) }}{{ pm.chip(p) }}
         {% if p.surplus %}<span style="color:var(--text-dim); margin-left:8px">${{ p.surplus }}M</span>{% endif %}
       </div>
       {% endif %}
@@ -126,7 +126,7 @@
         <td>{{ p.bt }}</td>
         <td>{% if p.composite %}<span class="ovr-color" data-g="{{ p.composite }}">{{ p.composite }}</span>{% else %}—{% endif %}</td>
         <td>{% if p.ceiling %}<span class="ovr-color" data-g="{{ p.ceiling }}">{{ p.ceiling }}</span>{% else %}—{% endif %}</td>
-        <td>{{ p.fv_str or '—' }}{{ pm.risk_tag(p, word=False) }}</td>
+        <td>{{ p.fv_str or '—' }}{{ pm.risk_tag(p, word=False) }}{{ pm.chip(p) }}</td>
         <td>{% if p.con %}<span class="ovr-color" data-g="{{ p.con }}">{{ p.con }}</span>{% if p.pot_con and p.pot_con != p.con %}/<span class="ovr-color" data-g="{{ p.pot_con }}">{{ p.pot_con }}</span>{% endif %}{% else %}—{% endif %}</td>
         <td>{% if p.gap %}<span class="ovr-color" data-g="{{ p.gap }}">{{ p.gap }}</span>{% if p.pot_gap and p.pot_gap != p.gap %}/<span class="ovr-color" data-g="{{ p.pot_gap }}">{{ p.pot_gap }}</span>{% endif %}{% else %}—{% endif %}</td>
         <td>{% if p.pow %}<span class="ovr-color" data-g="{{ p.pow }}">{{ p.pow }}</span>{% if p.pot_pow and p.pot_pow != p.pow %}/<span class="ovr-color" data-g="{{ p.pot_pow }}">{{ p.pot_pow }}</span>{% endif %}{% else %}—{% endif %}</td>
@@ -169,7 +169,7 @@
         <td>{{ p.bt.split('/')[1] if '/' in p.bt else p.bt }}</td>
         <td>{% if p.composite %}<span class="ovr-color" data-g="{{ p.composite }}">{{ p.composite }}</span>{% else %}—{% endif %}</td>
         <td>{% if p.ceiling %}<span class="ovr-color" data-g="{{ p.ceiling }}">{{ p.ceiling }}</span>{% else %}—{% endif %}</td>
-        <td>{{ p.fv_str or '—' }}{{ pm.risk_tag(p, word=False) }}</td>
+        <td>{{ p.fv_str or '—' }}{{ pm.risk_tag(p, word=False) }}{{ pm.chip(p) }}</td>
         <td>{% if p.stf %}<span class="ovr-color" data-g="{{ p.stf }}">{{ p.stf }}</span>{% if p.pot_stf and p.pot_stf != p.stf %}/<span class="ovr-color" data-g="{{ p.pot_stf }}">{{ p.pot_stf }}</span>{% endif %}{% else %}—{% endif %}</td>
         <td>{% if p.mov %}<span class="ovr-color" data-g="{{ p.mov }}">{{ p.mov }}</span>{% if p.pot_mov and p.pot_mov != p.mov %}/<span class="ovr-color" data-g="{{ p.pot_mov }}">{{ p.pot_mov }}</span>{% endif %}{% else %}—{% endif %}</td>
         <td>{% if p.ctrl %}<span class="ovr-color" data-g="{{ p.ctrl }}">{{ p.ctrl }}</span>{% if p.pot_ctrl and p.pot_ctrl != p.ctrl %}/<span class="ovr-color" data-g="{{ p.pot_ctrl }}">{{ p.pot_ctrl }}</span>{% endif %}{% else %}—{% endif %}</td>

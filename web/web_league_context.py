@@ -137,6 +137,21 @@ def dev_cell(row, i):
             "confidence": conf, "z": z, "dim": conf == "Low"}
 
 
+def outcome_chips(rows):
+    """Attach the list chip (chip C, finalization §5m) to every row that has a stored outcome view: ``row["chip"]`` from
+    the stored view (``service.outcome_chip``), else None. Rows carry ``pid`` and ``fv`` (and ``fv_continuous`` when the
+    list has it; the FV marker falls back to the grade). Returns the rows."""
+    from statsplusplus.data import evaluation_store as _store
+    from statsplusplus.evaluation import service as _svc
+    ids = [r["pid"] for r in rows if r.get("pid") is not None and r.get("fv") is not None]
+    views = _store.get_outcome_views(get_db(), ids) if ids else {}
+    for r in rows:
+        v = views.get(r.get("pid"))
+        r["chip"] = (_svc.outcome_chip(v, float(r.get("fv_continuous") or r["fv"]), int(r["fv"]))
+                     if v is not None and r.get("fv") is not None else None)
+    return rows
+
+
 def milb_league_map():
     """Return the cumulative {league_id(int): {"name", "level"}} map.
 

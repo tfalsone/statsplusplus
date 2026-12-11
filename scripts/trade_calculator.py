@@ -29,6 +29,7 @@ from statsplusplus.config.league_context import get_league_dir, get_active_leagu
 from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
+from statsplusplus.presentation import grade5
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -141,7 +142,7 @@ def value_player(spec):
             "player_id": pid, "name": name, "bucket": pe.bucket,
             "age": age, "ovr": composite,
             "fv": fv_int, "fv_display": pe.fv_str or str(fv_int),
-            # fv_if_works = the Upper tail (the P90 grade of the outcome distribution, never below FV); the stored risk
+            # fv_if_works = Upside (the P90 grade of the outcome distribution, never below FV); the stored risk
             # label is no longer sent (Phase 5).
             "level": pe.level,
             "fv_if_works": pe.fv_if_works, "bust_pct": pe.bust_pct,
@@ -241,7 +242,7 @@ def player_summary_line(v):
         t = d["total_surplus"]
         fv_str = d.get("fv_display", d["fv"])
         surplus_str = f"base {fmt_millions(t['base'])} | pessimistic {fmt_millions(t['pessimistic'])} | optimistic {fmt_millions(t['optimistic'])}"
-        dist = (f" (UT {5 * round(d['fv_if_works'] / 5)}, {d['bust_pct']:.0f}% bust)"
+        dist = (f" (Upside {grade5(d['fv_if_works'])}, {d['bust_pct']:.0f}% bust)"
                 if d.get("bust_pct") is not None and d.get("fv_if_works") is not None else "")
         return f"  {d['name']:25s} | {d['bucket']:4s} | FV {fv_str}{dist} | {d['level']} | Age {d['age']}\n    Surplus: {surplus_str}"
     else:

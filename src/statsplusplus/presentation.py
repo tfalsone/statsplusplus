@@ -59,6 +59,12 @@ def risk_color(risk: Optional[str]) -> str:
     return RISK_COLORS.get(risk or "", RISK_COLOR_TOP)
 
 
+def grade5(value: float) -> int:
+    """A continuous grade (FV, Upside) on the 5-point scale, rounded as the FV grade is: the lists, chips and CLI tools
+    show Upside this way wherever FV shows as a grade (finalization §5m)."""
+    return int(round(float(value) / 5) * 5)
+
+
 def upside_risk(upper_tail: Optional[float], fv_continuous: Optional[float]) -> Optional[str]:
     """The upside risk label of a prospect graded from an outcome distribution: the band of ``upper_tail -
     fv_continuous`` (``UPSIDE_RISK_BANDS``); None when either is missing (no distribution). Computed for display only;

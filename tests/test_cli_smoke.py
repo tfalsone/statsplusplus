@@ -100,3 +100,7 @@ def test_cli_tool_runs_cleanly(fixture_leagues, tool_args, slug_key):
         f"{' '.join(tool_args)} on {slug_key} exited {proc.returncode}\n"
         f"STDERR:\n{proc.stderr[-2000:]}"
     )
+    # finalization §5m: the "Upside" rename (no Upper tail / UT / If it works / best case in any tool's output)
+    import re
+    old = re.compile(r"Upper tail|\bUT\b|If it works|best case", re.I)
+    assert not old.search(proc.stdout), old.search(proc.stdout).group(0)

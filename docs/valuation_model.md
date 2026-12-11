@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: FV outcome chart)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5m: chip C, Upside rename)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -23,7 +23,7 @@ These decisions define the model's scope and are not subject to incremental tuni
    grade (or every toolsy teenager is an FV 60); the residual uncertainty is the
    label.
 
-3. **No "+" grades.** Clean 5-point FV tiers (40/45/50/55/60/65/70). The risk dimension is **Bust %** (with the *Upper tail* and its upside risk label) from the outcome distribution, for hitters and (since pitcher evaluation step 4) pitchers; the Low/Medium/High/Extreme label is still stored.
+3. **No "+" grades.** Clean 5-point FV tiers (40/45/50/55/60/65/70). The risk dimension is **Bust %** (with the *Upside* and its upside risk label) from the outcome distribution, for hitters and (since pitcher evaluation step 4) pitchers; the Low/Medium/High/Extreme label is still stored.
 
 4. **MLB players get a performance-blended score** in addition to the pure tool composite. The blended score (`composite_score` in the DB) incorporates stat signal for MLB players; the pure tool score (`tool_only_score`) is always available for apples-to-apples comparison.
 
@@ -83,9 +83,9 @@ distribution spans the owned floor (pure tool grade) to the ceiling:
   The ×1.1 `FV_CEILING_STRENGTH` upside knob is retired.
 - **Penalties** (Scouting accuracy L: −5; weak platoon split: −5) apply after the
   distribution-mean grade, exactly as before.
-- **Outcome columns** from the same distribution: the *Upper tail* (`fv_if_works`, ladder
+- **Outcome columns** from the same distribution: the *Upside* (`fv_if_works`, ladder
   grade of the P90 peak WAR, floored at fv_continuous; R-C3, finalization STATUS 3uu / 3yy), `bust_pct` (P(peak below the FV-40 role)),
-  `star_pct` (P(peak at the FV-60 role or above)). Displays show the *Upper tail* (with its upside risk label: Low < 3, Medium 3-6, High 6-10, Very High 10-14, Extreme ≥ 14 grade points above FV) and Bust %
+  `star_pct` (P(peak at the FV-60 role or above)). Displays show the *Upside* (with its upside risk label: Low < 3, Medium 3-6, High 6-10, Very High 10-14, Extreme ≥ 14 grade points above FV) and Bust %
   for hitters (pitchers store them too since step 4; their display panel moves at step 8); the risk label
   is still written for everyone and is the fallback before a league's first refresh on this model. Star % displays `--` when the whole distribution
   stays below the FV-60 WAR (`star_capped`, finalization §5k); the stored value is unchanged.
@@ -129,7 +129,7 @@ step 5 review, for prospects and established relievers): the former 0.35-0.65 mu
 of the reliever's lower WAR.
 
 **FV grades use 5-point increments** (40, 45, 50, etc.) with no "+" modifier.
-Bust % and the *Upper tail* provide the granularity that "+" was capturing.
+Bust % and the *Upside* provide the granularity that "+" was capturing.
 
 ### Prospect Surplus
 

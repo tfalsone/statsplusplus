@@ -26,7 +26,7 @@ from statsplusplus.config.league_context import get_league_dir, get_active_leagu
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection, ORG_ID_SQL
 from statsplusplus.data.evaluation_store import prospect_rank_order
-from statsplusplus.presentation import upside_risk
+from statsplusplus.presentation import grade5, upside_risk
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -53,12 +53,12 @@ def _fmt_surplus(val):
 
 
 def _dist_cols(r):
-    """('UT', 'Risk', 'Bust') display strings: the Upper tail, its upside label (``presentation.upside_risk``) and Bust %
-    of a prospect graded from an outcome distribution, else dashes."""
+    """('Upside', 'Risk', 'Bust') display strings: Upside on FV's 5-point rounding, the risk label
+    (``presentation.upside_risk``) and Bust % of a prospect graded from an outcome distribution, else dashes."""
     if r["bust_pct"] is None:
         return "—", "—", "—"
     lab = upside_risk(r["fv_if_works"], r["fv_continuous"]) or "—"
-    return str(5 * round(r["fv_if_works"] / 5)), lab, f"{r['bust_pct']:.0f}%"
+    return str(grade5(r["fv_if_works"])), lab, f"{r['bust_pct']:.0f}%"
 
 
 def cmd_top(args):
@@ -107,7 +107,7 @@ def cmd_top(args):
 
     label = "by Surplus" if args.sort == "surplus" else "by FV"
     print(f"\nTop {args.n} Prospects ({label}) — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'UT':<4} {'Risk':<10} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
+    print(f"{'#':<4} {'FV':<5} {'Upside':<6} {'Risk':<10} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
     print("-" * 111)
     for i, r in enumerate(rows, 1):
         iiw, risk, bust = _dist_cols(r)
@@ -196,7 +196,7 @@ def cmd_team(args):
         return
 
     print(f"\n{args.team_name} Prospects — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'UT':<4} {'Risk':<10} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
+    print(f"{'#':<4} {'FV':<5} {'Upside':<6} {'Risk':<10} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
     print("-" * 86)
     for i, r in enumerate(rows, 1):
         iiw, risk, bust = _dist_cols(r)

@@ -217,6 +217,17 @@ tr.highlight td:first-child { border-left: 3px solid var(--green); padding-left:
 .farm-depth-summary { display: flex; gap: 16px; margin-bottom: 10px; font-size: 0.85em; color: var(--text-dim); }
 .farm-depth-summary span { font-weight: 600; }
 .panel-stack { display: flex; flex-direction: column; gap: 16px; }
+/* Chip C (finalization §5m): the range chip on prospect lists, team / farm / minors rows and the draft board */
+.chipc { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; vertical-align: middle; }
+.chipc-bar { position: relative; display: inline-flex; width: 70px; height: 9px; gap: 1px; }
+.chipc-seg { flex: 1; border-radius: 1px; }
+.chipc-bust { background: #e94560; }
+.chipc-run { background: #4ecca3; }
+.chipc-other { background: #4f7a6d; }
+.chipc-zero { opacity: 0.25; }
+.chipc-fv { position: absolute; top: -4px; transform: translateX(-50%); color: #ffffff; font-size: 10px; line-height: 10px; }
+.chipc-up { position: absolute; top: -1px; width: 2px; height: 11px; background: #d4ac0d; transform: translateX(-50%); }
+.chipc-label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
 
 /* Panels */
 .panel {
