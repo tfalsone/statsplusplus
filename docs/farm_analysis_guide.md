@@ -1,6 +1,6 @@
 # Farm System Analysis Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 74
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit)
 > Methodology doc. Verify only when the farm-report process changes.
 
 ## Purpose
@@ -143,20 +143,29 @@ Height stored in cm: `feet = int(cm / 30.48)`, `inches = round((cm % 30.48) / 2.
 
 ## Step 3 — Assign FV with Half-Grade (+) Support
 
-FV is on the 20-80 scale representing expected MLB contribution:
+FV is on the 20-80 scale representing expected MLB contribution. Each grade is a role
+anchored to a peak WAR per season (the model's ladder, `FV_TO_PEAK_WAR_DEFAULT`; a
+grade covers the band around its anchor):
 
-| FV | MLB Role | WAR/season |
+| FV | MLB Role | Anchor WAR/season |
 |---|---|---|
-| 20 | Org player | — |
-| 30 | Fringe MLB / AAA depth | < 0.0 |
-| 40 | Bench bat / spot starter | 0.0 – 0.8 |
-| 45 | Low-end regular / platoon | 0.9 – 1.6 |
-| 50 | Average everyday player | 1.7 – 2.4 |
-| 55 | Above-average regular | 2.5 – 3.5 |
-| 60 | All-Star caliber | 3.6 – 4.8 |
-| 65 | Perennial All-Star | 4.9 – 6.2 |
-| 70 | Top-10 overall player | 6.3 – 8.5 |
-| 80 | Top-5 overall / generational | > 8.5 |
+| 20-30 | Org player / fringe MLB, AAA depth | below 0.5 |
+| 40 | Bench bat / spot starter | 0.5 |
+| 45 | Low-end regular / platoon | 1.2 |
+| 50 | Average everyday player | 2.0 |
+| 55 | Above-average regular | 2.9 |
+| 60 | All-Star caliber | 4.2 |
+| 65 | Perennial All-Star | 5.5 |
+| 70 | Top-10 overall player | 7.0 |
+
+For hitters the stored FV is the ladder grade of the mean of an outcome distribution,
+so it already includes the chance the player stalls. The same distribution gives two
+columns in `prospect_fv`: `fv_if_works` (the grade if he develops) and `bust_pct`
+(chance he peaks below the FV 40 role). Report them with the FV ("55, if it works 60,
+18% bust"). Rank lists by FV tier, then `fv_continuous`, then surplus. Pitchers still
+use the composite-based derivation below and carry a risk label instead of Bust %.
+The "Deriving FV" recipe below is the pitcher method and the by-hand approximation for
+hitters; the stored hitter FV comes from the distribution.
 
 Use **half-grades** (e.g. `45+`, `50+`) for a player who has established a floor
 at the lower grade with meaningful probability of reaching the next. A `45+` ranks
@@ -331,6 +340,7 @@ Run in this order each evaluation cycle:
 5. Read the scaffold. For each prospect:
    - If marked `[EXISTING SUMMARY]` or `[FV STABLE]`: review the summary against the current grade table. If FV moved ±5 or more, rewrite it. Otherwise use as-is.
    - If marked with a rewrite flag (FV moved, developing, stagnant, or new season): rewrite the summary to reflect current grades, level, age, and any FV movement.
+   - If marked `[model change (epoch a -> b): ...]`: the prospect's FV history was graded by an earlier model and is not comparable. Rewrite the summary against the current grades and do not describe the FV difference as a rise or fall.
    - If marked `[NEW PLAYER]`: write a new scouting summary per the Output Format standards below.
 6. Write Section 3 (System Snapshot) using the org data block at the bottom of the scaffold.
 7. Assemble the final report and write it to `reports/<year>/farm_report_<game_date>.md`. Do not print the report to the terminal — confirm the file path and provide a brief bullet summary of key findings only.
@@ -354,12 +364,13 @@ Each entry has the following shape:
     "archived": false,
     "history": [
       {"date": "2033-04-22", "fv": 45, "fv_str": "45", "level": "A-Short", "bucket": "COF", "ovr": 28},
-      {"date": "2033-10-15", "fv": 45, "fv_str": "45+", "level": "A",      "bucket": "COF", "ovr": 33}
+      {"date": "2033-10-15", "fv": 45, "fv_str": "45+", "level": "A",      "bucket": "COF", "ovr": 33, "model_epoch": 1}
     ]
   }
 }
 ```
 
+- `model_epoch` (written by `farm_analysis.py`) is the model epoch the entry's FV was graded under; an entry without it is epoch 0. FV movement compares entries of one epoch only.
 - `summary` is used for top-15 prospect cards
 - `watch_summary` is used for the Players to Watch section; falls back to `summary` if absent
 - When a player moves from the watch list into the top 15, write a full `summary` entry

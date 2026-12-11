@@ -18,7 +18,7 @@ def main() -> None:
         sys.path.insert(0, scripts_dir)
 
     import runpy
-    runpy.run_path(str(_root / "scripts" / "benchmark.py"), run_name="__main__")
+    runpy.run_path(str(_root / "scripts" / "research" / "benchmark.py"), run_name="__main__")
 
 
 if __name__ == "__main__":

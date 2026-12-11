@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 
@@ -84,17 +85,16 @@ def get_league_dir(slug: str | None = None) -> Path:
         # (g.league_dir) and would silently serve the process-global league — a
         # bug — so raise instead.
         if not os.environ.get("STATSPP_LEAGUE"):
-            try:
-                from flask import has_request_context
-                if has_request_context():
-                    raise RuntimeError(
-                        "get_league_dir() called with no slug inside a Flask request. "
-                        "The per-request league is the single source of truth — read it "
-                        "via web_league_context.get_cfg().league_dir / get_db(), not the "
-                        "process-global active league."
-                    )
-            except ImportError:
-                pass  # Flask not installed (pure-CLI env) — global resolution is fine.
+            # Without importing Flask (the config layer has no web dependency): a request
+            # context can only exist once the web layer has imported it.
+            flask = sys.modules.get("flask")
+            if flask is not None and getattr(flask, "has_request_context")():
+                raise RuntimeError(
+                    "get_league_dir() called with no slug inside a Flask request. "
+                    "The per-request league is the single source of truth — read it "
+                    "via web_league_context.get_cfg().league_dir / get_db(), not the "
+                    "process-global active league."
+                )
         slug = get_active_league_slug()
     root = _project_root()
     league_dir = root / "data" / slug

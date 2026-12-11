@@ -87,3 +87,12 @@ def norm_floor(raw: Any, scale: str = "1-100", floor: int = 20) -> int:
         Normalized grade or floor value.
     """
     return norm(raw, scale) or floor
+
+
+def raw_point_grade(scale: str = "1-100") -> float:
+    """Size of one raw rating point in 20-80 grade points on the league's own scale."""
+    if scale == "20-80":
+        return 1.0
+    if scale == "1-20":
+        return 60.0 / 19.0
+    return 0.6

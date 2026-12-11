@@ -334,9 +334,15 @@ CREATE TABLE IF NOT EXISTS dev_speed (
 -- They provide backward compatibility with existing queries.
 CREATE VIEW IF NOT EXISTS prospect_fv AS
     SELECT player_id, eval_date, fv, fv_str, level, bucket,
-           surplus AS prospect_surplus, risk, fv_continuous
+           surplus AS prospect_surplus, risk, fv_continuous,
+           fv_if_works, bust_pct, star_pct, peak_war
     FROM player_evaluation
     WHERE stat_confidence < 0.5 AND fv IS NOT NULL AND age <= 25;
+
+-- Every stored evaluation (all levels, graded or not): the population view pages join, so the base
+-- table stays behind data.evaluation_store and this definition.
+CREATE VIEW IF NOT EXISTS evaluated_player AS
+    SELECT * FROM player_evaluation;
 
 CREATE VIEW IF NOT EXISTS player_surplus AS
     SELECT player_id, eval_date, name, bucket, age,
@@ -375,7 +381,60 @@ CREATE TABLE IF NOT EXISTS player_evaluation (
     surplus_yr1     INTEGER,
     years_control   INTEGER,
     ctrl_type       TEXT,
+    fv_if_works     REAL,    -- Upper tail: ladder FV of the P90 outcome, floored at fv_continuous
+    bust_pct        REAL,    -- P(peak below the FV-40 role), percent 0-100
+    star_pct        REAL,    -- P(peak at or above the FV-60 role), percent 0-100
+    model_epoch     INTEGER, -- constants.MODEL_EPOCH the row was computed under; NULL = epoch 0 (before the stamp)
     PRIMARY KEY (player_id, eval_date)
+);
+
+-- Per-year value path of every evaluated player (written by fv_calc from the same
+-- evaluate() call as player_evaluation). surplus is each year's share of
+-- player_evaluation.surplus: the years sum to it (all zero when the total is floored at 0).
+-- war is the expected realized WAR (with the playing-time ramp); war_rate is the
+-- full-season talent WAR for that season (development + aging, no ramp).
+CREATE TABLE IF NOT EXISTS player_value_path (
+    player_id   INTEGER,
+    eval_date   TEXT,
+    year_index  INTEGER,
+    season      INTEGER,
+    age         REAL,
+    war         REAL,
+    salary      REAL,
+    value       REAL,
+    surplus     REAL,
+    war_rate    REAL,
+    PRIMARY KEY (player_id, eval_date, year_index)
+);
+
+-- Pitcher prospects' stored outcome distribution (pitcher evaluation step 8): floor, ceiling and equal-weight
+-- mid-quantiles of peak WAR (JSON list), written by the batch with player_evaluation; the outcome panel reads it.
+-- The FV outcome chart / list chip / Career Outcome panel view of every distribution (finalization §5m), written by
+-- fv_calc from the full distribution: seven bucket probabilities (Bust, 40, 45, 50, 55, 60, 65+), the smallest
+-- adjacent run holding half or more, the most likely bucket, P25 / P75 / P90 peak WAR, Upside (= fv_if_works) and the
+-- panel payload (JSON). Read through evaluation_store.get_outcome_view(s).
+CREATE TABLE IF NOT EXISTS player_outcome_view (
+    player_id INTEGER, eval_date TEXT, model_epoch INTEGER,
+    p_bust REAL, p40 REAL, p45 REAL, p50 REAL, p55 REAL, p60 REAL, p65 REAL,
+    run_first INTEGER, run_last INTEGER, run_share REAL, most_likely INTEGER,
+    p25_war REAL, p75_war REAL, p90_war REAL, upside REAL, panel TEXT,
+    PRIMARY KEY (player_id, eval_date));
+
+CREATE TABLE IF NOT EXISTS player_outcome_points (
+    player_id   INTEGER,
+    eval_date   TEXT,
+    floor_war   REAL,
+    ceiling_war REAL,
+    points      TEXT,
+    PRIMARY KEY (player_id, eval_date)
+);
+
+-- The league's arbitration salary fits (finalization Phase 4; data/arb_fit.py), written by the batch with
+-- player_evaluation; ``evaluation.service.projected_arb_salary`` is the one reader. None for a perpetual league.
+CREATE TABLE IF NOT EXISTS arb_fit (
+    kind      TEXT PRIMARY KEY,   -- 'pitcher' | 'hitter'
+    eval_date TEXT,
+    a REAL, b REAL, c REAL, n INTEGER, w REAL, smear_sp REAL, smear_rp REAL
 );
 
 -- The primary league's own affiliates (the minor leagues under it, from /lgdata; backfilled for an
@@ -575,6 +634,22 @@ def _migrate_contracts(conn: sqlite3.Connection) -> None:
 
 def _migrate_misc(conn: sqlite3.Connection) -> None:
     """Miscellaneous column additions across tables."""
+    # player_evaluation outcome-distribution columns (hitter prospects). First: the
+    # prospect_fv / player_surplus views (recreated by SCHEMA) select them, so reading
+    # those views below fails on a pre-outcome-distribution DB until they exist.
+    pe_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_evaluation)").fetchall()}
+    for col in ("fv_if_works", "bust_pct", "star_pct"):
+        if pe_cols and col not in pe_cols:
+            conn.execute(f"ALTER TABLE player_evaluation ADD COLUMN {col} REAL")
+    # player_evaluation.model_epoch (history version stamp; NULL = epoch 0)
+    if pe_cols and "model_epoch" not in pe_cols:
+        conn.execute("ALTER TABLE player_evaluation ADD COLUMN model_epoch INTEGER")
+
+    # player_value_path.war_rate (full-season talent WAR, no playing-time ramp)
+    vp_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_value_path)").fetchall()}
+    if vp_cols and "war_rate" not in vp_cols:
+        conn.execute("ALTER TABLE player_value_path ADD COLUMN war_rate REAL")
+
     # player_surplus.surplus_yr1 (skip if it's now a view)
     ps_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_surplus)").fetchall()}
     if ps_cols and "surplus_yr1" not in ps_cols:
@@ -627,6 +702,14 @@ def init_schema(league_dir: Optional[Path] = None) -> None:
     # the current definition. Views are pure derivations — safe to drop/recreate.
     for _v in ("mlb_batting_stats", "mlb_pitching_stats", "mlb_fielding_stats"):
         conn.execute(f"DROP VIEW IF EXISTS {_v}")
+    # Same for the player_evaluation views: their column lists grow (e.g. the
+    # outcome-distribution fv_if_works / bust_pct / star_pct), and IF NOT EXISTS
+    # would leave an existing DB on the old list. Only drop actual views — very
+    # old DBs may still hold these names as tables (see _migrate_misc).
+    for _v in ("prospect_fv", "player_surplus", "evaluated_player"):
+        row = conn.execute("SELECT type FROM sqlite_master WHERE name=?", (_v,)).fetchone()
+        if row and row[0] == "view":
+            conn.execute(f"DROP VIEW {_v}")
     conn.executescript(SCHEMA)
     _backfill_affiliate_leagues(conn)
     _migrate_players(conn)
@@ -698,6 +781,8 @@ def _migrate_ratings_history(conn: sqlite3.Connection) -> None:
         "composite_score", "ceiling_score",
         "offensive_grade", "baserunning_value", "defensive_value",
         "durability_score", "offensive_ceiling",
+        # constants.MODEL_EPOCH the row's composite / ceiling / components were written under (NULL = epoch 0)
+        "model_epoch",
     ]
     for col in new_cols:
         if col not in existing:

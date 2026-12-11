@@ -11,13 +11,13 @@ from datetime import date
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from statsplusplus.data import evaluation_store as store
+from statsplusplus.evaluation import service as svc
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm as _norm_pkg, norm_floor as _norm_floor_pkg
 from statsplusplus.utils.formatting import height_str, fmt_table
 from statsplusplus.utils.positions import assign_bucket, PITCH_FIELDS, PITCH_NAMES, LEVEL_NORM_AGE
-from statsplusplus.evaluation.fv import dev_weight
-from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -109,13 +109,8 @@ def load_level(level_key, game_date=None):
 
     role_map = {str(k): v for k, v in _cfg.role_map.items()}
 
-    # Load cached FV from prospect_fv for today's game_date if available
-    cached_fv = {}
-    if game_date:
-        rows = conn.execute(
-            "SELECT player_id, fv, fv_str, prospect_surplus FROM prospect_fv WHERE eval_date=?", (game_date,)
-        ).fetchall()
-        cached_fv = {r[0]: (r[1], r[2], r[3]) for r in rows}
+    # Stored FV (the batch grades every org player below the rookie threshold)
+    stored_fv = {pid: (e.fv, e.fv_str, e.surplus, e.fv_continuous, e.peak_war) for pid, e in store.graded_evaluations(conn).items()}
 
     players = []
     for rat in ratings:
@@ -155,15 +150,14 @@ def load_level(level_key, game_date=None):
         p["_is_pitcher"] = is_pitcher
         p["_bucket"] = assign_bucket(p)
 
-        if pid in cached_fv:
-            fv_base, fv_str, surplus = cached_fv[pid]
-            fv_plus = fv_str.endswith("+")
-        else:
-            fv_base, fv_plus = calc_fv(p)
-            fv_str = f"{fv_base}+" if fv_plus else str(fv_base)
-            surplus = None
+        if pid not in stored_fv:      # not graded: past rookie status, or no stored evaluation yet
+            continue
+        fv_base, fv_str, surplus, fv_cont, peak_war = stored_fv[pid]
+        fv_plus = fv_str.endswith("+")
 
         p["_fv"] = fv_base
+        p["_fv_cont"] = fv_cont if fv_cont is not None else float(fv_base)
+        p["_peak_war"] = peak_war
         p["_fv_plus"] = fv_plus
         p["_fv_str"] = fv_str
         p["_surplus"] = surplus
@@ -299,7 +293,7 @@ def batter_card(p, bucket):
 
     return table
 
-def prospect_card(rank, p, history):
+def prospect_card(rank, p, history, epoch=0):
     pid = p["ID"]
     name = p["Name"]
     bucket = p["_bucket"]
@@ -308,12 +302,16 @@ def prospect_card(rank, p, history):
     fv_str = p["_fv_str"]
 
     # FV movement
-    prior = history.get(pid)
+    # (only against the last entry of the same model epoch; across a boundary the note names the model change)
+    entries = history.get(pid, [])
+    same = svc.history_same_epoch(entries, epoch)
     fv_note = ""
-    if prior:
-        delta = p["_fv"] - prior["fv"]
+    if same:
+        delta = p["_fv"] - _parse_fv(same[-1]["fv"])
         if delta > 0:   fv_note = f" (↑{delta} since last eval)"
         elif delta < 0: fv_note = f" (↓{abs(delta)} since last eval)"
+    elif entries:
+        fv_note = f" ({svc.model_change_note(svc.history_entry_epoch(entries[-1]), epoch)})"
 
     ht = height_str(p["Height"]) if p.get("Height") else None
     bats = p.get("Bats")
@@ -466,12 +464,19 @@ def _parse_fv(fv):
         return fv
     return int(str(fv).rstrip("+"))
 
-def dev_signal(pid, current_fv, history, current_ovr=None, game_year=None):
-    """Return a scaffold flag string describing development trajectory."""
+def dev_signal(pid, current_fv, history, current_ovr=None, game_year=None, epoch=0):
+    """Return a scaffold flag string describing development trajectory.
+
+    ``epoch`` is the model epoch of ``current_fv`` (the stored evaluation's). Only history entries of that epoch are
+    compared; a player whose history is all from another epoch gets the model-change flag, never an FV move."""
     from datetime import date, timedelta
-    entries = history.get(pid, [])
-    if not entries:
+    all_entries = history.get(pid, [])
+    if not all_entries:
         return "[NEW PLAYER]"
+    entries = svc.history_same_epoch(all_entries, epoch)
+    if not entries:
+        prior_epoch = svc.history_entry_epoch(all_entries[-1])
+        return f"[{svc.model_change_note(prior_epoch, epoch)}: FV history not comparable, review summary]"
 
     today = date.fromisoformat(entries[-1]["date"])
     window_start = today - timedelta(days=180)
@@ -513,8 +518,9 @@ def dev_signal(pid, current_fv, history, current_ovr=None, game_year=None):
 
     return "[FV STABLE — reuse summary]"
 
-def append_history(top15, watch, game_date):
-    """Update prospects.json with current eval snapshot; trim entries >3 game-years old."""
+def append_history(top15, watch, game_date, epoch=0):
+    """Update prospects.json with current eval snapshot (stamped with the stored evaluation's model ``epoch``);
+    trim entries >3 game-years old."""
     cutoff_year = int(game_date[:4]) - 3
     cutoff = f"{cutoff_year}{game_date[4:]}"
 
@@ -530,6 +536,7 @@ def append_history(top15, watch, game_date):
             "level": p["_level_label"],
             "bucket": p["_bucket"],
             "ovr": p.get("Ovr"),
+            "model_epoch": epoch,
         }
         if pid not in prospects:
             prospects[pid] = {"name": p["Name"], "history": []}
@@ -579,13 +586,13 @@ def near_mlb_note(p):
 def acc_note(p):
     return " [Acc=L: wider range of outcomes]" if p.get("Acc") == "L" else ""
 
-def prospect_scaffold(rank, p, history, notes, game_year=None):
+def prospect_scaffold(rank, p, history, notes, game_year=None, epoch=0):
     pid = p["ID"]
     bucket = p["_bucket"]
     level = p["_level_label"]
     age = p["Age"]
     fv_str = p["_fv_str"]
-    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year)
+    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year, epoch=epoch)
     flags  = near_mlb_note(p) + acc_note(p)
 
     ht = height_str(p["Height"]) if p.get("Height") else None
@@ -626,14 +633,14 @@ def prospect_scaffold(rank, p, history, notes, game_year=None):
 
     return "\n".join(lines)
 
-def watch_scaffold(p, history, notes, game_year=None):
+def watch_scaffold(p, history, notes, game_year=None, epoch=0):
     pid = p["ID"]
     bucket = p["_bucket"]
     level = p["_level_label"]
     age = p["Age"]
     fv_str = p["_fv_str"]
 
-    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year)
+    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year, epoch=epoch)
     flags  = acc_note(p)
 
     lines = [
@@ -675,7 +682,7 @@ def org_data(top15, all_players):
         "## Org Data (for agent use in Sections 3–5)\n",
         f"FV 50+ by bucket: {dict(fv50_by_bucket.most_common())}",
         f"Top-15 by level: {dict(by_level.most_common())}",
-        f"Age range: {min(ages)}–{max(ages)}, avg {sum(ages)/len(ages):.1f}",
+        (f"Age range: {min(ages)}–{max(ages)}, avg {sum(ages)/len(ages):.1f}" if ages else "Age range: n/a (no graded prospects)"),
         f"No FV 45+ at: {thin_buckets}",
         f"Levels with no top-15 rep: {missing_levels}",
         f"Old-for-level counts: {old_counts}",
@@ -697,12 +704,17 @@ def main():
     all_players = load_all(game_date=game_date)
     history     = load_history()
     notes       = load_notes()
+    from statsplusplus.data.db import get_connection
+    _conn = get_connection(league_dir)
+    epoch = store.stored_model_epoch(_conn)   # the epoch of the FVs this report reads and stamps
+    _conn.close()
 
     # Intl players get a sort penalty so same-FV players at higher levels rank above them
     def sort_key(p):
-        fv_val = p["_fv"] + (0.1 if p["_fv_plus"] else 0)
+        # the shared prospect ranking key (continuous FV, then expected peak WAR): the floored FV ties many prospects at 35
+        fv_key, war_key = store.prospect_rank_key(p["_fv_cont"], p["_peak_war"])
         intl_penalty = 0.05 if p["_level_key"] == "intl" else 0
-        return (-fv_val + intl_penalty, p["Age"])
+        return (fv_key + intl_penalty, war_key, p["Age"])
 
     ranked = sorted(all_players, key=sort_key)
     top15  = ranked[:15]
@@ -717,12 +729,12 @@ def main():
         "",
     ]
     for i, p in enumerate(top15, 1):
-        lines.append(prospect_scaffold(i, p, history, notes, game_year))
+        lines.append(prospect_scaffold(i, p, history, notes, game_year, epoch))
         lines.append("\n---\n")
 
     lines.append("# Section 2 — Players to Watch\n")
     for p in watch:
-        lines.append(watch_scaffold(p, history, notes, game_year))
+        lines.append(watch_scaffold(p, history, notes, game_year, epoch))
         lines.append("")
 
     lines.append(org_data(top15, all_players))
@@ -742,7 +754,7 @@ def main():
         if os.path.isfile(fpath) and os.path.getmtime(fpath) < cutoff:
             os.remove(fpath)
 
-    append_history(top15, watch, game_date)
+    append_history(top15, watch, game_date, epoch)
 
     print(scaffold)
     print(f"\n--- Scaffold written to {out_path} ---")

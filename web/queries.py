@@ -13,10 +13,12 @@ import os, sys, json
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
-from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, pos_order, year, mlb_team_ids, level_map
+from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, pos_order, year, mlb_team_ids, level_map, get_eval_ctx
 from statsplusplus.utils.positions import ROLE_MAP
+from statsplusplus import presentation as _pres
 
 # Wrap norm functions to use the request-scoped scale
 def _norm(val):
@@ -27,6 +29,7 @@ def _norm_floor(val, floor=20):
 
 
 from web_league_context import dev_cell as _dev_cell  # shared dev-speed cell builder
+from web_league_context import outcome_chips as _outcome_chips  # the list chip (chip C, finalization §5m)
 
 # Legacy module-level aliases — used by app.py and re-export consumers.
 # These are properties that re-evaluate each access via get_cfg().
@@ -81,7 +84,7 @@ def _get_prospect_eval_date():
     if _hrc() and hasattr(_g, "_pf_eval_date_cache"):
         return _g._pf_eval_date_cache
     conn = get_db()
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
     if _hrc():
         _g._pf_eval_date_cache = ed
     return ed
@@ -110,8 +113,9 @@ def get_top_prospects(n=100):
                pf.fv, pf.fv_str, pf.bucket,
                pf.level, pf.prospect_surplus, p.pos, p.player_id,
                r.height, r.bats, r.throws, r.ovr, r.pot,
-               r.composite_score, r.ceiling_score, pf.risk,
-               ds.available, ds.css_class, ds.label, ds.confidence, ds.z
+               r.composite_score, r.ceiling_score, NULL,
+               ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
+               pf.fv_continuous, pf.bust_pct, pf.fv_if_works
         FROM prospect_fv pf
         JOIN players p ON pf.player_id=p.player_id
         LEFT JOIN latest_ratings r ON pf.player_id=r.player_id
@@ -122,8 +126,8 @@ def get_top_prospects(n=100):
     rows = [r for r in rows if r[2] in mlb_tids]
 
     def sort_key(r):
-        fv_val = r[3] + (0.1 if r[4].endswith("+") else 0)
-        return (-fv_val, -(r[7] or 0))
+        # FV tier, then continuous FV (the order the grade is built from), then surplus
+        return (-r[3], -(r[23] if r[23] is not None else 0), -(r[7] or 0))
 
     rows = sorted(rows, key=sort_key)[:n]
 
@@ -133,7 +137,7 @@ def get_top_prospects(n=100):
         inch = round((cm % 30.48) / 2.54)
         return f"{ft}'{inch}\""
 
-    return [{"rank": i + 1, "name": r[0], "age": r[1],
+    return _outcome_chips([{"rank": i + 1, "name": r[0], "age": r[1],
              "team": _abbr.get(r[2], "FA"), "tid": r[2],
              "team_name": _names.get(r[2], ""),
              "fv": r[3], "fv_str": r[4],
@@ -144,9 +148,11 @@ def get_top_prospects(n=100):
              "eta": _calc_eta(r[6], r[13], r[14]),
              "height": fmt_ht(r[10]),
              "bats": r[11] or "", "throws": r[12] or "",
-             "composite_score": r[15], "ceiling_score": r[16], "risk": r[17],
+             "composite_score": r[15], "ceiling_score": r[16],
+             "bust_pct": r[24], "fv_if_works": r[25], "fv_continuous": r[23],
+             "upside": _pres.upside_risk(r[25], r[23]),
              "dev": _dev_cell(r, 18)}
-            for i, r in enumerate(rows)]
+            for i, r in enumerate(rows)])
 
 
 def _build_league_team_sets():
@@ -339,11 +345,11 @@ def get_scatter_data(yr=None):
                SUM(b.pa) pa, SUM(b.ab) ab, SUM(b.h) h, SUM(b.d) d, SUM(b.t) t,
                SUM(b.hr) hr, SUM(b.bb) bb, SUM(b.k) k, SUM(b.sb) sb,
                SUM(b.hbp) hbp, SUM(b.sf) sf, SUM(b.war) war,
-               pe.composite, pe.surplus,
+               pe.ovr AS composite, pe.surplus,
                r.cntct, r.pow, r.eye, r.gap, r.speed
         FROM mlb_batting_stats b
         JOIN players p ON p.player_id = b.player_id
-        LEFT JOIN player_evaluation pe ON pe.player_id = b.player_id
+        LEFT JOIN player_surplus pe ON pe.player_id = b.player_id
         LEFT JOIN latest_ratings r ON r.player_id = b.player_id
         WHERE b.year=? AND b.split_id=1 AND p.level='1'
         GROUP BY b.player_id
@@ -389,11 +395,11 @@ def get_scatter_data(yr=None):
                SUM(ps.ip) ip, SUM(ps.outs) outs, SUM(ps.er) er, SUM(ps.k) k,
                SUM(ps.bb) bb, SUM(ps.ha) ha, SUM(ps.hra) hra, SUM(ps.fb) fb,
                SUM(ps.gs) gs, SUM(ps.g) g,
-               SUM(ps.war) war, SUM(ps.ra9war) ra9war, pe.composite,
+               SUM(ps.war) war, SUM(ps.ra9war) ra9war, pe.ovr AS composite,
                r.stf, r.mov, r.ctrl, r.stm
         FROM mlb_pitching_stats ps
         JOIN players p ON p.player_id = ps.player_id
-        LEFT JOIN player_evaluation pe ON pe.player_id = ps.player_id
+        LEFT JOIN player_surplus pe ON pe.player_id = ps.player_id
         LEFT JOIN latest_ratings r ON r.player_id = ps.player_id
         WHERE ps.year=? AND ps.split_id=1 AND p.level='1'
         GROUP BY ps.player_id
@@ -516,8 +522,9 @@ def get_all_prospects():
                pf.fv, pf.fv_str, pf.bucket,
                pf.level, pf.prospect_surplus, p.pos, p.player_id,
                r.height, r.bats, r.throws, r.ovr, r.pot,
-               r.composite_score, r.ceiling_score, pf.risk,
-               ds.available, ds.css_class, ds.label, ds.confidence, ds.z
+               r.composite_score, r.ceiling_score, NULL,
+               ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
+               pf.fv_continuous, pf.bust_pct, pf.fv_if_works
         FROM prospect_fv pf
         JOIN players p ON pf.player_id=p.player_id
         LEFT JOIN latest_ratings r ON pf.player_id=r.player_id
@@ -528,8 +535,8 @@ def get_all_prospects():
     rows = [r for r in rows if r[2] in mlb_tids]
 
     def sort_key(r):
-        fv_val = r[3] + (0.1 if r[4].endswith("+") else 0)
-        return (-fv_val, -(r[7] or 0))
+        # FV tier, then continuous FV (the order the grade is built from), then surplus
+        return (-r[3], -(r[23] if r[23] is not None else 0), -(r[7] or 0))
 
     rows = sorted(rows, key=sort_key)
 
@@ -539,7 +546,7 @@ def get_all_prospects():
         inch = round((cm % 30.48) / 2.54)
         return f"{ft}'{inch}\""
 
-    return [{"name": r[0], "age": r[1],
+    return _outcome_chips([{"name": r[0], "age": r[1],
              "team": _abbr.get(r[2], "FA"), "tid": r[2],
              "team_name": _names.get(r[2], ""),
              "fv": r[3], "fv_str": r[4],
@@ -550,9 +557,11 @@ def get_all_prospects():
              "eta": _calc_eta(r[6], r[13], r[14]),
              "height": fmt_ht(r[10]),
              "bats": r[11] or "", "throws": r[12] or "",
-             "composite_score": r[15], "ceiling_score": r[16], "risk": r[17],
+             "composite_score": r[15], "ceiling_score": r[16],
+             "bust_pct": r[24], "fv_if_works": r[25], "fv_continuous": r[23],
+             "upside": _pres.upside_risk(r[25], r[23]),
              "dev": _dev_cell(r, 18)}
-            for r in rows]
+            for r in rows])
 
 
 def get_prospect_summary(pid):
@@ -564,14 +573,14 @@ def get_prospect_summary(pid):
         SELECT pf.fv, pf.fv_str, pf.bucket, pf.level, pf.prospect_surplus,
                p.name, p.age,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id),
-               p.role, pf.risk
+               p.role
         FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id
         WHERE pf.eval_date=? AND pf.player_id=?
     """, (ed, pid)).fetchone()
     if not pf:
         return None
 
-    fv, fv_str, bucket, level, surplus, name, age, tid, role, risk = pf
+    fv, fv_str, bucket, level, surplus, name, age, tid, role = pf
 
     r = conn.execute("SELECT * FROM latest_ratings WHERE player_id=?", (pid,)).fetchone()
     if not r:
@@ -709,32 +718,17 @@ def get_player_card(pid):
     name, age, role, tid, ptid, level, org = p
     org_id = org or ptid or tid
     is_pitcher = role in (11, 12, 13)
-    bucket_row = conn.execute(
-        "SELECT bucket FROM player_surplus WHERE player_id=? "
-        "UNION ALL SELECT bucket FROM prospect_fv WHERE player_id=? LIMIT 1",
-        (pid, pid)).fetchone()
-    if bucket_row:
-        bucket = bucket_row[0]
+    stored_bucket = store.stored_bucket(conn, pid)
+    if stored_bucket:
+        bucket = stored_bucket
     elif is_pitcher:
         bucket = {11: "SP", 12: "RP", 13: "RP"}.get(role, "SP")
     else:
         # Derive bucket from ratings for amateur/untracked players
-        r_tmp = conn.execute("SELECT * FROM latest_ratings WHERE player_id=?", (pid,)).fetchone()
-        if r_tmp:
-            cols_tmp = [d[0] for d in conn.execute("SELECT * FROM latest_ratings LIMIT 0").description]
-            rd_tmp = dict(zip(cols_tmp, r_tmp))
-            n = _norm
-            p_dict = {"Age": age, "Pos": "P" if is_pitcher else str(role or ""),
-                       "_role": {11:"starter",12:"reliever",13:"closer"}.get(role, "position_player"),
-                       "_is_pitcher": is_pitcher, "Pot": rd_tmp.get("pot", 0)}
-            for f, c in [("PotC","pot_c"),("PotSS","pot_ss"),("Pot2B","pot_second_b"),
-                         ("Pot3B","pot_third_b"),("Pot1B","pot_first_b"),
-                         ("PotCF","pot_cf"),("PotLF","pot_lf"),("PotRF","pot_rf")]:
-                p_dict[f] = rd_tmp.get(c, 0)
-            from statsplusplus.utils.positions import assign_bucket
-            bucket = assign_bucket(p_dict)
-        else:
-            bucket = "?"
+        from statsplusplus.evaluation.service import player_inputs as load_player_inputs
+        _rm = {str(k): v for k, v in get_cfg().role_map.items()}
+        _inp = load_player_inputs(conn, _rm, [pid])
+        bucket = _inp[0].bucket if _inp else "?"
 
     r = conn.execute("SELECT * FROM latest_ratings WHERE player_id=?", (pid,)).fetchone()
     if not r:
@@ -761,8 +755,8 @@ def get_player_card(pid):
     # Divergence detection
     if _tool_only is not None and rd.get("ovr") is not None:
         try:
-            from statsplusplus.data.evaluation_engine import detect_divergence
-            out["divergence"] = detect_divergence(_tool_only, rd.get("ovr"))
+            from statsplusplus.evaluation.service import divergence
+            out["divergence"] = divergence(_tool_only, rd.get("ovr"))
         except Exception:
             pass
     _build_tools(rd, is_pitcher, out)
@@ -810,7 +804,7 @@ def get_prospect_comps(pid):
     Returns list of {tier, pct, comp_pid, comp_name, comp_team, comp_ovr, comp_war, comp_age}.
     """
     from math import sqrt
-    from statsplusplus.evaluation.war import peak_war_from_score as peak_war_from_ovr
+    from statsplusplus.evaluation.service import comp_war
 
     conn = get_db()
     _abbr = team_abbr_map()
@@ -820,11 +814,10 @@ def get_prospect_comps(pid):
 
     # Get prospect info
     ed = _get_prospect_eval_date()
-    bucket_row = conn.execute(
-        "SELECT bucket FROM prospect_fv WHERE eval_date=? AND player_id=?", (ed, pid)).fetchone()
+    bucket_row = store.get_prospect(conn, pid, ed)
     if not bucket_row:
         return None
-    def_col = _DEF_COL.get(bucket_row[0], "NULL")
+    def_col = _DEF_COL.get(bucket_row.bucket, "NULL")
     pf = conn.execute(f"""
         SELECT pf.fv, pf.bucket, pf.level, p.age,
                r.cntct, r.gap, r.pow, r.eye, r.ks, r.speed,
@@ -858,9 +851,11 @@ def get_prospect_comps(pid):
         tiers.append((label, target))
 
     # Get outcome probabilities for the tier WAR targets
-    from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg; from statsplusplus.evaluation.outcomes import ceiling_fv as _ceiling_fv_pkg
-    outcome = _career_outcome_probs_pkg(fv, age, level, bucket,
-                                        ovr=pf[21], pot=pf[22])
+    from statsplusplus.evaluation.service import outcome_display
+    outcome = outcome_display(conn, get_eval_ctx(), pid, fv=fv, age=age, level=level, bucket=bucket,
+                              ovr=pf[21], pot=pf[22])
+    if not outcome:            # no stored distribution (league not yet refreshed on the current model)
+        return None
     # Extract p75/p50/p25 WAR from the tier distribution
     total_area = sum(t["prob"] for t in outcome["tiers"])
     cum = 0
@@ -913,9 +908,14 @@ def get_prospect_comps(pid):
     # Build MLB player list with tool vectors and WAR
     n_tools = 3 if is_pit else 7
     mlb_players = []
+    _ctx = get_eval_ctx()
+    _evs = store.get_evaluations(conn, [row[0] for row in mlb_rows])
     for row in mlb_rows:
         tools = [row[5 + i] or 20 for i in range(n_tools)]
-        war = peak_war_from_ovr(row[2], bucket)
+        _ev = _evs.get(row[0])
+        if _ev is None:
+            continue
+        war = comp_war(_ctx, _ev)          # the chain WAR of his ratings (hitters: run-space chain; pitchers: spine)
         mlb_players.append({
             "pid": row[0], "name": row[1], "ovr": row[2], "age": row[3],
             "team": _abbr.get(row[4], "FA"), "tools": tools, "war": round(war, 2),
@@ -998,7 +998,7 @@ def get_prospect_comp_stats(pid):
 
     Returns dict with {n, mean, median, p25, p75, min, max, implied_fv} or None.
     """
-    from comp_validate import find_comps, summarize
+    from statsplusplus.data.comps import find_comps, summarize
     from statsplusplus.config.ratings import norm_continuous as _norm
 
     conn = get_db()
@@ -1017,26 +1017,27 @@ def get_prospect_comp_stats(pid):
 
     bucket = row["bucket"]
     is_pitcher = bucket in ("SP", "RP")
+    _scale = get_eval_ctx().ratings_scale   # one frame: target and comps on the league's scale
 
     if is_pitcher:
         tools = {
-            "stuff": _norm(row["pot_stf"]),
-            "movement": _norm(row["pot_mov"]),
-            "control": _norm(row["pot_ctrl"]),
+            "stuff": _norm(row["pot_stf"], _scale),
+            "movement": _norm(row["pot_mov"], _scale),
+            "control": _norm(row["pot_ctrl"], _scale),
         }
     else:
         tools = {
-            "contact": _norm(row["pot_cntct"]),
-            "power": _norm(row["pot_pow"]),
-            "eye": _norm(row["pot_eye"]),
-            "gap": _norm(row["pot_gap"]),
+            "contact": _norm(row["pot_cntct"], _scale),
+            "power": _norm(row["pot_pow"], _scale),
+            "eye": _norm(row["pot_eye"], _scale),
+            "gap": _norm(row["pot_gap"], _scale),
         }
     tools = {k: v for k, v in tools.items() if v is not None}
     if not tools:
         return None
 
     min_pa = 50 if is_pitcher else 200
-    comps = find_comps(conn, tools, bucket, tolerance=10, min_pa=min_pa)
+    comps = find_comps(conn, tools, bucket, _scale, tolerance=10, min_pa=min_pa)
     stats = summarize(comps)
     if not stats:
         return None
@@ -1190,47 +1191,35 @@ def get_draft_pool():
     except Exception:
         draft_year = None
 
-    from statsplusplus.data.fv_calc import RATINGS_SQL
-    from statsplusplus.utils.positions import assign_bucket, LEVEL_NORM_AGE; from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv; from statsplusplus.config.ratings import norm
-
-    # Extend RATINGS_SQL with bats/throws which aren't in the base query
-    _DRAFT_SQL = RATINGS_SQL.replace("r.league_id AS LeagueId",
-        "r.league_id AS LeagueId, r.bats AS Bats, r.throws AS Throws")
+    from statsplusplus.evaluation.service import player_inputs as load_player_inputs
+    from statsplusplus.config.ratings import norm
 
     n = _norm
     role_map = {str(k): v for k, v in get_cfg().role_map.items()}
-    _LVL_KEY = {'11': 'intl', '10': 'a', '0': 'dsl'}
+
+    def _load_pool(**kw):
+        # Draft board adds bats / throws.
+        return load_player_inputs(conn, role_map, extra_select="r.bats AS Bats, r.throws AS Throws",
+                                  ratings_scale=get_cfg().ratings_scale, **kw)
     _POS_LABEL = {1:'P',2:'C',3:'1B',4:'2B',5:'3B',6:'SS',7:'LF',8:'CF',9:'RF',10:'DH'}
 
-    def _build_prospect(rat):
-        p = dict(rat)
+    def _build_prospect(inp):
+        p = inp.row
         ng = _norm_floor
-        role_str = role_map.get(str(p.get("role") or 0), "position_player")
-        p["_role"] = role_str
-        p["Pos"] = str(p.get("pos") or "")
-        p["_is_pitcher"] = (p["Pos"] == "P" or role_str in ("starter", "reliever", "closer"))
-        bucket = assign_bucket(p)
-        p["_bucket"] = bucket
+        bucket = inp.bucket
         level = str(p["level"])
-        level_key = _LVL_KEY.get(level, 'dsl')
-        # Draft prospects: weight Pot heavily — Ovr reflects pre-pro development,
-        # not talent ceiling. HS gets slightly more Pot weight than college.
-        p["_norm_age"] = p["Age"] + 4  # force diff >= 3 → base 0.65
-        p["_level"] = "a-short"  # +0.10 low_level bonus, no cap → dw = 0.75
-        fv_base, fv_plus = calc_fv(p)
-        # Use prospect_fv table values when available (canonical grades)
-        pf_row = conn.execute(
-            "SELECT fv, fv_str, risk, prospect_surplus FROM prospect_fv WHERE player_id=?", (p["ID"],)
-        ).fetchone()
+        # The batch grades every pool player (data.evaluation_run); read the stored evaluation.
+        pf_row = store.get_graded_evaluation(conn, p["ID"])
         if pf_row:
-            fv_base = pf_row[0]
-            fv_str_display = pf_row[1]
-            pf_risk = pf_row[2]
-            pf_surplus = pf_row[3] or 0
-        else:
-            fv_str_display = f"{fv_base}+" if fv_plus else str(fv_base)
-            pf_risk = None
-            pf_surplus = 0
+            fv_base = pf_row.fv
+            fv_cont = pf_row.fv_continuous if pf_row.fv_continuous is not None else float(pf_row.fv)
+            peak_war = pf_row.peak_war
+            fv_str_display = pf_row.fv_str
+            pf_surplus = pf_row.surplus or 0
+            pf_bust, pf_iiw = pf_row.bust_pct, pf_row.fv_if_works
+        else:   # not graded (no ratings snapshot yet): shown last, no grade
+            fv_base, fv_str_display, pf_surplus, pf_bust, pf_iiw = 0, "–", 0, None, None
+            fv_cont, peak_war = 0.0, None
         pos_str = ROLE_MAP.get(p.get("role"), _POS_LABEL.get(p.get("pos"), "?"))
         college_hs = "College" if level == '10' else "HS" if level == '11' else ("HS" if (p.get("Age") or 0) <= 18 else "College")
         entry = {
@@ -1238,13 +1227,14 @@ def get_draft_pool():
             "pos": pos_str, "bucket": bucket, "type": college_hs,
             "ovr": n(p["Ovr"]) or p.get("composite_score") or 0,
             "pot": n(p["Pot"]) or p.get("true_ceiling") or p.get("ceiling_score") or 0,
-            "fv": fv_base, "fv_str": fv_str_display,
-            "risk": pf_risk,
+            "fv": fv_base, "fv_cont": fv_cont, "peak_war": peak_war, "fv_str": fv_str_display,
+            # The upside label (Upper tail - fv_continuous, display only; Phase 5), not the stored risk column.
+            "upside": (_pres.upside_risk(pf_row.fv_if_works, pf_row.fv_continuous) if pf_row else None),
             "bats": p.get("Bats", ""), "throws": p.get("Throws", ""),
             "acc": p.get("Acc", ""), "we": p.get("WrkEthic", ""),
             "lead": p.get("Lead", ""), "int": p.get("Int", ""),
         }
-        if p["_is_pitcher"]:
+        if inp.is_pitcher:
             # Count viable pitches (pot >= 45)
             from statsplusplus.utils.positions import PITCH_FIELDS
             _pitch_names = {'Fst':'FB','Snk':'SI','Crv':'CB','Sld':'SL','Chg':'CH',
@@ -1307,7 +1297,7 @@ def get_draft_pool():
 
         # Career outcome summary for range indicator
         try:
-            from statsplusplus.evaluation.outcomes import career_outcome_probs as _career_outcome_probs_pkg; from statsplusplus.evaluation.outcomes import ceiling_fv as _ceiling_fv_pkg
+            from statsplusplus.evaluation import service as _svc
             # Use composite_score as fallback when OVR is unavailable
             _ovr = n(p["Ovr"]) or p.get("composite_score") or 0
             _pot = n(p["Pot"]) or p.get("true_ceiling") or p.get("ceiling_score") or 0
@@ -1316,31 +1306,36 @@ def get_draft_pool():
             elif _ovr >= 35: _oc_level = 'aa'
             elif _ovr >= 28: _oc_level = 'a'
             else: _oc_level = 'a-short'
-            oc = _career_outcome_probs_pkg(
-                fv_base, p["Age"], _oc_level, bucket,
-                ovr=_ovr, pot=_pot)
+            # The stored outcome distribution (hitters and pitchers); a league not yet
+            # refreshed on it shows no odds.
+            oc = _svc.outcome_display(conn, get_eval_ctx(), p["ID"], fv=fv_base, age=p["Age"],
+                                      level=_oc_level, bucket=bucket, ovr=_ovr, pot=_pot)
             if oc:
                 entry["outcome"] = {
                     "thresholds": oc.get("thresholds", {}),
                     "likely": oc.get("likely_range", [0, 0]),
+                    "dist": "bust" in oc,   # True = the stored outcome distribution (FV-ladder thresholds)
+                    "star_capped": bool(oc.get("star_capped")),   # show "--" for Star%
                 }
+            else:
+                entry["outcome_note"] = _svc.odds_refresh_note(conn, p["ID"])
             surplus_val = pf_surplus or 0
             entry["surplus"] = round(surplus_val / 1e6, 3) if surplus_val else 0
-            # Raw (ceiling scenario) surplus — what the player is worth if they
-            # fully develop to their ceiling with no time/risk discount.
-            _ceil_fv = _ceiling_fv_pkg(_pot) if _pot else fv_base
-            from statsplusplus.evaluation.player_value import compute_player_value as _cpv_raw
-            from statsplusplus.evaluation.constants import load_model_weights as _lmw_raw
-            from statsplusplus.config.league_config import league_minimum as _lmin_raw, dollars_per_war as _dpw_raw
-            _ld_raw = get_cfg().league_dir
-            _raw_result = _cpv_raw(
-                fv_continuous=float(_ceil_fv), bucket=bucket, age=p["Age"],
-                level=_oc_level, composite=_ovr, ceiling=_pot or _ovr,
-                dpw=_dpw_raw(_ld_raw), min_sal=_lmin_raw(_ld_raw),
-                weights=_lmw_raw(_ld_raw))
-            if _raw_result and _raw_result.get("breakdown"):
-                raw_total = sum(b["market_value"] - b["salary"] for b in _raw_result["breakdown"])
-                entry["raw_surplus"] = max(entry["surplus"], round(max(0, raw_total) / 1e6, 3))
+            # Prospects: Bust % and the Upper tail grade (stored as fv_if_works, same distribution).
+            entry["bust_pct"] = pf_bust
+            entry["fv_if_works"] = pf_iiw
+            entry["fv_continuous"] = fv_cont if pf_row else None   # chip C's FV marker (finalization §5m)
+            # Upper-tail value: the point price of the Upper tail outcome (its P90 grade), with the
+            # prospect development/certainty/option multipliers off. Hitter and pitcher prospects (one ladder).
+            if pf_iiw is not None:
+                _raw_result = _svc.price_fv_point(
+                    get_eval_ctx(), float(pf_iiw), bucket=bucket, age=p["Age"],
+                    level=_oc_level, composite=_ovr, ceiling=_pot or _ovr)
+                if _raw_result and _raw_result.get("breakdown"):
+                    raw_total = sum(b["market_value"] - b["salary"] for b in _raw_result["breakdown"])
+                    entry["raw_surplus"] = max(entry["surplus"], round(max(0, raw_total) / 1e6, 3))
+                else:
+                    entry["raw_surplus"] = entry["surplus"]
             else:
                 entry["raw_surplus"] = entry["surplus"]
         except Exception:
@@ -1417,33 +1412,24 @@ def get_draft_pool():
 
     if state == "uploaded":
         # Use exact uploaded pool. Discard API picks — they're from the prior draft.
-        placeholders = ",".join("?" * len(uploaded_pids))
-        sql = _DRAFT_SQL + f" AND r.player_id IN ({placeholders})"
-        rows = conn.execute(sql, uploaded_pids).fetchall()
-        results = [_build_prospect(r) for r in rows]
-        results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
+        results = [_build_prospect(i) for i in _load_pool(player_ids=uploaded_pids)]
+        results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
-        return {"state": state, "players": results, "picks": [], "year": draft_year}
+        return {"state": state, "players": _outcome_chips(results), "picks": [], "year": draft_year}
 
     elif state == "active":
         # Use draft API player IDs as the definitive pool
         pick_pids = [p["pid"] for p in picks]
         if not pick_pids:
             return {"state": state, "players": [], "picks": picks, "year": draft_year}
-        placeholders = ",".join("?" * len(pick_pids))
-        sql = _DRAFT_SQL + f" AND r.player_id IN ({placeholders})"
-        rows = conn.execute(sql, pick_pids).fetchall()
-        by_pid = {dict(r)["ID"]: r for r in rows}
-        results = []
-        for r in rows:
-            results.append(_build_prospect(r))
-        results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
+        results = [_build_prospect(i) for i in _load_pool(player_ids=pick_pids)]
+        results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
-        return {"state": state, "players": results, "picks": picks, "year": draft_year}
+        return {"state": state, "players": _outcome_chips(results), "picks": picks, "year": draft_year}
 
     elif state == "pre_draft" and amateur_levels:
         # Scouting approximation: top 800 amateurs by Pot. Discard API picks — stale from prior draft.
@@ -1452,14 +1438,12 @@ def get_draft_pool():
             min_age = 19 if lvl == '10' else 18
             clauses.append(f"(p.level = '{lvl}' AND p.age >= {min_age})")
         where = " OR ".join(clauses)
-        sql = _DRAFT_SQL + f" AND ({where}) ORDER BY r.pot DESC LIMIT 800"
-        rows = conn.execute(sql).fetchall()
-        results = [_build_prospect(r) for r in rows]
-        results.sort(key=lambda x: (x['surplus'], x['fv'] + (0.5 if '+' in x['fv_str'] else 0)), reverse=True)
+        results = [_build_prospect(i) for i in _load_pool(where=where, suffix="ORDER BY r.pot DESC LIMIT 800")]
+        results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
-        return {"state": state, "players": results, "picks": [], "year": draft_year}
+        return {"state": state, "players": _outcome_chips(results), "picks": [], "year": draft_year}
 
     return {"state": "no_data", "players": [], "picks": [], "year": draft_year}
 
@@ -1568,27 +1552,29 @@ def get_positional_rankings():
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dev_speed'"
     ).fetchone() is not None
     if _has_dev:
-        prospect_rows = conn.execute("""
+        prospect_rows = conn.execute(f"""
             SELECT p.player_id, p.name, p.age, pf.bucket, p.team_id, p.parent_team_id, p.organization_id,
-                   pf.fv, pf.fv_str, pf.risk, r.true_ceiling, pf.prospect_surplus,
-                   ds.available, ds.css_class, ds.label, ds.confidence, ds.z
+                   pf.fv, pf.fv_str, pf.fv_continuous, r.true_ceiling, pf.prospect_surplus,
+                   ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
+                   pf.bust_pct, pf.fv_if_works
             FROM prospect_fv pf
             JOIN players p ON pf.player_id = p.player_id
             JOIN latest_ratings r ON r.player_id = p.player_id
             LEFT JOIN dev_speed ds ON pf.player_id = ds.player_id AND ds.eval_date = pf.eval_date
             WHERE pf.fv >= 40
-            ORDER BY pf.fv DESC, pf.prospect_surplus DESC
+            ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC
         """).fetchall()
     else:
-        prospect_rows = conn.execute("""
+        prospect_rows = conn.execute(f"""
             SELECT p.player_id, p.name, p.age, pf.bucket, p.team_id, p.parent_team_id, p.organization_id,
-                   pf.fv, pf.fv_str, pf.risk, r.true_ceiling, pf.prospect_surplus,
-                   NULL, NULL, NULL, NULL, NULL
+                   pf.fv, pf.fv_str, pf.fv_continuous, r.true_ceiling, pf.prospect_surplus,
+                   NULL, NULL, NULL, NULL, NULL,
+                   pf.bust_pct, pf.fv_if_works
             FROM prospect_fv pf
             JOIN players p ON pf.player_id = p.player_id
             JOIN latest_ratings r ON r.player_id = p.player_id
             WHERE pf.fv >= 40
-            ORDER BY pf.fv DESC, pf.prospect_surplus DESC
+            ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC
         """).fetchall()
 
     result = []
@@ -1660,13 +1646,16 @@ def get_positional_rankings():
                 group["prospects"].append({
                     "pid": r["player_id"], "name": r["name"], "age": r["age"],
                     "team": teams.get(org_id, "?"),
-                    "fv": r["fv"], "fv_str": r["fv_str"], "risk": r["risk"],
+                    "fv": r["fv"], "fv_str": r["fv_str"],
+                    "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
+                    "upside": _pres.upside_risk(r["fv_if_works"], r["fv_continuous"]),
                     "ceiling": r["true_ceiling"],
                     "surplus": round(r["prospect_surplus"] / 1e6, 1) if r["prospect_surplus"] else 0,
                     "dev": _dev_cell(r, 12),
                     "rank": len(group["prospects"]) + 1,
                 })
 
+        _outcome_chips(group["prospects"])
         result.append((key, group))
 
     return result
@@ -1695,7 +1684,7 @@ def get_waiver_wire():
                p.injury_is_injured, p.injury_left,
                r.composite_score, r.true_ceiling, r.ceiling_score, r.ovr, r.pot,
                r.bats, r.throws,
-               pf.fv, pf.bucket, pf.risk, pf.prospect_surplus,
+               pf.fv, pf.bucket, pf.bust_pct, pf.prospect_surplus,
                c.years AS contract_years, c.current_year AS contract_current_year,
                c.salary_0, p.organization_id
         FROM players p
@@ -1739,8 +1728,8 @@ def get_waiver_wire():
         """, (pid,)).fetchone() if role in (11, 12, 13) else None
 
         # Service time and control
-        from statsplusplus.evaluation.arb import service_time as _svc
-        _st = _svc(conn, pid)
+        from statsplusplus.evaluation.service import service_time as _svc_time
+        _st = _svc_time(conn, pid)
         contract_years = row[26]
         contract_cur = row[27]
         salary = row[28] or 0
@@ -1762,7 +1751,7 @@ def get_waiver_wire():
             "injured": bool(row[13]) and (row[14] or 0) > 0,
             "fv": row[22],
             "bucket": row[23],
-            "risk": row[24],
+            "bust_pct": row[24],   # Phase 5: Bust %, not the stored risk label
             "surplus": row[25],  # prospect_surplus from pf table
             "service": _st.display() if _st.total_days > 0 else None,
             "salary": salary,

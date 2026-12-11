@@ -9,23 +9,24 @@ from collections import defaultdict
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
-from statsplusplus.evaluation.surplus import calc_pap
-from statsplusplus.config.league_config import dollars_per_war as _dpw_pkg, league_minimum as _lm_pkg
+from statsplusplus.evaluation import service as _svc
 from statsplusplus.utils.positions import ROLE_MAP
-from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
+from statsplusplus.config.league_config import DEFAULT_MINIMUM_SALARY
 from statsplusplus.data.db import ORG_ID_SQL
+from web_league_context import outcome_chips as _outcome_chips  # the list chip (chip C, finalization §5m)
 from web_league_context import (get_db, get_cfg, team_abbr_map, team_names_map,
                                  level_map, pos_map, pos_order, pyth_exp, my_team_id,
                                  mlb_team_ids, league_averages as _load_la,
-                                 dev_cell as _dev_cell)
+                                 dev_cell as _dev_cell, get_eval_ctx, get_eval_env)
 
 # Local wrappers using request-scoped league_dir
 def _dollars_per_war():
-    return _dpw_pkg(get_cfg().league_dir)
+    return get_eval_ctx().dollars_per_war
 
 def league_minimum():
-    return _lm_pkg(get_cfg().league_dir)
+    return get_eval_ctx().league_minimum
 
 
 # SQL fragment + params to filter contracts to players currently in a given org.
@@ -77,7 +78,7 @@ def _get_eval_date():
     if _hrc() and hasattr(_g, "_tq_eval_date_cache"):
         return _g._tq_eval_date_cache
     conn = get_db()
-    ed = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
+    ed = store.latest_surplus_date(conn)
     if _hrc():
         _g._tq_eval_date_cache = ed
     return ed
@@ -160,15 +161,9 @@ def get_summary(team_id=None):
     year = state.get("stats_year", state["year"])
     tid = team_id or my_team_id()
     ed = _get_eval_date()
-    mlb_surplus = conn.execute(
-        "SELECT COALESCE(SUM(surplus),0) FROM player_surplus WHERE eval_date=? AND team_id=?",
-        (ed, tid)).fetchone()[0]
-    farm_surplus = conn.execute(
-        f"SELECT COALESCE(SUM(prospect_surplus),0) FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id WHERE pf.eval_date=? AND {ORG_ID_SQL}=?",
-        (ed, tid)).fetchone()[0]
-    fv50 = conn.execute(
-        f"SELECT COUNT(*) FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND pf.fv>=50",
-        (ed, tid)).fetchone()[0]
+    mlb_surplus = store.team_surplus_total(conn, ed, tid)
+    farm_surplus = store.org_prospect_surplus_total(conn, ed, tid)
+    fv50 = store.org_prospect_count(conn, ed, tid, 50)
     # Determine season phase from actual game data (game_type boundaries).
     phase = _determine_phase(conn, state["game_date"], state["year"])
 
@@ -199,15 +194,8 @@ def get_power_rankings():
 
     # Surplus for display only
     ed = _get_eval_date()
-    surplus_map = dict(conn.execute(
-        "SELECT team_id, SUM(surplus) FROM player_surplus WHERE eval_date=? GROUP BY team_id",
-        (ed,)).fetchall())
-    farm_map = dict(conn.execute(f"""
-        SELECT {ORG_ID_SQL}, SUM(pf.prospect_surplus)
-        FROM prospect_fv pf JOIN players p ON pf.player_id=p.player_id
-        WHERE pf.eval_date=?
-        GROUP BY {ORG_ID_SQL}
-    """, (ed,)).fetchall())
+    surplus_map = store.surplus_by_team(conn, ed)
+    farm_map = store.prospect_surplus_by_org(conn, ed)
 
     # Last-10 record and streak
     tids = [r["tid"] for r in standings]
@@ -546,7 +534,7 @@ def get_roster_hitters(team_id=None):
             "ovr": _display_ovr, "pos": pos,
             "pos_order": pos_order().get(pos, 99),
             "surplus": round(p["surplus_yr1"] / 1e6, 1) if p["surplus_yr1"] else 0,
-            "pap": calc_pap(war, salaries.get(pid, 0), team_g, dpw),
+            "pap": _svc.payroll_adjusted_performance(get_eval_ctx(), war, salaries.get(pid, 0), team_g),
             "is_two_way": pid in twp_pids,
             "status": "DL" if (p["is_on_dl"] or p["is_on_dl60"]) else
                       ("INJ" if p["injury_is_injured"] else
@@ -639,7 +627,7 @@ def get_roster_pitchers(team_id=None):
             "ovr": _display_ovr, "role": role_str,
             "role_order": pos_order().get(role_str, 99),
             "surplus": round(p["surplus_yr1"] / 1e6, 1) if p["surplus_yr1"] else 0,
-            "pap": calc_pap(war, salaries.get(pid, 0), team_g, dpw),
+            "pap": _svc.payroll_adjusted_performance(get_eval_ctx(), war, salaries.get(pid, 0), team_g),
             "is_two_way": pid in twp_pids,
             "status": "DL" if (p["is_on_dl"] or p["is_on_dl60"]) else
                       ("INJ" if p["injury_is_injured"] else
@@ -663,26 +651,27 @@ def _r3(v):
 def get_farm(team_id=None):
     conn = get_db()
     tid = team_id or my_team_id()
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
 
     rows = conn.execute(f"""
         SELECT p.name, p.age, p.level, pf.fv, pf.fv_str, pf.bucket, pf.prospect_surplus, p.player_id, p.pos,
-               r.composite_score, r.ceiling_score, pf.risk,
-               ds.available, ds.css_class, ds.label, ds.confidence, ds.z
+               r.composite_score, r.ceiling_score, pf.fv_continuous,
+               ds.available, ds.css_class, ds.label, ds.confidence, ds.z,
+               pf.fv_continuous, pf.bust_pct, pf.fv_if_works, pf.peak_war
         FROM prospect_fv pf
         JOIN players p ON pf.player_id=p.player_id
         LEFT JOIN latest_ratings r ON pf.player_id=r.player_id
         LEFT JOIN dev_speed ds ON pf.player_id=ds.player_id AND ds.eval_date=pf.eval_date
         WHERE pf.eval_date=? AND {ORG_ID_SQL}=?
-        ORDER BY pf.fv DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pf')}, p.age ASC
     """, (ed, tid)).fetchall()
 
     def sort_key(r):
-        fv_val = r[3] + (0.1 if r[4].endswith("+") else 0)
-        return (-fv_val, -(r[6] or 0))
+        # The shared prospect ranking key (continuous FV, then expected peak WAR), then surplus
+        return (*store.prospect_rank_key(r[17] if r[17] is not None else r[3], r[20]), -(r[6] or 0))
 
     rows = sorted(rows, key=sort_key)[:15]
-    return [{"rank": i + 1, "name": r[0], "age": r[1],
+    return _outcome_chips([{"rank": i + 1, "name": r[0], "age": r[1],
              "level": level_map().get(str(r[2]), str(r[2])),
              "fv": r[3], "fv_str": r[4],
              "bucket": _display_pos(r[5], r[8]),
@@ -690,8 +679,9 @@ def get_farm(team_id=None):
              "surplus": round(r[6] / 1e6, 1) if r[6] else 0,
              "pid": r[7],
              "composite_score": r[9], "ceiling_score": r[10],
-             "risk": r[11], "dev": _dev_cell(r, 12)}
-            for i, r in enumerate(rows)]
+             "fv_continuous": r[11], "bust_pct": r[18], "fv_if_works": r[19],
+             "dev": _dev_cell(r, 12)}
+            for i, r in enumerate(rows)])
 
 
 def get_team_stats(team_id):
@@ -799,12 +789,9 @@ def get_payroll_summary(team_id):
     """.format(_CONTRACT_ORG_SQL=_CONTRACT_ORG_SQL), (team_id, *_contract_org_params(team_id))).fetchall()
 
     # Project salaries for 1yr contract players using arb model (no non-tender gate)
-    from statsplusplus.evaluation.arb import estimate_control as _estimate_control_raw
-    from statsplusplus.config.league_config import league_minimum as _lm_fn; from statsplusplus.evaluation.war import aging_mult
-    _lmin = league_minimum()
-    _perp = get_cfg().perpetual_arb
+    _ectx_pay = get_eval_ctx()
     def _estimate_control(conn, pid, age, sal, bucket=None):
-        return _estimate_control_raw(conn, pid, age, sal, min_sal=_lmin, perpetual_arb=_perp, bucket=bucket)
+        return _svc.team_control(conn, _ectx_pay, pid, age, sal, bucket=bucket)
     from statsplusplus.data import db as _scripts_db
     import math
     cv_conn = _scripts_db.get_connection(get_cfg().league_dir)
@@ -815,17 +802,14 @@ def get_payroll_summary(team_id):
             continue
         pid, sal = r[0], r[4]
         try:
-            _pe = cv_conn.execute(
-                "SELECT age, composite, ceiling, bucket FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-                (pid,)).fetchone()
+            _pe = store.get_evaluation(cv_conn, pid)
             if not _pe:
                 continue
-            age, ovr, pot, bucket = _pe["age"], _pe["composite"], _pe["ceiling"], _pe["bucket"]
+            age, ovr, pot, bucket = _pe.age, _pe.composite, _pe.ceiling, _pe.bucket
             est = _estimate_control(cv_conn, pid, age, sal)
             ctrl, _, pre_arb = est
             if not ctrl or ctrl <= 1:
                 continue
-            from statsplusplus.evaluation.arb import arb_salary as _arb_salary
             proj = []
             prev_sal = sal
             for i in range(1, ctrl):
@@ -833,7 +817,7 @@ def get_payroll_summary(team_id):
                     s = lmin
                 else:
                     arb_yr = i - pre_arb + 1  # 1-indexed
-                    s = _arb_salary(ovr, bucket, arb_yr, prev_sal, lmin)
+                    s = _svc.projected_arb_salary(cv_conn, _ectx_pay, pid, arb_yr, prev_sal)
                 proj.append((i, s))
                 prev_sal = s
             projections[pid] = proj
@@ -843,7 +827,7 @@ def get_payroll_summary(team_id):
 
     horizon = 6
     future_years = [year + i for i in range(horizon)]
-    min_sal = get_cfg().minimum_salary
+    min_sal = get_eval_ctx().league_minimum
     players = []
     totals = [0] * horizon
     for r in rows:
@@ -986,7 +970,7 @@ def get_age_distribution(team_id):
             OR p.player_id IN (SELECT player_id FROM mlb_pitching_stats WHERE year=? AND split_id=1))
     """, (team_id, year, year)).fetchall()
 
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
     farm_ages = conn.execute(f"""
         SELECT p.age FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
@@ -1247,7 +1231,7 @@ def get_stat_leaders(team_id):
 
 def get_farm_depth(team_id):
     conn = get_db()
-    ed = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed = store.latest_prospect_date(conn)
 
     by_bucket = conn.execute(f"""
         SELECT pf.bucket, COUNT(*), COALESCE(SUM(pf.prospect_surplus), 0)
@@ -1338,8 +1322,12 @@ def _resolve_depth_score(row, is_pitcher=False):
 
 def _league_pos_rankings(conn, year):
     """Rank all 34 MLB teams by WAR at each position. Returns {pos: [(team_id, war), ...]}."""
-    from projections import project_war
     from collections import defaultdict
+    # This season's full-season talent WAR from the stored value path (nearest path season).
+    try:
+        rates = store.season_war_rates(conn, int(year))
+    except Exception:
+        rates = {}
 
     team_pos = defaultdict(lambda: defaultdict(list))
 
@@ -1361,14 +1349,11 @@ def _league_pos_rankings(conn, year):
         seen.add(r['player_id'])
         pos = pos_map().get(r['position'])
         if pos:
-            _ovr = _resolve_depth_score(r, is_pitcher=False)
-            _pot = r['pot'] or _ovr
-            team_pos[r['team_id']][pos].append(
-                project_war(_ovr, _pot, r['age'], 'CF', 0))
+            team_pos[r['team_id']][pos].append(rates.get(r['player_id'], 0.0))
 
     # Pitchers
     for r in conn.execute("""
-        SELECT p.team_id, p.role,
+        SELECT p.team_id, p.role, ps.player_id,
                r.ovr, r.pot, r.composite_score,
                r.stf, r.mov, r.ctrl,
                p.age
@@ -1379,10 +1364,7 @@ def _league_pos_rankings(conn, year):
         GROUP BY ps.player_id
     """, (year,)).fetchall():
         bucket = 'SP' if r['role'] == 11 else 'RP'
-        _ovr = _resolve_depth_score(r, is_pitcher=True)
-        _pot = r['pot'] or _ovr
-        team_pos[r['team_id']][bucket].append(
-            project_war(_ovr, _pot, r['age'], bucket, 0))
+        team_pos[r['team_id']][bucket].append(rates.get(r['player_id'], 0.0))
 
     TOP_N = {'C':1,'1B':1,'2B':1,'3B':1,'SS':1,'LF':1,'CF':1,'RF':1,'DH':1,'SP':5,'RP':5}
     rankings = {}
@@ -1404,18 +1386,14 @@ def get_draft_org_depth(team_id):
     Color thresholds are relative to the league average per position.
     """
     conn = get_db()
-    ed_s = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-    ed_f = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed_s = store.latest_surplus_date(conn)
+    ed_f = store.latest_prospect_date(conn)
 
     POS_ORDER = ["C", "1B", "2B", "3B", "SS", "LF/RF", "CF", "SP", "RP"]
     result = {p: {"mlb": 0.0, "farm": 0.0} for p in POS_ORDER}
 
     # MLB: positive surplus by bucket
-    for r in conn.execute("""
-        SELECT bucket, SUM(surplus) FROM player_surplus
-        WHERE eval_date=? AND team_id=? AND surplus > 0
-        GROUP BY bucket
-    """, (ed_s, team_id)).fetchall():
+    for r in store.positive_surplus_by_bucket(conn, ed_s, team_id):
         bucket = r[0]
         if not bucket:
             continue
@@ -1425,13 +1403,7 @@ def get_draft_org_depth(team_id):
             result[key]["mlb"] += (r[1] or 0) / 1e6
 
     # Farm: positive prospect_surplus by bucket
-    for r in conn.execute(f"""
-        SELECT pf.bucket, SUM(pf.prospect_surplus)
-        FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id
-        WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND p.level != '1'
-          AND pf.prospect_surplus > 0
-        GROUP BY pf.bucket
-    """, (ed_f, team_id)).fetchall():
+    for r in store.positive_prospect_surplus_by_bucket(conn, ed_f, team_id):
         bucket = r[0]
         if not bucket:
             continue
@@ -1448,11 +1420,7 @@ def get_draft_org_depth(team_id):
     num_teams = len(mlb_team_ids()) or 16
 
     league_avg = {p: 0.0 for p in POS_ORDER}
-    for r in conn.execute("""
-        SELECT bucket, SUM(surplus) FROM player_surplus
-        WHERE eval_date=? AND surplus > 0
-        GROUP BY bucket
-    """, (ed_s,)).fetchall():
+    for r in store.positive_surplus_by_bucket(conn, ed_s):
         bucket = r[0]
         if not bucket:
             continue
@@ -1460,12 +1428,7 @@ def get_draft_org_depth(team_id):
         if key in league_avg:
             league_avg[key] += (r[1] or 0) / 1e6 / num_teams
 
-    for r in conn.execute("""
-        SELECT pf.bucket, SUM(pf.prospect_surplus)
-        FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id
-        WHERE pf.eval_date=? AND p.level != '1' AND pf.prospect_surplus > 0
-        GROUP BY pf.bucket
-    """, (ed_f,)).fetchall():
+    for r in store.positive_prospect_surplus_by_bucket(conn, ed_f):
         bucket = r[0]
         if not bucket:
             continue
@@ -1486,6 +1449,68 @@ def get_draft_org_depth(team_id):
     return out
 
 
+def _war_at_season(curve, season, fallback=0.0):
+    """WAR for ``season`` from a ``{season: war}`` curve: that season, else the nearest one, else ``fallback``."""
+    if season in curve:
+        return curve[season]
+    if curve:
+        return curve[min(curve, key=lambda s: (abs(s - season), s))]
+    return fallback
+
+
+def _path_war_by_season(conn, pid):
+    """``{season: full-season talent WAR}`` from the stored value path, or {} without one.
+
+    ``war_rate`` (development + aging, no playing-time ramp): the depth chart allocates
+    playing time itself, so the ramp in the realized ``war`` would count it twice.
+    """
+    try:
+        return {y.season: round(y.war_rate, 2) for y in store.get_path(conn, pid)}
+    except Exception:
+        return {}
+
+
+_DC_STAFF_CACHE: dict = {}
+
+
+def _depth_chart_staff_ip(conn, league_key):
+    """``(rotation IP, bullpen IP)`` per MLB team from the league's own last two complete seasons, or None.
+
+    Rotation = the innings of pitchers used as starters (GS >= 50 % of G); bullpen = the top-8 relievers' innings (the
+    chart's 8 arms; the rest of a pen's innings come from arms off the chart). A complete season holds at least 90 % of
+    the busiest season's outs; a team counts with at least 1,000 IP. (Pitcher evaluation step 7 review: the generic
+    1,450 IP with 38 % to the pen gave PPL's 1950s staffs 551 relief IP against the 340 they throw.)"""
+    key = (league_key, conn.execute("SELECT MAX(year) FROM pitching_stats").fetchone()[0])
+    if key in _DC_STAFF_CACHE:
+        return _DC_STAFF_CACHE[key]
+    out = None
+    try:
+        tot = dict(conn.execute("SELECT year, SUM(outs) FROM pitching_stats WHERE split_id = 1 AND league_id IS NULL "
+                                "GROUP BY year").fetchall())
+        if tot:
+            top = max(tot.values())
+            seasons = sorted((y for y, o in tot.items() if o and o >= 0.9 * top), reverse=True)[:2]
+            sp_vals, rp_vals = [], []
+            for y in seasons:
+                per: dict = {}
+                for tid, outs, g, gs in conn.execute(
+                        """SELECT team_id, SUM(outs), SUM(g), SUM(gs) FROM pitching_stats
+                           WHERE split_id = 1 AND league_id IS NULL AND year = ? GROUP BY team_id, player_id""", (y,)):
+                    if outs:
+                        per.setdefault(tid, []).append((outs / 3.0, bool(g and gs < 0.5 * g)))
+                for arms in per.values():
+                    if sum(i for i, _ in arms) < 1000:
+                        continue
+                    sp_vals.append(sum(i for i, rel in arms if not rel))
+                    rp_vals.append(sum(sorted((i for i, rel in arms if rel), reverse=True)[:8]))
+            if len(sp_vals) >= 4:
+                out = (sum(sp_vals) / len(sp_vals), sum(rp_vals) / len(rp_vals))
+    except Exception:
+        out = None
+    _DC_STAFF_CACHE[key] = out
+    return out
+
+
 def get_depth_chart(team_id):
     """Build 3-year depth chart for a team.
 
@@ -1496,23 +1521,25 @@ def get_depth_chart(team_id):
         team_pa, team_ip, total_war, departed (list of names gone since prior year)
     """
     import json, math
-    from projections import (
-        project_war, project_ovr, project_ops_plus, project_ops_plus_splits,
+    from statsplusplus.projections import (
+        project_ops_plus, project_ops_plus_splits,
         project_era, project_fip, project_ratings,
         assign_diamond_positions, allocate_playing_time, allocate_pitcher_time,
         roster_availability, LEVEL_DISCOUNT, DEFAULT_TEAM_PA, DEFAULT_TEAM_IP,
     )
-    from statsplusplus.evaluation.war import stat_peak_war, load_stat_history
-    from statsplusplus.evaluation.player_value import compute_player_value as _cpv_depth
-    from statsplusplus.evaluation.constants import load_model_weights as _lmw_depth
-    from statsplusplus.evaluation.arb import estimate_control as _ec_raw
-    _lmin2 = league_minimum()
-    _perp2 = get_cfg().perpetual_arb
-    _ld_depth = get_cfg().league_dir
-    _weights_depth = _lmw_depth(_ld_depth)
-    _dpw_depth = _lmin2  # Will get actual dpw below
+    _ectx = get_eval_ctx()
     def _estimate_control(conn, pid, age, sal, bucket=None):
-        return _ec_raw(conn, pid, age, sal, min_sal=_lmin2, perpetual_arb=_perp2, bucket=bucket)
+        return _svc.team_control(conn, _ectx, pid, age, sal, bucket=bucket)
+    _role_curves = {}
+    def _role_war_at(pid, season, fallback, role="RP"):
+        """A pitcher re-priced in another role (``evaluate`` with a bucket override): that path's war_rate."""
+        if (pid, role) not in _role_curves:
+            ev = _svc.evaluate(get_db(), [pid], _ectx, _svc.Overrides(bucket=role), env=get_eval_env()).get(pid)
+            _role_curves[(pid, role)] = {y.season: round(y.war_rate, 2) for y in ev.path} if ev else {}
+        return _war_at_season(_role_curves[(pid, role)], season, fallback)
+
+    def _rp_war_at(pid, season, fallback):
+        return _role_war_at(pid, season, fallback, "RP")
 
     state = _get_state()
     year = state.get("stats_year", state["year"])
@@ -1521,8 +1548,21 @@ def get_depth_chart(team_id):
     lg = _load_la()
     lg_era = lg["pitching"]["era"]
     lg_fip = lg["pitching"]["fip"]
+    # Staff innings from the league's own history, and the innings the stored full-season WAR is priced at
+    # (pitcher evaluation step 7 review; generic 1,450 IP / 38 % pen and 200 / 70 IP without them).
+    staff_ip = _depth_chart_staff_ip(conn, str(_ectx.league_dir))
+    _stored_bucket: dict = {}
 
-    bat_hist, pit_hist, two_way = load_stat_history(conn, state["game_date"])
+    def _eval_bucket(pid, default):
+        """The stored evaluation's bucket (``evaluation_store.stored_bucket``), cached; ``default`` without one."""
+        if pid not in _stored_bucket:
+            _stored_bucket[pid] = store.stored_bucket(conn, pid)
+        b = _stored_bucket[pid]
+        return b if b in ("SP", "RP") else default
+    _space = _svc.pitcher_run_space(_ectx)
+    full_ip_role = ({r: _space.ip[r].mean_ip for r in ("SP", "RP")} if _space is not None and _space.ip
+                    else {"SP": 200.0, "RP": 70.0})
+
 
     # ── Query MLB roster ────────────────────────────────────────────────
     mlb_rows = conn.execute('''
@@ -1565,14 +1605,13 @@ def get_depth_chart(team_id):
     for row in mlb_rows:
         pid, role = row["player_id"], row["role"]
         bucket = "SP" if role == 11 else ("RP" if role in (12, 13) else "CF")
-        sw = stat_peak_war(pid, bucket, bat_hist, pit_hist, two_way=two_way)
         _ovr = _resolve_depth_score(row, is_pitcher=(role != 0))
         _pot = row["pot"] or _ovr
-        war = project_war(_ovr, _pot, row["age"], bucket, 0, sw)
+        war = _war_at_season(_path_war_by_season(conn, pid), state["year"])
 
         if role == 0:
-            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"])
-            split_ops, vl, vr = project_ops_plus_splits(dict(row))
+            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
+            split_ops, vl, vr = project_ops_plus_splits(dict(row), _ectx.ratings_scale)
         else:
             ovr_ops, split_ops, vl, vr = 0, 0, 0, 0
 
@@ -1596,7 +1635,7 @@ def get_depth_chart(team_id):
         # Also include positions where current ratings are well above viable
         # (not just barely qualifying). This lets Rockwell (RF=76) play RF
         # without letting Gentry (RF=45, barely viable) leak there.
-        from projections import POS_THRESHOLDS
+        from statsplusplus.projections import POS_THRESHOLDS
         for pos, (field, thresh) in POS_THRESHOLDS.items():
             val = row[field] if field in row.keys() else 0
             if val and val >= thresh + 15:  # solidly above threshold
@@ -1605,7 +1644,7 @@ def get_depth_chart(team_id):
         all_players.append({
             "player_id": pid, "name": row["name"], "age": row["age"],
             "level": "MLB", "ovr": _ovr, "pot": _pot,
-            "bucket": bucket, "war_proj": war, "role": role, "stat_peak": sw,
+            "bucket": bucket, "war_proj": war, "role": role,
             "ovr_ops_plus": ovr_ops, "split_ops_plus": split_ops,
             "ops_vs_l": vl, "ops_vs_r": vr,
             # Current + potential positional ratings
@@ -1637,25 +1676,12 @@ def get_depth_chart(team_id):
             "control": ctrl,
         })
 
-    # ── Pre-compute WAR curves from surplus model ───────────────────────
-    war_curves = {}  # {player_id: {year: war}}
-    hist = (bat_hist, pit_hist)
+    # ── WAR curves: the stored value path (the WAR the player page shows) ──
+    war_curves = {}  # {player_id: {season: war}}
     for p in all_players:
-        # Get pre-computed WAR projection from player_evaluation breakdown
-        try:
-            _pe_row = conn.execute(
-                "SELECT peak_war, years_control FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-                (p["player_id"],)).fetchone()
-        except Exception:
-            _pe_row = None
-        if _pe_row and _pe_row["peak_war"]:
-            from statsplusplus.evaluation.war import aging_mult as _am_depth
-            _pw = _pe_row["peak_war"]
-            _yrs = _pe_row["years_control"] or 3
-            war_curves[p["player_id"]] = {
-                year + i: round(_pw * _am_depth(p["age"] + i, p.get("bucket", "COF")), 2)
-                for i in range(_yrs)
-            }
+        _curve = _path_war_by_season(conn, p["player_id"])
+        if _curve:
+            war_curves[p["player_id"]] = _curve
 
     # ── Query org prospects ─────────────────────────────────────────────
     prospect_rows = conn.execute(f'''
@@ -1676,10 +1702,9 @@ def get_depth_chart(team_id):
           AND pf.level != 'MLB'
           AND (pf.fv >= 50 OR (pf.fv >= 40 AND pf.level IN ('AAA', 'AA')))
           AND r.league_id > 0
-          AND pf.eval_date = (SELECT MAX(pf2.eval_date) FROM prospect_fv pf2
-                              WHERE pf2.player_id = pf.player_id)
+          AND pf.eval_date = ?
         GROUP BY pf.player_id
-    ''', (team_id,)).fetchall()
+    ''', (team_id, store.latest_prospect_date(conn))).fetchall()
 
     # League-wide position rankings (lightweight, ~0.02s)
     lg_rankings = _league_pos_rankings(conn, year)
@@ -1697,11 +1722,10 @@ def get_depth_chart(team_id):
         role = 11 if bucket == "SP" else (12 if bucket == "RP" else 0)
         _ovr = _resolve_depth_score(row, is_pitcher=(bucket in ("SP", "RP")))
         _pot = row["pot"] or _ovr
-        war = project_war(_ovr, _pot, row["age"],
-                          bucket if bucket in ("SP", "RP") else "CF", 0)
+        war = _war_at_season(_path_war_by_season(conn, row["player_id"]), state["year"])
         if role == 0:
-            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"])
-            split_ops, vl, vr = project_ops_plus_splits(dict(row))
+            ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
+            split_ops, vl, vr = project_ops_plus_splits(dict(row), _ectx.ratings_scale)
         else:
             ovr_ops, split_ops, vl, vr = 0, 0, 0, 0
 
@@ -1730,31 +1754,21 @@ def get_depth_chart(team_id):
             "contract": None, "control": None,
         })
 
-    # ── Pre-compute prospect WAR curves ─────────────────────────────────
+    # ── Prospect WAR curves: the stored value path, from the ETA season ──
     for p in all_players:
-        if p.get("fv") and p["level"] != "MLB":
-            try:
-                _pe_p = conn.execute(
-                    "SELECT peak_war, years_control FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-                    (p["player_id"],)).fetchone()
-            except Exception:
-                _pe_p = None
-            if _pe_p and _pe_p["peak_war"]:
-                from statsplusplus.evaluation.war import aging_mult as _am_depth2
-                from statsplusplus.utils.positions import YEARS_TO_MLB as _ytm
-                _ytm_val = _ytm.get(p["level"].lower(), 2.0) if p["level"] else 2.0
-                eta = _ytm_val
-                _pw_p = _pe_p["peak_war"]
-                curve = {}
-                for i in range(_pe_p["years_control"] or 6):
-                    cal_year = year + eta + i
-                    # Map to integer year (round down — partial years count)
-                    war_yr = round(_pw_p * _am_depth2(p["age"] + eta + i, p.get("bucket", "COF")), 2)
-                    curve[int(cal_year)] = war_yr
-                war_curves[p["player_id"]] = curve
+        if p.get("fv") and p["level"] != "MLB" and p["player_id"] not in war_curves:
+            _curve = _path_war_by_season(conn, p["player_id"])
+            if _curve:
+                war_curves[p["player_id"]] = _curve
 
     # ── Roster availability across 3 years ──────────────────────────────
-    avail = roster_availability(all_players, (0, 1, 2))
+    for p in all_players:
+        _c = war_curves.get(p["player_id"])
+        if _c:
+            p["war_by_offset"] = {off: _c[state["year"] + off] for off in (0, 1, 2) if state["year"] + off in _c}
+    avail = roster_availability(
+        all_players, _ectx, (0, 1, 2),
+        arb_salary_fn=lambda pid, arb_yr, sal: _svc.projected_arb_salary(conn, _ectx, pid, arb_yr, sal))
 
     LEVEL_ORDER = ["Intl", "Rookie", "A", "A-Short", "AA", "AAA", "MLB"]
 
@@ -1780,22 +1794,19 @@ def get_depth_chart(team_id):
 
             # Project ratings forward for pre-peak players
             if off > 0:
-                proj_r = project_ratings(p, off, p["age"], pit_bucket)
+                proj_r = project_ratings(p, off, p["age"], pit_bucket,
+                                         _svc.development_ages(_ectx, "pitcher" if bucket in ("SP", "RP") else "hitter"))
             else:
                 proj_r = None
 
-            # Use surplus model WAR curve for MLB players, fall back to project_war
-            cv_war = war_curves.get(p["player_id"], {}).get(yr)
-            if cv_war is not None:
-                war = cv_war
-            else:
-                war = project_war(p["ovr"], p["pot"], p["age"], pit_bucket, off,
-                                  p.get("stat_peak"))
+            # The stored value path's full-season WAR (path seasons count from the game year;
+            # a season off the path takes the nearest one).
+            war = _war_at_season(war_curves.get(p["player_id"], {}), state["year"] + off, p["war_proj"])
 
             # Pitchers
             if p["role"] in (11, 12, 13):
-                era = project_era(p["ovr"], p["pot"], p["age"], bucket, off, lg_era, p.get("stat_peak"))
-                fip = project_fip(p["ovr"], p["pot"], p["age"], bucket, off, lg_fip, p.get("stat_peak"))
+                era = project_era(war, bucket, lg_era)
+                fip = project_fip(war, bucket, lg_fip)
                 entry = dict(p, war_proj=war, level_discount=discount,
                              _level=level, _era=era, _fip=fip)
                 if p["role"] == 11:
@@ -1807,7 +1818,7 @@ def get_depth_chart(team_id):
             # Hitters — compute OPS+ from projected ratings if future year
             if proj_r:
                 ovr_ops = project_ops_plus(proj_r["cntct"], proj_r["gap"],
-                                           proj_r["pow"], proj_r["eye"])
+                                           proj_r["pow"], proj_r["eye"], _ectx.ratings_scale)
                 # Re-derive splits from projected overall (rough — splits stay proportional)
                 ratio_l = p["ops_vs_l"] / p["ovr_ops_plus"] if p["ovr_ops_plus"] else 1.0
                 ratio_r = p["ops_vs_r"] / p["ovr_ops_plus"] if p["ovr_ops_plus"] else 1.0
@@ -1890,17 +1901,26 @@ def get_depth_chart(team_id):
         sp_keep, sp_overflow = sp_pool[:rotation_size], sp_pool[rotation_size:]
         for p in sp_overflow:
             if p.get("level", "MLB") != "MLB":
-                # Prospect — re-project as RP
-                rp_war = project_war(p["ovr"], p["pot"], p["age"], "RP", off)
-                rp_era = project_era(p["ovr"], p["pot"], p["age"], "RP", off, lg_era)
-                rp_fip = project_fip(p["ovr"], p["pot"], p["age"], "RP", off, lg_fip)
+                # Prospect — re-price as a reliever (evaluate with a bucket override)
+                rp_war = _rp_war_at(p["player_id"], state["year"] + off, p["war_proj"])
+                rp_era = project_era(rp_war, "RP", lg_era)
+                rp_fip = project_fip(rp_war, "RP", lg_fip)
                 rp_entry = dict(p, war_proj=rp_war, _era=rp_era, _fip=rp_fip,
                                 bucket="RP", role=12)
                 rp_pool.append(rp_entry)
             else:
                 # MLB SP who didn't make top 5 stays as 6th starter / swingman
                 sp_keep.append(p)
-        sp_result, rp_result = allocate_pitcher_time(sp_keep, rp_pool)
+        # The stored path is priced in the evaluation bucket (usage, else label). A listed reliever who is a starter by
+        # evaluation carries a starter's full-season WAR (starter innings, starter offset) and a listed starter who is a
+        # reliever by evaluation a reliever's: re-price each in the role the chart uses, as the overflow prospects above.
+        for pool_, role_ in ((rp_pool, "RP"), (sp_keep, "SP")):
+            for i, p in enumerate(pool_):
+                if _eval_bucket(p["player_id"], role_) != role_:
+                    w = _role_war_at(p["player_id"], state["year"] + off, p["war_proj"], role_)
+                    pool_[i] = dict(p, war_proj=w, _era=project_era(w, role_, lg_era), _fip=project_fip(w, role_, lg_fip),
+                                    bucket=role_)
+        sp_result, rp_result = allocate_pitcher_time(sp_keep, rp_pool, staff_ip=staff_ip)
 
         # ── Format output ───────────────────────────────────────────────
         def _fmt_hitter(p):
@@ -1919,7 +1939,8 @@ def get_depth_chart(team_id):
             w = round(p["war_proj"], 1)
             ip = p.get("ip", 0)
             is_sp = p.get("role") == 11 or p.get("bucket") == "SP"
-            full_ip = 200 if is_sp else 70
+            # The full-season WAR is priced at the spine's role-mean innings; scale it by the innings allotted.
+            full_ip = full_ip_role["SP" if is_sp else "RP"]
             return {
                 "pid": p["player_id"], "name": p["name"], "age": p["age"] + off,
                 "level": p.get("_level", "MLB"),
@@ -1954,7 +1975,7 @@ def get_depth_chart(team_id):
             "sp": sp_fmt,
             "rp": rp_fmt,
             "team_pa": DEFAULT_TEAM_PA,
-            "team_ip": DEFAULT_TEAM_IP,
+            "team_ip": round(sum(staff_ip)) if staff_ip else DEFAULT_TEAM_IP,
             "total_war": round(sum(pos_war_map.values()), 1),
             "departed": departed,
         }
@@ -1968,8 +1989,8 @@ def get_org_overview(team_id):
     state = _get_state()
     year = state.get("stats_year", state["year"])
     conn = get_db()
-    ed_s = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-    ed_f = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed_s = store.latest_surplus_date(conn)
+    ed_f = store.latest_prospect_date(conn)
 
     def _entry(r, war_key="war"):
         w = r[war_key]
@@ -2041,20 +2062,25 @@ def get_org_overview(team_id):
     prospect_by_pos = defaultdict(list)
     prosp_rows = conn.execute(f"""
         SELECT pf.player_id, p.name, pf.bucket, pf.fv, pf.fv_str, pf.level,
-               p.age, p.pos, pf.prospect_surplus, pf.risk
+               p.age, p.pos, pf.prospect_surplus, pf.bust_pct, pf.fv_if_works, pf.fv_continuous
         FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
         WHERE pf.eval_date = ? AND {ORG_ID_SQL} = ? AND p.level != '1'
-        ORDER BY pf.fv DESC, pf.prospect_surplus DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC, p.age ASC
     """, (ed_f, team_id)).fetchall()
     for r in prosp_rows:
         bucket = _display_pos(r["bucket"], r["pos"])
         prospect_by_pos[bucket].append({
             "pid": r["player_id"], "name": r["name"],
             "fv": r["fv"], "fv_str": r["fv_str"],
+            # Bust % and the Upper tail for the depth chart's risk_tag (Phase 5; the stored risk is not read).
+            "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"], "fv_continuous": r["fv_continuous"],
             "level": r["level"], "age": r["age"], "bucket": bucket,
             "surplus": round(r["prospect_surplus"] / 1e6, 1) if r["prospect_surplus"] else 0,
         })
+
+    for _lst in prospect_by_pos.values():
+        _outcome_chips(_lst)
 
     # Build position depth rows
     # SP shows top 5, RP top 3, position players show 1 MLB + 1 prospect
@@ -2114,11 +2140,9 @@ def get_org_overview(team_id):
         payroll_shape.append({"year": yr, "total": payroll_data["totals"][i]})
 
     # ── Retention priorities: positive surplus, ≤2 years estimated control ──
-    from statsplusplus.evaluation.arb import estimate_control as _ec_raw3
-    _lmin3 = league_minimum()
-    _perp3 = get_cfg().perpetual_arb
+    _ectx3 = get_eval_ctx()
     def _estimate_control(conn, pid, age, sal, bucket=None):
-        return _ec_raw3(conn, pid, age, sal, min_sal=_lmin3, perpetual_arb=_perp3, bucket=bucket)
+        return _svc.team_control(conn, _ectx3, pid, age, sal, bucket=bucket)
     retention = []
     ctrl_rows = conn.execute("""
         SELECT c.player_id, p.name, p.age, c.years, c.current_year,
@@ -2304,7 +2328,8 @@ def get_minor_league_roster(team_id):
                r.c, r.ss, r.second_b, r.third_b, r.first_b, r.lf, r.cf, r.rf,
                r.fst, r.snk, r.crv, r.sld, r.chg, r.splt, r.cutt,
                r.cir_chg, r.scr, r.frk, r.kncrv, r.knbl,
-               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket
+               pf.fv, pf.fv_str, pf.fv_continuous, pf.prospect_surplus, pf.bucket,
+               pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
         LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
@@ -2331,7 +2356,8 @@ def get_minor_league_roster(team_id):
         bats, throws = r[27:29]
         c, ss, second_b, third_b, first_b, lf, cf, rf = r[29:37]
         pitches_raw = r[37:49]  # fst, snk, crv, sld, chg, splt, cutt, cir_chg, scr, frk, kncrv, knbl
-        fv, fv_str, risk, prospect_surplus, bucket = r[49:54]
+        fv, fv_str, fv_continuous, prospect_surplus, bucket = r[49:54]
+        bust_pct, fv_if_works = r[54:56]
 
         ceiling = true_ceil or ceil_score
         is_pitcher = role in (11, 12, 13)
@@ -2355,7 +2381,8 @@ def get_minor_league_roster(team_id):
             "pid": pid, "name": name, "age": age,
             "pos": display_p, "bt": bt,
             "composite": composite, "ceiling": ceiling,
-            "fv": fv, "fv_str": fv_str, "risk": risk,
+            "fv": fv, "fv_str": fv_str, "fv_continuous": fv_continuous,
+            "bust_pct": bust_pct, "fv_if_works": fv_if_works,
             "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
         }
 
@@ -2402,7 +2429,7 @@ def get_minor_league_roster(team_id):
     except Exception:
         pass
 
-    return {"hitters": hitters, "pitchers": pitchers}
+    return {"hitters": _outcome_chips(hitters), "pitchers": _outcome_chips(pitchers)}
 
 
 def get_org_minor_league_roster(parent_team_id):
@@ -2433,7 +2460,8 @@ def get_org_minor_league_roster(parent_team_id):
                r.c, r.ss, r.second_b, r.third_b, r.first_b, r.lf, r.cf, r.rf,
                r.fst, r.snk, r.crv, r.sld, r.chg, r.splt, r.cutt,
                r.cir_chg, r.scr, r.frk, r.kncrv, r.knbl,
-               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket
+               pf.fv, pf.fv_str, pf.fv_continuous, pf.prospect_surplus, pf.bucket,
+               pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
         LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
@@ -2470,7 +2498,8 @@ def get_org_minor_league_roster(parent_team_id):
         bats, throws = r[27:29]
         c, ss, second_b, third_b, first_b, lf, cf, rf = r[29:37]
         pitches_raw = r[37:49]
-        fv, fv_str, risk, prospect_surplus, bucket = r[49:54]
+        fv, fv_str, fv_continuous, prospect_surplus, bucket = r[49:54]
+        bust_pct, fv_if_works = r[54:56]
 
         ceiling = true_ceil or ceil_score
         is_pitcher = role in (11, 12, 13)
@@ -2497,7 +2526,8 @@ def get_org_minor_league_roster(parent_team_id):
             "pos": display_p, "bt": bt,
             "level": level_name, "level_num": int(level) if level else 99,
             "composite": composite, "ceiling": ceiling,
-            "fv": fv, "fv_str": fv_str, "risk": risk,
+            "fv": fv, "fv_str": fv_str, "fv_continuous": fv_continuous,
+            "bust_pct": bust_pct, "fv_if_works": fv_if_works,
             "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
             "on_40man": bool(on_40man),
         }
@@ -2544,7 +2574,7 @@ def get_org_minor_league_roster(parent_team_id):
     except Exception:
         pass
 
-    return {"hitters": hitters, "pitchers": pitchers}
+    return {"hitters": _outcome_chips(hitters), "pitchers": _outcome_chips(pitchers)}
 
 
 def get_minor_league_notables(team_id):
@@ -2558,19 +2588,20 @@ def get_minor_league_notables(team_id):
     team_level = lvl_row[0] if lvl_row else "4"
     age_norm = _LEVEL_AGE_NORMS.get(str(team_level), 22)
 
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.pos, p.role, p.level,
                r.ovr, r.pot, r.composite_score, r.true_ceiling, r.ceiling_score,
                r.cntct, r.gap, r.pow, r.eye, r.speed,
                r.stf, r.mov, r.ctrl,
                r.pot_cntct, r.pot_gap, r.pot_pow, r.pot_eye,
                r.pot_stf, r.pot_mov, r.pot_ctrl,
-               pf.fv, pf.fv_str, pf.risk, pf.prospect_surplus, pf.bucket
+               pf.fv, pf.fv_str, pf.fv_continuous, pf.prospect_surplus, pf.bucket,
+               pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
         LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
         WHERE p.team_id = ?
-        ORDER BY COALESCE(pf.fv, 0) DESC, COALESCE(r.composite_score, r.ovr, 0) DESC
+        ORDER BY {store.prospect_rank_order('pf', fv_expr='COALESCE(pf.fv_continuous, 0)')}, COALESCE(r.composite_score, r.ovr, 0) DESC
     """, (team_id,)).fetchall()
 
     # 40-man roster lookup
@@ -2593,7 +2624,8 @@ def get_minor_league_notables(team_id):
         stf, mov, ctrl = r[16:19]
         pot_cntct, pot_gap, pot_pow, pot_eye = r[19:23]
         pot_stf, pot_mov, pot_ctrl = r[23:26]
-        fv, fv_str, risk, prospect_surplus, bucket = r[26:31]
+        fv, fv_str, fv_continuous, prospect_surplus, bucket = r[26:31]
+        bust_pct, fv_if_works = r[31:33]
 
         ceiling = true_ceil or ceil_score
         is_pitcher = role in (11, 12, 13)
@@ -2633,7 +2665,8 @@ def get_minor_league_notables(team_id):
             "role": role, "is_pitcher": is_pitcher,
             "ovr": ovr, "pot": pot,
             "composite": composite, "ceiling": ceiling,
-            "fv": fv, "fv_str": fv_str, "risk": risk,
+            "fv": fv, "fv_str": fv_str, "fv_continuous": fv_continuous,
+            "bust_pct": bust_pct, "fv_if_works": fv_if_works,
             "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
             "tools": tools, "tags": tags,
             "young_by": age_norm - age if age and age < age_norm else 0,
@@ -2641,7 +2674,7 @@ def get_minor_league_notables(team_id):
             "on_40man": pid in forty_man_pids,
         })
 
-    return notables
+    return _outcome_chips(notables)
 
 
 def get_head_to_head_matrix(year=None):

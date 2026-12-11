@@ -4,40 +4,734 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 122 — Player-page development changes
+## Session 122 — Pooled pitcher spine for single-snapshot leagues
 
+- **Main's player-card, fallback-surplus, trade-calculator and draft-detail fixes carried over.** The player card for a hitter with no stored evaluation works (it buckets through the batch's inputs loader). A minor leaguer with no stored evaluation is valued on the player page by the batch model on the fly instead of showing a silent $0 surplus. The trade calculator's what-ifs run through the batch model with the overrides applied, and the draft detail panel's bucket comes from the same inputs loader as the batch. `utils.positions.bucket_for_ratings_row` is kept for single-player callers. Every stored-row insert names its columns, so a database that another version extended stays writable. Tests: `tests/test_player_fallbacks.py`, `tests/models/test_bucket_for_ratings_row.py`, the trade-calculator what-if cases in `tests/test_cli_smoke.py`, `tests/test_fv_calc_named_columns.py`.
+- **Model accuracy tables re-measured.** `evaluation_model_findings.md` now reports the release-gate measurement: next-season WAR R² for established players, old engine against new with 90 % intervals and a last-season-WAR baseline, and the within-role prospect ranking on MLB arrival and value (FV, surplus and a no-development floor). It replaces the Session 79 tables.
+- **The range chip's red Bust segment matches the printed Bust %.** A Bust share below 0.5 % prints as 0 %, so its segment is now drawn dim like an empty one instead of red.
+- **README and agent guidance describe the new outcome display.** "How prospect grades work" now explains the FV outcome chart, the Career Outcome panel's middle half and the range chip in the words the app uses.
+- **"Upper tail" is now "Upside", with a range chip in the lists.** Every page and CLI tool calls the 1-in-10 outcome "Upside" and rounds it the way FV is shown there (the 5-point grade in lists and tools). Prospect lists, team / farm / minors rows and the draft board show a small range chip: Bust red, the grades that hold half or more of his outcomes bright, the rest dim, with FV and Upside marked; hovering explains each mark. The draft-board CLI now prints Upside and the risk label in separate columns, so they line up.
+- **FV outcome chart on the player page.** The Outlook tab shows a bar for each grade (Bust, 40 to 65+) beside the Career Outcome panel: the grades that together hold half or more of his outcomes are bright, the tallest is marked "Most likely", and markers show his FV and his Upside (a 1-in-10 outcome). Established players show one bar at their current grade. The Career Outcome panel's range now reads "Middle half" (half of his outcomes fall in it), and both read the values stored by the refresh instead of rebuilding the range on the page.
+- **Outcome chart values are stored with the evaluation.** Each refresh now stores, for every player with a range of outcomes, the share of outcomes at each grade (Bust, 40, 45, 50, 55, 60, 65+), the run of grades that holds half or more of them, the most likely grade, the Career Outcome panel's middle half and the Upside, so the player page and the lists read one stored set of numbers instead of rebuilding the range.
+- **Pitcher odds read the full smoothed range.** Each pitcher prospect now stores 256 points of his range of outcomes instead of 64, so the outcome panel follows the smoothed range closely (it still shows the stored Bust and Star % exactly). The panel's WAR axis now runs to the top of the range, and Star % shows `--` only when no outcome reaches the star line.
+- **Outcome ranges include how far a player can beat or miss his ratings.** The ratings never pin down a player's true talent exactly. Every prospect's range of outcomes (and an established player's, in proportion to how little MLB record he has) now carries that measured spread, so finished players no longer show a single certain outcome, Bust % and Upside come from a smoother range, and FV, surplus and the outcome panel still read the same one range.
+- **`trade_assets.py` shows team control (bug).** The Status column read only the contract length, so a pre-arb player on a one-year minimum deal was listed as a rental. It now shows years of team control (`PRE-ARB 6y`, `ARB 2y`, `CONTRACT 4y`) and, in a contract's final year, `OPTION`, `ARB` or `FA YEAR`, matching `contract_value.py`.
+- **Draft board, depth chart and `prospect_query.py` failed after a refresh (bug).** The evaluation step rebuilt the prospect view without the expected-WAR column those readers sort on, so they stopped with "no such column: pf.peak_war" until the app was restarted. The view now has the same columns wherever it is built.
+- **Low scouting accuracy no longer lowers FV.** Prospects scouted at low accuracy lost 5 FV points (and the matching surplus). Measured on two leagues' development history, low-accuracy prospects develop at the same rate and with the same spread as the rest, so the penalty is removed: they move up 5 FV points, and FV now matches their Bust % and outcome odds. The weak-platoon penalty is unchanged.
+- **The old risk label is no longer stored.** Every page and tool already reads Bust %, the Upper tail and the upside label instead; the evaluation now writes the risk column empty (the column stays, so a database written by an older version still opens).
+- **The development timeline no longer shows a model change as player movement.** The rating history now records which model graded each update's composite and ceiling. On the player page, the development table and chart show Comp and Ceil only for updates graded by the current model, with a note saying how many earlier updates are hidden; tool ratings still show for every update. The "since last update" composite and ceiling change and the riser flag are not raised across a model change.
 - **Player-page development changes were blank in leagues that store injury proneness (bug).** The "since last update" line and the tool changes were computed over every rating column, including the text injury-proneness rating, which raised an error the page swallowed, so nothing showed. Text columns are now skipped.
+- **History deltas stay within one model.** Every stored evaluation now carries the model epoch it was computed under (`player_evaluation.model_epoch`, `constants.MODEL_EPOCH` = 1 for this release; rows from before the stamp read as epoch 0). The farm report stamps each `history/prospects.json` entry with that epoch and compares FV only against entries of the same epoch, so a prospect whose history predates the new model shows "model change (epoch 0 -> 1): FV history not comparable, review summary" instead of an FV rise or fall. The roster scaffold asks for a rewrite of a `history/roster_notes.json` note written under another epoch. Bump `MODEL_EPOCH` on every model change that moves stored grades.
+- **FA targets cart follows the board's current estimate (bug).** A target added to the cart kept the AAV and years estimated when it was added, so after a refresh or a model change the cart showed a stale price. On load, every target whose AAV and years you have not set takes the board's current estimate; one you edited keeps your numbers.
+- **Rule 5 upside compares like with like.** The FV part of a Rule 5 target's upside was a fixed 40-to-65 scale, on which a reliever (whose FV tops out near 45 on the one ladder) earned almost nothing. It is now the FV's percentile among the pool's targets of the same role (starters, relievers, hitters); the performance part and the weights are unchanged.
+- **`free_agents.py --min-war` reads projected WAR.** The filter used surplus divided by $/WAR, which is the value left over a contract's remaining years net of pay, not a WAR rate: it kept cheap multi-year players and dropped well-paid good ones. It now filters on the stored projected peak WAR, which the output shows in a new WAR column.
+- **No page or tool reads the old risk label any more.** The waiver wire notes show Bust %, the offseason panels (season review, farm contributors and risers, Rule 5 protect list and pool, whose column is now "Bust") show Bust % or a dash, the team, farm, minors and notables payloads carry `fv_continuous` for the upside label, the player page classifies prospects by their FV grade, and `trade_calculator.py` JSON and `prospect_value.py` drop the risk field (`fv_if_works` in the trade JSON is the Upper tail). The stored column is still written for now.
+- **Prospect lists show the upside label as its own column.** The top 100, all-prospects and positional lists (and `prospect_query.py`) gain a Risk column (the Upper tail's upside label: Low, Medium, High, Very High, Extreme) beside UT, and the Bust column is headed "Bust". A prospect without a stored distribution shows "Run a refresh to compute odds" instead of the old risk letter, which no list reads any more. The team page's depth-chart prospect tags now carry Bust % and the Upper tail.
+- **Draft board shows the Upper tail and drops the old risk letter.** The board's "all" view gains an Upper tail column (the P90 grade with its upside label), the ☠ flag comes only from Bust % (pitchers included), and the pool payload, `/api/draft-sim` and `scripts/draft_board.py` carry the upside label instead of the stored risk label. `draft_value` no longer adds the ceiling bonus `(ceiling - 55) × 0.2` or the starter control floor (−3 when potential control is under 45): FV is ceiling-anchored and the pitcher spine prices control, so both counted twice. Board order moves accordingly (high-ceiling bats slip a little, low-control starters rise); the Upside slider is removed and a saved `upside` setting is ignored.
+- **Faster FV / surplus step.** `fv_calc` on an eMLB-size league went from about 22.5 s to about 14 s (vMLB 29 s to 16 s, PPL 21 s to 11 s): the development path tables compute each cell's draws once instead of on every draw, an outcome quantile is found by bisection instead of a scan, the FV ladder is kept instead of rebuilt about 160 000 times, and the league's closure tables are built once per run. Every table `fv_calc` writes is byte-identical.
+- **Team page back to about 1.5 s.** The depth chart re-prices each pitcher in his chart role, and every request built all of the league's gap-band development tables (300: 270 for pitchers, 30 for hitters) although it read only a few, so a team page took about 8 s. The tables are now built when first read (`pitcher_dist.GapTables`). In a perpetual-arbitration league the payroll and org overview also re-read each player's career WAR for every projected arbitration year (several hundred queries, another 9 s); it is now read once per player per request (`service.projected_arb_salary`). No number on the page changes.
+- **No surplus jump when a young player reaches 0.1 stat confidence (graduation cliff).** A player's year path grows him toward his ceiling only with some MLB stat evidence; that projection switched on at stat confidence 0.1 (about 77 PA or 23 IP), so one more plate appearance could move his surplus by up to about $2M. It is now phased in linearly from 0.054 (the 50 PA / 15 IP minimum signal) to 0.146, centred on the old switch (`player_value.development_room_weight`, `DEVELOPMENT_ROOM_SC*` in `constants.py`). Players outside that window, every FV and every peak WAR are unchanged; a handful of players inside it move by less than the jump they had. Values update on the next refresh.
+- **"If it works" becomes the Upper tail, with an upside risk label.** The upside shown beside a prospect's FV is now the grade of the 90th percentile of his outcomes, never below his FV (it was the median of his non-bust outcomes), and every display labels it "Upper tail" (UT). Beside it, a risk label from the grade points between the Upper tail and the FV: Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14 or more. The label is computed for display; the stored risk column is unchanged for now. The stored column keeps its name (`fv_if_works`). Values update on the next refresh.
+- **Development draws depend on how much a prospect has left to develop (arm G).** Hitter and pitcher prospects now draw each year's growth and potential revision by age band and by the tercile of the gap they still have, measured per league and blended with the other source leagues' measurements; a cell with too few players falls back to the age-only rows. A large-gap and a small-gap prospect of the same age now develop differently, as the measurement shows. Prospect FV, surplus and odds change for hitters and pitchers; established players are unchanged. Values update on the next refresh (calibrate stores the league's cells before the grading).
+- **Hitter prospects develop on the league's measured development rows.** A hitter prospect's outcome distribution (his FV, surplus, Bust % / Star % and odds display) used a Beta curve around the league's measured closure plus a provisional bust prior. It now runs on the same per-year development rows as pitchers: the bat unit's measured growth and potential revision, year by year to the last development age, with each year's mean held at least at the league's closure chain (the yearly mean floor). A single path can end below the current rating; pitchers keep their per-path floor. The closure-Beta path and the bust prior are removed (`outcome_dist.outcome_distribution`, `bust_probability`). Hitter prospect FV, surplus and odds change; pitchers and established players are unchanged. Values update on the next refresh: calibrate stores the league's hitter rows before the grading, so that refresh already uses them.
+- **Established hitters' values come from their tool ratings through the run-space chain.** A hitter without a prospect distribution (MLB regulars, veterans, minor-league veterans) had his tool WAR read from a composite -> WAR table fitted on surviving regulars, which over-projected established hitters (vMLB next-season bias about −0.5 WAR). His tool WAR now comes from his current tool ratings through the same chain FV and the outcome points use (`evaluation_run.chain_score_war`, `compute_player_value(score_war=, tool_score=)`), and his development years grow on it. Held out on the next season (scored relative to each season's league WAR level), vMLB hitter R² goes from .25 to .48. Established hitters' surplus, peak WAR and projected arbitration salaries change; FV is unchanged; pitchers are unchanged. Values update on the next refresh. A league without the run-space calibration falls back to the OVR -> WAR table. `calibrate` still writes `COMPOSITE_TO_WAR` to `model_weights.json` for one release, as report output only; nothing on the valuation path reads it. Aging stays on the current tables (the measured additive aging is held for a later release; the tables' double count is a known issue).
+- **Outcome panel and prospect comps read the chain WAR.** The panel's position-average marker and the WAR each prospect comp's ratings imply came from a default composite -> WAR table that FV and surplus never use. They now read the run-space chain (hitters) and the run spine (pitchers), so the marker sits where FV's own WAR scale puts an average regular (for example a vMLB hitter moves from 2.1 to 1.9 WAR, a starter from 1.8 to 2.6). FV, odds and surplus are unchanged.
+- **Dead minor-league stat path removed.** `data/milb.py` (MiLB season loading and league averages), the evaluation run's MiLB averages and the evaluation engine's MiLB composite blend for players outside the run-space hitter path all hung off `MILB_LEVEL_DISCOUNTS`, a weights key no code writes, so they changed nothing. They are removed; every evaluation is byte-identical. Refresh still stores the minor-league stats and league averages (the player page's MiLB panel reads them).
+- **Inert minor-league ceiling and risk adjustments removed.** The performance-adjusted ceiling and the stat risk modifier for hitter prospects read a weights key no code writes, so they never changed a grade. They are removed (`fv.compute_performance_adjusted_ceiling`, `fv.compute_stat_risk_modifier`, `evaluation_run._apply_milb_context`); every evaluation is byte-identical before and after. Whether a hitter performance modifier should exist stays open and is decided by the held-out test, as for pitchers.
+- **Prospect year paths develop on the chain WAR (bug).** A developing hitter prospect with some MLB time projected his early seasons by growing his composite toward the ceiling and reading the composite -> WAR table, a second mapping FV and the outcome distribution never use. Each outcome point now climbs from the WAR of the current ratings toward its own WAR on the same chain. FV, the odds and peak WAR are unchanged; a handful of near-ready prospects with MLB time lose some surplus. The draft board's "If it works" value uses the same path. Every stored evaluation recomputes on the next refresh.
+- **Prospect surplus and peak WAR read the WAR FV reads (bug).** Each point of a hitter prospect's outcome distribution was blended toward a second composite -> WAR table (by stat confidence, and by the near-maxed blend when composite / ceiling > 0.7) that FV and the outcome distribution never use, and its FV -> WAR round trip used the default FV-20 floor instead of the league's. A point is now priced at its own chain WAR with the league floor, so the stored `peak_war` is the distribution mean and surplus prices the same WAR as FV. FV, fv_continuous and the outcome odds are unchanged; near-maxed prospects with MLB time move most (a few dollars of surplus either way), and sub-replacement peak WAR reads on the league's own ladder. The draft board's "If it works" value uses the same pricing. Pitchers are unchanged. Every stored evaluation recomputes on the next refresh.
+- **Runs-to-WAR anchor sample on one PA basis.** The hitter anchor matched 600-PA run totals against season WAR at each row's own PA, took a traded player's stints as separate rows (each against the 300-PA floor) and bucketed by listed position. It now sums stints per season before the floor, compares against WAR per 600 PA, uses the evaluation bucket, and reads the top saturation anchor from WAR per 600 PA of full-time seasons, so the chain's WAR is a per-600-PA quantity. Held-out error per 600 PA improves in two of three test leagues and worsens in the third. Every league picks this up at its next calibrate.
 
-## Session 118 — MLB history for players assigned to an affiliate; fielding ratings history
+- **Positional adjustments measured from OOTP WAR.** `POSITIONAL_WAR_ADJUSTMENTS` held the real-baseball spectrum (C +1.2, SS +0.7, 1B -1.2, DH -1.7), which is steeper than the credit OOTP's own WAR gives. The hitter values are now measured: realized season WAR regressed on the observed bat (wRAA), baserunning (UBR) and fielding (ZR + framing + arm) runs plus position terms per 600 PA, pooled over two leagues and centred so the eight fielded positions sum to 0: C +0.71, SS +0.56, 2B +0.29, CF +0.16, 3B +0.09, COF -0.51, 1B -0.80, DH -1.05 (SP / RP unchanged). Catchers' composite, FV and surplus fall (about 2 composite points for a league-average catcher), first basemen and corner outfielders rise. The spring builder's slot swap reads the same table. Every stored evaluation recomputes on the next refresh.
 
-- **MLB history kept for players assigned to a minor-league team (bug).** The `mlb_batting_stats` / `mlb_pitching_stats` / `mlb_fielding_stats` views scoped on the player's CURRENT `player_league_id`, so a veteran optioned to AAA carried the AAA league's id and lost his whole MLB career from every consumer (stat confidence 0, graded as a prospect with six pre-arbitration years). The views now allow, besides the primary league, NULL and 0, the primary league's own affiliates (new `affiliate_leagues` table: written by refresh from `/lgdata`, backfilled on `init_schema` from `league_settings.json` and the DB's minor-league stat rows). A player on another top-level league (NPB) is still excluded. Every stored evaluation recomputes on the next refresh.
-- **`ratings_history` stores fielding ratings** (positional ratings, potentials and the defensive tools), written from the first refresh after this release so a defensive-development history accumulates. Nothing reads them yet.
-
-## Session 117 — Player card and fallback-surplus fixes
-
-- **Player card no longer errors for untracked hitters.** `queries.get_player_card` derived
-  the bucket for a hitter with no `player_surplus` / `prospect_fv` row (amateurs, untracked
-  players) with `assign_bucket`, which was never imported, so the card raised `NameError`.
-- **Minor leaguers without a prospect row get a surplus again.** The player page's
-  on-the-fly valuation (e.g. an org veteran past the prospect age cutoff) still called the
-  legacy `scripts/prospect_value` module, whose import was removed in an earlier refactor;
-  the error was swallowed, so surplus showed $0 with no breakdown. It now uses the unified
-  model through `_prospect_surplus_detail`, the same helper as the stored-prospect path.
-- Tests: `tests/test_player_fallbacks.py`.
-- **Trade calculator what-ifs no longer crash.** The slow path (an override such as a
-  hypothetical FV without a bucket, or a player with no stored row) called `.get()` on a
-  `sqlite3.Row` and raised `AttributeError`; it also passed lowercase rating columns, so
-  positional grades were ignored. It now buckets from the `RATINGS_SQL` row.
-- **Draft detail panel shows the batch's position bucket.** `api_draft_detail` passed
-  lowercase `latest_ratings` columns to `assign_bucket`, so positional and pitch grades were
-  ignored: every pitcher without a stamina alias read as RP and hitters fell back to their
-  listed position. It now uses the same `RATINGS_SQL` aliases; on the draft pools it matches
-  the stored evaluation bucket for 100% of players (was 53–76%).
-- New shared helper `utils.positions.bucket_for_ratings_row` (used by both).
-  Tests: `tests/models/test_bucket_for_ratings_row.py`, a trade-calculator override case in
-  `tests/test_cli_smoke.py`.
+- **MLB history kept for players assigned to a minor-league team (bug; also fixed on `main`).** The `mlb_batting_stats` / `mlb_pitching_stats` / `mlb_fielding_stats` views scoped on the player's CURRENT `player_league_id`, so a veteran optioned to AAA carried the AAA league's id and lost his whole MLB career from every consumer (stat confidence 0, graded as a prospect with six pre-arbitration years). The views now allow, besides the primary league, NULL and 0, the primary league's own affiliates (new `affiliate_leagues` table: written by refresh from `/lgdata`, backfilled on `init_schema` from `league_settings.json` and the DB's minor-league stat rows). A player on another top-level league (NPB) is still excluded. Every stored evaluation recomputes on the next refresh.
+- Usage factor on the value path (hitters only; the hitter arbitration fit is priced on peak WAR times it). Calibrate measures, per league and role (hitters, starters, relievers; only hitters' u is applied), the expected usage of an ex-ante regular with zero seasons over the basis the WAR is priced at (`data/usage_factor.py`, weights key `USAGE_FACTOR`), caps it at 1 and shrinks it toward the pooled `USAGE_PRIOR` by `n / (n + 300)`; `compute_player_value` multiplies the realized year WAR by it. Surplus and the stored path WAR move; `war_rate`, `peak_war`, FV and fv_continuous do not, A league without the key has u = 1 until its next calibrate.
+- Arbitration salaries are projected in one place. `evaluation.service.projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)` reads the stored evaluation and the league's stored fits (new `arb_fit` table, written by the batch) and is the only reader: the arbitration board, the team page payroll and the next-season roster-availability gate all call it, and an architecture test (rule 8) stops any other module from computing arbitration. A year is never a cut. Perpetual arbitration (PPL) is unchanged; a league database without a stored fit keeps the composite curve until its next refresh. The old `service.arb_salary` and `service.arb_salary_perpetual` facade functions are gone. Tender calls read surplus and did not change.
+- Hitter arbitration salaries are fitted from the league's one-year arbitration contracts, as pitchers' are: `ln(salary / minimum) = a + b * record WAR + c * (arbitration year - 1)`, shrunk toward the pooled `HITTER_ARB_PRIOR` by `n / (n + 40)`, times Duan's smearing factor, never a cut (`data/arb_fit.hitter_arb_fit`, `evaluation_run.hitter_arb_fit_for`). Replaces the rating-based `ARB_HITTER_*` curve in surplus; perpetual arbitration is unchanged. The arbitration board, payroll and roster availability read the fit through `service.projected_arb_salary` (the `arb_fit` table).
+- One prospect ranking key, `(fv_continuous, peak_war)` descending, in `evaluation_store` (`prospect_rank_order` for SQL, `prospect_rank_key` and `prospect_rank_score` for Python), used by the draft board and `draft_value`, the auto-draft list, the Rule 5 lists and target score, the prospect lists, the team page, `farm_analysis.py` and `prospect_query.py`. The floored FV ties prospects with no outcome above replacement at 35.0; `peak_war` (unfloored) orders them. `prospect_fv` gained `peak_war`.
+- FV counts a bust as replacement: the ladder grade of the mean of max(peak WAR, 0) (`REPLACEMENT_WAR`, `OutcomeDist.mean_war_floored`), hitters and pitchers; surplus and the odds are unchanged. The sub-40 ladder is monotone at any league floor (`surplus.sub40_rungs`), and the pitcher FV-20 clamp is removed. Draft board and `draft_value`, auto-draft, Rule 5 pool and target score, prospect lists, the farm report and the team page rank prospects on `fv_continuous` instead of the rounded grade.
+- The top saturation anchor (`sat_top`, p98) is fitted on its documented population, the league's full-time seasons over the calibration years: hitters PA >= 500 with stints summed (`SAT_FULL_TIME_PA`), pitchers SP IP >= 100 / RP IP >= 40 by usage, blended WAR, from stats alone. Before, hitters used the latest qualified season only (PA >= 300, one row per stint) and pitchers the seasons matched to a ratings snapshot, and `sat_top` sat below the real p98 in every league. `sat_bot` and `sat_mid` keep their population: a PA >= 500 population keeps only survivors, so its p02 is not a floor (PPL's hitter p02 would rise from -1.06 to +0.36 WAR and break the sub-40 ladder). The runs-to-WAR anchor keeps its own population.
+- The pooled spine takes each role's mean innings and stamina slope from the league's own stats (the pooled innings prior only where a role has under 20 pitchers): on a league whose starters pitch more than the prior's 165 innings, the fixed prior had under-projected every starter.
+- A league with no complete season matched to a ratings snapshot (every new user's first refresh) graded no pitcher: calibrate wrote no `pitcher_run_space`. It now writes a pooled spine (`pooled: true`): pooled slopes, rho, beta, delta_sp and saturation anchors, with the league's own innings and level from its current ratings and latest stats, with a calibrate warning and a log warning. Replaced by the fitted spine at the first calibrate with a season-end snapshot. Tests: `tests/test_pooled_pitcher_spine.py` (a synthetic single-snapshot league grades hitters and pitchers).
 
 ---
+
+## Session 121 — Pitcher evaluation complete: step 9 review records
+
+- Pitcher arbitration salaries checked again by usage role (starter = 50 % or more of games started in the award
+  season). vMLB starters are off by more than 15 %, but in opposite directions at their record (0.81× the awards) and at
+  their projected WAR (1.25×), so no change to the salary curve fixes both; pricing is unchanged and the projection
+  side goes to finalization Phase 4. Other groups are within 15 %.
+- The FanGraphs comparison (V-5) is recorded as a measurement. A release-blocking finalization item re-measures it with
+  hitters on the contract arbitration fit, measures expected playing time over every rostered season, and reports hitter
+  and pitcher V-5 side by side.
+- The finalization status file records the pitcher evaluation as done; the next phase is Phase 4.
+
+## Session 121 — Pitcher evaluation, step 9 (docs, architecture tests, final report)
+
+- Architecture tests now cover the pitcher model. The batch's value pass, the spine's inputs, the performance
+  populations and the arbitration fit count as model computation, so pages and production scripts reach them only
+  through `evaluation.service`. The pure pitcher modules (spine, distribution, performance fit, role rule, development
+  paths) are checked to import no data layer.
+- The docs no longer describe the pitcher run spine as unread, or PAC as active (it has never changed a grade; see the
+  step 8 review entry). `check_docs` ownership adds the pitcher data modules and the arbitration fit.
+- Final report: `scripts/research/pitcher_step9_report.py`. Hitters are byte-identical over the whole pitcher program.
+
+## Session 121 — Pitcher arbitration salaries: retransformation to the mean award
+
+- The pitcher arbitration fit is on log salary, and exp of it gives about the median award, below the mean. Each
+  league's fitted salary is now multiplied by Duan's smearing factor, the mean of exp(residual) of its contracts on
+  the fit: vMLB 1.316, eMLB 1.075 (one per league, since the roles' residual variances do not differ by the rule).
+  Model ÷ actual awarded salary at the projected WAR: vMLB starters 1.01 → 1.33, relievers 0.80 → 1.06; eMLB 0.96 →
+  1.04 and 0.83 → 0.90.
+- Pitcher surplus falls slightly (vMLB prospect starters $5,241M → $4,724M; eMLB $6,901M → $6,671M). Hitters and PPL
+  (perpetual arbitration) are unchanged.
+
+## Session 121 — Spring builder caches keyed by league and evaluation date
+
+- The spring builder's cached team-projection calibration and league-mean anchor were keyed by the connection's
+  memory id, which Python reuses for a later connection. A later request, or another league after a switch, could read
+  a stale entry. They are now keyed by the league directory and evaluation date.
+
+## Session 121 — Pitcher evaluation, step 8 review: spring staff innings, MiLB panel, odds note
+
+- **The spring builder reads its staff innings from the depth chart's source**: the league's last two complete seasons.
+  It used to read the newest season, which is partial during a season, so vMLB and eMLB always got the generic
+  830 / 615 IP. Per-team auto-26 bullpen WAR: vMLB 5.32 → 4.83, PPL 1.12 → 1.15, eMLB 2.59 → 2.39. No roster changes.
+- **The player page's MiLB panel shows again**, for hitters and pitchers. It compares last season's line at the level
+  he played most with what his ratings predict: FIP for pitchers, OPS for hitters. It never showed before: its season
+  weights came from a model-weights key (`MILB_LEVEL_DISCOUNTS`) that no code writes. Hitters' performance-adjusted
+  ceiling (PAC) and stat risk modifier read the same key, so they have never changed a grade. They stay in place until
+  finalization Phase 4 removes them.
+- **Pitcher prospects without a stored distribution say "Run a refresh to compute odds"** on the player page, the
+  trade card and the draft board, instead of showing nothing.
+- Report: `scripts/research/pitcher_spine_fallback.py` lists pitchers the run spine cannot price (one in vMLB: a rookie-
+  ball arm with no current control rating).
+
+## Session 121 — Pitcher evaluation, step 8 (legacy pitcher consumers retired; hitters unchanged)
+
+- **Pitcher prospects' outcome odds come from their stored distribution.** The batch stores each pitcher prospect's
+  distribution in a new table, `player_outcome_points` (64 quantiles of peak WAR). The outcome panel, draft board and
+  trade card read it, with Bust % and Star % equal to the stored grade's. Nothing builds a distribution on a page load.
+- **The legacy three-scenario outcome engine (`career_outcome_probs`) is removed.** A player without a stored
+  distribution (an established player, or a league not refreshed on this version) shows no odds.
+- **One FV → WAR ladder for pitchers.** `calibrate` stops writing the per-league `FV_TO_PEAK_WAR_SP/RP` tables, their
+  composite variants and the SP / RP composite → WAR tables. An older `model_weights.json` that still has them is
+  ignored. A draft-pool pitcher's "If it works" value is now priced on that ladder (vMLB's Gene Elder $77.6M → $54.2M).
+- **The spring builder values a starter in the pen as a reliever.** It uses the evaluation re-priced in relief, as the
+  depth chart does, instead of carrying the starter's role offset into relief innings. Starters' relief values fall
+  by about 0.3 WAR, and fewer starters show as bullpen upgrades (vMLB 64 → 20). The auto 26 is unchanged in every league.
+- The player page's MiLB panel drops the ceiling adjustment and risk modifier for pitchers and shows his FIP against his
+  ratings instead.
+- Found and logged, not fixed: no league has MiLB level discounts, so the MiLB panel and hitters' PAC never apply.
+  Spring staff innings fall back to the generic split in vMLB and eMLB. The spring caches are keyed by connection id.
+- **Migration:** the stored distributions are written on a league's next refresh; until then pitcher prospects show
+  "Run a refresh to compute odds".
+
+## Session 121 — Pitcher evaluation, step 7 review: depth-chart staff innings from the league's history
+
+- The depth chart's rotation and bullpen innings now come from the league's last two complete seasons, instead of a
+  generic 1,450 IP with 38 % to the pen. PPL's 1950s bullpens throw 340 top-8 innings, not 551.
+- Each arm's full-season WAR is scaled by his innings over the pitcher spine's role-mean innings.
+- A pitcher whose evaluation role differs from his chart role (a listed reliever who starts by usage, or the reverse) is
+  re-priced in the chart role.
+- PPL's projected bullpen WAR falls from 3.4 to 2.4 per team, against 1.0 actual.
+
+## Session 121 — Pitcher evaluation, step 7 review: pitcher arbitration salaries from the league's contracts
+
+- **Pitchers' arbitration years are priced from the league's own contracts** (`data/arb_fit.py`). The curve is one fit on
+  WAR and arbitration year, the same for starters and relievers, shrunk toward a pooled prior. Before, relievers were
+  priced at 0.38-0.48 of a starter's salary at equal WAR, against 0.66-0.96 in the leagues' contracts.
+- Hitters and perpetual-arbitration leagues are unchanged.
+- **Migration:** the fit is built from each league's contracts on its next `fv_calc`; with fewer than 20 arbitration
+  pitchers the pooled prior is used.
+
+## Session 121 — Pitcher evaluation, step 7 review: reliever stat-WAR cap 0.15 → 0.35 (hitters unchanged)
+
+- With the reliever projection now on the run spine, a next-season hold-out per league puts the best reliever stat-WAR
+  cap at 0.35 (pooled vMLB + PPL; each league within .009 R² of its own best). Starters keep 0.30: the pooled best for
+  starters (0.60) costs vMLB .037 R².
+- Report: `scripts/research/pitcher_level_gap.py` checks the veteran level gap (selection vs bias). The held-out gap has
+  no common sign across leagues, and innings volume explains most of it.
+
+## Session 121 — Pitcher evaluation, step 7 (established pitchers on the run spine; hitters unchanged)
+
+- **Established pitchers' WAR projection comes from the pitcher run spine** at their current ratings, in their role, with
+  fixed PBABIP. It replaces the composite → WAR table. Young established pitchers develop tool by tool at the league's
+  measured per-tool rates. The capped stat-WAR blend is unchanged.
+- Projections fall on average, most for relievers. The depth chart's bullpen totals move closer to the leagues' actual
+  relief WAR in vMLB and eMLB.
+- Reports: `scripts/research/pitcher_step7_holdout.py` (next-season WAR hold-out) and `pitcher_step7_report.py`.
+- **Migration:** values move on a league's next `fv_calc`; a league without a calibrated pitcher spine keeps the composite
+  projection until its next calibrate.
+
+## Session 121 — Pitcher evaluation, step 6 review (performance modifier held; hitters unchanged)
+
+- **The pitcher performance modifier is held:** it is measured each season but no evaluation applies it. It failed the
+  held-out check: with the coefficient fitted on the other league, the pinball loss of the next-cycle development
+  predictions got worse in both directions. vMLB's own coefficient is indistinguishable from zero, and the effect on FV was
+  one-sided.
+- The shift grid and the per-player shift path are gone. Pitcher FV and surplus are what they were before step 6, and
+  PAC and the stat risk modifier stay off for pitchers.
+- `scripts/research/pitcher_step6_report.py beta|vd1` re-checks the fit on a league's evaluated copy.
+
+## Session 121 — Pitcher evaluation, step 6 (performance modifier for pitcher prospects; hitters unchanged)
+
+- **Minor-league results move a pitcher prospect's development paths.** The modifier uses FIP at the level he pitched most
+  in the prior season (40+ innings), relative to that level's environment. It then removes what his current ratings
+  predict through the pitcher spine. Every year's growth and potential-revision share shifts by the league's coefficient ×
+  residual × IP / (IP + 60) × (1 − MLB stat confidence), bounded to ±.15.
+- **Coefficients are measured per league** with the development rates (rates version 9) and blended with the pooled prior
+  (+.04 / +.04 per run) by the rates' own shrinkage. A league without a usable development cycle runs on the prior.
+- **PAC and the stat risk modifier no longer apply to pitchers**; hitters keep them until finalization Phase 4.
+- The batch interpolates each shifted pitcher's paths on a 7 × 7 grid of shifts (about 3 s per league).
+- **Migration:** the coefficients appear after a league's next development-rate measurement (the version bump triggers it
+  on the next refresh); until then the prior applies.
+
+## Session 121 — Pitcher evaluation, step 5 (pitcher prospect surplus from the distribution; hitters unchanged)
+
+- **Pitcher prospect surplus is the expectation over the pitcher distribution**, as for hitters: each point is priced at its
+  own WAR (`compute_player_value(point_war=...)`, no FV ladder round trip), the development, certainty and option
+  multipliers are off, and the FV penalty is a WAR shift of every point (`pitcher_penalty_war`). Scarcity, time discount,
+  salary / arbitration, ramp and aging stay.
+- **No reliever surplus discount** (review): the 0.35-0.65 multiplier on reliever surplus is gone for prospects and
+  established relievers, because a reliever's lower WAR already carries the role. Reliever surplus rises about 2.5×
+  (for example vMLB Lior Gaytan $3.1M to $7.7M).
+- **What-ifs:** an age or role override on a pitcher prospect rebuilds his distribution on that role's spine, so the depth
+  chart's starter-as-reliever re-price values him as a reliever.
+- **Row cache:** the mapped development rows are stored in `development_rates.json` under `pitcher_rows` with a fingerprint
+  of their inputs; `fv_calc` saves about 4-5 s per league, and a stale cache is rebuilt, never read.
+- **Tests:** the cross-path consistency test checks the pitcher sample through the service path, and a synthetic reliever
+  prospect was added. Report: `scripts/research/pitcher_step5_report.py`.
+- **Migration:** surplus moves on a league's next `fv_calc`; the cache appears after its next `outcome_validation` run and
+  until then the rows are built per run.
+
+## Session 121 — Pitcher evaluation, step 4 (pitcher FV and odds from the distribution; hitters unchanged)
+
+- **Pitcher prospects are graded from their peak-WAR distribution** on the same absolute ladder as hitters: current and
+  potential stuff, movement tool and control carried along the league's development paths and priced through the pitcher run
+  spine. FV is the grade of the distribution's mean minus the documented penalties; Bust %, Star % and *If it works* are
+  stored from the same distribution. `evaluation.service.pitcher_outcome_probs` gives the odds payload.
+- **Removed for pitchers:** the composite-gap FV branch, the reliever FV caps (55 in the grade, 50 in the value pass) and the
+  85 % reliever potential discount. Relievers now grade on their own lower WAR and mostly land at FV 40-45.
+- **Pitcher role** (`evaluation/pitcher_role.py`): MLB usage in the current or prior season (20+ innings), else the game
+  label, else the listed position (review: the arsenal rule agreed with only 43-53 % of labelled starters and was set
+  aside); stamina is no longer used. The pitcher distribution always reads the shrunk bottom anchor. The inputs loader, the evaluation
+  engine and calibrate use it; the shared `assign_bucket` is unchanged. The inputs loader also carries PBABIP, HRA, current
+  stamina and the usage role.
+- **Draft board:** the reliever discount (−5, or −2 for a "tweener") and its slider are gone; a saved settings file with the
+  old key still loads.
+- **Migration:** a league grades pitcher prospects once its next calibrate has written the pitcher run spine (every refresh
+  calibrates first). Pitcher surplus still runs on the legacy path until step 5.
+
+## Session 121 — Pitcher evaluation, per-age marginals (rates version 8; zero evaluation change)
+
+- **Rates version 8.** Measurement also stores each pitcher tool's growth and revision marginal per age wherever the age has
+  at least 40 players, and the prior carries the same; an age with fewer uses its band's. Each age now draws the band's joint
+  rows on its own marginals, so a single age's drawn mean no longer averages over its band (largest gap to the stored rate
+  .079 → .039). Hitter rates and every FV, surplus and page are unchanged.
+- **Spec.** The growth-cap shortfall under rank assignment is recorded as a known miss (design §5.2).
+
+## Session 121 — Pitcher evaluation, empirical marginals (rates version 7; zero evaluation change)
+
+- **Rates version 7.** Measurement also stores, per season, pitcher tool, coordinate and age band, the empirical marginal of
+  the annual growth and revision shares (128 evenly spaced gap-weighted values of the same population as the per-tool rates);
+  the prior carries the same. Hitter rates and every FV, surplus and page are unchanged.
+- **Joint rows take the marginal's values.** The reader blends league and prior marginals as a weighted mixture and assigns
+  the values to the joint rows by rank within each coordinate. This replaces step 3's quantile interpolation and its gamma
+  mean correction; the tools' correlations are re-paired only where a Pearson correlation misses the real rows' by more
+  than .05.
+- **Spec.** The pitch-mix revision signal (changeup-led arms, same sign in both leagues, no transfer yet) is on the
+  re-measure list for the second clean season.
+
+## Session 121 — Pitcher evaluation, step 3 (development paths and the pitcher distribution; zero evaluation change)
+
+- **One distribution engine.** `evaluation/development_paths.py` is generic in the rating vector (a pitcher passes three
+  ratings, a hitter one; tested with both). 512 deterministic paths per start age: each year every joint row is drawn equally
+  often and the years are paired by a seeded shuffle, so a year's draws keep the rows' means and correlations exactly.
+- **Joint rows on the stored marginals.** Each band's rows are mapped onto the blended per-tool quantiles at their rank, and
+  values are re-paired so the tools' correlations stay at the real rows'. Per age, the stretch between two stored quantiles is
+  bent so the drawn rows average the stored mean (linear interpolation of seven quantiles overstated stuff growth at 21 by .08).
+- **Pitcher distribution** (`evaluation/pitcher_dist.py`): current and potential ratings carried along the paths, priced
+  through the spine with both tails bent (shrunk bottom anchor by default), returned as an `EmpiricalOutcomeDist` with the
+  `OutcomeDist` members. Nothing calls it yet; FV, surplus and pages are unchanged.
+
+## Session 121 — Pitcher evaluation, step 2 (development by tool; zero evaluation change)
+
+- **Rates version 6.** Pitchers are also measured per tool (stuff, movement, HRA, control) on each rating's own gap, with the
+  unit measurement's cycles and rules, and as whole joint player-years `(g_S, r_S, g_M, r_M, g_C, r_C)` per age band and movement
+  definition. The kept 128 rows per season and band are chosen so the sample keeps the full set's means, spreads and
+  correlations (plain rank sampling shifted the correlations by up to .2). Hitter and unit pitcher rates are unchanged.
+- **Prior by tool** (`PITCHER_TOOL_PRIOR`, generated): both movement definitions, leave-one-out for the source leagues;
+  `evaluation.service.pitcher_tool_rates` blends it with a league's own seasons (`w = S / (S + 2)`) for the league's own movement
+  tool. Nothing reads it yet, so FV, surplus and pages are unchanged.
+- **Spine anchors (review of step 1).** The bottom saturation anchor is also stored shrunk toward the pooled value
+  (`w = n / (n + 200)`) with bootstrap ranges on every anchor; both versions are kept until the step 4 gate. V-S2 tolerance is
+  0.10 runs per 9 (the one-standard-error rule tested for an exact fit).
+
+## Session 121 — Pitcher evaluation, step 1 (the pitcher run spine; zero output change)
+
+- **Spec and research.** `.kiro/specs/pitcher-evaluation/` (design and tasks; supersedes `pitcher-outcome-distribution`) and the
+  research scripts `scripts/research/pitcher_{common,spine,development,performance}.py`.
+- **Pitcher run spine.** `evaluation/pitcher_runs.py` (pure), `data/pitcher_spine_data.py` (loader), `models/pitcher_runs.py`,
+  `PITCHER_*` constants. `calibrate` writes `pitcher_run_space` into `tool_weights.json`: rate fits under the sign / |t| rule,
+  runs per 9 (`xruns9`), WAR per 9 IP with the starter offset, innings volume per role, saturation anchors per role. Nothing
+  reads it yet, so evaluation output is unchanged. `scripts/research/pitcher_spine_report.py` prints the fit and the held-out
+  checks.
+
+## Session 121 — Evaluation model finalization, Phase 2 review decisions and Phase 3 (closure tables replaced by the league rates)
+
+Output changes are expected here (hitters most).
+
+- **Leave-one-out prior.** A source league (vMLB, PPL) blends against the prior built without its own seasons
+  (`DEVELOPMENT_PRIOR["leave_one_out"]`, prior version 2); eMLB and any other league keep the full prior. Matching is by the
+  cycle dates the prior was built from (`source_league`). Rate shift for the source leagues: effective closure by 27 at
+  start ages 17 / 19 / 21 / 23, hitters vMLB .42 / .46 / .37 / .16 to .42 / .44 / .36 / .16 and PPL .41 / .43 / .34 / .16 to
+  .42 / .45 / .37 / .16; pitchers vMLB .50 / .52 / .46 / .31 to .46 / .48 / .42 / .27 and PPL .43 / .45 / .40 / .24 to
+  .49 / .51 / .45 / .30. V1 / V2 re-run with it: same passes and misses.
+- **V1 miss recorded** (design.md 4.5): a whole league-season moves together; Phase 4 adds a league-season term sized from
+  the between-season spread; outcome-presentation P3 (package odds) no longer assumes independence.
+- **Hitter distribution** reads its closure from `evaluation.development` (the league's blended rates): the Beta mean is the
+  measured effective closure by 27 (stall and potential cuts included) divided by (1 - p_bust), so the expected share of the
+  gap equals the measured one. `closure_cap_by_age` is retired.
+- **Pitcher legacy FV** reads the same table. The measured closure is the share realized (the former closure x bust-discount
+  product, hand-set to a target near .47 by age), so the discount step is gone. The pitcher product was already near the
+  measured closure, which is why pitcher FV barely moves.
+- **Risk label**: the closure term is scaled by `RISK_CLOSURE_SCALE` (2.0) so the label thresholds keep their meaning; older
+  prospects (23+) read riskier because their closure really is lower.
+- **One development source.** `player_value`: growth of young established players follows the league's rates until the end
+  of development (`development_end_age`: first age from which growth stays under 2% of the gap per year; hitters 25 on the
+  shipped prior) instead of `DEV_BAT` to 28 / 27. `projections.project_ratings` (depth chart) uses the same share. The
+  per-facet `DEV_*` curves, `project_facet_runs`, `dev_weight`, `age_development_mult`, the old gap-closure / age-runway
+  tables in `fv.py` and `PEAK_AGE_*` are removed. The debut ramp stays a playing-time term on `war` only (`war_rate`
+  unchanged by it). Aging tables are unchanged (first key 27): between the end of development and 27 a player sits at his
+  (revised) ceiling.
+- **Calibration**: `gap_closure_*`, `age_runway_*`, `expected_gap_*` are still computed and written, report only, for one
+  release; nothing reads them. The risk label's expected-gap table is the documented default.
+- **Carrying-tool bonus** tested like PAC (`scripts/research/carrying_tool_test.py`, held out across vMLB 2034, PPL 1954,
+  PPL 1955): not supported (coefficients on growth -0.007 to -0.029 and on potential revision -0.014 to -0.035 per year,
+  same sign in every league-season, error removed under 0.1%). Removed from the player-page data and from `evaluation.service`;
+  the model already had it off in composite and ceiling, so page and model agree. Dead plumbing stays listed in `task_list.md`.
+- `stash@{0}` (eMLB-sourced 17+ caps) reviewed and dropped: its youngest-key extension is `closure_at`; its pooled closure
+  values were measured with eMLB at half weight and are superseded by the league rates; its Beta-mean rule
+  (closure / (1 - mean p_bust)) is the one used here.
+- Tests: `tests/evaluation/test_development_source.py`, `test_development_prior.py` (leave-one-out), closure semantics in
+  `test_outcome_dist.py` / `test_fv_distribution.py`; the surplus gradient test uses the FV its tools imply.
+- Reports: `scripts/research/phase_compare.py` (phase gate tables), `carrying_tool_test.py`.
+
+---
+
+## Session 120 — Evaluation model finalization, Phase 2 (common prior and per-league blend)
+
+No FV, surplus or odds change: frozen-data `players.csv` / `metrics.json` are byte-identical to the previous snapshot
+for all three test leagues, and the 1,009 page and API responses of the page harness are byte-identical across the
+pre-work.
+
+- **Pre-work.** The cross-path consistency test also runs on a synthetic fixture league (one player per sample type,
+  a draft pool, then the batch), so it runs in CI; the frozen-copy version keeps the `frozen_data` marker. One
+  carrying-tool bonus implementation (`evaluation/carrying_tools.py`): the engine's copy and the test that compared
+  the two copies are deleted; tools are visited in a fixed order. Page diff: none. (The batch ceiling still passes
+  no carrying-tool config, so the stored ceiling has no bonus while the player-page panel shows it; see
+  `task_list.md`.)
+- **Seasons.** `TypeRates.seasons`: the rates of each distinct season of the usable cycles (`cycle_season`: the year with
+  the most regular-season games inside the cycle). Overlapping cycles of one season count once (vMLB: two cycles, one
+  season; PPL: 1954 and 1955). Rates version 5.
+- **`DEVELOPMENT_PRIOR`** (`evaluation/constants.py`, generated by `development_rates_report.py prior --write`): vMLB (1
+  season) and PPL (2 seasons) pooled with equal weight per season, hitters and pitchers, per age 17-26: mean growth and
+  potential revision, the seven quantiles, `n_seasons` / `n_obs` / `n_players`, and the between-season sd per age band
+  with its degrees of freedom. eMLB is not in it (CCP boosts, re-rates, every cycle contains an engine switch). The source
+  leagues' OOTP development settings are unknown and recorded as such.
+- **Per-league blend.** `w = S / (S + 2)` with `S` = distinct seasons of usable cycles; an age with fewer than 40 own distinct
+  players keeps the prior. `evaluation.service.development_rates(ctx, kind)` returns it (`LeagueRates`) from
+  `ctx.development_rates` and the current prior; nothing in FV / surplus consumes it yet. A league with no usable cycle
+  (eMLB today) runs on the prior with a note.
+- **Once-per-season update.** `outcome_validation.write_development_rates` keeps the stored file until a new whole cycle
+  exists, the rates or prior version changes, or the regime changes. The file now also stores `regime`, `blend` and
+  `warnings`.
+- **Uncertainty from the seasons.** The prior's spread is the between-season sd (pooled over ages in a band and over
+  leagues with two or more seasons), not the player bootstrap. Only PPL has two seasons, so each band has 3-4 degrees of
+  freedom; a newest season more than 2 between-season sds from the earlier seasons (or from the prior, for a one-season
+  league) is flagged in the blend (flag only).
+- **Experimental, hidden settings.** `experimental_development` in `league_settings.json` (batter / pitcher development
+  speed, aging speed, talent change randomness) with a collapsed form on the Settings page. Regime markers and a
+  divergence warning only: a change from one filled-in set to another restarts the learned history at the game date; first
+  entry or clearing is an annotation; the warning says the prior's source settings are unknown.
+- **Validation (`development_rates_report.py validate`).** V1 time holdout (PPL 1954 to 1955 and back; vMLB, which has one
+  season, as a within-season split by player id) and V2 league holdout (one primary league's prior predicts the other), per
+  league and age band. Coverage is reported as an interval (the predicted quantile often sits inside the "no change" mass).
+- Tests: `tests/evaluation/test_development_prior.py`, additions to `tests/data/test_development_rates.py`,
+  `tests/data/test_outcome_validation.py`, `tests/test_evaluation_service.py`, `tests/test_web_smoke.py`.
+
+---
+
+## Session 119 — Evaluation model finalization, Phase R step R1 (unification refactor)
+
+Behavior-preserving. Frozen-data snapshots (`players.csv`, `metrics.json`) are byte-identical to the
+previous code for all three test leagues.
+
+- **`EvaluationContext` and `load_evaluation_context`.** `models/evaluation.py` gains the frozen
+  `EvaluationContext`; `config/evaluation_context.py` builds it. It is now the only module that
+  names `model_weights.json`, `tool_weights.json` or `development_rates.json` (readers and the
+  calibration / report writers). The unused per-player `models.EvaluationContext` is renamed
+  `PlayerEvaluationContext`.
+- **Context readers migrated.** `calc_fv_from_dict` (takes `ctx`, no longer reads files for every
+  player), `fv_calc`, `evaluation_engine` (`load_tool_weights` replaced by `resolve_tool_weights(raw)`),
+  `prospect_valuation` (`outcome_context(ctx)`, `stored_*(conn, ctx, pid)`), `outcome_validation`,
+  `calibrate` (writers), `utils.positions.load_positional_models(weights)`, `load_model_weights`
+  removed; web `player_queries`, `queries`, `team_queries`, `offseason_queries`, `trade_queries`;
+  scripts `contract_value`, `prospect_value`, `trade_calculator`, `model_regression`, `benchmark`,
+  `development_rates_report`, `eval_baseline`, `analyze_grade_divergence`, `proto_value_grade`.
+- **`projections` no longer reads `flask.g` or the global active league.** `project_ops_plus` and
+  `project_ops_plus_splits` take the ratings `scale`; `roster_availability` takes the context.
+- **Per-request context cache.** `web_league_context.get_eval_ctx()` and
+  `statsplusplus.web.context.get_eval_ctx()`. The spring page's process-wide run-space cache is gone,
+  so a recalibration shows without a server restart.
+- **Architecture tests.** `tests/test_architecture.py` (four rules, `ast` import scan including
+  in-function imports) with a ratchet allow-list (`tests/architecture_allowlist.py`) and a length pin.
+  Stub modules `evaluation/service.py` and `data/evaluation_store.py` name the future facades.
+
+## Session 119 (cont.) — Phase R step R2: one per-player inputs loader
+
+- **`data/player_inputs.py` + `models/player_inputs.py`.** `PLAYER_INPUTS_SQL` (moved from `fv_calc.RATINGS_SQL`), `build_player_inputs`,
+  `load_player_inputs`, `classify_player`, `level_key_for`, `is_draft_amateur`; the typed `PlayerInputs` carries bucket, level key,
+  norm age and the floor / ceiling scores.
+- **Migrated:** both `fv_calc` loops (FV pass and value pass), the player-page fallback valuation, the draft board
+  (`queries.get_draft_pool`, three queries), the non-pitcher bucket derivation in `queries.get_player_card`, and the role / position
+  class derivation in `scripts/benchmark.py`.
+- **Rule 3 amended:** `flask` is allowed under `statsplusplus.web` (allow-list 167 -> 160). `get_eval_ctx` has one implementation
+  (`statsplusplus.web.context`); `web_league_context` re-exports it.
+- **Output changes (reported, intended):** the draft board grades amateurs at their real level key and norm age (`draft`, 18)
+  instead of the forced `a-short` / age + 4 (no calc_fv value changes on the frozen leagues); `get_player_card` derives the bucket
+  of an untracked non-pitcher from the real listed position (it passed the role code as the position).
+  Release note: bucket changes for 684 / 198 / 209 untracked non-pitchers in eMLB / vMLB / PPL (of 17,818 / 29,165 / 13,379).
+
+## Session 119 (cont.) — Phase R step R3: `evaluation.service.evaluate` and the value path
+
+- **`evaluate(conn, player_ids, ctx, overrides=None) -> dict[int, PlayerEvaluation]`.** The FV pass and value pass moved out of
+  `fv_calc` into `data/evaluation_run.py`; `fv_calc.run` now calls the service for every player and stores the result. Inputs load
+  inside through `data.player_inputs` (`PlayerInputs` gained `career_ab/pa/ip` and `contract`). Typed `PlayerEvaluation`,
+  `YearValue` and `Overrides` live in `models/player_evaluation.py`.
+- **New table `player_value_path`** (decision A2): per player and year, WAR, salary, time-discounted value and surplus, written from the
+  same `evaluate` call. `compute_player_value` and the hitter-prospect expectation return an extra `path` key (unrounded years, each
+  year's share of the stored surplus, so the years sum to it); existing outputs are unchanged.
+- **Tests (`tests/test_evaluation_service.py`):** stored totals equal the sum of the stored years, `evaluate` without overrides reproduces
+  the stored rows and path, a subset matches the batch, overrides change the result and are not stored. On the frozen leagues the
+  years sum to the total for all 33,529 players (largest difference under $1: integer rounding of the point totals and the total).
+- **Gate:** `player_evaluation` and `dev_speed` are byte-identical to the previous code for eMLB, vMLB and PPL.
+- **`api_draft_detail`** buckets through the inputs loader, so its bucket matches the stored evaluation (main's fix, `bucket_for_ratings_row`).
+
+## Session 119 (cont.) — Phase R step R4: read the stored evaluation, no on-the-fly paths
+
+**Release notes (user-visible):**
+
+- The MLB player-page surplus breakdown now equals the stored value used everywhere else. It previously re-priced the player with `peak_war` as the stat WAR: more than $1M different for 324 of 865 eMLB and 425 of 728 vMLB players (largest differences $19M and $43M).
+- PPL draft-pool amateurs now carry a graded FV (they were stored as free agents and shown with an FV of 20).
+- Prospects whose surplus is floored at 0 show $0 in every year of the surplus table.
+- Players in foreign / independent leagues or outside the league's organizations show "Not evaluated" instead of a computed valuation.
+
+Output-changing step (decision A1: store every displayed player). Diffs, measured on the frozen leagues (eMLB / vMLB / PPL):
+
+- **Newly stored rows: none.** The batch already stored every displayed population (prospects, MLB, minor-league veterans past the
+  prospect age, free agents, draft amateurs). Not evaluated, by design: foreign / independent-league players (levels 7 and 8) and players
+  outside the league's organizations (eMLB 4,381 + 1,210; vMLB 1,062; PPL 1,031 + 583). They no longer get an on-the-fly page valuation.
+- **Draft pool.** The uploaded `draft_pool.json` now marks its unsigned members as amateurs, so the batch grades them (pre-arb control)
+  even where the game's `draft_eligible` flag is unset. PPL: 60 pool players were stored as free agents with no FV and shown on the board
+  with an on-the-fly FV of 20 (no OVR/POT in that league); they now carry a stored FV (25 to 45) and appear in `prospect_fv`. eMLB and vMLB
+  `player_evaluation` are byte-identical. Draft-board bucket equals the stored evaluation bucket for 100% of every frozen pool.
+- **Player page.** The surplus table reads `player_value_path`; the total is the stored surplus. MLB-type pages previously re-priced the
+  player with `peak_war` as the stat WAR, so their breakdown differed from the stored value: |diff| over $1M for 324 of 865 (eMLB) and 425 of
+  728 (vMLB) players, none in PPL. Non-distribution prospects (pitchers): 9 players per big league differ by over $1M. Years of a floored
+  (zero-surplus) player show 0. The `_pv` fallback block and its legacy `prospect_value.prospect_surplus` calls are deleted;
+  `outcome_display_from_ratings`, `stored_hitter_dist`, `stored_hitter_prospect_value` and the on-the-fly draft-board and farm-report
+  gradings are removed. Pitcher odds still use the legacy career-outcome engine.
+- **Farm report** reads the latest stored FV and skips players with none (past rookie status). No frozen-league player changes (all in
+  `prospect_fv` or outside the organizations).
+- **`data.player_inputs`** keeps one scores mode; `use_custom_scores` is the league setting. Allow-list 162 -> 155.
+
+## Session 119 (cont.) — Phase R step R8: research tier, one surplus engine, one WAR model (Phase R complete)
+
+- **Architecture allow-list is empty** (130 -> 0; production code has no violation). Research tier `scripts/research/`
+  (`benchmark`, `model_regression`, `analyze_grade_divergence`, `proto_value_grade`, `development_rates_report`,
+  `eval_baseline`, `page_golden`): exempt from the facade rule; new rule 7 forbids importing it from `web/`, production
+  `scripts/` or `src/`. `config/league_context.py` no longer imports Flask (its request guard checks `sys.modules`).
+- **Production `web/` and CLIs reach the model only through `evaluation.service`**: contract projection (`service_time`,
+  `team_control`, `arb_salary`, `arb_salary_perpetual`, `payroll_adjusted_performance`), outcome odds (`outcome_display`:
+  the stored hitter distribution, else the legacy engine for pitchers, in one place), point prices (`price_fv_point`),
+  spring slot facets (new pure `evaluation/slot_facets.py`) and team projection, ratings-analysis panels
+  (`milb_performance` moved out of the player page), and the batch trigger (`run_batch`; the settings page now
+  re-evaluates the request's league, not the process-global one). Constants come from `EvaluationContext`;
+  `DEFAULT_MINIMUM_SALARY` from `config.league_config`.
+- **One surplus engine.** `scripts/contract_value.py` and `scripts/prospect_value.py` are thin CLIs over the stored
+  evaluation and `evaluate(..., Overrides)` (`--retention`; `--fv/--age/--level/--bucket` on a player); their own contract
+  and prospect surplus engines are deleted, with `evaluation.surplus.prospect_surplus` and `PROSPECT_WAR_RAMP`.
+  Lost: the CLI-only handling of pending `contract_extensions` (never in the evaluation; task added) and the
+  prospect CLI's manual mode without a player.
+- **One WAR model** (output change, intended). `projections.project_war` / `project_ovr` are deleted. Depth chart and
+  spring ERA / FIP come from the path's `war_rate`; a season off a player's path takes the nearest path season; a
+  starting-pitcher prospect pushed to the bullpen is re-priced through `evaluate(..., Overrides(bucket="RP"))`; league
+  position ranks read `evaluation_store.season_war_rates`. Against R7 on the frozen leagues, own team: depth-chart ERA
+  changed for 35 of 36 / 38 of 39 / 37 of 37 pitcher slots (eMLB / vMLB / PPL; median −0.09 / −0.35 / −0.49, ranges
+  −1.6 to +1.2, −2.1 to +0.3, −2.4 to +1.5), FIP alike; pitcher WAR changed for 9 / 5 / 3 slots and hitter WAR for
+  3 / 13 / 6 (within ±0.6); year-1 team WAR 39.5 → 40.4, 36.9 → 36.9, 44.7 → 44.8; PPL years 2–3 rise 40.4 → 43.4 and
+  35.8 → 40.1 because two arbitration players (Andrew Nebel, Takuya Inouye) are now tendered on their stored talent WAR
+  instead of the ratings WAR model. Position ranks move by up to 8 places. Spring: pitcher ERA changed for 22 / 20 / 21
+  pool players (median −0.10 to −0.16); projected wins unchanged.
+- **Bug fix: draft-board hitters had no odds and zero surplus.** The draft pool passed the league dir where the outcome
+  call expects the evaluation context, so every hitter's entry raised and fell back to surplus 0, no Bust % and no If it
+  works. Hitters with Bust %: 0 → 324 / 1282 / 623; with surplus > 0: 0 → 132 / 137 / 271. The new consistency test
+  catches it on the old code.
+- **Comps on the league scale** (output change). Prospect comp stats normalize the target and the comps with the league
+  ratings scale; vMLB / PPL had used a 1-100 frame. Player pages changed: eMLB 0, vMLB 16 (3 lose the panel: no comps
+  within tolerance), PPL 23 (12 lose the panel).
+- **Draft board:** the inert Risk Tolerance slider is removed; the saved `risk_tolerance` setting is still read and kept
+  (outcome-presentation E4 replaces it).
+- **Cross-path consistency test** (`tests/test_cross_path_consistency.py`, marker `frozen_data`): stored row, player page,
+  trade calculator, draft board and farm report agree on FV, Bust % and surplus for a sample per league (hitter and
+  pitcher prospects, young MLB players, minor-league veterans, draft-pool and own-farm prospects) on the page harness's
+  frozen copies; skips without them (CI).
+- **Deleted:** `PlayerEvaluationContext` (unused since R1), dead score lookups in the position ranks.
+
+
+- **Moves into the package** (zero page diff for each move): `draft_settings` -> `statsplusplus.config.draft_settings`,
+  tool-profile comps (`find_comps`, `summarize`) -> `statsplusplus.data.comps` (explicit ratings scale),
+  `projections` -> `statsplusplus.projections`, the draft-board core -> `statsplusplus.draft.board` (every entry point
+  takes the league directory; no active-league fallback). All typed and covered by mypy strict. `web/` no longer imports
+  `scripts/`; the CLIs keep argument parsing and printing. Allow-list 143 -> 130 (`web-imports-scripts` 5 -> 0; the 8
+  `scripts/projections.py` eval-import entries left with the file).
+- **Presentation adapter** `statsplusplus.presentation`: bust flag, Bust % / risk colours and the draft-board
+  profile-pill cut-offs, read by templates (Jinja global `pres`) and the draft-board CLI. Zero page diff. The CLI bust
+  flag now also requires FV 40+, as the web board did.
+- **`draft_value` (output change, intended):** development risk and the Acc=L −5 penalty are inside every prospect's
+  FV, so the board no longer subtracts its own risk-label (Extreme −3, High −1) and Acc=L (−2) penalties; pitchers paid
+  both twice. Acc=VL (−4, not in FV) stays. On the frozen leagues, full auto-draft list with saved settings:
+  draft value changes for 78 / 133 / 74 pitchers (eMLB / vMLB / PPL) and no hitter; pitchers move in the list for
+  190 of 368, 833 of 1447 and 152 of 351 (median 0; eMLB range −56 to +65, e.g. SP Bobby Aldama FV 35 High Acc=L
+  #131 -> #84); hitters shift only around them (eMLB −5 to +2). The top 30 is the same set in all three leagues;
+  the top 60 gains one pitcher in eMLB and vMLB. The Risk Tolerance slider no longer has an effect (tooltip says so).
+- **Prospect comp stats keep their old normalization frame** (`1-100` on both sides); the league-scale bug is a task.
+
+
+- **`player_value_path.war_rate`** (new column, added by migration): the full-season talent WAR for each season (development +
+  aging, no playing-time ramp), stored beside `war` (expected realized WAR, with the ramp) from the same `evaluate` call. The
+  debut ramp (0.60 / 0.80 / 0.90) is a playing-time term and now applies to `war` only. Surplus and the player-page value table
+  keep `war`. A DB evaluated before this change reads `war_rate` as `war` until the next evaluation run.
+- **Depth chart and spring read `war_rate`** (output change, intended). R6 applied the ramp and then allocated playing time
+  again, so players with little MLB history counted the ramp twice (vMLB Joe Read: peak 3.47, year-1 path WAR 2.04 = ×0.60).
+  Against R4, on the frozen leagues, own team only: depth-chart full-season WAR changes for 53 / 41 / 62 player slots
+  (eMLB / vMLB / PPL), median −0.1, range −0.3 to +0.1 except two development cases (eMLB RP Josh Schwarzenberg 1.0 → 1.8 / 2.2
+  in years 2–3); year-1 team WAR 40.0 → 39.5, 37.5 → 36.9, 45.4 → 44.7 (R6 had 38.1, 32.0, 41.9). Spring: MLB pool WAR changes
+  for 12 of 45, 15 of 44 and 24 of 60 players (median −0.1, range −0.31 to +0.29); projected wins 90.7 → 90.7, 78.5 → 78.7,
+  94.1 → 93.9 (R6 had 90.7, 80.2, 93.7).
+
+
+- **`Overrides`** gained `salary_retention`, `fv_continuous` (price one FV, no distribution), `stat_war`, `career_pa`, `career_ip`
+  and the `established` scenario (FV 0, level MLB, whole-player aging, no development pace, single point). An age / level / bucket
+  override re-prices a hitter prospect's outcome distribution. `statsplusplus.web.context.get_eval_env()` builds the league-wide
+  inputs once per request.
+- **Trade calculator:** the no-override path reads the stored evaluation (zero diff on 144 specs); overrides go through `evaluate`.
+  On this branch every override (fv / age / level / bucket) raised `AttributeError` (`sqlite3.Row` has no `.get`); all now work,
+  including an override without a bucket.
+- **Offseason** (FA board next-season WAR, team-option value) and the **player-page FA contract** projection use `evaluate` with the
+  `established` scenario and the stored age / bucket / composite / ceiling: zero page diff.
+- **Depth chart and spring (output change, intended):** per-season WAR comes from the stored value path, so they agree with the
+  player page. Previously the depth chart used `peak_war × aging` (and `projections.project_war` for current-season WAR) and
+  spring used `peak_war × aging` for MLB players. Measured on the frozen leagues, own team only: depth-chart full-season WAR
+  changed for 85 / 86 / 83 player slots (eMLB / vMLB / PPL), median −0.2 to −0.3 WAR, range −1.4 to +1.1; team WAR year 1
+  40.0 → 38.1, 37.5 → 32.0, 45.4 → 41.9; a few roster slots change (playing time follows the WAR). Spring: MLB pool WAR changed for
+  15 of 45, 22 of 44 and 33 of 60 players (median −0.14 to −0.24), the auto bench changes in all three, and the projected record
+  moves by +0.1, +1.7 and −0.4 wins. Minor leaguers in the spring pool keep the readiness-discounted peak rate (their path
+  starts at the ETA). Team-option and non-tender decisions in the depth chart use the path WAR.
+- **Page harness** also renders the offseason page in the Spring phase.
+
+## Session 119 (cont.) — Phase R step R5: `data.evaluation_store`
+
+Follow-up (rule 6 narrowed): `web/` and `scripts/` may read the views `prospect_fv`, `player_surplus` and the new full-population view
+`evaluated_player`; the base table `player_evaluation` and `player_value_path` only through the store; dates only from the store helpers;
+writes only from the batch. The page golden harness is committed as `scripts/page_golden.py`.
+
+Behavior-preserving. `eval_baseline` output is identical to the previous step for all three leagues, and 1,006 page and API responses
+(pages, player/team/trade/draft endpoints, trade value, draft simulation) are byte-identical before and after on copies of the frozen leagues.
+
+- **`data/evaluation_store.py`.** Typed readers of `player_evaluation`, `prospect_fv`, `player_surplus` and `player_value_path`: latest dates,
+  single and batch evaluations, the value path, view rows (`ProspectRow`, `SurplusRow`), graded evaluations, team / org / bucket aggregates.
+- **Migrated:** the player page (`player_queries`), every `MAX(eval_date)` read, the per-player evaluation lookups in `queries`,
+  `team_queries` and `trade_queries`, the team aggregates, the web context eval date, and the research / CLI scripts
+  (`analyze_grade_divergence`, `proto_value_grade`, `comp_validate`, `contract_value`, `farm_analysis`, `free_agents`, `trade_targets`, `trade_assets`).
+- **Architecture rule 6:** string constants in `web/` and `scripts/` naming those tables are counted per file and may only go down
+  (130 at the start of the step, 74 now).
+
+## Session 118 — Evaluation model finalization, Phase 1 (measurement, no model change)
+
+Report-only. No evaluation output changes (frozen-data snapshots are byte-identical to the
+previous code).
+
+- **Cycle boundaries and switch rules (follow-up 2, rates version 3).** Cycles run between
+  quiet-period snapshots (after the last regular-season game, before the next season's first
+  game), one season apart, so each holds one spring update; leagues with no observed quiet
+  period fall back to the anniversary rule and say so. Switches need a median shift of at
+  least 2 raw rating points on the league's own scale in a pair of at most 90 days, seen in
+  either player type and applied league-wide. (Superseded in follow-up 3: switch pairs are no longer
+  zeroed; every cycle containing one is excluded, as is any cycle with a snapshot gap over 180 days.)
+- **`data/development_rates.py`, `evaluation/development.py`, `models/development.py`.** Per
+  league and player type, per age 17-26: growth and potential revision per year as a share of
+  the gap (trimmed means, quantiles, growth/revision pairing), over whole annual cycles with
+  cycles that contain an OOTP engine switch (league-wide rescale, detected per rating group)
+  or a snapshot gap over 180 days excluded, no MLB-regular frame (peak-age regular frame stored as a diagnostic),
+  released players kept as stalled, a scouting-noise mean correction and spread floor from near-zero-development
+  pairs, by-player bootstrap ranges, effective closure by 27 (with cuts and growth only), and
+  the year-to-year reversal diagnostic.
+- `outcome_validation.run` writes `config/development_rates.json` (rates version 4; a league with no usable cycle gets
+  `status: no_usable_cycle` and runs on the common prior). Nothing
+  reads it. `eval_baseline.py` saves it per snapshot and freezes it with the data.
+- `ratings_history` now stores fielding ratings (positional ratings cur+pot, defensive tools).
+  Schema, migration and refresh write only.
+- `scripts/development_rates_report.py`: `gate` reproduces `clean_leagues.json` with the
+  Session 117 method; `compare` prints old vs revised, kept and excluded cycles with
+  reasons, per-cycle closure and diagnostics.
+- `REGRADE_MEDIAN_SHIFT` moved to `evaluation/constants.py`.
+- Tests: `tests/evaluation/test_development.py`, `tests/data/test_development_rates.py`,
+  `tests/data/test_history_fielding.py`.
+
+---
+
+## Session 117 — Outcome-distribution release (outcome-distribution Phase 6)
+
+Docs and release only; no stored number changes. Rewrote the FV sections of `README.md`,
+`valuation_model.md`, `evaluation_system_overview.md` (§5.3 pitchers only; §5.4 now the
+live source), `farm_analysis_guide.md` (FV table is the role-anchor ladder; `fv_if_works`
+and `bust_pct`; list sort) and flagged the hitter/pitcher split in `trade_analysis_guide.md`
+and `system_overview.md`. Documented `_prospect_macros.html`, `stored_outcome_display`,
+`outcome_display_from_ratings`, `stored_hitter_dist` in `system_overview.md` and
+`tools_reference.md`. Released as a minor version.
+
+## Session 116 — Outcome-distribution displays (outcome-distribution Phase 5)
+
+Displays and draft-board inputs only: no stored FV, surplus, `fv_if_works`, `bust_pct`,
+`star_pct` or `risk` value changes (gate: `snapshot --tag phase5 --data-from baseline-s112`
+vs `phase4b2`, every stored column identical for every row in all three leagues).
+Pitchers keep the legacy FV, risk label and `outcomes.py` engine.
+
+- **`outcomes.py` adapter.** `hitter_outcome_probs(dist, bucket)` returns the legacy
+  payload shape (`tiers`, `thresholds`, `confidence`, `likely_range`, `pos_avg_war`,
+  `bucket`) plus `bust`, from the shared `OutcomeDist`. Thresholds sit on the FV ladder
+  (Contributor ≥ 0.5 WAR, Regular ≥ 2.0, Star ≥ 4.2; Bust = below 0.5), so the old
+  1 / 2 / 3 WAR hitter tiers and the `All-Star` key are gone (legacy engine key is now
+  `Star`). Confidence = 1 − (P90 − P10) / 6 WAR. `prospect_valuation` gained
+  `stored_hitter_dist`, `stored_outcome_display` and `outcome_display_from_ratings`
+  (on-the-fly players); every caller (player page incl. the no-`player_evaluation`
+  fallback, comps, draft pool, trade cards, `eval_baseline`) tries the adapter first and
+  falls back to the legacy engine for pitchers or leagues not refreshed yet.
+- **Prospect lists** show FV · If it works (5-grade) · Bust %, sorted FV tier, then
+  `fv_continuous`, then surplus: top-100, position boards, team farm, minors pages,
+  offseason boards, `prospect_query.py`. The risk letter is dropped for hitters only
+  (`_prospect_macros.html`, `bust_pct IS NULL` falls back to the risk label).
+- **Player page** header and Career Outcome panel read the distribution.
+- **Draft board.** Hitters on the distribution lose the hand risk penalty (inside FV) and
+  the Acc=L −2 (FV already carries −5); Acc=VL −4 stays. `risk_scale` now moves pitchers
+  only. Columns C% / R% / Star% / Bust%, profile pills re-cut from what each label claims
+  (Star odds ≥ 25%, Regular odds ≥ 50% for Safe / Likely, Lottery = bust ≥ 50%), ☠ flag =
+  bust ≥ 60% on an FV 40+ prospect. Raw "ceiling value" is now the If-it-works point price.
+- **Star % shows `--`** (display only; stored `star_pct` unchanged) when the player's ceiling WAR is below the FV-60 WAR from the ladder, since the upside tail is not modeled: draft board column (sorts below every number), Career Outcome panel, trade cards, with a legend line.
+- **Trade cards / `trade_calculator.py`** show FV (IIW, Bust %) on hitter prospects.
+
+## Session 115 (cont.) — Hitter-prospect surplus as an expectation (outcome-distribution Phase 4b)
+
+Hitters with an outcome distribution only; pitchers and established players (no FV)
+unchanged (0 rows changed in every league). Gate: `snapshot --tag phase4b2
+--data-from baseline-s112`, `compare phase4b phase4b2` and `compare phase23 phase4b2`.
+
+- **Expected-value surplus.** `player_value.compute_prospect_expected_value` prices
+  every distribution point (bust atom + 9 non-bust quantiles) with
+  `compute_player_value(..., neutralize_prospect_risk=True)` — development discount,
+  certainty multiplier and option value off; scarcity, RP discount, time discount,
+  salary/arb, ramp and aging unchanged — and averages. New
+  `data/prospect_valuation.py` is the one entry point for `fv_calc`, the player-page
+  surplus breakdown and `scripts/trade_calculator.py` (age / level / bucket overrides
+  reprice the distribution; an explicit FV override still prices a single legacy
+  point). Recomputing every hitter from its stored row reproduces the stored surplus
+  to the dollar in all three leagues.
+- **FV penalties reach surplus.** Acc=L / weak-platoon penalties become a WAR shift
+  `mean_war − peak_war_from_fv(fv_from_peak_war(mean_war) − penalty)` on every point
+  (`fv.fv_penalty` shared by FV and surplus). Zero penalty is identical (tested).
+- **Gap closure capped for ages 23+** (`OUTCOME_PRIOR["closure_cap_by_age"]`: 23 0.60,
+  24 0.32, 25 0.15, 26 0.15; the distribution uses min(league table, cap); ages ≤ 22
+  unchanged). Measured from the accuracy backtest on clean spans: vMLB 2033-09-16 →
+  2034-11-04 (the requested window crosses the December 2034 league re-grade) and
+  eMLB 2033-11-09 → 2034-07-03; PPL excluded (grade scale moved). Realized share of the
+  gap vs model-implied: vMLB age 23 .160 vs .150, 24 .107 vs .144, 25 −.038 vs .179;
+  eMLB .101/.092, .053/.099, .018/.128. Shrunk toward the default table (k = 150);
+  provisional. Also moves FV for 23+ prospects (median −0.7 to −0.8; e.g. Josh Smith,
+  ANA, 45.5 → 40.4, Bust % 27 → 53).
+- **Measured effect (frozen baseline, vs Phase 2-3).** Hitter-prospect surplus ×0.88 /
+  ×0.94 / ×0.90 (eMLB / vMLB / PPL); Rookie ×1.26 / ×1.55 / ×1.31 (watch item: the
+  outcome prior's Rookie bust base is far below the old 0.45 Rookie discount; not
+  tuned). eMLB mean surplus by FV tier: 60 $76M, 55 $54M, 50 $34M, 45 $16M, 40 $4M
+  (FanGraphs $82M / $55M / $45M / $14.5M / $5.5M). Low-floor 23-25 hitters no longer
+  gain upside dollars (eMLB backtest example 27/53 at 24: $2.1M → $0.4M). Backtest
+  near-peak surplus head-to-head vs the Phase 2-3 model 28% → 46% (vMLB), 13% → 57%
+  (eMLB) — a sanity check only: the caps were measured on the same population.
+- `models.OutcomeContext`; tests in `tests/evaluation/test_fv_distribution.py`
+  (expectation = weighted point prices, finished player = its point, neutralize flag
+  scope, penalty shift, closure cap only lowers 23+ and stays monotone).
+
+## Session 115 — Hitter FV from the outcome-distribution mean (outcome-distribution Phase 4a)
+
+Hitter-prospect FV only; surplus method unchanged; pitchers and established players
+(no FV) unchanged. Gate: `eval_baseline.py snapshot --tag phase4a --data-from
+baseline-s112`, `compare phase23 phase4a`.
+
+- **FV = documented ladder grade of the distribution mean.** `fv.calc_fv_with_dist`
+  builds the hitter `OutcomeDist` (floor = tool grade, ceiling = PAC-adjusted true
+  ceiling, Phase 2-3 `OUTCOME_PRIOR` unchanged) and reads `fv_from_peak_war(mean_war)`
+  on `FV_TO_PEAK_WAR_DEFAULT` + `FV_SUB40_WAR_LADDER`, then applies the existing
+  accuracy L and weak-platoon −5 penalties. Invariant (tested, and checked on every
+  hitter row of a real run): `fv_continuous = max(20, fv_from_peak_war(mean_war) − penalties)`.
+  Retires `FV_CEILING_STRENGTH` (×1.1) and the hitter use of the per-league OVR-derived
+  `FV_TO_PEAK_WAR_BY_POS`; `surplus.peak_war_from_fv` / `fv_from_peak_war` use the
+  documented ladder for every hitter position, and `calibrate` writes only SP / RP FV
+  tables. Resolves the "hitter FV read off an OOTP-OVR-era ladder" item (FV above
+  ceiling 7 / 43 / 18 → 2 / 25 / 16 on eMLB / vMLB / PPL).
+- **New `player_evaluation` columns** `fv_if_works` (ladder grade of the non-bust
+  median), `bust_pct`, `star_pct` (hitter prospects; NULL otherwise), also in the
+  `prospect_fv` view; migration in `db._migrate_misc`. `risk` is still written.
+- **Measured effect (frozen baseline data).** Hitter-prospect FV 60+ 44 / 41 / 125 →
+  15 / 12 / 12. Biggest drops: raw high-gap draftees and the vMLB amateur 1B group
+  (Lohr 73.3 → 53.5); biggest rises: near-finished AAA/MLB middle infielders and
+  centre fielders (+4 to +10), the ladder change. Hitter-prospect surplus ×0.56 /
+  ×0.71 / ×0.62: the bust mass is now in FV while the legacy development / certainty
+  multipliers still apply (double count, removed in Phase 4b). Accuracy backtest
+  (guardrail only, not used to tune): new FV ranks later tool-grade WAR better than
+  the Phase 2-3 FV in every cohort and league; "current tools only" still beats both
+  at this horizon, so it cannot validate development.
+- `eval_baseline.py` exports the new columns and per-tier mean Star % / Bust %.
+- Tests: `tests/evaluation/test_fv_distribution.py` (ladder-of-mean + penalties
+  invariant, documented ladder at every position, monotone bust prior).
+
+## Session 114 — Outcome distribution module + validation report (outcome-distribution Phases 2-3)
+
+Additive only: no evaluation output changed. `eval_baseline.py snapshot --tag phase23
+--data-from baseline-s112` then `compare phase1 phase23` shows every number and every
+`<lg>_players.csv` row identical on eMLB, vMLB and PPL.
+
+- **`evaluation/outcome_dist.py` + `models.OutcomeDist`.** A hitter's peak WAR is the
+  floor WAR plus a share of the floor-to-ceiling WAR gap: a bust mass that stalls at the
+  floor, otherwise Beta with the league's gap-closure rate as the mean (cap 0.98,
+  `kappa` 4). Exposes mean, quantiles, `p_at_least`, non-bust median, bust, contributor,
+  regular and star odds (thresholds from `FV_TO_PEAK_WAR_DEFAULT`) and `points(n)` for
+  the Phase 4 surplus expectation. Pitchers raise `ValueError`. Not wired into FV,
+  surplus or any display yet.
+- **`utils/beta.py`.** Regularized incomplete beta by continued fraction and a
+  bisection quantile, monotone near mean 0.98 (the prototype's grid integration was not).
+- **`OUTCOME_PRIOR`** in `evaluation/constants.py` with a per-league `OUTCOME_PRIOR`
+  override in `model_weights.json` (`ModelWeights.outcome_prior`). Provisional: development
+  rates are not identifiable from under 2.6 years of history.
+- **`data/outcome_validation.py`.** After `fv_calc` each refresh writes
+  `config/outcome_validation.json`: slot-based regular inflow vs expected regulars per
+  birth cohort, per-FV-tier odds vs the FanGraphs hitter reference, and `ratings_history`
+  transition medians per age band with league-wide re-grade pairs excluded. A failure is
+  logged and never fails the refresh. It fits nothing.
+- `eval_baseline.py` now imports its FanGraphs table and flow helpers from the package.
+- Tests: `tests/evaluation/test_outcome_dist.py`, `tests/data/test_outcome_validation.py`.
 
 ## Session 113 — FV ladder below 40 + no-FV established players
 

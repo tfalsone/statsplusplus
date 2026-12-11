@@ -11,11 +11,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from statsplusplus.config.league_context import get_league_dir
-from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
+from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY, EXPERIMENTAL_DEVELOPMENT_KEYS
 
 
 class LeagueConfig:
     """Single source of truth for all league-specific settings."""
+
+    EXPERIMENTAL_DEVELOPMENT_KEYS = EXPERIMENTAL_DEVELOPMENT_KEYS    # the settings form lists these
 
     def __init__(self, base_dir: Optional[Path] = None):
         self._base_dir = base_dir
@@ -180,6 +182,15 @@ class LeagueConfig:
         return self._s
 
     @property
+    def experimental_development(self) -> dict[str, Any]:
+        """Experimental, hidden OOTP development settings the commissioner entered (non-empty values only).
+
+        Regime markers for the learned development rates; never applied as multipliers (D2).
+        """
+        raw = self._s.get("experimental_development") or {}
+        return {k: raw[k] for k in EXPERIMENTAL_DEVELOPMENT_KEYS if raw.get(k) not in (None, "")}
+
+    @property
     def perpetual_arb(self) -> bool:
         return self._s.get("perpetual_arb", False)
 
@@ -253,7 +264,7 @@ def league_minimum(league_dir: Path) -> int:
         Minimum salary in dollars.
     """
     import json
-    from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
+    from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY, EXPERIMENTAL_DEVELOPMENT_KEYS
 
     settings_path = league_dir / "config" / "league_settings.json"
     if settings_path.exists():

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_prospect_macros.html" as pm %}
 
 {# Grade bar: label chip (darkened tier color) + current fill + potential fill #}
 {% macro grade(cur, fut=None) %}
@@ -409,18 +410,88 @@
 {% endif %}
 {% endmacro %}
 
+{# FV outcome chart (finalization §5m, layout B): the stored view of his outcome distribution, beside the Career
+   Outcome panel. Bust red, the smallest run of adjacent grades holding half or more bright, the rest dim. #}
+{% macro fv_chart_panel() %}
+{% if p.outcome_chart %}
+{% set ch = p.outcome_chart %}
+<div class="panel fv-chart">
+  <h2>FV Outcomes</h2>
+  {% if ch.current %}
+  <div class="fv-chart-line">Established player: one bar at his current grade.</div>
+  {% else %}
+  <div class="fv-chart-run">Half or more of his outcomes: <strong>{{ ch.run }}</strong></div>
+  <div class="fv-chart-line">The brighter grades together hold at least half of his likely outcomes; the share shows how much.</div>
+  {% endif %}
+  {% set mx = [ch.bars|map(attribute='prob')|max, 0.0001]|max %}
+  <div class="fv-bars">
+    {% for b in ch.bars %}
+    <div class="fv-col">
+      <div class="fv-ml">{% if b.most_likely %}Most likely{% endif %}</div>
+      <div class="fv-pct">{% if b.prob > 0 %}{{ b.pct }}%{% endif %}</div>
+      <div class="fv-track"><div class="fv-bar fv-{{ b.kind }}" style="height:{{ (b.prob / mx * 100)|round(1) }}%" title="{{ b.label }}: {{ b.pct }}% of his outcomes"></div></div>
+      <div class="fv-lab">{% if ch.current and b.prob > 0 %}current grade{% else %}{{ b.label }}{% endif %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% if not ch.current %}
+  <div class="fv-axis">
+    <span class="fv-diamond" style="left:{{ (ch.fv_x * 100)|round(1) }}%" title="FV: His expected grade, counting the chance he doesn't make it">&#9670;</span>
+    <span class="fv-upside" style="left:{{ (ch.upside_x * 100)|round(1) }}%" title="Upside: 1 in 10 chance he reaches this grade or better"></span>
+  </div>
+  <div class="fv-keys">
+    <span title="FV: His expected grade, counting the chance he doesn't make it"><span class="fv-key-diamond">&#9670;</span> FV {{ ch.fv }}</span>
+    <span title="Upside: 1 in 10 chance he reaches this grade or better"><span class="fv-key-upside"></span> Upside {{ ch.upside }}</span>
+  </div>
+  <div class="fv-foot">Brighter bars hold half or more of his outcomes.</div>
+  {% endif %}
+</div>
+<style>
+  .fv-chart-run { font-size:13px; margin-bottom:2px; }
+  .fv-chart-line { font-size:11px; color:var(--text-dim); margin-bottom:8px; }
+  .fv-bars { display:flex; gap:4px; align-items:flex-end; }
+  .fv-col { flex:1; display:flex; flex-direction:column; align-items:center; }
+  .fv-ml { height:14px; font-size:10px; font-weight:700; color:#e0e0e0; white-space:nowrap; }
+  .fv-pct { height:14px; font-size:10px; color:var(--text-dim); }
+  .fv-track { width:100%; height:120px; display:flex; align-items:flex-end; }
+  .fv-bar { width:100%; border-radius:2px 2px 0 0; }
+  .fv-bust { background:#e94560; }
+  .fv-run { background:#4ecca3; }
+  .fv-other { background:#4f7a6d; }
+  .fv-lab { font-size:11px; color:#e0e0e0; margin-top:3px; white-space:nowrap; }
+  .fv-axis { position:relative; height:16px; border-top:1px solid var(--border); margin-top:4px; }
+  .fv-diamond { position:absolute; top:-1px; transform:translateX(-50%); color:#ffffff; font-size:13px; line-height:13px; }
+  .fv-upside { position:absolute; top:0; width:2px; height:12px; background:#d4ac0d; transform:translateX(-50%); }
+  .fv-keys { display:flex; gap:14px; font-size:11px; color:#e0e0e0; margin-top:2px; }
+  .fv-key-diamond { color:#ffffff; }
+  .fv-key-upside { display:inline-block; width:2px; height:10px; background:#d4ac0d; vertical-align:middle; margin-right:2px; }
+  .fv-foot { font-size:11px; color:var(--text-dim); margin-top:6px; }
+</style>
+{% endif %}
+{% endmacro %}
+
 {# Career outcome probability chart #}
 {% macro outcome_panel() %}
+{% if not p.outcome_probs and p.odds_note %}
+<div class="panel">
+  <h2>Career Outcome Probabilities</h2>
+  <div style="color:var(--text-dim)">{{ p.odds_note }}.</div>
+</div>
+{% endif %}
 {% if p.outcome_probs %}
 {% set oc = p.outcome_probs %}
 <div class="panel">
   <h2>Career Outcome Probabilities</h2>
   <div class="outcome-thresholds">
     {% for name, prob in oc.thresholds.items() %}
-    <span class="outcome-thresh">{{ name }} <strong>{{ (prob * 100)|round|int }}%</strong></span>
+    {% if name == 'Star' and oc.star_capped %}<span class="outcome-thresh" title="-- = none of his outcomes reaches the star line (FV 60).">Star <strong>--</strong></span>
+    {% else %}<span class="outcome-thresh">{{ name }} <strong>{{ (prob * 100)|round|int }}%</strong></span>{% endif %}
     {% endfor %}
+    {% if oc.bust is defined %}<span class="outcome-thresh" title="Peaks below an FV 40 role">Bust <strong>{{ (oc.bust * 100)|round|int }}%</strong></span>{% endif %}
   </div>
-  <div class="outcome-likely">Most likely: <strong>{{ oc.likely_range[0] }}–{{ oc.likely_range[1] }} WAR</strong></div>
+  {% if oc.star_capped %}<div class="outcome-likely" style="font-size:11px;color:var(--text-dim)">-- = none of his outcomes reaches the star line (FV 60).</div>{% endif %}
+  <div class="outcome-likely">Middle half: <strong>{{ oc.likely_range[0] }}–{{ oc.likely_range[1] }} WAR</strong></div>
+  <div class="outcome-likely" style="font-size:11px;color:var(--text-dim)">Half of his outcomes fall in this range</div>
   <div class="outcome-chart">
     {% set ns = namespace(last_label='') %}
     {% for t in oc.tiers %}
@@ -586,9 +657,9 @@
   {% endif %}
   {% if p.valuation %}
   {% if p.valuation.type == "prospect" %}
-  <div class="summary-item" title="Future Value — ceiling quality relative to MLB positional median. Risk label indicates development probability (Low/Medium/High/Extreme).">
+  <div class="summary-item" title="Future Value: the expected big-league role grade. {% if p.valuation.get('bust_pct') is not none %}FV is his expected grade, counting the chance he doesn't make it. Upside: 1 in 10 chance he reaches this grade or better (never below FV); the risk label is how far Upside sits above FV. Bust is the chance he never becomes a big-league part-timer.{% else %}Risk label indicates development probability (Low/Medium/High/Extreme).{% endif %}">
     <span class="label">FV</span>
-    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.risk %} <span style="font-size:11px; font-weight:400; color:{% if p.valuation.risk == 'Low' %}#4caf50{% elif p.valuation.risk == 'Medium' %}#ffc107{% elif p.valuation.risk == 'High' %}#ff9800{% else %}#f44336{% endif %}">{{ p.valuation.risk }}</span>{% endif %}</span>
+    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.get('bust_pct') is not none %} <span style="font-size:11px; font-weight:400; color:var(--text-dim)">· Upside {{ pm.grade5(p.valuation.fv_if_works) }}{% set ur = pres.upside_risk(p.valuation.get('fv_if_works'), p.valuation.get('fv_continuous')) %}{% if ur %} ({{ ur }} risk){% endif %}</span> <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation) }}</span>{% elif p.valuation.risk %} <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation, word=True) }}</span>{% endif %}</span>
   </div>
   {% endif %}
   {% if p.dev_speed and p.dev_speed.available %}
@@ -609,6 +680,12 @@
     <span class="value {% if p.pap >= 7 %}pos{% elif p.pap < 4 %}neg{% endif %}">{{ "%.1f"|format(p.pap) }}</span>
   </div>
   {% endif %}
+  {% endif %}
+  {% if not p.valuation and p.not_evaluated %}
+  <div class="summary-item" title="The evaluation model only covers players in this league's organizations, free agents and draft amateurs.">
+    <span class="label">Valuation</span>
+    <span class="value" style="font-size:12px; font-weight:400; color:var(--text-dim)">Not evaluated &mdash; {{ p.not_evaluated }}</span>
+  </div>
   {% endif %}
   {% if p.percentiles %}
   {% set ns = namespace(gap_sum=0, gap_n=0) %}
@@ -744,40 +821,23 @@
   </div>
   {% endif %}
 
-  {# ── MiLB Performance Context (Scout vs Performance) ── #}
+  {# ── MiLB performance vs ratings: last season's line at the level he played most (display only) ── #}
   {% if p.milb_perf %}
   {% set mp = p.milb_perf %}
   <div style="background:var(--surface); border-radius:6px; padding:10px; margin-bottom:12px; font-size:12px">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
-      <span style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px">Performance vs Scouting — {{ mp.level_name }}</span>
-      {% if mp.promo_ready %}<span style="background:#2e7d32; color:#fff; padding:2px 6px; border-radius:3px; font-size:10px; font-weight:600">↑ PROMOTION READY</span>{% endif %}
-    </div>
-    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center">
-      {# Composite divergence #}
-      <div>
-        <span style="color:var(--text-dim)">Production:</span>
-        <span class="ovr-color" data-g="{{ mp.stat_2080|round|int }}">{{ mp.stat_2080|round|int }}</span>
-        <span style="color:var(--text-dim)">vs Tools:</span>
-        <span class="ovr-color" data-g="{{ mp.tool_only }}">{{ mp.tool_only }}</span>
-        {% if mp.delta > 3 %}<span style="color:#4caf50; font-weight:600">(+{{ mp.delta|round|int }} overperforming)</span>
-        {% elif mp.delta < -3 %}<span style="color:#f44336; font-weight:600">({{ mp.delta|round|int }} underperforming)</span>
-        {% else %}<span style="color:var(--text-dim)">({{ "%+d"|format(mp.delta|round|int) }})</span>{% endif %}
-      </div>
-      {# Ceiling adjustment #}
-      {% if mp.pac_delta != 0 %}
-      <div>
-        <span style="color:var(--text-dim)">Ceiling adj:</span>
-        <span style="{% if mp.pac_delta > 0 %}color:#4caf50{% elif mp.pac_delta < 0 %}color:#f44336{% endif %}; font-weight:600">{{ "%+d"|format(mp.pac_delta) }}</span>
-        <span style="color:var(--text-dim)">({{ mp.raw_ceiling }}→{{ mp.pac }})</span>
-      </div>
+    <div style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px">Performance vs ratings — {{ mp.level_name }}{% if mp.season %} {{ mp.season }}{% endif %}</div>
+    <div>
+      {% if mp.metric == "FIP" %}
+      {% set good, bad = mp.resid > 0.25, mp.resid < -0.25 %}
+      <span style="color:var(--text-dim)">FIP:</span>
+      <span style="{% if good %}color:#4caf50{% elif bad %}color:#f44336{% endif %}; font-weight:600">{{ "%.1f"|format(mp.resid|abs) }} runs / 9 {{ "better" if mp.resid >= 0 else "worse" }}</span>
+      {% else %}
+      {% set good, bad = mp.resid > 0.030, mp.resid < -0.030 %}
+      <span style="color:var(--text-dim)">OPS:</span>
+      <span style="{% if good %}color:#4caf50{% elif bad %}color:#f44336{% endif %}; font-weight:600">{{ ("%.3f"|format(mp.resid|abs)).lstrip("0") }} {{ "better" if mp.resid >= 0 else "worse" }}</span>
       {% endif %}
+      <span style="color:var(--text-dim)">than his ratings predict over {{ mp.sample }} {{ mp.sample_unit }} (not in his grade)</span>
     </div>
-    {% if mp.age_vs_level != 0 or mp.ops_plus %}
-    <div style="margin-top:4px; font-size:11px; color:var(--text-dim)">
-      {% if mp.age_vs_level > 0 %}Young for level ({{ mp.age_vs_level }}yr under norm){% elif mp.age_vs_level < 0 %}Old for level ({{ (-mp.age_vs_level) }}yr over norm){% endif %}
-      {% if mp.ops_plus %}{% if mp.age_vs_level != 0 %} · {% endif %}OPS+ {{ mp.ops_plus }} at {{ mp.level_name }}{% endif %}
-    </div>
-    {% endif %}
   </div>
   {% endif %}
 
@@ -965,6 +1025,9 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
     .dh-table tr:not(:last-child) td { border-bottom:1px solid var(--border); }
     .dh-table .dh-delta-row td { border-top:2px solid var(--border); font-weight:600; font-size:11px; }
   </style>
+  {% if p.dev_history.prior_model_points %}
+  <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px">Comp and Ceil are hidden for the {{ p.dev_history.prior_model_points }} earlier update{{ 's' if p.dev_history.prior_model_points != 1 }}: they were graded by an earlier version of the model, so a change against them is not development. Tool ratings are shown for every update.</div>
+  {% endif %}
   <div style="overflow-x:auto">
   <table class="dh-table">
     <thead>
@@ -1046,7 +1109,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}<button class="tab" data-tab="stats">Stats</button>{% endif %}
   {% if p.pctile_history_all %}<button class="tab" data-tab="advanced">Advanced</button>{% endif %}
   {% if p.dev_history and p.dev_history.snapshots|length >= 2 %}<button class="tab" data-tab="development">Development</button>{% endif %}
-  {% if p.prospect_comps or p.outcome_probs %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
+  {% if p.prospect_comps or p.outcome_probs or p.odds_note or p.outcome_chart %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}<button class="tab" data-tab="valuation">Valuation</button>{% endif %}
 </div>
 
@@ -1304,17 +1367,22 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.prospect_comps or p.outcome_probs %}
-{# ══ Outlook tab ══ #}
+{% if p.prospect_comps or p.outcome_probs or p.odds_note or p.outcome_chart %}
+{# ══ Outlook tab ══ (layout B: the FV outcome chart beside the Career Outcome panel; comps below) #}
 <div class="tab-content" id="tab-outlook">
   <div class="columns">
     <div class="panel-stack">
-      {{ outcome_panel() }}
+      {{ fv_chart_panel() }}
     </div>
     <div class="panel-stack">
-      {{ comps_panel() }}
+      {{ outcome_panel() }}
     </div>
   </div>
+  {% if p.prospect_comps %}
+  <div class="panel-stack" style="margin-top:16px">
+    {{ comps_panel() }}
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 

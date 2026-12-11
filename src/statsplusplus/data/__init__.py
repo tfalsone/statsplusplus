@@ -7,8 +7,6 @@ Public API:
     get_connection(league_dir) -> sqlite3.Connection
     init_schema(league_dir) -> None
     fv_calc.run(league_dir) -> None
-    milb.load_milb_averages(league_dir) -> dict
-    milb.load_milb_stat_seasons(conn, player_id, is_pitcher, averages) -> list
 """
 
 from statsplusplus.data.db import get_connection, init_schema

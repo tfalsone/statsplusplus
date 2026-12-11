@@ -48,11 +48,17 @@ _TOOLS = [
     ["prospect_query.py", "top", "--n", "5"],
     ["roster_analysis.py"],
     ["farm_analysis.py"],
-    ["benchmark.py"],
-    # Slow path (an override without a bucket): used to raise AttributeError
-    # (sqlite3.Row has no .get) and ignore positional grades.
+    ["research/benchmark.py"],
+    # Thin CLIs over the stored evaluation and evaluate(..., Overrides) (R8).
+    ["contract_value.py", "100"],
+    ["contract_value.py", "100", "--retention", "0.25"],
+    ["prospect_value.py", "--player", "103"],
+    ["prospect_value.py", "--player", "103", "--fv", "55", "--level", "AA"],
+    # What-if path (an override without a bucket): main's regression case, now through evaluate(..., Overrides).
     ["trade_calculator.py", "--trade",
      '{"my_team_send": [{"player_id": 103, "fv": 50}], "my_team_receive": [{"player_id": 100}]}'],
+    ["trade_calculator.py", "--trade",
+     '{"my_team_send": [{"player_id": 100, "age": 30, "retention": 0.25}], "my_team_receive": [{"player_id": 103, "level": "AAA"}]}'],
 ]
 
 
@@ -66,6 +72,26 @@ def _run_tool(tool_args, slug):
 
 
 @pytest.mark.parametrize("slug_key", list(_SLUGS))
+def test_free_agents_min_war_reads_the_stored_peak_war(fixture_leagues, slug_key, monkeypatch):
+    """Phase 5: --min-war filters on the stored projected peak WAR, not on surplus / $/WAR (surplus is not a WAR rate)."""
+    import runpy
+    from statsplusplus.data import evaluation_store as store
+    from statsplusplus.data.db import get_connection
+    monkeypatch.setenv("STATSPP_LEAGUE", slug_key)
+    ns = runpy.run_path(str(BASE / "scripts" / "free_agents.py"), run_name="fa")
+    everyone = ns["upcoming_fas"](None, 3, None, None, False)
+    conn = get_connection(BASE / "data" / slug_key)
+    peak = {p: e.peak_war for p, e in store.get_evaluations(conn, [r["pid"] for r in everyone]).items()}
+    conn.close()
+    for r in everyone:
+        assert r["war"] == peak.get(r["pid"])
+    cut = sorted(w for w in peak.values() if w is not None)
+    mw = cut[len(cut) // 2] if cut else 0.0
+    kept = {r["pid"] for r in ns["upcoming_fas"](None, 3, None, mw, False)}
+    assert kept == {p for p, w in peak.items() if w is not None and w >= mw}
+
+
+@pytest.mark.parametrize("slug_key", list(_SLUGS))
 @pytest.mark.parametrize("tool_args", _TOOLS, ids=lambda a: "_".join(a).replace(".py", ""))
 def test_cli_tool_runs_cleanly(fixture_leagues, tool_args, slug_key):
     """Every CLI tool exits 0 on both OVR-present and OVR-less fixture leagues."""
@@ -74,3 +100,7 @@ def test_cli_tool_runs_cleanly(fixture_leagues, tool_args, slug_key):
         f"{' '.join(tool_args)} on {slug_key} exited {proc.returncode}\n"
         f"STDERR:\n{proc.stderr[-2000:]}"
     )
+    # finalization §5m: the "Upside" rename (no Upper tail / UT / If it works / best case in any tool's output)
+    import re
+    old = re.compile(r"Upper tail|\bUT\b|If it works|best case", re.I)
+    assert not old.search(proc.stdout), old.search(proc.stdout).group(0)

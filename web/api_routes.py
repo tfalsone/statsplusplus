@@ -500,15 +500,13 @@ def api_draft_detail(pid):
         1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF'
     }.get(p["pos"], "?")
 
-    from statsplusplus.data.fv_calc import RATINGS_SQL
-    from statsplusplus.utils.positions import bucket_for_ratings_row
+    from statsplusplus.evaluation.service import player_inputs as load_player_inputs
     _cfg = _get_cfg()  # session/request league — not a fresh global LeagueConfig
-    # RATINGS_SQL aliases the positional / pitch grades the way assign_bucket reads
-    # them (PotC, Stm, PotFst); the raw latest_ratings columns are lowercase.
-    _cur = conn.execute(RATINGS_SQL + " AND r.player_id = ?", (pid,))
-    _brow = _cur.fetchone()
-    bucket = (bucket_for_ratings_row(dict(zip([d[0] for d in _cur.description], _brow)), _cfg.role_map)
-              if _brow else ("SP" if is_pitcher else "COF"))
+    # Same inputs loader as the batch, so the bucket matches the stored evaluation
+    # (pitchers: pitcher_role; the raw latest_ratings columns are lowercase and assign_bucket ignores them).
+    _inp = load_player_inputs(conn, {str(k): v for k, v in _cfg.role_map.items()}, [pid],
+                              ratings_scale=_cfg.ratings_scale)
+    bucket = _inp[0].bucket if _inp else ("SP" if is_pitcher else "COF")
     if bucket in ("SP", "RP"):
         is_pitcher = True
         pos_str = bucket
@@ -716,8 +714,8 @@ def api_draft_sim():
     """Run a draft simulation."""
     data = request.get_json(silent=True) or {}
     try:
-        from draft_board import load_board, simulate_draft, StalePoolError
-        from draft_settings import load_settings
+        from statsplusplus.draft.board import load_board, simulate_draft, StalePoolError
+        from statsplusplus.config.draft_settings import load_settings
 
         # Session-aware league (see api_draft_upload_list note).
         league_dir = _get_cfg().league_dir
@@ -736,13 +734,15 @@ def api_draft_sim():
         our_picks, _ = simulate_draft(rows, adp, needs, num_teams, pick_pos,
                                       num_rounds, seed, settings=settings)
 
+        from statsplusplus.presentation import upside_risk as _upside_risk
         picks_out = [{"round": rd, "overall": (rd - 1) * num_teams + slot,
                       "pid": r["player_id"], "name": r["name"],
                       "pos": r["bucket"], "fv": r["fv"],
                       "fv_str": r["fv_str"], "pot": r["pot"],
                       "ceiling": r["true_ceiling"],
                       "surplus": round(r["prospect_surplus"] / 1e6, 1),
-                      "risk": r["risk"]}
+                      "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
+                      "upside": _upside_risk(r["fv_if_works"], r["fv_continuous"])}
                      for rd, slot, r in our_picks]
 
         need_strs = [f"{b}(+{v})" for b, v in sorted(needs.items(), key=lambda x: -x[1])] if needs else []
@@ -760,8 +760,8 @@ def api_draft_upload_list():
     exclude_pids = set(data.get("exclude", []))
 
     try:
-        from draft_board import load_board, build_pick_list, StalePoolError
-        from draft_settings import load_settings
+        from statsplusplus.draft.board import load_board, build_pick_list, StalePoolError
+        from statsplusplus.config.draft_settings import load_settings
 
         # Use the REQUEST's league (session-aware), not the process-global active
         # league — they can differ when the user switched leagues in the nav, and
@@ -802,7 +802,7 @@ def api_draft_upload_list():
 def api_draft_settings_get():
     """Return current draft board settings for the active league."""
     try:
-        from draft_settings import load_settings, PRESETS
+        from statsplusplus.config.draft_settings import load_settings, PRESETS
         settings = load_settings(_get_cfg().league_dir)
         return jsonify({"ok": True, "settings": settings, "presets": PRESETS})
     except Exception as e:
@@ -817,7 +817,7 @@ def api_draft_settings_post():
     if not settings:
         return jsonify({"ok": False, "error": "Missing 'settings' in request body"}), 400
     try:
-        from draft_settings import save_settings
+        from statsplusplus.config.draft_settings import save_settings
         save_settings(_get_cfg().league_dir, settings)
         return jsonify({"ok": True})
     except ValueError as e:
@@ -835,7 +835,7 @@ def api_draft_settings_copy():
     if not from_league:
         return jsonify({"ok": False, "error": "Missing 'from_league'"}), 400
     try:
-        from draft_settings import copy_settings
+        from statsplusplus.config.draft_settings import copy_settings
 
         source_dir = Path("data") / from_league
         if not source_dir.exists():

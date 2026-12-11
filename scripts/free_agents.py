@@ -14,10 +14,10 @@ import argparse, json, os, sys
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
-from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -30,9 +30,7 @@ def upcoming_fas(year, years_out=1, bucket=None, min_war=None, my_team_only=Fals
     conn = _get_conn()
 
     # Get latest eval_date
-    eval_date = conn.execute(
-        "SELECT MAX(eval_date) FROM player_surplus"
-    ).fetchone()[0]
+    eval_date = store.latest_surplus_date(conn)
 
     # Contracts expiring: years - current_year <= years_out
     # current_year is 0-indexed, so a 1yr contract has years=1, current_year=0
@@ -60,6 +58,8 @@ def upcoming_fas(year, years_out=1, bucket=None, min_war=None, my_team_only=Fals
         query += f" AND c.contract_team_id = {_cfg.my_team_id}"
 
     rows = conn.execute(query, params).fetchall()
+    # The stored projected peak WAR of each player (the evaluation the surplus came from).
+    peak = {pid: ev.peak_war for pid, ev in store.get_evaluations(conn, [r["player_id"] for r in rows], eval_date).items()}
     conn.close()
 
     results = []
@@ -72,14 +72,11 @@ def upcoming_fas(year, years_out=1, bucket=None, min_war=None, my_team_only=Fals
         if bucket and bkt != bucket:
             continue
 
-        # Estimate projected WAR from OVR (rough, using surplus as proxy)
-        # For min_war filter, use surplus / $/WAR as approximation
-        if min_war is not None:
-            settings = json.load(open(os.path.join(str(league_dir), "config", "league_averages.json")))
-            dpw = settings.get("dollar_per_war", 8621429)
-            est_war = surplus / dpw if dpw else 0
-            if est_war < min_war:
-                continue
+        # The stored projected peak WAR (finalization Phase 5). Surplus is value minus salary over the remaining control
+        # years, not a WAR rate, so surplus / $/WAR mixed contract length and pay into the filter.
+        war = peak.get(r["player_id"])
+        if min_war is not None and (war is None or war < min_war):
+            continue
 
         yrs_left = r["years"] - r["current_year"]
         cur_sal = r["salary_0"] or 0
@@ -89,7 +86,7 @@ def upcoming_fas(year, years_out=1, bucket=None, min_war=None, my_team_only=Fals
         # left → arb-eligible, not a true walk-year free agent.
         is_arb = False
         if yrs_left <= 1 and cur_sal > _cfg.minimum_salary:
-            from statsplusplus.evaluation.arb import service_time as _svc
+            from statsplusplus.evaluation.service import service_time as _svc
             conn2 = _get_conn()
             svc = _svc(conn2, r["player_id"])
             conn2.close()
@@ -106,6 +103,7 @@ def upcoming_fas(year, years_out=1, bucket=None, min_war=None, my_team_only=Fals
             "yrs_left": yrs_left,
             "salary": cur_sal,
             "surplus": surplus,
+            "war": war,
             "to": r["last_year_team_option"],
             "po": r["last_year_player_option"],
             "vo": r["last_year_vesting_option"],
@@ -119,7 +117,7 @@ def upcoming_fas(year, years_out=1, bucket=None, min_war=None, my_team_only=Fals
 
 def print_fas(results, title="Upcoming Free Agents"):
     print(f"\n{title} ({len(results)} players)\n")
-    hdr = f"{'Name':<25} {'Age':>3} {'Pos':<4} {'Ovr':>3} {'Team':<20} {'Salary':>10} {'Surplus':>10} {'Status':>8}"
+    hdr = f"{'Name':<25} {'Age':>3} {'Pos':<4} {'Ovr':>3} {'WAR':>4} {'Team':<20} {'Salary':>10} {'Surplus':>10} {'Status':>8}"
     print(hdr)
     print("-" * len(hdr))
     for r in results:
@@ -136,7 +134,8 @@ def print_fas(results, title="Upcoming Free Agents"):
             status = "PO"
         else:
             status = "FA"
-        print(f"{r['name']:<25} {r['age']:>3} {r['bucket']:<4} {r['ovr']:>3} {r['team']:<20} {sal_str:>10} {sur_str:>10} {status:>8}")
+        war_str = f"{r['war']:.1f}" if r.get("war") is not None else "-"
+        print(f"{r['name']:<25} {r['age']:>3} {r['bucket']:<4} {r['ovr']:>3} {war_str:>4} {r['team']:<20} {sal_str:>10} {sur_str:>10} {status:>8}")
 
 
 if __name__ == "__main__":

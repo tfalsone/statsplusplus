@@ -16,14 +16,14 @@ Phase B (Rule 5 / 40-man) is gated on storing the /players Rule-5 fields and is
 not built here.
 """
 
-from web_league_context import get_db, get_cfg, my_team_id
+from statsplusplus.data import evaluation_store as store
+from web_league_context import get_db, get_cfg, my_team_id, get_eval_ctx, get_eval_env
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.data.db import ORG_ID_SQL
 
 
 def _eval_date(conn):
-    row = conn.execute("SELECT MAX(eval_date) FROM player_evaluation").fetchone()
-    return row[0] if row and row[0] else None
+    return store.latest_evaluation_date(conn) or None
 
 
 # Chronological offseason phases (keys) — must match the OFFSEASON_PHASES list
@@ -333,10 +333,10 @@ def _farm_contributors(conn, tid, ed):
     rows = conn.execute(f"""
         SELECT p.player_id AS pid, p.name AS name, p.age AS age, p.role AS grole,
                pe.fv AS fv, pe.fv_str AS fv_str, pe.bucket AS bucket, pe.level AS level,
-               pe.peak_war AS peak_war, pe.risk AS risk, lr.stm AS stm,
+               pe.peak_war AS peak_war, pe.bust_pct AS bust_pct, pe.fv_if_works AS fv_if_works, lr.stm AS stm,
                lr.cntct_l, lr.cntct_r, lr.pow_l, lr.pow_r,
                lr.gap_l, lr.gap_r, lr.eye_l, lr.eye_r
-        FROM player_evaluation pe JOIN players p ON pe.player_id = p.player_id
+        FROM evaluated_player pe JOIN players p ON pe.player_id = p.player_id
         LEFT JOIN latest_ratings lr ON lr.player_id = pe.player_id
         WHERE pe.eval_date=? AND {ORG_ID_SQL}=? AND pe.fv >= ?
           AND pe.level IN ('AAA', 'AA')
@@ -365,7 +365,7 @@ def _farm_contributors(conn, tid, ed):
             "exp_mid": round(rate * frac, 1) if rate is not None else None,
             "eta": "next season" if eta <= 0.5 else "1–2 years",
             "eta_sort": eta,
-            "risk": r["risk"] or "",
+            "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "role": role, "role_class": role_class,
         })
     out.sort(key=lambda x: (x["eta_sort"], -(x["full_war"] or 0)))
@@ -389,10 +389,10 @@ def _farm_development(conn, tid, year, cfg):
     for r in conn.execute(f"""
         SELECT p.player_id AS pid, p.name AS name, p.age AS age, p.role AS role,
                pf.fv AS fv, pf.fv_str AS fv_str, pf.bucket AS bucket,
-               pf.risk AS risk, pf.level AS level
+               pf.level AS level, pf.bust_pct AS bust_pct, pf.fv_if_works AS fv_if_works
         FROM prospect_fv pf JOIN players p ON pf.player_id = p.player_id
         WHERE pf.eval_date=? AND {ORG_ID_SQL}=? AND pf.fv >= ?
-        ORDER BY pf.fv DESC, pf.prospect_surplus DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC, p.age ASC
         LIMIT 8
     """, (ed, tid, _FARM_MIN_FV)).fetchall():
         is_pitcher = r["role"] in (11, 12, 13)
@@ -400,7 +400,8 @@ def _farm_development(conn, tid, year, cfg):
             "pid": r["pid"], "name": r["name"], "age": r["age"],
             "pos": _display_pos(r["bucket"]) if r["bucket"] else "?",
             "fv": r["fv"] or 0, "fv_str": r["fv_str"] or str(r["fv"] or 0),
-            "risk": r["risk"] or "", "level": r["level"] or "",
+            "level": r["level"] or "",
+            "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "stints": _prospect_season_line(conn, r["pid"], is_pitcher, year,
                                             level_map, team_names),
         })
@@ -418,7 +419,7 @@ def _farm_development(conn, tid, year, cfg):
             JOIN prospect_fv pf ON pf.player_id = ds.player_id AND pf.eval_date=?
             WHERE {ORG_ID_SQL}=? AND ds.available=1 AND ds.css_class='rising'
               AND pf.fv >= ?
-            ORDER BY pf.fv DESC, ds.z DESC
+            ORDER BY {store.prospect_rank_order('pf')}, ds.z DESC
             LIMIT 6
         """, (ed, tid, _FARM_MIN_FV)).fetchall():
             risers.append({
@@ -527,40 +528,12 @@ def get_season_review(team_id):
 # Arbitration
 # ---------------------------------------------------------------------------
 
-def _load_perp_model(cfg):
-    """Load the league's calibrated perpetual-arb salary model, or None.
-
-    Without this, arb_salary_perpetual falls back to million-dollar-scaled
-    defaults that floor to the minimum in low-salary-scale leagues.
-    """
-    import json
-    mw_path = cfg.league_dir / "config" / "model_weights.json"
-    if mw_path.exists():
-        try:
-            return json.load(open(mw_path)).get("ARB_SALARY_MODEL")
-        except Exception:
-            return None
-    return None
-
-
-def _career_war(conn, pid):
-    """Cumulative career MLB WAR (batting + blended pitching) for the salary model."""
-    bat = conn.execute(
-        "SELECT COALESCE(SUM(war), 0) FROM mlb_batting_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0] or 0
-    pit = conn.execute(
-        "SELECT COALESCE(SUM((war + COALESCE(ra9war, war)) / 2.0), 0) "
-        "FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0] or 0
-    return bat + pit
-
-
 def get_arbitration(team_id):
     """Arb-eligible players on this team, with projected salary and a
     tender / non-tender recommendation.
 
-    Reuses arb.service_time (eligibility) + arb.arb_salary(_perpetual) using the
-    league's calibrated model. All dollar thresholds scale with the league's
+    Reuses service.service_time (eligibility) + service.projected_arb_salary (the league's
+    fitted arbitration salary; the calibrated perpetual model in PPL). All dollar thresholds scale with the league's
     $/WAR so this works at any salary scale (MLB millions or a retro league's
     thousands).
     """
@@ -568,16 +541,12 @@ def get_arbitration(team_id):
     ed = _eval_date(conn)
     if ed is None:
         return []
-    cfg = get_cfg()
-    min_sal = cfg.minimum_salary
-    perp = cfg.perpetual_arb
+    ectx = get_eval_ctx()
+    min_sal = ectx.league_minimum
+    perp = ectx.perpetual_arb
 
-    from statsplusplus.evaluation.arb import (
-        service_time, arb_salary, arb_salary_perpetual,
-    )
-    from statsplusplus.config.league_config import dollars_per_war
-    dpw = dollars_per_war(cfg.league_dir)
-    perp_model = _load_perp_model(cfg) if perp else None
+    from statsplusplus.evaluation import service as _svc
+    dpw = ectx.dollars_per_war
 
     # Tender tiers scaled to the league: a clear tender has surplus worth roughly
     # a win or more; anything positive is at least a marginal tender.
@@ -593,7 +562,7 @@ def get_arbitration(team_id):
                pe.peak_war, pe.stat_war
         FROM contracts c
         JOIN players p ON p.player_id = c.player_id
-        JOIN player_evaluation pe ON pe.player_id = c.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = c.player_id AND pe.eval_date = ?
         WHERE {ORG_ID_SQL} = ? AND c.is_major = 1
           AND p.level IN ('1', 1)
           AND (c.years - c.current_year) <= 1
@@ -603,7 +572,7 @@ def get_arbitration(team_id):
     for r in rows:
         pid, name, age, sal = r[0], r[1], r[2], r[3] or 0
         bucket = r[9] or "?"
-        st = service_time(conn, pid)
+        st = _svc.service_time(conn, pid)
 
         # Eligibility is a SERVICE-TIME property, not a salary one — a player
         # can be arb-eligible while still paid the league minimum (e.g. svc
@@ -621,20 +590,11 @@ def get_arbitration(team_id):
             if st.completed_years < 3:
                 continue                       # not yet arb-eligible
 
-        # Projected next-year salary
+        # Projected next-year salary. The arbitration year derives from service (first arb at 3 completed
+        # years), not a hardcoded 1: a 4th/5th-year player hits the raise path. (Super Two, which can grant
+        # an early 4th arb year, is not yet modeled.) Perpetual arbitration has no arbitration year.
         try:
-            if perp:
-                war = r[11] if r[11] is not None else (r[10] or 0)
-                proj_sal = arb_salary_perpetual(
-                    age, war or 0, dpw, min_sal,
-                    career_war=_career_war(conn, pid), model=perp_model)
-            else:
-                # Derive the arb year from service (first arb at 3 completed
-                # years) rather than hardcoding 1 — a 4th/5th-year player hits
-                # the raise path, not the first-arb curve. (Super Two, which can
-                # grant an early 4th arb year, is not yet modeled — see below.)
-                arb_year = max(1, st.completed_years - 2)
-                proj_sal = arb_salary(r[7] or 50, bucket, arb_year, sal, min_sal)
+            proj_sal = _svc.projected_arb_salary(conn, ectx, pid, max(1, st.completed_years - 2), sal)
         except Exception:
             proj_sal = sal
 
@@ -716,7 +676,7 @@ def _incumbent_by_pos(conn, team_id, ed):
     inc = {}
     for r in conn.execute("""
         SELECT p.pos, p.role, MAX(pe.composite)
-        FROM player_evaluation pe JOIN players p ON p.player_id = pe.player_id
+        FROM evaluated_player pe JOIN players p ON p.player_id = pe.player_id
         WHERE pe.eval_date = ? AND pe.team_id = ? AND pe.level = 'MLB'
         GROUP BY p.pos, p.role
     """, (ed, team_id)).fetchall():
@@ -773,29 +733,21 @@ def _last_season(conn, pid, is_pitcher):
 
 def _proj_next_war(conn, pid, age, bucket, composite, ceiling, peak_war,
                    years_control, dpw, min_sal, weights):
-    """Next-season projected WAR — the SAME number the player valuation page
-    shows, by calling the shared compute_player_value and reading the first
-    control-year of its breakdown. Single source of truth; do NOT re-derive
+    """Next-season projected WAR — the player-value model priced as an established
+    MLB player from the stored peak WAR (``evaluate`` with the ``established``
+    scenario), first control year. Single source of truth; do NOT re-derive
     (peak_war × aging_mult misses the development/confidence discount that
-    dominates for unproven players).
+    dominates for unproven players). The stored evaluation's age / bucket / composite /
+    ceiling are passed as overrides; ``dpw``/``min_sal``/``weights`` come from the context.
     """
-    from statsplusplus.evaluation.player_value import compute_player_value
-    cpa = conn.execute(
-        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)).fetchone()[0]
-    cip = conn.execute(
-        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0]
+    from statsplusplus.evaluation.service import Overrides, evaluate
     try:
-        res = compute_player_value(
-            fv_continuous=0.0, bucket=bucket, age=age, level="MLB",
-            composite=composite or 50, ceiling=ceiling or 50,
-            career_pa=int(cpa), career_ip=float(cip), stat_war=peak_war,
-            years_control=years_control or 1, salaries=None,
-            dpw=dpw, min_sal=min_sal, weights=weights)
-        bd = res.get("breakdown")
-        if bd:
-            return round(bd[0]["war"], 1)
+        ev = evaluate(conn, [pid], get_eval_ctx(), Overrides(
+            established=True, stat_war=peak_war, years_control=years_control or 1, salaries=(),
+            composite=composite or 50, ceiling=ceiling or 50, age=age, bucket=bucket),
+            env=get_eval_env(conn)).get(pid)
+        if ev and ev.path:
+            return round(round(ev.path[0].war, 2), 1)
     except Exception:
         pass
     return None
@@ -823,16 +775,15 @@ def get_market_board(team_id, limit=60):
     cfg = get_cfg()
     need_positions = _team_need_positions(team_id)
     incumbent = _incumbent_by_pos(conn, team_id, ed)
-    from statsplusplus.evaluation.constants import load_model_weights
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
-    weights = load_model_weights(cfg.league_dir)
-    dpw = dollars_per_war(cfg.league_dir)
-    min_sal = league_minimum(cfg.league_dir)
+    ectx = get_eval_ctx()
+    weights = ectx.weights
+    dpw = ectx.dollars_per_war
+    min_sal = ectx.league_minimum
     rows = conn.execute("""
         SELECT p.player_id, p.name, p.age, pe.composite, pe.ceiling, pe.peak_war,
                pe.bucket, lr.bats, lr.throws, p.pos, p.role, pe.years_control
         FROM players p
-        JOIN player_evaluation pe ON pe.player_id = p.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = p.player_id AND pe.eval_date = ?
         LEFT JOIN latest_ratings lr ON lr.player_id = p.player_id
         WHERE p.free_agent = 1 AND p.team_id = 0
           AND pe.composite >= ?
@@ -890,16 +841,14 @@ def get_extension_candidates(team_id):
     ed = _eval_date(conn)
     if ed is None:
         return []
-    from statsplusplus.config.league_config import dollars_per_war
-    cfg = get_cfg()
-    threshold = 0.75 * dollars_per_war(cfg.league_dir)  # ~0.75 WAR of surplus, league-scaled
+    threshold = 0.75 * get_eval_ctx().dollars_per_war  # ~0.75 WAR of surplus, league-scaled
     # Current-org attribution (not stale c.contract_team_id) — see get_arbitration.
     rows = conn.execute(f"""
         SELECT c.player_id, p.name, p.age, c.years, c.current_year,
                pe.surplus, pe.composite, pe.ceiling, pe.bucket
         FROM contracts c
         JOIN players p ON p.player_id = c.player_id
-        JOIN player_evaluation pe ON pe.player_id = c.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = c.player_id AND pe.eval_date = ?
         WHERE {ORG_ID_SQL} = ? AND c.is_major = 1 AND p.level IN ('1', 1)
           AND (c.years - c.current_year) BETWEEN 1 AND 2
     """, (ed, team_id)).fetchall()
@@ -927,28 +876,19 @@ def get_extension_candidates(team_id):
 def _proj_value_at_year(conn, pid, age, bucket, composite, ceiling, peak_war,
                         target_control_year, dpw, min_sal, weights):
     """Projected market VALUE (dollars) for a player at a given control year
-    ahead, via the shared compute_player_value (single source of truth). Reads
-    the matching row of its breakdown. Returns None on failure.
+    ahead: ``evaluate`` with the ``established`` scenario (single source of truth),
+    the matching year of its value path. Returns None on failure.
     """
-    from statsplusplus.evaluation.player_value import compute_player_value
-    cpa = conn.execute(
-        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)).fetchone()[0]
-    cip = conn.execute(
-        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1",
-        (pid,)).fetchone()[0]
+    from statsplusplus.evaluation.service import Overrides, evaluate
     try:
-        res = compute_player_value(
-            fv_continuous=0.0, bucket=bucket, age=age, level="MLB",
-            composite=composite or 50, ceiling=ceiling or 50,
-            career_pa=int(cpa), career_ip=float(cip), stat_war=peak_war,
-            years_control=max(target_control_year, 1), salaries=None,
-            dpw=dpw, min_sal=min_sal, weights=weights)
-        bd = res.get("breakdown") or []
-        if not bd:
+        ev = evaluate(conn, [pid], get_eval_ctx(), Overrides(
+            established=True, stat_war=peak_war, years_control=max(target_control_year, 1), salaries=(),
+            composite=composite or 50, ceiling=ceiling or 50, age=age, bucket=bucket),
+            env=get_eval_env(conn)).get(pid)
+        if not ev or not ev.path:
             return None
-        idx = min(max(target_control_year - 1, 0), len(bd) - 1)
-        return bd[idx].get("market_value")
+        idx = min(max(target_control_year - 1, 0), len(ev.path) - 1)
+        return round(ev.path[idx].value)
     except Exception:
         return None
 
@@ -981,11 +921,10 @@ def get_option_decisions(team_id):
     if ed is None:
         return {"this_offseason": [], "upcoming": []}
     cfg = get_cfg()
-    from statsplusplus.evaluation.constants import load_model_weights
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
-    weights = load_model_weights(cfg.league_dir)
-    dpw = dollars_per_war(cfg.league_dir)
-    min_sal = league_minimum(cfg.league_dir)
+    ectx = get_eval_ctx()
+    weights = ectx.weights
+    dpw = ectx.dollars_per_war
+    min_sal = ectx.league_minimum
 
     # Current-org attribution (not stale c.contract_team_id) — see get_arbitration.
     rows = conn.execute(f"""
@@ -1000,7 +939,7 @@ def get_option_decisions(team_id):
                pe.composite, pe.ceiling, pe.bucket, pe.peak_war
         FROM contracts c
         JOIN players p ON p.player_id = c.player_id
-        JOIN player_evaluation pe ON pe.player_id = c.player_id AND pe.eval_date = ?
+        JOIN evaluated_player pe ON pe.player_id = c.player_id AND pe.eval_date = ?
         WHERE {ORG_ID_SQL} = ? AND c.is_major = 1 AND p.level IN ('1', 1)
           AND (c.last_year_team_option = 1 OR c.last_year_player_option = 1
                OR c.last_year_vesting_option = 1
@@ -1241,7 +1180,7 @@ def _rule5_cut_candidates(conn, team_id, ed, lvl_by_league, level_names, limit=6
     rows = conn.execute(f"""
         SELECT p.player_id, p.name, p.age, pe.fv, pe.fv_str, pe.bucket,
                pe.composite, pe.ceiling, pe.surplus, pe.level
-        FROM player_evaluation pe
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} = ? AND p.is_on_secondary = 1
     """, (ed, team_id)).fetchall()
@@ -1446,16 +1385,40 @@ def _clamp01(x):
     return 0.0 if x < 0 else 1.0 if x > 1 else x
 
 
-def _rule5_target_score(fv, age, perf):
+def _rule5_role(bucket):
+    """Role group for the within-role FV scale: the evaluation bucket's role (the role FV is graded in on the ladder):
+    starters, relievers, hitters."""
+    return bucket if bucket in ("SP", "RP") else "H"
+
+
+def _rule5_fv_within_role(targets):
+    """Each target's FV as its mid-rank percentile among the pool's targets of the same role (SP, RP, hitters), 0..1;
+    tied FVs share their mean rank. On the one absolute FV ladder a reliever's FV tops out near 45, so a fixed 40-65
+    scale gave relievers almost no upside credit (finalization Phase 5, Thomas: FV normalised within role, not Star %).
+    No fitted constant: the scale is the pool's own order within the role."""
+    by_role = {}
+    for t in targets:
+        by_role.setdefault(_rule5_role(t.get("bucket")), []).append(t)
+    for group in by_role.values():
+        vals = sorted(t["fv_c"] for t in group)
+        n = len(vals)
+        for t in group:
+            lo = sum(1 for v in vals if v < t["fv_c"])
+            eq = sum(1 for v in vals if v == t["fv_c"])
+            t["fv_role"] = (lo + eq / 2) / n
+
+
+def _rule5_target_score(fv_role, age, perf):
     """Composite ranking score for a Rule 5 target (readiness already gates the
     pool to MLB-ready for the top strip). Blends:
       performance (recent, level-adjusted) — RESULTS-FIRST (user direction),
-      upside (FV + youth)                  — the tiebreak among similar performers.
+      upside (FV within role + youth)      — the tiebreak among similar performers.
+    ``fv_role`` is the FV's percentile within the target's role (``_rule5_fv_within_role``).
     Performance is weighted enough to reorder across a ~5-point FV gap so a
     proven FV-45 arm outranks an FV-50 arm with a poor line, while FV/age still
     tilt between comparable performers. Higher = better.
     """
-    fv_s = _clamp01((fv - 40) / (65 - 40))          # FV 40→0, 65→1
+    fv_s = _clamp01(fv_role)
     age_s = _clamp01((26 - (age or 26)) / (26 - 20))  # 26→0, 20→1 (youth = upside)
     upside = 0.75 * fv_s + 0.25 * age_s
     return 0.60 * perf + 0.40 * upside              # results-first blend
@@ -1533,11 +1496,12 @@ def get_rule5(team_id):
     protect = []
     for r in conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.mlb_service_years, p.role,
-               pe.fv, pe.fv_str, pe.bucket, pe.risk, pe.surplus, pe.level
-        FROM player_evaluation pe
+               pe.fv, pe.fv_str, pe.bucket, pe.surplus, pe.level,
+               pe.bust_pct, pe.fv_if_works
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} = ? AND {eligible}
-        ORDER BY pe.fv DESC, pe.surplus DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pe')}, pe.surplus DESC, p.age ASC
     """, (ed, team_id)).fetchall():
         fv = r["fv"] or 0
         readiness = _rule5_readiness(r["level"], r["age"], r["mlb_service_years"], r["bucket"])
@@ -1545,7 +1509,8 @@ def get_rule5(team_id):
         protect.append({
             "pid": r["player_id"], "name": r["name"], "age": r["age"],
             "pos": _rule5_role_label(r["bucket"], r["role"]),
-            "fv": fv, "fv_str": r["fv_str"] or str(fv), "risk": r["risk"] or "",
+            "fv": fv, "fv_str": r["fv_str"] or str(fv),
+            "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "level": r["level"] or "",
             "surplus": r["surplus"] or 0,  # raw $ — template money filter
             "readiness": readiness,
@@ -1591,20 +1556,21 @@ def get_rule5(team_id):
     targets = []
     for r in conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.mlb_service_years, p.role,
-               pe.fv, pe.fv_str, pe.bucket, pe.risk, pe.level, {ORG_ID_SQL} AS org_id
-        FROM player_evaluation pe
+               pe.fv, pe.fv_continuous AS fv_c, pe.peak_war, pe.fv_str, pe.bucket, pe.level, pe.bust_pct, pe.fv_if_works, {ORG_ID_SQL} AS org_id
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         WHERE pe.eval_date = ? AND {ORG_ID_SQL} != ? AND {eligible}
           AND pe.fv >= ?
-        ORDER BY pe.fv DESC, p.age ASC
+        ORDER BY {store.prospect_rank_order('pe')}, p.age ASC
     """, (ed, team_id, _RULE5_TARGET_MIN_FV)).fetchall():
         pos = _rule5_role_label(r["bucket"], r["role"])
         readiness = _rule5_readiness(r["level"], r["age"], r["mlb_service_years"], r["bucket"])
         targets.append({
             "pid": r["player_id"], "name": r["name"], "age": r["age"],
-            "pos": pos,
-            "fv": r["fv"] or 0, "fv_str": r["fv_str"] or str(r["fv"] or 0),
-            "risk": r["risk"] or "", "level": r["level"] or "",
+            "pos": pos, "bucket": r["bucket"],
+            "fv": r["fv"] or 0, "fv_c": store.prospect_rank_score(r["fv_c"] if r["fv_c"] is not None else float(r["fv"] or 0), r["peak_war"]), "fv_str": r["fv_str"] or str(r["fv"] or 0),
+            "level": r["level"] or "",
+            "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
             "team": abbr.get(r["org_id"], "?"),
             "readiness": readiness,
             "fills_need": _need_key(_display_pos(r["bucket"]) if r["bucket"] else "?") in need_positions,
@@ -1623,7 +1589,9 @@ def get_rule5(team_id):
         # Results-first ranking signal (level-adjusted recent performance) + the
         # composite target score that blends it with FV/age upside.
         t["perf"] = _rule5_perf_score(sl)
-        t["score"] = _rule5_target_score(t["fv"], t["age"], t["perf"])
+    _rule5_fv_within_role(targets)
+    for t in targets:
+        t["score"] = _rule5_target_score(t["fv_role"], t["age"], t["perf"])
 
     # Rank the whole pool by the composite score (results-first), not raw FV —
     # so a proven arm outranks a shiny-FV mirage with a poor line.
@@ -1674,21 +1642,28 @@ def get_rule5(team_id):
 # See .kiro/specs/spring-training-page/design.md.
 #
 # The web layer here does the DB pull + roster/playing-time assembly (it may
-# use scripts/projections.py, the established pattern); the pure projection math
+# use statsplusplus.projections, the established pattern); the pure projection math
 # lives in statsplusplus.evaluation.team_projection.
 # ===========================================================================
 
 # Per-league team-projection calibration is derived from team-season history
-# (calibrate.derive_projection_calibration). Cache it per request so repeated
-# edits in one page load don't re-regress every time.
+# (calibrate.derive_projection_calibration), and the league-mean anchor from every
+# org's auto 26. Both are cached by (league directory, evaluation date, ...): the
+# inputs only change with a refresh, which moves the evaluation date. (The keys
+# were id(conn), which CPython reuses for a later connection, so a later request or
+# another league could read a stale entry.)
 _SPRING_CALIB_CACHE: dict = {}
 
 
+def _spring_cache_key(conn, *parts):
+    return (str(get_cfg().league_dir), _eval_date(conn), *parts)
+
+
 def _spring_calibration(conn, pyth_exp):
-    key = id(conn)
+    key = _spring_cache_key(conn, "calibration", pyth_exp)
     if key not in _SPRING_CALIB_CACHE:
-        from statsplusplus.data.calibrate import derive_projection_calibration
-        _SPRING_CALIB_CACHE[key] = derive_projection_calibration(conn, pyth_exp)
+        from statsplusplus.evaluation.service import projection_calibration
+        _SPRING_CALIB_CACHE[key] = projection_calibration(conn, pyth_exp)
     return _SPRING_CALIB_CACHE[key]
 
 
@@ -1699,61 +1674,15 @@ _SPRING_RP_TOTAL_IP_DEFAULT = 615.0
 
 
 def _spring_staff_ip(conn):
-    """Per-league SP and RP total-IP targets the OPENING-DAY staff covers, from
-    the league's own MLB pitching history. Returns ``(sp_total_ip,
-    rp_total_ip)`` — the innings the 5-man rotation and the 8-man bullpen each
-    cover over a season.
-
-    Measured as the TOP-N arms per team, NOT the whole staff: a team uses ~12
-    relievers across a season (callups, DL churn), but the Opening-Day 8-man pen
-    realistically covers only the top-8 share (~87% of RP innings in vMLB, ~536
-    of ~614 IP). Attributing the full team RP total to just 8 rostered arms
-    overstates each one's workload (a closer at 110+ IP). So we average the top-5
-    starter and top-8 reliever IP across MLB teams — what a real Opening-Day
-    staff actually throws (the remaining ~13% comes from the taxi squad, off the
-    26). Falls back to the generic split for thin-history leagues. Cached.
+    """Per-league ``(rotation IP, bullpen IP)`` the Opening-Day staff covers over a season. One source with the depth
+    chart (pitcher evaluation step 8 review): ``team_queries._depth_chart_staff_ip``, the league's last two complete
+    seasons (rotation = innings of pitchers used as starters; bullpen = the top-8 relievers' innings, the arms a
+    26-man pen carries). Falls back to the generic split for a league without that history. (The spring builder
+    used to read only the newest season, which in-season is partial, so vMLB and eMLB always fell back.)
     """
-    key = (id(conn), "staff_ip")
-    if key in _SPRING_CALIB_CACHE:
-        return _SPRING_CALIB_CACHE[key]
-    sp_total = rp_total = None
-    try:
-        yr = conn.execute(
-            "SELECT MAX(year) y FROM pitching_stats WHERE league_id IS NULL"
-        ).fetchone()["y"]
-        if yr is not None:
-            rows = conn.execute("""
-                SELECT team_id, SUM(outs)/3.0 ip, MAX(gs) gs
-                FROM pitching_stats
-                WHERE year=? AND league_id IS NULL AND split_id=1
-                GROUP BY team_id, player_id
-            """, (yr,)).fetchall()
-            from collections import defaultdict
-            team_sp: dict = defaultdict(list)
-            team_rp: dict = defaultdict(list)
-            for r in rows:
-                if not r["ip"]:
-                    continue
-                gs = r["gs"] or 0
-                (team_sp if gs >= 10 else team_rp)[r["team_id"]].append(r["ip"])
-            sp_vals, rp_vals = [], []
-            for tid in set(team_sp) | set(team_rp):
-                sps = sorted(team_sp.get(tid, []), reverse=True)
-                rps = sorted(team_rp.get(tid, []), reverse=True)
-                # MLB staffs only (a full season of innings).
-                if sum(sps) + sum(rps) < 1000:
-                    continue
-                sp_vals.append(sum(sps[:_SPRING_SP_SLOTS]))
-                rp_vals.append(sum(rps[:_SPRING_RP_SLOTS]))
-            if len(sp_vals) >= 4 and len(rp_vals) >= 4:
-                sp_total = sum(sp_vals) / len(sp_vals)
-                rp_total = sum(rp_vals) / len(rp_vals)
-    except Exception:
-        sp_total = rp_total = None
-    out = (sp_total if sp_total else _SPRING_SP_TOTAL_IP_DEFAULT,
-           rp_total if rp_total else _SPRING_RP_TOTAL_IP_DEFAULT)
-    _SPRING_CALIB_CACHE[key] = out
-    return out
+    from team_queries import _depth_chart_staff_ip
+    out = _depth_chart_staff_ip(conn, str(get_cfg().league_dir))
+    return out or (_SPRING_SP_TOTAL_IP_DEFAULT, _SPRING_RP_TOTAL_IP_DEFAULT)
 
 
 # Slot -> run-space defensive bucket (fielding_runs / def_curve keys). Field
@@ -1769,124 +1698,6 @@ _SPRING_SLOT_DEF_BUCKET = {
 _SPRING_FACET_PA = 600.0
 
 
-def _spring_run_space(league_dir):
-    """Load the per-league run-space facet calibration from tool_weights.json.
-
-    Returns the `run_space` dict ({woba_scale, lg_woba, br_curve, def_curve,
-    anchor, ...}) or None when the league hasn't been re-run on the run-space
-    model (older calibration) — callers then fall back to the scalar war_proj.
-    Cached per league_dir.
-    """
-    key = ("run_space", str(league_dir))
-    if key in _SPRING_CALIB_CACHE:
-        return _SPRING_CALIB_CACHE[key]
-    import json as _json
-    out = None
-    try:
-        tw = _json.loads((league_dir / "config" / "tool_weights.json").read_text())
-        rs = tw.get("run_space") or {}
-        # Require the pieces the facet math needs; else treat as unavailable.
-        if rs.get("woba_scale") and rs.get("anchor"):
-            out = rs
-    except Exception:
-        out = None
-    _SPRING_CALIB_CACHE[key] = out
-    return out
-
-
-def _spring_bat_runs_for(_raw, hand, rs, lg_woba, weights):
-    """Projected bat runs (wRAA) at 600 PA for a hitter facing ``hand`` ('R',
-    'L', or None=overall), from the run-space tool->wOBA fit on that hand's
-    split tools. Falls back to the overall proj_woba (then an OPS+-derived
-    estimate is handled upstream) when a split is missing."""
-    from statsplusplus.evaluation.composite import project_woba_hitter
-    from statsplusplus.evaluation.facet_runs import bat_runs
-    scale = rs.get("woba_scale")
-    lgw = rs.get("lg_woba", lg_woba)
-    if hand in ("R", "L"):
-        sfx = "_" + hand.lower()
-        tools = {
-            "contact": _raw.get("cntct" + sfx), "gap": _raw.get("gap" + sfx),
-            "power": _raw.get("pow" + sfx), "eye": _raw.get("eye" + sfx),
-        }
-    else:
-        tools = {"contact": _raw.get("cntct"), "gap": _raw.get("gap"),
-                 "power": _raw.get("pow"), "eye": _raw.get("eye")}
-    woba = project_woba_hitter(tools, rs)
-    if woba is None:
-        # Overall path can still use the stored proj_woba if present.
-        woba = _raw.get("proj_woba") if hand not in ("R", "L") else None
-    if woba is None:
-        return None
-    return bat_runs(woba, lgw, scale, _SPRING_FACET_PA)
-
-
-def _spring_facets(player, rs, lg_woba, weights):
-    """Current-age per-facet RUNS at a full 600-PA season for a hitter.
-
-    Returns a dict::
-
-        {"bat": <overall wRAA>, "bat_R": <vs-RHP wRAA>, "bat_L": <vs-LHP wRAA>,
-         "br": <baserunning runs>,
-         "fld": {slot: <fielding runs AT slot>, ...},
-         "pos": {slot: <positional-adj runs AT slot>, ...},
-         "age_mult": <current-age aging multiplier applied to bat/br>}
-
-    All runs are CURRENT-AGE (peak runs × the facet aging multiplier) and
-    readiness-discounted to match war_proj's playing-level scaling, so facet WAR
-    and the legacy scalar war_proj land on the same scale. Returns None when the
-    run-space calibration is unavailable (caller falls back to the scalar path).
-    """
-    if not rs:
-        return None
-    from statsplusplus.evaluation.facet_runs import (
-        baserunning_runs, fielding_runs, positional_adj_runs, facet_aging_mult,
-    )
-    _raw = player.get("_raw") or {}
-    anchor = rs.get("anchor") or {}
-    rpw = anchor.get("runs_per_win", 9.5)
-    br_curve = rs.get("br_curve")
-    def_curve = rs.get("def_curve")
-    pos_models = weights.get("POSITIONAL_MODELS") if isinstance(weights, dict) else None
-
-    # Peak (full-talent) facet runs.
-    bat = _spring_bat_runs_for(_raw, None, rs, lg_woba, weights)
-    if bat is None:
-        # No usable wOBA projection — bat facet can't be built; bail to scalar.
-        return None
-    bat_r = _spring_bat_runs_for(_raw, "R", rs, lg_woba, weights)
-    bat_l = _spring_bat_runs_for(_raw, "L", rs, lg_woba, weights)
-    if bat_r is None:
-        bat_r = bat
-    if bat_l is None:
-        bat_l = bat
-    br = baserunning_runs({"speed": _raw.get("speed"), "steal": _raw.get("steal")}, br_curve)
-
-    # Fielding runs AT each eligible slot (positional difficulty already encoded
-    # in the per-position def_curve), plus the positional adjustment per slot.
-    fld, pos = {}, {}
-    for slot in player.get("eligible", []):
-        dbucket = _SPRING_SLOT_DEF_BUCKET.get(slot, slot)
-        fld[slot] = fielding_runs(_raw, dbucket, def_curve, pos_models)
-        pos[slot] = positional_adj_runs(dbucket, rpw)
-
-    # Current-age aging: age each facet by its own curve, run-weighted (same as
-    # the evaluation engine's facet_aging_mult). Fielding is aged WITH defense;
-    # use the player's best fielding slot as its weight proxy.
-    best_fld = max(fld.values()) if fld else 0.0
-    age = player.get("age") or 27
-    age_mult = facet_aging_mult(age, bat, br, best_fld)
-    readiness = _SPRING_READINESS.get(player.get("level"), 0.5)
-    scale = age_mult * readiness
-    return {
-        "bat": bat * scale, "bat_R": bat_r * scale, "bat_L": bat_l * scale,
-        "br": br * scale,
-        "fld": {s: v * scale for s, v in fld.items()},
-        "pos": pos,   # positional adj is age-invariant (not aged/readiness-scaled)
-        "rpw": rpw, "anchor": anchor,
-    }
-
-
 _SPRING_LEVEL_NAME = {"1": "MLB", "2": "AAA", "3": "AA"}
 # Readiness discount on a non-MLB player's current-season contribution (not yet
 # MLB-proven). Distinct from projections.LEVEL_DISCOUNT (which discounts
@@ -1895,30 +1706,29 @@ _SPRING_LEVEL_NAME = {"1": "MLB", "2": "AAA", "3": "AA"}
 _SPRING_READINESS = {"MLB": 1.0, "AAA": 0.80, "AA": 0.65}
 
 
-def _spring_pool(conn, team_id, ed):
+def _spring_pool(conn, team_id, ed, other_role=True):
     """Candidate pool: full 40-man + AA/AAA players with a WAR projection.
 
     Returns per-player dicts carrying the fields the allocator + engine need:
     current-age WAR (`war_proj`), level discount, split OPS+, positional ratings.
     Org membership via ORG_ID_SQL (contract_team_id is stale after trades).
+    ``other_role=False`` skips re-pricing pitchers in their other role (``_spring_role_war``) for callers that only
+    use native roles (the league-mean anchor, whose auto 26 puts starters in the rotation and relievers in the pen).
     """
-    from statsplusplus.evaluation.war import aging_mult
-    from statsplusplus.evaluation.constants import load_model_weights
+    from statsplusplus.evaluation import service as _svc
     import sys as _sys
     league_dir = get_cfg().league_dir
     _sys.path.insert(0, str(league_dir.parent.parent / "scripts"))
-    from projections import (
+    from statsplusplus.projections import (
         project_ops_plus, project_ops_plus_splits, project_era, project_fip,
         LEVEL_DISCOUNT, POS_THRESHOLDS,
     )
 
-    weights = load_model_weights(league_dir)
-    # Run-space facet calibration (woba_scale, lg_woba, br/def curves, WAR
-    # anchor) — the SAME per-league calibration the evaluation engine uses. The
-    # spring roster is valued facet-by-facet in RUNS from this, not off the
-    # pre-bundled scalar war_proj. Missing (league not re-run on this model
-    # version) → _spring_facets falls back to the scalar path gracefully.
-    _rs = _spring_run_space(league_dir)
+    _ectx = get_eval_ctx()
+    weights = _ectx.weights
+    # The spring roster is valued facet-by-facet in RUNS (service.slot_facet_runs, the
+    # league's run-space calibration), not off the scalar war_proj; a league without
+    # run-space calibration gets facets=None and falls back to the scalar path.
     # Per-league full-season SP/RP total IP — used for role-based pitcher WAR on
     # the pool rows (sp_war / rp_war): value an arm at the workload of the role
     # he'd fill, so the swap menu ranks relievers by relief value.
@@ -1944,7 +1754,7 @@ def _spring_pool(conn, team_id, ed):
                r.ifr, r.ife, r.ifa, r.tdp, r.ofr, r.ofe, r.ofa,
                r.c_frm, r.c_blk, r.c_arm, r.throws, r.bats,
                r.defensive_value, r.baserunning_value, r.proj_woba
-        FROM player_evaluation pe
+        FROM evaluated_player pe
         JOIN players p ON pe.player_id = p.player_id
         LEFT JOIN latest_ratings r ON pe.player_id = r.player_id
         WHERE pe.eval_date = ?
@@ -1955,12 +1765,23 @@ def _spring_pool(conn, team_id, ed):
     """, (ed, team_id)).fetchall()
 
     pool = []
+    _spring_year = int(get_cfg().year)
     for r in rows:
         age = r["age"] or 27
         bucket = r["bucket"] or "COF"
         lvl = _SPRING_LEVEL_NAME.get(r["level"], r["level"])
-        cur_war = (r["peak_war"] or 0) * aging_mult(age, bucket, weights)
-        cur_war *= _SPRING_READINESS.get(lvl, 0.5)
+        # MLB players: this season's full-season talent WAR from the stored value path
+        # (war_rate: no playing-time ramp; the spring board allocates playing time). Minor leaguers have no MLB season on their path yet (it starts at the ETA),
+        # so they keep the peak rate aged to now, discounted by readiness.
+        _season_war = None
+        if lvl == "MLB":
+            _season_war = next((y.war_rate for y in store.get_path(conn, r["player_id"], ed)
+                                if y.season == _spring_year), None)
+        if _season_war is not None:
+            cur_war = _season_war
+        else:
+            cur_war = (r["peak_war"] or 0) * _svc.aging_multiplier(_ectx, age, bucket)
+            cur_war *= _SPRING_READINESS.get(lvl, 0.5)
         is_pitcher = bucket in ("SP", "RP")
         d = {
             "player_id": r["player_id"], "name": r["name"], "age": age,
@@ -1983,8 +1804,8 @@ def _spring_pool(conn, team_id, ed):
                 d["ops_vs_l"] = 100
                 d["ops_vs_r"] = 100
             else:
-                d["ovr_ops_plus"] = project_ops_plus(r["cntct"], r["gap"], r["pow"], r["eye"])
-                sp_ops, vl, vr = project_ops_plus_splits(dict(r))
+                d["ovr_ops_plus"] = project_ops_plus(r["cntct"], r["gap"], r["pow"], r["eye"], _ectx.ratings_scale)
+                sp_ops, vl, vr = project_ops_plus_splits(dict(r), _ectx.ratings_scale)
                 d["split_ops_plus"] = sp_ops
                 d["ops_vs_l"] = vl
                 d["ops_vs_r"] = vr
@@ -2029,7 +1850,10 @@ def _spring_pool(conn, team_id, ed):
                 "c_frm": r["c_frm"], "c_blk": r["c_blk"], "c_arm": r["c_arm"],
                 "proj_woba": r["proj_woba"],
             }
-            d["facets"] = _spring_facets(d, _rs, _lg_woba, weights)
+            d["facets"] = _svc.slot_facet_runs(
+                _ectx, d.get("_raw") or {}, d.get("eligible", []), _SPRING_SLOT_DEF_BUCKET,
+                age=d.get("age"), readiness=_SPRING_READINESS.get(d.get("level"), 0.5),
+                pa=_SPRING_FACET_PA, lg_woba=_lg_woba)
             # Slot-adjusted RATE WAR at each eligible slot — now facet-based
             # (falls back to the scalar swap when facets are unavailable) so the
             # candidate board, swap preview, and recommender all rank by the
@@ -2061,26 +1885,60 @@ def _spring_pool(conn, team_id, ed):
         else:
             # Pitchers: an SP can also work in relief; an RP is RP-only.
             d["eligible"] = ["SP", "RP"] if bucket == "SP" else ["RP"]
-            # Role-based WAR (issue: swap menu should rank by the role a pitcher
-            # would FILL, not his native-role full-season value). `war_proj` is
-            # the native-role full-season projection; convert to a per-IP rate
-            # over the native full-season workload and re-scale to the target
-            # role's full-season IP, so an SP shown as a bullpen candidate is
-            # valued on a reliever's innings (~65), not a starter's (~190).
-            native_full_ip = (_sp_total_ip / 5.0) if bucket == "SP" else (_rp_total_ip / _SPRING_RP_SLOTS)
-            native_full_ip = max(1.0, native_full_ip)
-            _war_per_ip = (d["war_proj"] or 0.0) / native_full_ip
-            d["sp_war"] = round(_war_per_ip * (_sp_total_ip / 5.0), 1)
-            d["rp_war"] = round(_war_per_ip * (_rp_total_ip / _SPRING_RP_SLOTS), 1)
-            # Projected ERA/FIP from the composite score (depth-chart parity).
-            comp = r["composite"] or 50
+            # Role WAR (sp_war / rp_war) is set after the loop (_spring_role_war).
+            # Projected ERA/FIP from this season's WAR (depth-chart parity: one WAR model).
             d["stats"] = {
                 "war": d["war_proj"],
-                "era": round(project_era(comp, comp, age, bucket, 0, _lg_era), 2),
-                "fip": round(project_fip(comp, comp, age, bucket, 0, _lg_fip), 2),
+                "era": round(project_era(d["war_proj"] or 0.0, bucket, _lg_era), 2),
+                "fip": round(project_fip(d["war_proj"] or 0.0, bucket, _lg_fip), 2),
             }
         pool.append(d)
+    _spring_role_war(conn, _ectx, [d for d in pool if d["is_pitcher"]], _spring_year,
+                     _sp_total_ip / _SPRING_SP_SLOTS, _rp_total_ip / _SPRING_RP_SLOTS, other_role=other_role)
     return pool
+
+
+def _spring_role_war(conn, ectx, pitchers, season, sp_slot_ip, rp_slot_ip, other_role=True):
+    """Each pitcher's WAR over a full rotation slot (``sp_war``) and a full bullpen slot (``rp_war``).
+
+    One pitcher-role valuation (pitcher evaluation step 8): his native role is his own ``war_proj``; the other role is
+    the evaluation re-priced in that role (``evaluate`` with a bucket override, the spine's role-specific WAR per 9 and
+    role innings, as the depth chart does), so a starter in the pen carries no starter offset (δ_SP). Each role's WAR is
+    then scaled from the spine's role-mean innings to the spring slot's innings. ``other_role=False`` sets the native
+    role only (no ``evaluate`` call). Minor leaguers take the re-priced peak
+    aged to now and discounted by readiness, as their native value is. Sets ``_role_war`` (unrounded, for the contributions) and the
+    displayed ``sp_war`` / ``rp_war`` in place.
+    """
+    from statsplusplus.evaluation import service as _svc
+    space = _svc.pitcher_run_space(ectx)
+    mean_ip = ({r: space.ip[r].mean_ip for r in ("SP", "RP")} if space is not None and space.ip
+               else {"SP": 200.0, "RP": 70.0})
+    slot_ip = {"SP": sp_slot_ip, "RP": rp_slot_ip}
+    other: dict = {}
+    for role in ("SP", "RP") if other_role else ():
+        pids = [d["player_id"] for d in pitchers if d["bucket"] != role]
+        if pids:
+            evs = _svc.evaluate(conn, pids, ectx, _svc.Overrides(bucket=role), env=get_eval_env(conn))
+            for pid, ev in evs.items():
+                other[(pid, role)] = ev
+    for d in pitchers:
+        for role in ("SP", "RP"):
+            if d["bucket"] != role and not other_role:
+                continue
+            if d["bucket"] == role:
+                w = d["war_proj"] or 0.0
+            else:
+                ev = other.get((d["player_id"], role))
+                w = None
+                if ev is not None and d["level"] == "MLB":
+                    w = next((y.war_rate for y in ev.path if y.season == season), None)
+                if w is None and ev is not None:
+                    w = ((ev.peak_war or 0.0) * _svc.aging_multiplier(ectx, d["age"], role)
+                         * _SPRING_READINESS.get(d["level"], 0.5))
+                if w is None:
+                    w = d["war_proj"] or 0.0
+            d.setdefault("_role_war", {})[role] = w * slot_ip[role] / max(1.0, mean_ip[role])
+            d[role.lower() + "_war"] = round(d["_role_war"][role], 1)
 
 
 _SPRING_FIELD = ["C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"]
@@ -2125,7 +1983,7 @@ def _spring_viable_at(p, pos):
         return pos in p["eligible"]
     import sys as _sys
     _sys.path.insert(0, str(get_cfg().league_dir.parent.parent / "scripts"))
-    from projections import POS_THRESHOLDS
+    from statsplusplus.projections import POS_THRESHOLDS
     fld, thresh = POS_THRESHOLDS.get(pos, (None, None))
     if fld and p.get(fld) is not None:
         return (p.get(fld) or 0) >= thresh
@@ -2355,7 +2213,8 @@ def _spring_slot_war(player, slot):
     `war_proj` bakes in the positional adjustment for the player's NATIVE bucket.
     Playing a slot off his home position (or at DH, which carries no defensive
     value) must swap that adjustment: strip the native one, apply the slot's.
-    e.g. a SS (+0.7) at DH (-1.7) loses 2.4 WAR of positional value.
+    e.g. a SS (+0.56) at DH (-1.05) loses 1.61 WAR of positional value
+    (``POSITIONAL_WAR_ADJUSTMENTS``).
     """
     from statsplusplus.utils.positions import POSITIONAL_WAR_ADJUSTMENTS as _PA
     native_key = _SPRING_SLOT_ADJ_KEY.get(player.get("bucket"), player.get("bucket"))
@@ -2586,8 +2445,8 @@ def _spring_contributions(pool, config, staff_ip=None):
     """
     import sys as _sys
     _sys.path.insert(0, str(get_cfg().league_dir.parent.parent / "scripts"))
-    from projections import allocate_playing_time, allocate_pitcher_time
-    from statsplusplus.evaluation.team_projection import PlayerContribution
+    from statsplusplus.projections import allocate_playing_time, allocate_pitcher_time
+    from statsplusplus.evaluation.service import player_contribution as PlayerContribution
 
     by_id = {p["player_id"]: p for p in pool}
     platoon = config.get("platoon") or {}        # {pos: {"vsR": pid, "vsL": pid}}
@@ -2900,20 +2759,21 @@ def _spring_contributions(pool, config, staff_ip=None):
     _SP_REF_IP = sp_total_ip / 5.0          # a full rotation slot
     _RP_REF_IP = rp_total_ip / _SPRING_RP_SLOTS  # a full bullpen slot (8-man pen)
 
-    def _war_per_ip(pid, native_bucket):
-        """A pitcher's WAR per inning, from his NATIVE-role full-season
-        projection. `war_proj` is a full season in his native role; divide by
-        that native workload to get a rate that can be re-applied to ANY role's
-        innings — so a starter considered for the pen is valued on relief
-        innings, not starter innings (the role-based-valuation fix)."""
-        native_full = _SP_REF_IP if native_bucket == "SP" else _RP_REF_IP
-        return (by_id[pid]["war_proj"] or 0.0) / max(1.0, native_full)
+    def _war_per_ip(pid, role):
+        """A pitcher's WAR per inning in ``role`` (``sp_war`` / ``rp_war`` from ``_spring_role_war``: his value
+        over a full slot of that role, priced in the role, so a starter in the pen carries no starter offset)."""
+        p = by_id[pid]
+        ref = _SP_REF_IP if role == "SP" else _RP_REF_IP
+        w = (p.get("_role_war") or {}).get(role)
+        if w is None:
+            w = p["war_proj"] or 0.0
+        return w / max(1.0, ref)
 
     constructed_rotation, constructed_pen = [], []
     for i, pid in enumerate(rotation_ids):
         role = rot_roles[i]
         proj_ip = rot_w[i] / sum_rot_w * sp_total_ip
-        wpi = _war_per_ip(pid, by_id[pid].get("bucket"))
+        wpi = _war_per_ip(pid, "SP")
         contrib = wpi * proj_ip            # value over his projected rotation IP
         rate = wpi * _SP_REF_IP            # value per a full rotation slot (talent)
         contribs.append(PlayerContribution(pid, by_id[pid]["name"], contrib, is_pitcher=True))
@@ -2927,7 +2787,7 @@ def _spring_contributions(pool, config, staff_ip=None):
     for i, pid in enumerate(bullpen_ids):
         role = pen_roles[i]
         proj_ip = pen_w[i] / sum_pen_w * rp_total_ip
-        wpi = _war_per_ip(pid, by_id[pid].get("bucket"))
+        wpi = _war_per_ip(pid, "RP")
         contrib = wpi * proj_ip            # value over his projected bullpen IP
         rate = wpi * _RP_REF_IP            # value per a full bullpen slot (talent)
         contribs.append(PlayerContribution(pid, by_id[pid]["name"], contrib, is_pitcher=True))
@@ -3186,14 +3046,14 @@ def _spring_league_mean_war(conn, ed, cfg, pyth_exp):
     Removes the uniform optimism in the ratings-based WAR scale by centering an
     average roster at games/2 wins. Returns (total, hit, pit) means. Cached.
     """
-    key = (id(conn), "lgwar")
+    key = _spring_cache_key(conn, "lgwar", ed, pyth_exp)
     if key in _SPRING_CALIB_CACHE:
         return _SPRING_CALIB_CACHE[key]
     _staff_ip = _spring_staff_ip(conn)
     tids = [int(t) for t in cfg.team_abbr_map.keys()]
     totals, hits, pits = [], [], []
     for tid in tids:
-        pool = _spring_pool(conn, tid, ed)
+        pool = _spring_pool(conn, tid, ed, other_role=False)
         if not pool:
             continue
         cfg_auto = _spring_auto_config(pool)
@@ -3361,7 +3221,7 @@ def get_spring_projection(team_id, config=None, out_of_options=None):
         config: the config used (so the UI can seed its editable state),
         pool: the candidate pool (for contested-spot / swap menus).
     """
-    from statsplusplus.evaluation.team_projection import project_team
+    from statsplusplus.evaluation.service import project_team
     import dataclasses
 
     conn = get_db()
@@ -3551,7 +3411,7 @@ def load_spring_plan(team_id):
     if not rec:
         return None
 
-    pool_ids = {p["player_id"] for p in _spring_pool(conn, team_id, ed)}
+    pool_ids = {p["player_id"] for p in _spring_pool(conn, team_id, ed, other_role=False)}
     saved = rec.get("config", {})
     dropped = []
 
@@ -3821,7 +3681,7 @@ def spring_change_breakdown(team_id, config, baseline=None, out_of_options=None,
 
     `baseline=None` → the saved plan's config if one exists, else the auto 26.
     """
-    from statsplusplus.evaluation.team_projection import project_team
+    from statsplusplus.evaluation.service import project_team
     import copy, dataclasses
 
     conn = get_db()

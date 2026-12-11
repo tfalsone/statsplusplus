@@ -90,6 +90,25 @@ trade rumor mill, etc.), adapt accordingly. The user may specify tone per articl
 | 30 | Well below-average |
 | 20 | Poor |
 
+**Outcome vocabulary (prospects):** the app grades prospects from a distribution of outcomes. In prose:
+- **FV** is his expected grade, counting the chance he doesn't make it: "a 50 future value" or "projects as an
+  average regular". It is not his best case.
+- **Upside** is a 1-in-10 outcome: "there's a 1-in-10 chance he reaches a 60 or better". Never call
+  it his "best case" or "ceiling if it works".
+- **Risk label** is the gap between Upside and FV, i.e. how wide his range is: "a wide range of outcomes", "a
+  high-variance profile". It does not mean injury or makeup risk.
+- **Bust %** is the chance he never becomes a regular; **Star %** the chance he becomes a star. Round them in prose
+  ("roughly one in five", "better than even").
+- **Range:** "half or more of his outcomes land between a 45 and a 55" (the bright grades of his FV outcome chart);
+  the tallest bar is his "most likely grade"; the Career Outcome panel's "middle half" is a WAR range ("half of his
+  outcomes fall between 1.2 and 2.6 WAR a season").
+- Scouting accuracy (Acc=L) no longer lowers FV; if you mention it, it means the scouts' read is less certain.
+
+**Model changes:** stored grades, the farm-report history and roster notes carry a model epoch. When the app's model
+changes, an FV or composite difference between an old report and today is the model, not the player. Do not write
+"rose" or "fell" across that boundary; say the grade "now reads" X, or compare only reports from the same model. The
+farm scaffold marks these players `[model change (epoch a -> b) ...]`.
+
 ---
 
 ## Article Types

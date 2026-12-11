@@ -6,6 +6,12 @@ Open work items. Completed items are in `docs/changelog.md`.
 
 ## Bugs — High Priority
 
+
+
+- [ ] **MiLB level discounts are never written; PAC and the stat risk modifier are inert (main too)** — Recorded at the pitcher evaluation step 8 review (pitcher spec §2.6 item 17). Decision: the discounts are not written. The MiLB panel now shows the performance-vs-ratings line, which needs no table (branch). Removing the inert PAC / stat-risk path is tracked in `evaluation-model-finalization` Phase 4 (an `eval_baseline` no-op check). **Main:** its player-page panel (`web/player_queries.py`) reads the same key, so it is blank in every league on main. Left as is on main (decided at the step 9 review); the branch's rebuilt panel ships with the release.
+
+- [ ] **Main: spring calibration caches are keyed by `id(conn)`** — Fixed on `model/outcome-distribution` (pitcher evaluation step 8 review: keyed by league directory and evaluation date). Main has the same three `_SPRING_CALIB_CACHE` keys (`web/offseason_queries.py`: calibration, staff innings, league-mean WAR), so a later request or another league can read a stale entry there. Thomas patches it on main separately. **LOE: Low. Priority: Medium.**
+
 - [ ] **Draft board greys out prior-draft picks that returned to the pool; "My Picks" shows stale picks** — Surfaced Session (this one, eMLB pre-draft 2034). The draft board greys a pool player and the "My Picks" panel lists him whenever his `pid` is in the client-side `draftPicks` store, which is seeded from `/api/draft-picks` → `client.get_draft()` (live StatsPlus draft API). **Root cause confirmed by the user: after the draft resolves, `get_draft()` keeps returning the PREVIOUS draft's picks, and clicking "⟳ Update Picks" re-seeds them — so the greying is a stale-API-data problem, NOT a client-localStorage problem.** The "returnees" the user sees greyed are players drafted in a prior draft, left unsigned, and back in the current pool — so their pid IS in the current 503-player pool.
 
   **Why it's hard / why it's tabled:** the pick records from `get_draft()` carry NO draft-year / draft-cycle field (fields are ID, Player Name, Team, Team ID, Position, Age, Round, Pick In Round, Overall, College — see `web/api_routes.py:api_draft_picks` and the same shape in `queries.get_draft_pool`). With no cycle discriminator, the client cannot tell "last draft's pick" from "this draft's pick." The per-draft-year localStorage key (`draft_picks_<slug>_<year>` in `league.html` ~1630) only isolates drafts when the game year advances between them and no stale picks were ever written under the current-year key — it does not help when the live API itself returns the old cycle's picks.
@@ -35,7 +41,6 @@ Open work items. Completed items are in `docs/changelog.md`.
 - [x] **tools_reference.md stale importable-library sections** — Fixed Session 95. Corrected the stale `from war_model/arb_model/player_utils/league_config import` examples to the real package paths (`statsplusplus.evaluation.{war,arb,surplus}`, `statsplusplus.utils.{positions,formatting}`, `statsplusplus.config.league_config`), and removed the dead `peak_war_from_ovr` alias. **Done Session 95.**
 - [x] **evaluation_model_findings.md accuracy tables predate Session 94** — Addressed Session 95 with a baseline banner marking the R²/accuracy tables as a Session 79 measurement (pre-run-space, pre-ceiling-anchored FV). Re-validating the numbers against the current model remains a future task. **Partially done; re-validation deferred.**
 - [x] **Brought stale living docs current** — Session 95. Worked through every doc the checker flagged: `client_reference.md` (import path, auth/error classes, 5-min rate limit, `/lgdata`+`/tradeblock`+`/ballparks` now real methods, rewritten implementation-status table), `statsplus_api_analysis.md` (content-type guard + token-auth action items marked done Session 83, `/ballparks` status corrected), `evaluation_model_findings.md` (scope note). Reclassified `milb_stat_integration_spec.md` → Historical/archived (shipped Session 74, composite blend superseded by run-space Session 92); captured its live mechanisms (PAC, stat risk modifier, per-facet MiLB blend) in `evaluation_system_overview.md` §4.3. **Done Session 95.**
-- [ ] **Re-validate evaluation_model_findings.md accuracy numbers against the current model** — The accuracy tables are a Session 79 baseline (now banner-marked). Re-run the benchmark against the run-space + ceiling-anchored model and refresh the R² figures. **LOE: Medium.** (requires running the model)
 
 ---
 
@@ -47,6 +52,78 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 `evaluation_model_findings.md` "Future Improvement Opportunities".
 
 ### Model simplification / correctness review (post-FV-reframe)
+
+- [ ] **Remove the disabled carrying-tool plumbing** — Phase 3 showed the carrying-tool bonus does not predict development beyond the ratings (`scripts/research/carrying_tool_test.py`); the model has it off in composite and ceiling (`ct_bonus = 0.0`), and the page no longer shows it. Left in place: `evaluation/carrying_tools.py`, the `ct_config` parameters in `ceiling.py`, the engine's config loader and defaults, `calibrate._calibrate_carrying_tools` (writes `carrying_tool_config.json`), the result fields and their tests. Delete together. **LOE: Low-Medium.**
+- [ ] **Aging tables start at 27, development ends at 25 (hitters)** — Phase 3 ends development from the measured rates; the calibrated aging curves (peak-age regression 27-32) are unchanged, so ages 25-27 are a plateau at the ceiling. If aging should start at the end of development, calibrate the curve start from the data rather than shifting the table. **LOE: Medium.**
+- [ ] **Batch ceiling applies no carrying-tool bonus; the player-page panel shows one** — Found in Phase 2 pre-work. `evaluation_engine.run` loads the carrying-tool config but passes `ct_config=None` at both `compute_component_ceilings` call sites, so the stored ceiling never includes the bonus, while `evaluation.service.carrying_tool_bonus` (the player-page panel) computes it from the same config. Decide whether the bonus belongs in the ceiling (a ceiling and FV change, its own validated step) or the panel should say it is display-only. **LOE: Low (decision) / Medium (if applied).**
+- [ ] **Pitcher outcome distribution (blocks the outcome-distribution release)** — Planned
+  Session 116. Pitchers are still on the legacy FV / multiplier / risk-label path while
+  hitters use the distribution. Blocker: pitcher composite→WAR tables cover only 40–80 and
+  clamp below, while 93–97% of pitcher prospects have current tools < 40 (MLB pitchers sit
+  at ≥ 42). Spec: `.kiro/specs/pitcher-outcome-distribution/` (design + tasks); decisions
+  D1–D7 to confirm, then a Phase 0 measurement gate. **LOE: High.**
+
+- [ ] **Evaluation model finalization: measured, per-league development rates (blocks the
+  outcome-distribution release)** — Session 117 measured development from ratings history
+  (vMLB + PPL; eMLB excluded for CCP boosts / re-rates). The model's closure is too high at
+  every age for hitters and pitchers (e.g. 17–20 effective closure .65–.72 vs measured
+  .38–.49), ceilings are cut yearly but the model holds them fixed, and the stall mass and
+  spread are unmeasured priors. Plan: common prior + per-league blend from league settings and
+  the league's own history, then a distribution built from the rates. Spec:
+  `.kiro/specs/evaluation-model-finalization/`. Phase 1 (measurement, report only) done in
+  Session 118; next is the Phase 1 gate decision, then Phase R. **LOE: High.**
+- [ ] **FV meaning: peak-season role vs team-control value (research noted, no change)** —
+  Session 116 research into how public prospect outlets define FV. Decision (Thomas): keep
+  FV as the risk-adjusted **peak per-season WAR** grade on the documented ladder; do not
+  overhaul. Recorded so the question doesn't get re-litigated from scratch. Findings:
+  - FanGraphs uses two conventions. Kiley McDaniel, [Scouting Explained: The 20-80 Scouting
+    Scale](https://blogs.fangraphs.com/scouting-explained-the-20-80-scouting-scale/) (2014):
+    the overall grade is a per-season true-talent WAR ladder (80 = 7.0, 70 = 5.0, 60 = 3.0,
+    55 = 2.5, 50 = 2.0, 45 = 1.5, 40 = 1.0, 35 = 0), with risk and distance to ceiling folded
+    into the one number. Our ladder follows this convention.
+  - Eric Longenhagen, [How to Use The Board](https://blogs.fangraphs.com/how-to-use-the-board-a-tutorial-2022/)
+    (2022): FV maps **pre-free-agency WAR** onto 20-80; "Risk" is a separate variance column.
+    The [2025 Top 100](https://blogs.fangraphs.com/2025-top-100-prospects/) outcome charts use
+    Craig Edwards' base rates over the six controlled years. Ben Clemens' 2026 valuation
+    articles measure team-control WAR by tier (hitters: 60 = 12.5, 50 = 7, 45 = 2.5, 40 = 0.75).
+  - Baseball America (grade + separate risk rating), Baseball Prospectus (OFP + likely role)
+    and MLB Pipeline (overall grade, no risk) were not verified from primary sources (BA
+    blocked the fetch).
+  - Consequence for us: arrival timing and age-at-debut affect **surplus** (team-control
+    value), not FV. "Value over the rookie contract" lives in surplus. If that is ever wanted
+    in FV, derive FV from the surplus expected control-window WAR (one source, no drift) with
+    league-scaled control-window anchors, and validate against realized debut-class WAR.
+
+- [ ] **Shared outcome distribution (FV + surplus + Career Outcome panel agree)** — Planned
+  (Session 112). Today three engines tell three development-risk stories: FV's `p_dev`
+  (no bust mass, ~0.92–0.96 at age 20–21), surplus's `age_adjusted_discount` ×
+  `certainty_multiplier` layered on top, and `outcomes.py`'s hand-tuned 3-scenario panel fed
+  OOTP raw ovr/pot. eMLB example: Del Vecchio FV-expected 4.7 WAR vs panel P(≥3 WAR) 38%.
+  Plan: one calibrated pure distribution (`evaluation/outcome_dist.py`) whose mean IS the FV
+  and which every display reads. **Status Session 115:** Phases 4a (hitter FV = ladder grade
+  of the mean) and 4b (hitter-prospect surplus = expectation; FV penalties in surplus;
+  measured 23+ closure caps), 5 (displays) and 6 (docs, release) done (Session 117). Open: 4c legacy
+  `prospect_surplus` cleanup (remove the dead `surplus.prospect_surplus` path, make
+  `scripts/prospect_value.py` a thin CLI, update `tests/test_prospect_value.py` and
+  `TestProspectSurplus`). Watch item: Rookie-level
+  hitter surplus ×1.26-1.55 of the old model (outcome prior Rookie bust base vs the old
+  0.45 discount), not tuned.
+  Also deferred: re-measure the 23+ closure caps, Acc=L as wider uncertainty (not a
+  fixed penalty), and the Star % `--` cases (ceiling WAR below the FV-60 WAR) until the
+  upside tail exists. Run `tests/test_install_bootstrap.py` where `data/` is disposable:
+  importing `web/app.py` runs `init_schema` over every league under `data/`.
+  Deferred: upside tail and any bust-prior tuning until 3-4 full seasons of
+  `ratings_history`; a permanent `scripts/` accuracy-backtest tool. Spec: `.kiro/specs/outcome-distribution/` (design + tasks).
+  Blocked on decisions D1–D4 (bust floor, prior, pitchers, surplus scope). Absorbs the
+  "surplus multiplier stack" audit below for prospects. **LOE: High.**
+  **Session 112 decision:** FV = risk-adjusted value grade (FanGraphs-style tiers) read on the
+  documented FV→WAR role ladder (`farm_analysis_guide.md`, `FV_TO_PEAK_WAR_DEFAULT`), shown with *If it works* and
+  *Bust %*; surplus = expectation. **Final plan: spec `design.md` §0 + `tasks.md`** —
+  hitters v1, provisional documented bust prior (development rates not identifiable from
+  ≤ 2.6 y of history, §9.8), validation report each refresh, Phase 0 end-to-end harness
+  gate before coding. Pitchers deferred.
+  **Status (Session 114):** Phases 0-3 done (pure module + provisional prior + per-refresh
+  validation report, all zero-diff). Next: Phase 4 (wire FV and surplus to the distribution).
 
 - [ ] **Pitcher path decision (run-space vs documented split)** — Hitters use the
   run-space facet model + ceiling-anchored FV; pitchers still use the grade-space
@@ -101,6 +178,15 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 
 ## Bugs — CLI Scripts
 
+- [ ] **Two carrying-tool bonus implementations** — Seen Phase R step R8. `data/evaluation_engine.compute_carrying_tool_bonus` (player page panel, via `service.carrying_tool_bonus`) and `evaluation/carrying_tools.compute_carrying_tool_bonus` (used by `evaluation/ceiling.py` in the batch) are different code; the panel can disagree with the bonus the model applies. Keep one (the evaluation one) and point the panel at it. Output change on the player page. **LOE: Low.**
+- [ ] **`projections.project_ratings` is still a linear ramp to potential by peak age (D-e)** — It only drives the depth chart's future-year OPS+ display (WAR comes from the stored path since R8). Phase 3's single development model should replace it. **LOE: Low (after Phase 3).**
+
+- [ ] **Payroll contract list filters on the default minimum salary, not the league's** — Seen Phase R step R8. `web/team_queries.get_contracts` hides one-year deals at or below `DEFAULT_MINIMUM_SALARY` (825K) instead of the league's own minimum (`get_eval_ctx().league_minimum`); on leagues with another minimum (PPL) the list shows or hides the wrong rows. R8 kept the behavior (the constant now comes from `config.league_config`). Output change on such leagues. **LOE: Trivial.**
+
+- [ ] **Pending contract extensions are not in the evaluation** — Found Phase R step R8. Only the old `scripts/contract_value.py` engine read `contract_extensions` (appending extension years and salaries after the current deal); the unified evaluation (`player_evaluation`, player page, trade calculator) never did, and R8 removed that engine. Feed pending extensions into the batch's contract inputs (`data.player_inputs` contract terms) so the stored path includes them. Output change for players with a pending extension. **LOE: Low-Medium.**
+
+- [x] **Prospect comp stats ignore the league ratings scale** — Fixed Phase R step R8: target and comps both normalize with the league scale (`get_eval_ctx().ratings_scale`).
+
 Discovered during full script verification pass.
 
 - [x] **`trade_calculator.py` crashes on ALL MLB players** — `value_player()` line 128: `fv_continuous = pe["fv_continuous"] or float(fv_int)`. MLB players have `fv=None` and `fv_continuous=0.0` (falsy). The `or` branch tries `float(None)` → TypeError. **Fixed:** Check `fv_continuous` truthiness separately from `fv_int is not None`. **Done Session 79.**
@@ -134,7 +220,7 @@ Discovered during full script verification pass.
 - [ ] **Offseason page — trade enrichment (future scope)** — The Trades panel currently just links to existing tools. The vision (user, Session 85): combine the trade tools with contextual awareness of what each team needs (buyer/seller classification, what a seller should move, what fills the user's needs) so trade suggestions are situation-aware. Build for the offseason page, then reuse for a future Trade Deadline dynamic page. Separate scoping/design session. **LOE: High.**
 - [ ] **Offseason page — FA market board rework (consume the budget)** — Session 86 built the finance scaffolding (`finance_settings` v2 + Offseason Budget panel) and the **FA targets cart** (Session 86b): each FA row has a value-based recommended contract, "+ Target" adds to a localStorage per-league cart that draws down `fa_budget` by AAV, with per-target override. **Remaining:** needs-first positional-grid front door (roster holes → best available FAs per hole), value-vs-cost visual context. Reference patterns: FanGraphs RosterResource, Spotrac payroll timelines, fan "be-the-GM" offseason simulators. **LOE: Medium.**
 - [ ] **Offseason page — recommended contract refinement (demand + pipeline-aware length)** — The cart's cost estimate is now priced off **average aged WAR across the term** (`recommended_contract` ages the peak WAR over the chosen length, Session 102) rather than the old flat `peak × $/WAR`, fixing the systematic overpay for aging FAs (Machado $26.7M → $19.2M AAV vs a $16M in-game ask); a per-year WAR/value/surplus projection over the proposed deal now also shows on the player-page Surplus Projection panel for FAs (single source of truth: `finance_settings.recommended_contract`). Remaining refinements: market tax (FAs still land a touch above the pure value estimate — Machado $19.2M vs $16M ask), positional scarcity, and a **recommended length that accounts for the farm pipeline** — don't recommend a 5-yr deal at a position where a AA prospect is 1-2 years from filling the hole. Reuses `get_draft_org_depth` + prospect ETA. No reference tool does the pipeline-aware length piece — it's the original differentiator. The API does NOT expose FA demand (confirmed Session 86b: reviewed `/players`, `/contract`, `/draftpool`), so this stays a computed estimate + user override. `recommended_contract`'s return shape is fixed so the richer model drops in without UI changes. **LOE: Medium.**
-- [ ] **Move `draft_settings` / `finance_settings` consistency** — `finance_settings` correctly lives in the package (`src/statsplusplus/config/`, pure logic per the convention). `draft_settings.py` is still in `scripts/` despite being pure logic with no CLI — a pre-existing inconsistency. Move it to `src/statsplusplus/config/` (or a `settings` subpackage) and update the ~4 import sites (`draft_board`, `api_routes`). Low-risk mechanical refactor. **LOE: Low.**
+- [x] **Move `draft_settings` / `finance_settings` consistency** — Done in Phase R step R7 (`statsplusplus.config.draft_settings`).
 - [ ] **Web-test fixture isolation for multiple live-app modules** — `web/app.py` runs `init_schema` over all of `data/*` at import, and web tests build/tear down fixtures in the real `data/` dir. A second live-app test module (`test_offseason.py`) driving the app via the test client contaminated `test_web_smoke.py` (shared cached `app` + `data/` scan). Worked around by testing offseason query logic via patched `get_db`/`get_cfg` and NOT adding `/offseason` to the smoke route list. Proper fix: isolate web fixtures (temp data root per module, or a fresh app factory per module) so any web module can drive the live app safely — then add `/offseason` to smoke. **LOE: Medium.**
 
 - [x] **API token authentication** — Sanctioned per-team token as the preferred auth method, cookie fallback, content-type/human-message guard in `_fetch` (raises on expired/invalid token), `/tokencheck`-backed Test Connection, threaded through all `configure()` sites, UI in Settings + onboarding + the header session panel. **Done Session 83.**
@@ -167,7 +253,7 @@ Discovered during full script verification pass.
 
 - [ ] **Release pipeline implementation** — Design in `docs/testing_pipeline_design.md` (Session 81). Staged plan, in priority order: (1) ~~**CI workflow** — pytest + mypy on a Python 3.10/3.11/3.12/3.13 matrix on every push/PR~~ **DONE Session 95** (`.github/workflows/ci.yml`): `test` job (matrix, `pytest -m "not live_api"` — hermetic, live-API tests deselected via the new `live_api` marker) + `typecheck` job (`mypy`, **non-blocking** `continue-on-error: true` until the strict-typing pass lands — flip to blocking then). Added `hypothesis` to the `[dev]` extras (clean-venv CI sim caught it was an undeclared test dep). Validated by replicating the exact CI steps in a throwaway venv: 957 passed / 1 skipped / 22 deselected. (2) **Artifact-boot validation** — build the release zip, extract in a clean container, run the launcher install path, assert the app boots (would have caught the `start.sh` install/shim bugs). (3) **Playwright rendering check** — headless drive of key pages asserting no console errors / elements render. (4) **Live-API contract canary** — scheduled/manual job with a real cookie validating the StatsPlus ratings-CSV format + endpoint shapes, alerting on drift before a refresh corrupts data. **Remaining LOE: Medium (stage 2), Medium-High (3–4).** — Design in `docs/testing_pipeline_design.md` (Session 81). Staged plan, in priority order: (1) ~~**CI workflow** — pytest + mypy on a Python 3.10/3.11/3.12/3.13 matrix on every push/PR~~ **DONE Session 95** (`.github/workflows/ci.yml`): `test` job (matrix, `pytest -m "not live_api"` — hermetic, live-API tests deselected via the new `live_api` marker) + `typecheck` job (`mypy`, **non-blocking** `continue-on-error: true` until the strict-typing pass lands — flip to blocking then). Added `hypothesis` to the `[dev]` extras (clean-venv CI sim caught it was an undeclared test dep). Validated by replicating the exact CI steps in a throwaway venv: 957 passed / 1 skipped / 22 deselected. (2) **Artifact-boot validation** — build the release zip, extract in a clean container, run the launcher install path, assert the app boots (would have caught the `start.sh` install/shim bugs). (3) **Playwright rendering check** — headless drive of key pages asserting no console errors / elements render. (4) **Live-API contract canary** — scheduled/manual job with a real cookie validating the StatsPlus ratings-CSV format + endpoint shapes, alerting on drift before a refresh corrupts data. **Remaining LOE: Medium (stage 2), Medium-High (3–4).**
 - [x] **Composite function consolidation** — `compute_composite_hitter` and `compute_composite_pitcher` now have a single canonical implementation in `evaluation/composite.py`. `data/evaluation_engine.py` imports from the package (was maintaining identical copies). Also consolidated: all helper functions (tool_transform, sub_mlb_floor_penalty, offensive/baserunning/defensive raw, compensation, stat_to_2080, pitcher_stat_to_2080, combined_value) and ceiling functions (compute_ceiling, compute_true_ceiling, compute_component_ceilings). Fixed PITCHER_TOOL_KEYS bug: package version now includes hra/pbabip (was missing). Eval engine reduced from 3493 → 2450 lines. **Done Session 79.**
-- [x] **Model parameter calibration from data** — All tuning parameters extracted to `constants.py` with per-league override via `ModelWeights.get_param()`. Regression testing script (`scripts/model_regression.py`) validates composite vs WAR and calibrates aging curves + imbalance thresholds per-league. Defense weights recalibrated (SS/2B 0.05→0.15, 3B 0→0.10). Speed×contact synergy bonus added. Position-specific stat blend reduction for defense-first positions. `calibrate.py` fully rewritten: peak-age regression (27-32), WAR target, no floors, adaptive age range, HRA as pitcher movement proxy. EMLB hitter R²=0.667, VMLB hitter R²=0.397 (beats OVR). See `docs/evaluation_model_findings.md`. **Done Session 79.**
+- [x] **Model parameter calibration from data** — All tuning parameters extracted to `constants.py` with per-league override via `ModelWeights.get_param()`. Regression testing script (`scripts/research/model_regression.py`) validates composite vs WAR and calibrates aging curves + imbalance thresholds per-league. Defense weights recalibrated (SS/2B 0.05→0.15, 3B 0→0.10). Speed×contact synergy bonus added. Position-specific stat blend reduction for defense-first positions. `calibrate.py` fully rewritten: peak-age regression (27-32), WAR target, no floors, adaptive age range, HRA as pitcher movement proxy. EMLB hitter R²=0.667, VMLB hitter R²=0.397 (beats OVR). See `docs/evaluation_model_findings.md`. **Done Session 79.**
 
 ---
 
@@ -279,6 +365,9 @@ Legacy components designed for OVR/POT that need updating for composite/ceiling:
 
 ## Model & Data
 
+- [ ] **Open design question: conditional-mean runs -> WAR anchor.** The hitter anchor is spread-matched (runs per win = SD of runs / SD of WAR, the geometric mean of the OLS and the reverse regression). FV and surplus are linear expected values, which argues for a conditional mean E[WAR | ratings] with the upside spread carried in the outcome distribution. The anchor is fitted on run totals with the OBSERVED bat (close to an accounting identity with OOTP WAR, r about .85) while the chain feeds the tool-only bat; a true conditional mean needs a regression on tool-only runs (about 13 runs per win in the chain sample, about 25 % compression) and interacts with the established-player stat blend. Evidence: `evaluation-model-finalization/STATUS.md` §3y Step 5, §3z. Not scheduled. **LOE: High.**
+- [ ] **Fielding curve + error-term drop (future).** Measured but dropped from the finalization program: the in-band, plateau-aware fielding slope (shared knee 12.5 grade points, slopes shrunk toward pooled priors by n / (n + 40)) and dropping the `ERROR_RUN x e` term (ZR already contains errors) bring realized-on-chain fielding coefficients near 1, but under the spread-matched anchor the extra fielding spread raises runs per win and devalues every run, so held-out error worsens. Revisit only with the anchor question above. Evidence: STATUS.md §3x (2a errors test, 2b shrink rationale, 2c coefficients, F1 knee, F2-F4 curves), §3y Step 4 (TE). **LOE: Medium.**
+
 - [x] **Arb salary calibration broken** — Fixed Session 56. Added WAR ≥ 1.0 floor, outlier cap, N ≥ 10 minimum, monotonic enforcement. Switched from flat-percentage model to raise-based (arb_model.arb_salary). Fixed discount mismatch (salary now discounted same as value). EMLB: {1:0.24, 2:0.24, 3:0.32}. **Done Session 56.**
 - [x] **Arb salary constants recalibration** — Perpetual arb leagues now use a growth+ceiling model: `salary = min(min_sal + k × max(0, career_WAR - discount)^exp, ceiling_pct × WAR × $/WAR)`. Calibrated per league from actual 1-year contract data during `calibrate.py`. FA leagues remain on the existing exponential model (unchanged). **Done Session 60b.**
 - [x] **Prospect WAR projection methodology** — Current approach uses `FV_TO_PEAK_WAR` lookup table (FV 50 → 2.0 WAR) with aging curve and ramp. Investigated Session 56: using ceiling→WAR would double-count upside (FV already encodes development probability). FV→WAR is correct in principle. Now passes continuous FV (pre-rounding) to `prospect_surplus` for interpolation within tiers. **Done Session 57.**
@@ -289,7 +378,7 @@ Legacy components designed for OVR/POT that need updating for composite/ceiling:
 - [x] **Historical fielding stats** — Refresh now fetches fielding in the historical stats loop (up to 15 years) with a backfill pass for leagues that already had batting but were missing fielding. **Done Session 63.**
 - [x] **Surface tool_only_score on MLB player pages** — MLB players now show pure tool score in parentheses next to the stat-blended composite. **Done Session 51.**
 - [x] **Risk labels in prospect list templates** — Risk initials with color coding now rendered in league prospect list, team org overview, and team farm top 15. **Done Session 51.**
-- [ ] **Projection model reuse** — `projections.py` now has calibrated OPS+, ERA/FIP, WAR, and ratings interpolation models. Explore using these in: (1) prospect pages — show projected MLB stat lines at current and future development stages, (2) draft evaluation — project draft prospect ratings into expected MLB production, (3) trade calculator — replace or supplement surplus model with projected stat lines for more intuitive valuation, (4) farm analysis — add projected stat context to scouting summaries. **LOE: Varies per integration.**
+- [ ] **Projection model reuse** — `statsplusplus.projections` (moved into the package in Phase R step R7) has calibrated OPS+, ERA/FIP and ratings interpolation models; its own WAR model (`project_war` / `project_ovr`) is a fallback slated for removal in R8 (one WAR model: the stored value path). Explore using these in: (1) prospect pages — show projected MLB stat lines at current and future development stages, (2) draft evaluation — project draft prospect ratings into expected MLB production, (3) trade calculator — replace or supplement surplus model with projected stat lines for more intuitive valuation, (4) farm analysis — add projected stat context to scouting summaries. **LOE: Varies per integration.**
 - [ ] **Org overview scaffold** — automate the org overview report template pulling farm summary, roster summary, contracts, surplus rankings, extension priorities. Lower priority — report structure changes between evaluations.
 - [ ] **Surplus model validation suite** — systematic validation of prospect and contract surplus models against real league data. Subtasks: (1) sanity-check top/bottom 25 prospects by surplus — do rankings match intuition? (2) cross-position trade equivalence — test model-fair swaps (FV 55 SP vs SS, FV 50 C vs 1B, elite RP vs mid SP) for smell test; (3) prospect→MLB crossover — compare AAA prospect value to same player's contract value after debut, check for discontinuities; (4) age sensitivity — verify younger prospects properly valued over older ones at same FV/Pot; (5) validate against actual league trades — run completed trades through calculator; (6) FA contract validation — compare $/WAR and market value projections to actual free agent signings; (7) SP/hitter arb salary spot-checks — extend the RP arb validation to other positions. **LOE: Medium.**
 

@@ -138,15 +138,13 @@ class TestStatWarWeight:
         assert stat_war_weight(0, 400.0) == STAT_WAR_WEIGHT_CAP
         assert 0.0 < stat_war_weight(0, 50.0) < STAT_WAR_WEIGHT_CAP
 
-    def test_cap_override_lowers_plateau(self):
-        """A lower cap (relievers) plateaus lower and is <= the default cap at
-        every sample size."""
+    def test_cap_override_sets_the_plateau(self):
+        """A cap override (relievers) plateaus at that cap and scales the ramp by it at every sample size."""
         from statsplusplus.evaluation.constants import STAT_WAR_WEIGHT_CAP_RP
-        assert STAT_WAR_WEIGHT_CAP_RP < STAT_WAR_WEIGHT_CAP
         assert stat_war_weight(0, 400.0, cap=STAT_WAR_WEIGHT_CAP_RP) == STAT_WAR_WEIGHT_CAP_RP
         for ip in (30, 80, 150, 400):
-            assert (stat_war_weight(0, ip, cap=STAT_WAR_WEIGHT_CAP_RP)
-                    <= stat_war_weight(0, ip) + 1e-12)
+            assert stat_war_weight(0, ip, cap=STAT_WAR_WEIGHT_CAP_RP) == pytest.approx(
+                stat_war_weight(0, ip) * STAT_WAR_WEIGHT_CAP_RP / STAT_WAR_WEIGHT_CAP)
 
 
 # ---------------------------------------------------------------------------
@@ -334,10 +332,8 @@ class TestUnifiedSurplusEstablishedMLB:
         assert abs(result["peak_war"] - expected) < 1e-6
 
     def test_reliever_blend_uses_lower_cap(self):
-        """Relievers get an even lower stat-WAR cap (0.15): an RP's small, noisy
-        IP sample barely predicts next season, so it overrides the tool
-        projection less than a starter's. A good-tools RP with an unlucky IP
-        sample keeps most of his tool value."""
+        """Relievers have their own stat-WAR cap (0.35, set by the pitcher evaluation step 7 review hold-out). A
+        good-tools RP with an unlucky IP sample still keeps most of his tool value."""
         from statsplusplus.evaluation.player_value import stat_war_weight
         from statsplusplus.evaluation.constants import STAT_WAR_WEIGHT_CAP_RP
         result = compute_player_value(**self._base_args(
@@ -418,11 +414,15 @@ class TestUnifiedSurplusCrossover:
         0→1) discount-fade evolve on different schedules, so a coarse 100-PA
         step straddling the ~300-400 PA discount-fade region can look like a
         cliff that finer sampling shows is a smooth climb."""
+        # FV 50 is the grade this player's tools imply (composite 50, ceiling 62, age 23: measured closure
+        # ~.16, FV ~52). The development projection switches on at stat_confidence 0.1 and replaces the
+        # FV-based projection by composite + the league's closure; an FV far above that (the old
+        # fixture's 55, set when growth ran to the full ceiling by 28) makes the switch a cliff by construction.
         surpluses = []
         for pa in range(0, 550, 50):
-            result = compute_player_value(**self._base_args(
-                career_pa=pa, stat_war=3.0))
-            surpluses.append(result["surplus"])
+            args = self._base_args(career_pa=pa, stat_war=3.0)
+            args["fv_continuous"] = 50.0
+            surpluses.append(compute_player_value(**args)["surplus"])
 
         # Check no wild jumps — since both WAR blend and discount fading
         # compound, allow up to 60% of range per step
@@ -515,3 +515,55 @@ class TestUnifiedSurplusEdgeCases:
             dpw=7_000_000, min_sal=840_000,
         )
         assert result["surplus_yr1"] == result["breakdown"][0]["surplus"]
+
+
+class TestPitcherPointPricing:
+    """Pitcher evaluation step 5: a pitcher prospect's points are priced at their own WAR."""
+
+    _KW = dict(bucket="SP", age=21, level="AA", composite=45, ceiling=60, dpw=8_000_000, min_sal=700_000)
+
+    def test_point_war_replaces_the_tool_projection(self):
+        from statsplusplus.evaluation.player_value import compute_player_value
+        r = compute_player_value(fv_continuous=50.0, point_war=3.3, neutralize_prospect_risk=True, **self._KW)
+        assert r["tool_war"] == pytest.approx(3.3) and r["peak_war"] == pytest.approx(3.3)
+
+    def test_no_reliever_tool_war_cap_on_a_priced_point(self):
+        from statsplusplus.evaluation.player_value import compute_player_value
+        kw = dict(self._KW, bucket="RP")
+        capped = compute_player_value(fv_continuous=70.0, neutralize_prospect_risk=True, **kw)
+        point = compute_player_value(fv_continuous=70.0, point_war=2.4, neutralize_prospect_risk=True, **kw)
+        assert point["tool_war"] == pytest.approx(2.4) and capped["tool_war"] < 2.4
+
+    def test_a_negative_point_prices_every_year_at_zero_war(self):
+        from statsplusplus.evaluation.player_value import compute_player_value
+        r = compute_player_value(fv_continuous=20.0, point_war=-0.8, neutralize_prospect_risk=True, **self._KW)
+        assert all(y["war"] == 0.0 for y in r["breakdown"]) and all(y["war_rate"] == 0.0 for y in r["path"])
+        assert r["surplus"] == 0
+
+    def test_no_reliever_surplus_discount(self):
+        # Step 5 review (R2): the role is in the reliever's WAR, not in a surplus multiplier. With the same salaries
+        # (pre-arb years only) and a ceiling where scarcity is 1 for both roles, a reliever point prices as a starter's.
+        from statsplusplus.evaluation.player_value import compute_player_value
+        kw = dict(self._KW, ceiling=70, years_control=3, pre_arb_years=3)
+        sp = compute_player_value(fv_continuous=45.0, point_war=1.2, neutralize_prospect_risk=True, **kw)
+        rp = compute_player_value(fv_continuous=45.0, point_war=1.2, neutralize_prospect_risk=True, **dict(kw, bucket="RP"))
+        assert sp["scarcity_mult"] == rp["scarcity_mult"] == 1.0
+        assert rp["surplus"] == sp["surplus"] > 0
+
+    def test_expectation_rises_with_the_points_and_a_penalty_never_raises_it(self):
+        from statsplusplus.data.prospect_valuation import pitcher_penalty_war
+        from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as L
+        from statsplusplus.evaluation.player_value import compute_prospect_expected_value
+        from statsplusplus.models.outcome import EmpiricalOutcomeDist
+
+        def dist(vals):
+            v = tuple(sorted(vals))
+            return EmpiricalOutcomeDist(v[0], v[-1], v, tuple([1.0 / len(v)] * len(v)), L[40], L[50], L[60])
+        lo, hi = dist([0.0, 1.0, 2.0]), dist([1.0, 2.0, 3.0])
+        val = lambda d, s=0.0: compute_prospect_expected_value(                      # noqa: E731
+            d, war_floor=-1.0, war_shift=s, price_point_war=True, ladder_bucket="SP", **self._KW)["surplus"]
+        assert val(hi) > val(lo) > 0
+        shift = pitcher_penalty_war(hi, 5.0, -1.0)
+        assert shift > 0 and val(hi, shift) < val(hi)
+        assert pitcher_penalty_war(hi, 0.0, -1.0) == 0.0
+        assert pitcher_penalty_war(dist([-1.4, -1.3, -1.2]), 5.0, -1.0) >= 0.0      # below the floor: never negative

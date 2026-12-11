@@ -13,8 +13,11 @@ statsplusplus/
 │
 ├── src/statsplusplus/          # Core package (all logic lives here)
 │   ├── version.py                  # Single version source (reads pyproject/metadata) + semver compare
+│   ├── presentation.py             # Display thresholds and labels (bust flag, bust/risk colours, draft profile-pill cut-offs); Jinja global `pres` + CLI
+│   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections
 │   ├── updates.py                  # GitHub update check (cached) + "What's New" highlights gating
 │   ├── models/                     # Typed dataclasses (contracts between layers)
+│   ├── draft/board.py              # Draft board core: pool loading, draft_value, ADP, org needs, pick lists, simulation
 │   ├── evaluation/                 # Pure computation (no I/O, no global state)
 │   │   ├── composite.py               # Composite scores, tool transforms, defensive scoring (run-space + grade-space fallback)
 │   │   ├── facet_runs.py               # Run-space facet spine (bat wRAA + br + fielding + pos → WAR → 20-80)
@@ -23,17 +26,24 @@ statsplusplus/
 │   │   ├── fv.py                       # FV grades, risk labels, PAC, positional access
 │   │   ├── player_value.py            # Player surplus model (stat_confidence gradient)
 │   │   ├── outcomes.py                # Career outcome probability distributions
+│   │   ├── outcome_dist.py            # Hitter peak-WAR outcome distribution (built, not yet wired into FV/surplus)
 │   │   ├── dev_speed.py               # Development-speed metric (pure; longitudinal z)
 │   │   ├── war.py                      # WAR projection, aging curves, stat history
 │   │   ├── surplus.py                  # Prospect/contract surplus helpers, scarcity
 │   │   ├── arb.py                      # Arb salary, service time, team control
-│   │   ├── carrying_tools.py           # Carrying tool bonus
+│   │   ├── carrying_tools.py           # Carrying tool bonus (disabled in the model; not predictive, Phase 3)
 │   │   ├── team_projection.py          # Spring Opening Day team projection (WAR→record→run-diff→facets)
-│   │   └── constants.py                # All model constants, weight loaders
+│   │   ├── slot_facets.py              # Per-slot facet runs for roster what-ifs (spring); reached through service
+│   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation
+│   │   ├── history.py                  # Model-epoch rules for stored history deltas (pure)
+│   │   ├── outcome_view.py             # FV chart / chip buckets, likely run, from one distribution (pure)
+│   │   └── constants.py                # All model constants, ModelWeights container, MODEL_EPOCH
 │   ├── config/                     # League resolution, ratings normalization
 │   │   ├── league_config.py            # LeagueConfig class, dollars_per_war, league_minimum
 │   │   ├── league_context.py           # Active league resolution, token management
 │   │   ├── finance_settings.py         # Per-league offseason budget pools + available-to-spend calc
+│   │   ├── draft_settings.py           # Per-league draft board slider settings (load/save/validate, slider → parameters)
+│   │   ├── evaluation_context.py       # load_evaluation_context(league_dir) → EvaluationContext; the only reader/writer of model_weights.json, tool_weights.json, development_rates.json
 │   │   └── ratings.py                  # norm(), norm_continuous(), norm_floor() (pure, explicit scale)
 │   ├── client/                     # StatsPlus API client
 │   │   └── statsplus.py
@@ -43,7 +53,20 @@ statsplusplus/
 │   │   ├── refresh.py                  # API → DB pipeline
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
-│   │   └── milb.py                     # MiLB stat loading
+│   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
+│   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior); pitchers also per tool with joint player-year samples
+│   │   ├── pitcher_spine_data.py       # MLB pitcher-seasons joined to the end-of-season ratings snapshot (input of the pitcher run spine)
+│   │   ├── pitcher_perf_data.py        # Pitcher performance-modifier inputs: prior-season MiLB lines, environment FIP, residual on the spine
+│   │   ├── hitter_perf_data.py         # Hitters' MiLB panel line: prior-season OPS above the level, residual on the ratings' projected wOBA
+│   │   ├── arb_fit.py                  # Pitcher arbitration salary fit from the league's contracts (models/arb.py ArbFit)
+│   │   # evaluation/development_paths.py (generic path engine), evaluation/pitcher_dist.py (pitcher outcome distribution),
+│   │   # evaluation/development_tools.py + development_prior_tools.py (per-tool rates, joint rows, generated prior), evaluation/pitcher_runs.py (spine), evaluation/pitcher_role.py (pitcher evaluation bucket),
+│   │   # evaluation/pitcher_perf.py (performance modifier, held: residual, coefficients, per-year shift; measured and reported only)
+│   │   ├── prospect_valuation.py       # Hitter-prospect expected-value surplus (shared by fv_calc, player page, trade calculator)
+│   │   ├── player_inputs.py            # PLAYER_INPUTS_SQL + build/load_player_inputs: the one per-player inputs loader (bucket, level key, norm age, floor/ceiling)
+│   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
+│   │   ├── evaluation_store.py         # Typed readers of player_evaluation / prospect_fv / player_surplus / player_value_path
+│   │   └── comps.py                    # Tool-profile comps (find_comps, summarize; explicit ratings scale)
 │   ├── web/                        # Flask app factory, blueprints, context
 │   │   ├── app.py                      # App creation + middleware
 │   │   ├── context.py                  # Request-scoped DB + config
@@ -52,12 +75,13 @@ statsplusplus/
 │   └── utils/                      # Shared utilities
 │       ├── formatting.py               # fmt_money, fmt_ip, height_str, fmt_table
 │       ├── positions.py                # assign_bucket, display_pos, level maps, pitch fields
+│       ├── beta.py                     # Beta CDF / quantile (no scipy)
 │       └── logging.py                  # Centralized log config
 │
 ├── scripts/                    # CLI tools (import from package)
-│   ├── contract_value.py           # MLB player surplus calculation
-│   ├── prospect_value.py           # Prospect surplus calculation
-│   ├── draft_board.py              # Draft board, simulation, auto-draft
+│   ├── contract_value.py           # Contract surplus breakdown (stored evaluation; --retention via evaluate)
+│   ├── prospect_value.py           # Prospect value (stored evaluation; what-ifs via evaluate)
+│   ├── draft_board.py              # Draft board CLI (core in statsplusplus.draft.board)
 │   ├── trade_calculator.py         # Trade surplus balance calculator
 │   ├── trade_targets.py            # Trade target finder by position
 │   ├── trade_assets.py             # Tradeable assets for any team
@@ -67,15 +91,25 @@ statsplusplus/
 │   ├── prospect_query.py           # Prospect rankings
 │   ├── farm_analysis.py            # Farm system report generator
 │   ├── roster_analysis.py          # Roster scaffold generator
-│   ├── projections.py              # OPS+/ERA/WAR projection models
-│   ├── benchmark.py                # Evaluation accuracy benchmark
-│   ├── comp_validate.py            # Comp-based FV validation
-│   ├── model_regression.py         # Model accuracy testing + parameter calibration
-│   ├── draft_settings.py           # Draft board settings management
+│   ├── comp_validate.py            # Comp-based FV validation CLI (comps from statsplusplus.data.comps)
 │   ├── check_docs.py               # Documentation staleness checker (ownership map in docs/README.md)
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed
-│   ├── analyze_grade_divergence.py # Research: composite/ceiling vs WAR-anchored value grade (read-only)
-│   └── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
+│   └── research/                   # Research tier: model research, calibration, validation (may use model internals;
+│       │                           #   nothing outside this directory imports it — tests/test_architecture.py)
+│       ├── benchmark.py                # Evaluation accuracy benchmark
+│       ├── model_regression.py         # Model accuracy testing + parameter calibration
+│       ├── analyze_grade_divergence.py # Composite/ceiling vs WAR-anchored value grade (read-only)
+│       ├── proto_value_grade.py        # Prototype: per-bucket value grade exploration (read-only)
+│       ├── development_rates_report.py # Development-rate measurement, prior generation and V1/V2 validation on frozen data (read-only)
+│       ├── pitcher_tool_rates_report.py # Pitcher development by tool: prior generation (development_prior_tools.py), V-D1 coverage per tool, V-D2 correlations
+│       ├── pitcher_spine_report.py     # Pitcher run spine: calibrated terms, V-S1 held-out check, V-S2 no-clamp bands, tails (read-only)
+│       ├── pitcher_dist_report.py      # Pitcher distribution (step 3 gate): row mapping, V-D1 / V-D2 on the drawn rows, prototype FV, timing
+│       ├── pitcher_step{4,5,6,7}_report.py, pitcher_step7_holdout.py, pitcher_step8_spring.py, pitcher_step9_report.py, pitcher_spine_fallback.py, pitcher_level_gap.py, pitcher_arb_fit.py, arb_award_check.py, pitcher_bullpen_ip.py, pitcher_rp_discount_report.py, pitcher_step4_prepare.py # Pitcher evaluation gate reports, hold-out and evaluated frozen copies
+│       ├── scorecard_build.py, scorecard_score.py # Checkpoint / release scorecard: old engine (main) vs new on as-of frozen data, scored on the next season (build runs one engine in its own code root; score is read-only)
+│       ├── pitch_mix_test.py           # Does the pitch mix change stuff development beyond the stuff rate (research check)
+│       ├── pitcher_{common,spine,development,performance}.py # Pitcher evaluation research (spine, development by tool and pitch, performance modifier)
+│       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
+│       └── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
 │
 ├── web/                        # Flask web application
 │   ├── app.py                      # Core routes (team, league, player) + middleware
@@ -96,6 +130,9 @@ statsplusplus/
 │   ├── evaluation/                 # Pure computation tests
 │   ├── data/                       # DB integration tests
 │   ├── web/                        # Web context tests
+│   ├── test_evaluation_service.py  # evaluate(): stored totals = sum of stored years; no-override reproduces the stored path
+│   ├── test_evaluation_coverage.py # every displayable player has a stored evaluation row (decision A1)
+│   ├── test_architecture.py        # ast import-scan rules (evaluation facades, no web→scripts, no flask in src outside statsplusplus.web, weight files) + ratchet allow-list (architecture_allowlist.py)
 │   └── test_*.py                   # Integration tests
 │
 ├── data/                       # Runtime data (gitignored)
@@ -185,6 +222,8 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `standings` | refresh | Real W-L-GB from StatsPlus API |
 | `trade_block` | refresh | Players confirmed available |
 | `player_evaluation` | fv_calc | Unified player value (surplus, WAR projection, FV) |
+| `player_value_path` | fv_calc | Per-year value path of every evaluated player (WAR, talent WAR without the playing-time ramp, salary, value, surplus); years sum to `player_evaluation.surplus` |
+| `player_outcome_points` | fv_calc | Pitcher prospects' stored outcome distribution (floor, ceiling, 64 mid-quantiles of peak WAR); the outcome panel reads it |
 | `prospect_fv` | fv_calc | View on player_evaluation (prospects only) |
 | `player_surplus` | fv_calc | View on player_evaluation (MLB only) |
 | `dev_speed` | fv_calc | Development-speed metric per player (separate axis; not blended into FV/surplus) |
@@ -196,6 +235,7 @@ Or legacy: `python3 scripts/standings.py --actual`
 | `latest_ratings` | Most recent snapshot only |
 | `prospect_fv` | player_evaluation filtered to prospects (sc < 0.5, age ≤ 25) |
 | `player_surplus` | player_evaluation filtered to MLB level |
+| `evaluated_player` | every stored evaluation (all levels, graded or not); the population view pages join instead of the base table |
 | `mlb_batting_stats` | Batting filtered to MLB: `league_id IS NULL` AND (when set) players whose current league is the primary, none (NULL / 0), or one of its affiliates (`affiliate_leagues`) — see `league_meta` |
 | `mlb_pitching_stats` | Pitching filtered to MLB (primary-league-scoped) |
 | `mlb_fielding_stats` | Fielding filtered to MLB (primary-league-scoped) |
