@@ -4327,3 +4327,55 @@ The plain variant uses no percentile, mean or sigma words. Chip C's tooltip uses
 2. **Rule (c):** whether a bend term (net -0.30 / -0.50 at Bust 60+, up to +0.21 for no-bust players) is acceptable, or the offsets should be applied after the bend (floor-only by construction, but points can then pass the caps).
 3. **Display effects:** finished and no-bust players gain Bust % (vMLB band 0 %: +21 points; Musser 0 -> 34 %, Bobby Jones 0 -> 16 %), and prospect surplus rises +7-19 %. Accept these as the honest consequence of the residual, or apply it to the display distribution only.
 4. Eye test of the two mockups.
+
+## 5c. Decisions after §5a / §5b / §5d; Acc=L prototype; timeline epoch; stored risk retired (Session 122; worked on `wip/phase5c`, cherry-picked onto the model branch after the gate session's `35dd2f8`; reports under `data/baselines/phase5/`)
+
+### Decisions (Thomas, by the §5c brief)
+- **D8 growth modifier:** recorded as measured (passes by .0002 both ways), NOT built: negligible gain, and it would put MiLB stats into FV's development path (FV is a pure ratings projection). The revision half fails.
+- **Selection growth** (hitters with a >= 150 PA MiLB line grow +.045 / +.066 of gap more): recorded, NOT built: a qualifying line is partly the outcome (promotion and playing time), as §3jj treated promotion speed.
+- **Accuracy, work ethic, prior playing time, age-for-level:** closed as measured (fail).
+- **Acc=L -5 FV penalty:** REMOVE (no measured effect on development mean or spread, either type, held out both ways). Gated: Step 1 prototype below waits for Thomas's eye test before the commit.
+- **Player-page development timeline:** option (a): `ratings_history.model_epoch`; composite moves hidden across an epoch boundary; tool moves stay; unstamped = epoch 0.
+- **Golden-final vs fresh-run surplus on 4 vMLB players (§5a):** the graduation-cliff commit `32f8816` landed after golden-final was built.
+- **Display:** compact rows use chip C (range chip); the player page gets the FV-bucket chart in layout B (beside the Career Outcome panel), plain wording ("FV", "likely range", "best case", "most likely grade"; the panel keeps "most likely range"); bucket edges as §5d (FV 40 itself the lowest edge); an established player with no distribution shows one bar labelled "current grade". The build waits for the gate session's smoothing round (§5f).
+
+### Step 1: Acc=L -5 removed (prototype, NOT committed)
+Code: `fv.fv_penalty` without the accuracy term (one line; patch `data/baselines/phase5/accl_prototype.patch`, code root `data/baselines/p5c-accl-root`). That one function feeds FV and, through `_fv_penalty`, the surplus WAR shift (`penalty_war` / `pitcher_penalty_war`); the weak-platoon -5 and its shift are unchanged. Data: real pipeline on copies of `baseline-s112/frozen` at 23ee9d7 (`build_golden.py`, tag `p5c-head`), then one `fv_calc` with the prototype (`p5c-accl`). Calibrate and the engine do not read the penalty. Report `data/baselines/phase5/accl_eye_test.md`.
+
+| | vMLB | PPL | eMLB |
+|---|---|---|---|
+| Non-Acc=L rows differing (evaluation, value path, outcome points) | 0 / 0 / 0 of 13,604 | 0 / 0 / 0 of 7,270 | 0 / 0 / 0 of 9,839 |
+| Acc=L prospects (hitters / pitchers) | 433 (354 / 79) | 1,043 (705 / 338) | 1,087 (620 / 467) |
+| Mean FV change | +5.00 (every one) | +5.00 | +5.00 |
+| FV 50+ hitters / pitchers | 89 -> 90 / 11 -> 11 | 67 -> 84 / 87 -> 105 | 13 -> 13 / 13 -> 14 |
+| FV 55+ hitters / pitchers | 16 -> 16 / 3 -> 3 | 6 -> 7 / 21 -> 26 | 6 -> 6 / 3 -> 3 |
+| FV 60+ hitters / pitchers | 1 -> 1 / 0 -> 0 | 1 -> 1 / 4 -> 5 | 1 -> 1 / 0 -> 0 |
+| Prospect surplus, hitters | +$155.3M (+0.8 %) | +$4.8M (+11.4 %, base $43M) | +$228.0M (+4.5 %) |
+| Prospect surplus, pitchers | +$7.5M (+0.2 %) | +$3.0M (+8.3 %, base $36M) | +$198.5M (+3.8 %) |
+| Upside label changes (Upper tail - continuous FV narrows by 5) | 54 | 690 | 463 |
+
+- Bust % never carried the penalty (it is read from the distribution) and does not change; at HEAD an Acc=L player's FV sat 5 below his own distribution (the §5d Hall note). After the change FV, Bust % and the outcome chart agree.
+- Named list: all 12 TB / §5d vMLB players (Curry, Nance, Rosner, Read, Davis, Mead, Vallejos, Musser, Serrano, Mendez, Bloom, Moore) are Acc H / VH: no change. PPL Hall (Acc=L) 60 -> 65 (continuous 57.7 -> 62.7; label Extreme -> Very High; Bust 1.0 % unchanged). Teeple, Cohen, Coyle, Hubbard (Acc A): no change.
+- Largest grade crossings: vMLB Rob Howard (C, 23, AAA) 45 -> 50, surplus $47.7M -> $81.8M; PPL Dana Ernst (SP, 21, draft) 55 -> 60, six PPL draft-pool arms 50 -> 55; eMLB Jeff Janiak (SP, 17, draft) 45 -> 50. Most Acc=L prospects are draft-pool and low-level players (PPL's and eMLB's draft pools are mostly Acc=L).
+
+### Step 2 commits (model branch / wip)
+- **a. `e8b4a5e` / `e90ef03` Timeline epoch.** Nullable `ratings_history.model_epoch` (migration); the engine stamps the row whose composite / ceiling / components it rewrites. `compute_snapshot_deltas` returns zero composite / ceiling / component deltas, no riser or reduced-ceiling flag and `model_change = (a, b)` across an epoch (tool deltas stay). The player page's development table and chart show Comp / Ceil only for the newest point's epoch, with a note counting the hidden updates; tools show for every update. Tests `tests/test_timeline_epoch.py` (no composite riser across epochs 0 -> 1; page timeline hides the earlier-epoch composites; the engine stamps the row it rewrites; text columns).
+  - **Defect found and fixed in the same commit:** `compute_snapshot_deltas` subtracted every shared column, including the text `prone` column, and raised; the page swallowed the error and showed no development deltas at all. vMLB stores `prone` on every row, so every vMLB player page showed neither the "since last update" line nor tool changes. Text columns are now skipped.
+  - **Riser-flag share** (`data/baselines/phase5/c5c/riser.md`; flag = |composite| or |ceiling| change >= 3 between the two newest points; before = the 23ee9d7 pipeline on the frozen leagues, i.e. the release refresh on old-model history; after = the same with this commit):
+
+| League | players | page before | rule before (without the prone defect) | after | hidden (model change) |
+|---|---|---|---|---|---|
+| eMLB | 16,734 | 3,134 (18.7 %) | 3,134 (18.7 %) | 74 (0.4 %) | 3,060 |
+| vMLB | 17,194 | 0 (prone defect: no deltas shown) | 3,061 (17.8 %) | 760 (4.4 %) | 2,301 |
+| PPL | 12,104 | 1,868 (15.4 %) | 1,868 (15.4 %) | 106 (0.9 %) | 1,762 |
+
+    The flags left are pairs of two unstamped old-model points of players the engine no longer evaluates (newest point 2033 / 2034; 736 vMLB players last seen 2033-10-04): both on one model, so the rule keeps them.
+  - **Not covered:** `dev_speed` (fv_calc) reads composite / offensive-grade history over its window across epochs. Its labels are z-scored against peers, so a model-wide shift mostly cancels: against the frozen old-model tables, 403 of 6,070 (vMLB), 238 of 3,708 (PPL) and 414 of 6,080 (eMLB) labels change on the release refresh, a mix of the model change and the code since then.
+- **b. `a0224a1` / `e985d7b` Commit 8: the stored risk label is no longer written.** `player_evaluation.risk` stays as a column (an older database still opens), NULL for every new row. The no-reader grep test now covers every top-level `scripts/*.py`, `src/statsplusplus/{cli,web,draft}` and the web layer and templates, plus a fixture test that `fv_calc` writes no risk. Check (`data/baselines/phase5/c5c/commit8.md`, `fv_calc` on copies of `p5c-2a`): risk stored 10,828 / 6,539 / 8,144 -> 0 rows (vMLB / PPL / eMLB); every other column identical on every row.
+
+### Checks
+Full suite forward and reversed, mypy, `check_docs --strict`, architecture allow-list: `e90ef03` 1,643 passed; `e985d7b` 1,644; model-branch HEAD `a0224a1`: 1,644 passed, 1 skipped, both orders. mypy clean, check_docs 0, allow-list 0.
+
+### Decisions needed (Thomas)
+1. Acc=L removal: eye test of `data/baselines/phase5/accl_eye_test.md`; on approval it ships as one commit (the prototype line plus the docstring, tests and docs).
+2. `dev_speed` across the epoch boundary: accept (z-scored, about 7 % of labels move on the release refresh) or restrict its window to one epoch (dev speed would then be unavailable for everyone until three same-epoch snapshots over 150 days exist).
