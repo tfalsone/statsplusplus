@@ -36,6 +36,7 @@ statsplusplus/
 │   │   ├── slot_facets.py              # Per-slot facet runs for roster what-ifs (spring); reached through service
 │   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation
 │   │   ├── history.py                  # Model-epoch rules for stored history deltas (pure)
+│   │   ├── outcome_view.py             # FV chart / chip buckets, likely run, from one distribution (pure)
 │   │   └── constants.py                # All model constants, ModelWeights container, MODEL_EPOCH
 │   ├── config/                     # League resolution, ratings normalization
 │   │   ├── league_config.py            # LeagueConfig class, dollars_per_war, league_minimum

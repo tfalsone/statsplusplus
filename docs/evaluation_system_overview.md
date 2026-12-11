@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5k: talent residual, 256 pitcher points)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5m: outcome view)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -498,6 +498,13 @@ reach past his ceiling's WAR, so the display axis runs to the distribution's top
 - **Pitchers:** not supported here (`hitter_path_outcome` raises `ValueError`); pitchers have their own path
   distribution (section 5.2), which carries the same talent residual in its linear WAR before the role's bend
   (`pitcher_dist.pitcher_outcome(residual_scale=...)`).
+
+**Stored view (finalization §5m).** `fv_calc` also stores, per distribution (hitters and pitchers), what the
+player page and the lists show (`player_outcome_view`, `evaluation/outcome_view.py`): the seven grade buckets (Bust
+below the FV-40 WAR, then 40 / 45 / 50 / 55 / 60 / 65+ on the ladder midpoints) from `p_at_least` on the full
+distribution, the smallest run of adjacent buckets holding half or more (tie: the run with the most likely bucket),
+the most likely bucket, P25 / P75 (the Career Outcome panel's middle half), P90 and Upside (= `fv_if_works`), and the
+panel payload. Pages read it; they never rebuild a distribution.
 
 The validation report compares the distribution with population flow, FanGraphs
 per-tier star odds and `ratings_history` transitions. It never fits a parameter.

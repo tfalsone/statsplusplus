@@ -409,6 +409,17 @@ CREATE TABLE IF NOT EXISTS player_value_path (
 
 -- Pitcher prospects' stored outcome distribution (pitcher evaluation step 8): floor, ceiling and equal-weight
 -- mid-quantiles of peak WAR (JSON list), written by the batch with player_evaluation; the outcome panel reads it.
+-- The FV outcome chart / list chip / Career Outcome panel view of every distribution (finalization §5m), written by
+-- fv_calc from the full distribution: seven bucket probabilities (Bust, 40, 45, 50, 55, 60, 65+), the smallest
+-- adjacent run holding half or more, the most likely bucket, P25 / P75 / P90 peak WAR, Upside (= fv_if_works) and the
+-- panel payload (JSON). Read through evaluation_store.get_outcome_view(s).
+CREATE TABLE IF NOT EXISTS player_outcome_view (
+    player_id INTEGER, eval_date TEXT, model_epoch INTEGER,
+    p_bust REAL, p40 REAL, p45 REAL, p50 REAL, p55 REAL, p60 REAL, p65 REAL,
+    run_first INTEGER, run_last INTEGER, run_share REAL, most_likely INTEGER,
+    p25_war REAL, p75_war REAL, p90_war REAL, upside REAL, panel TEXT,
+    PRIMARY KEY (player_id, eval_date));
+
 CREATE TABLE IF NOT EXISTS player_outcome_points (
     player_id   INTEGER,
     eval_date   TEXT,

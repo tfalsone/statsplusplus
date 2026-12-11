@@ -207,6 +207,47 @@ def get_outcome_points(conn: Any, player_id: int) -> Optional[tuple[float, float
     return float(row[0]), float(row[1]), [float(v) for v in json.loads(row[2])]
 
 
+def _outcome_view(row: Any) -> Any:
+    import json
+    from statsplusplus.models.outcome import OutcomeView
+    return OutcomeView(probs=tuple(float(v) for v in row[1:8]), run_first=int(row[8]), run_last=int(row[9]),
+                       run_share=float(row[10]), most_likely=int(row[11]), p25_war=float(row[12]),
+                       p75_war=float(row[13]), p90_war=float(row[14]), upside=float(row[15]), panel=json.loads(row[16]))
+
+
+_VIEW_COLS = ("player_id, p_bust, p40, p45, p50, p55, p60, p65, run_first, run_last, run_share, most_likely, "
+              "p25_war, p75_war, p90_war, upside, panel")
+
+
+def get_outcome_view(conn: Any, player_id: int) -> Optional[Any]:
+    """A player's stored outcome view (``models.outcome.OutcomeView``: the FV chart, chip and Career Outcome panel) at
+    the latest evaluation date, or None (no distribution, or a league DB from before the table)."""
+    try:
+        row = conn.execute(f"SELECT {_VIEW_COLS} FROM player_outcome_view WHERE player_id = ? "
+                           "ORDER BY eval_date DESC LIMIT 1", (player_id,)).fetchone()
+    except Exception:
+        return None
+    return None if row is None else _outcome_view(row)
+
+
+def get_outcome_views(conn: Any, player_ids: Any) -> dict[int, Any]:
+    """Stored outcome views of many players at the latest evaluation date (missing players are absent)."""
+    ids = [int(p) for p in player_ids]
+    if not ids:
+        return {}
+    try:
+        ed = conn.execute("SELECT MAX(eval_date) FROM player_outcome_view").fetchone()[0]
+    except Exception:
+        return {}
+    out: dict[int, Any] = {}
+    for i in range(0, len(ids), 900):
+        chunk = ids[i:i + 900]
+        q = f"SELECT {_VIEW_COLS} FROM player_outcome_view WHERE eval_date = ? AND player_id IN ({','.join('?' * len(chunk))})"
+        for row in conn.execute(q, (ed, *chunk)):
+            out[int(row[0])] = _outcome_view(row)
+    return out
+
+
 def get_arb_fit(conn: Any, kind: str) -> Optional[Any]:
     """The league's stored arbitration fit (``kind`` "pitcher" or "hitter"; ``models.arb.ArbFit``), or None (a
     perpetual-arbitration league, or a league DB from before the table)."""

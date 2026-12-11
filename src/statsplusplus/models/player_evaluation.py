@@ -58,6 +58,9 @@ class PlayerEvaluation:
     # Pitcher prospects (pitcher evaluation step 8): the outcome distribution's floor, ceiling and OUTCOME_POINTS_N
     # equal-weight mid-quantiles of peak WAR, stored so the outcome panel never rebuilds the distribution live.
     outcome_points: Optional[tuple[float, float, tuple[float, ...]]] = None
+    # Every player graded from a distribution (finalization §5m): the FV chart / chip / Career Outcome panel view,
+    # computed once from the full distribution and stored in ``player_outcome_view``.
+    outcome_view: Optional[Any] = None
 
     def to_row(self) -> tuple[Any, ...]:
         """The ``player_evaluation`` insert tuple (column order of the table)."""
@@ -77,6 +80,16 @@ class PlayerEvaluation:
         import json
         floor, ceiling, q = self.outcome_points
         return (self.player_id, self.eval_date, floor, ceiling, json.dumps([round(v, 4) for v in q]))
+
+    def outcome_view_row(self, model_epoch: int) -> Optional[tuple[Any, ...]]:
+        """``player_outcome_view`` insert tuple, or None (no distribution)."""
+        v = self.outcome_view
+        if v is None:
+            return None
+        import json
+        return (self.player_id, self.eval_date, model_epoch, *[float(p) for p in v.probs], v.run_first, v.run_last,
+                float(v.run_share), v.most_likely, float(v.p25_war), float(v.p75_war), float(v.p90_war), float(v.upside),
+                json.dumps(v.panel))
 
     def path_rows(self) -> list[tuple[Any, ...]]:
         """``player_value_path`` insert tuples."""

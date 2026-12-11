@@ -85,7 +85,14 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
         PRIMARY KEY (player_id, eval_date))""")
     conn.execute("DELETE FROM player_evaluation")
     conn.execute("DELETE FROM player_value_path")
+    conn.execute("""CREATE TABLE IF NOT EXISTS player_outcome_view (
+        player_id INTEGER, eval_date TEXT, model_epoch INTEGER,
+        p_bust REAL, p40 REAL, p45 REAL, p50 REAL, p55 REAL, p60 REAL, p65 REAL,
+        run_first INTEGER, run_last INTEGER, run_share REAL, most_likely INTEGER,
+        p25_war REAL, p75_war REAL, p90_war REAL, upside REAL, panel TEXT,
+        PRIMARY KEY (player_id, eval_date))""")
     conn.execute("DELETE FROM player_outcome_points")
+    conn.execute("DELETE FROM player_outcome_view")
     if evaluations:
         conn.executemany(
             "INSERT OR REPLACE INTO player_evaluation VALUES "
@@ -99,6 +106,10 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
         conn.executemany(
             "INSERT OR REPLACE INTO player_outcome_points VALUES (?,?,?,?,?)",
             [r for r in (e.outcome_row() for e in evaluations.values()) if r is not None],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO player_outcome_view VALUES (" + ",".join(["?"] * 19) + ")",
+            [r for r in (e.outcome_view_row(MODEL_EPOCH) for e in evaluations.values()) if r is not None],
         )
 
     try:

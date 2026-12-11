@@ -254,6 +254,29 @@ def synthetic_league():
         remove_fixture(SYNTH)
 
 
+def test_the_batch_stores_one_outcome_view_per_distribution(synthetic_league):
+    """finalization §5m: every player with a stored distribution has one stored view, computed from the full
+    distribution: probabilities sum to 1, the Bust bucket is the stored Bust %, Upside is the stored fv_if_works."""
+    from statsplusplus.data import evaluation_store as store
+    from statsplusplus.data.db import get_connection
+    from statsplusplus.evaluation.constants import MODEL_EPOCH
+    conn = get_connection(synthetic_league)
+    evs = store.graded_evaluations(conn)
+    views = store.get_outcome_views(conn, list(evs))
+    epochs = {r[0] for r in conn.execute("SELECT DISTINCT model_epoch FROM player_outcome_view")}
+    conn.close()
+    with_dist = [p for p, e in evs.items() if e.bust_pct is not None]
+    assert with_dist and set(views) == set(with_dist) and epochs == {MODEL_EPOCH}
+    assert any(evs[p].bucket in ("SP", "RP") for p in with_dist)   # the synthetic league grades pitchers from a distribution
+    for pid in with_dist:
+        v, e = views[pid], evs[pid]
+        assert sum(v.probs) == pytest.approx(1.0, abs=1e-9)
+        assert abs(100 * v.probs[0] - e.bust_pct) <= 0.05 + 1e-9         # stored Bust % is rounded to 0.1
+        assert v.upside == pytest.approx(e.fv_if_works, abs=1e-9)
+        assert v.p25_war <= v.p75_war <= v.p90_war
+        assert v.panel["likely_range"] == [round(v.p25_war, 1) + 0.0, round(v.p75_war, 1) + 0.0]
+
+
 def test_every_path_agrees_on_the_synthetic_league(synthetic_league):
     _check_paths("synthetic", synthetic_league, odds=False)
 

@@ -246,3 +246,31 @@ class EmpiricalOutcomeDist:
         if self.is_point_mass:
             return [(1.0, self.values[0] if self.values else self.floor_war)]
         return [(1.0 / n, self.quantile((k + 0.5) / n)) for k in range(n)]
+
+
+# Grade buckets of the FV outcome chart (finalization §5d / §5m): Bust (peak below the FV-40 role), then one bucket per
+# ladder grade; "65+" holds everything at or above the 60/65 midpoint.
+OUTCOME_BUCKETS: tuple[str, ...] = ("Bust", "40", "45", "50", "55", "60", "65+")
+
+
+@dataclass(frozen=True)
+class OutcomeView:
+    """What the player page and the list chips show of one stored outcome distribution, computed once by the batch.
+
+    ``probs`` are the seven ``OUTCOME_BUCKETS`` probabilities (sum 1); ``run_first`` / ``run_last`` index the smallest run
+    of adjacent buckets holding at least half (tie: the run containing ``most_likely``, then the larger share) and
+    ``run_share`` its probability; ``most_likely`` indexes the tallest bucket. ``p25_war`` / ``p75_war`` are the Career
+    Outcome panel's middle half, ``p90_war`` the 90th-percentile peak WAR and ``upside`` its ladder grade (the stored
+    Upside, floored at FV). ``panel`` is the Career Outcome panel payload (``outcomes.hitter_outcome_probs`` without the
+    position-average marker, which the page adds from the league context)."""
+
+    probs: tuple[float, ...]
+    run_first: int
+    run_last: int
+    run_share: float
+    most_likely: int
+    p25_war: float
+    p75_war: float
+    p90_war: float
+    upside: float
+    panel: dict[str, Any]

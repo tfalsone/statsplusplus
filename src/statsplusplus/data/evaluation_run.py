@@ -595,6 +595,8 @@ def _value_pass(
             years_control=years_ctrl, ctrl_type=ctrl_type,
             **_dist_cols(dist, bucket, war_floor, fv_from_peak_war, fv_continuous),
             outcome_points=_outcome_points(dist) if inp.is_pitcher and overrides is None else None,   # stored only
+            outcome_view=_outcome_view(dist, bucket, war_floor, fv_from_peak_war, fv_continuous)
+            if overrides is None else None,
             path=[YearValue(year_index=i, season=first_season + i, age=row["player_age"], war=row["war"],
                             salary=row["salary"], value=row["market_value"], surplus=row["surplus"],
                             war_rate=row["war_rate"])
@@ -603,6 +605,19 @@ def _value_pass(
 
     logger.info(f"unified eval: {len(results)} players evaluated, {errors} errors")
     return results
+
+
+def _outcome_view(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any,
+                  fv_continuous: Optional[float]) -> Any:
+    """The stored FV-chart / chip / Career Outcome panel view of a distribution (``evaluation.outcome_view``), else None.
+    Upside is the same value as the stored ``fv_if_works`` (``_dist_cols``)."""
+    if dist is None:
+        return None
+    from statsplusplus.evaluation.outcome_view import outcome_view
+    from statsplusplus.evaluation.outcomes import hitter_outcome_probs
+    upside = _dist_cols(dist, bucket, war_floor, fv_from_peak_war, fv_continuous)["fv_if_works"]
+    assert upside is not None
+    return outcome_view(dist, upside, hitter_outcome_probs(dist, bucket))
 
 
 def _outcome_points(dist: Any) -> Optional[tuple[float, float, tuple[float, ...]]]:
