@@ -5155,3 +5155,56 @@ Note: the rebase gave every rewritten commit nearly the same committer date, so 
 ### Decisions needed (Thomas)
 1. The `01a5db5` fold target (`ff3b251` instead of `31d5d39`), and `31d5d39` failing the architecture test on its own (fixing it in history means writing a new change into that commit).
 2. Release-note approval after local testing.
+
+## 5s. Candidate branch: main's fixes carried onto the model code; local-test setup (Session 122; `rc/outcome-distribution`)
+
+### Decisions (Thomas, by the §5s brief)
+- **Accepted:** `01a5db5` folded into `ff3b251` (not `31d5d39`). **`31d5d39` failing the architecture test on its own is a pre-existing state** (its fix lives in `ff3b251` and imports a module `ff3b251` adds); recorded, not rewritten.
+- The `check_docs` date caveat on rewritten commits is noted; the tip check is what counts.
+- Still no release: no `release.py`, no version bump, no tag, nothing pushed, `main` unmoved (`39e03c9`). Release-note approval follows local testing (§5r).
+- **Authorization (this round):** after backups and a passing dry run on copies, the main checkout may be switched to `rc/outcome-distribution` and the live leagues refreshed with `--force`.
+
+### Step 1: the merge (`1193fe7`, parents `49b8c18` = `main` + `fix/snapshot-deltas-text`, and `7c76e6d`)
+Every conflict kept the branch's model code and re-applied the intent of main's fix (full list in the merge message):
+
+| file | main fix | resolution |
+|---|---|---|
+| `web/player_queries.py` (3 hunks) | `408bf2e` fallback surplus | branch side (stored value path); intent re-applied: `_prospect_surplus_detail` (main's signature) over the batch model's `evaluate(..., Overrides)` (`_evaluate_unstored`, `_surplus_detail_of`; imports through `utils.positions` and the service facade); `get_player` values a minor leaguer with no stored evaluation on the fly, not stored |
+| `web/queries.py` | `408bf2e` player-card NameError | branch side: buckets through `service.player_inputs`; no `assign_bucket` call left |
+| `scripts/trade_calculator.py` | `12a8d76` what-if crash | branch side: `evaluate(..., Overrides)` |
+| `web/api_routes.py` | `12a8d76` draft-detail bucket | branch side: `service.player_inputs` |
+| `src/statsplusplus/utils/positions.py` | `12a8d76` | clean merge: `bucket_for_ratings_row` kept with its test |
+| `tests/test_cli_smoke.py` | `12a8d76` what-if case | branch side (already carries main's case) |
+| `src/statsplusplus/data/fv_calc.py` | `f38bd0c` named insert columns | branch side; intent re-applied in `_store_evaluations`: all four stored-row inserts name their columns; an older DB gets the new columns from `init_schema` |
+| `src/statsplusplus/data/db.py` | `39e03c9` affiliate MLB views | branch side; **the branch already carries `39e03c9`** (each piece present once; `refresh.py` merged clean, equal to the branch) |
+| 8 docs | verified lines, changelog | mechanical: branch side; one changelog bullet for main's Session 117 fixes as carried |
+
+Tests: `tests/test_player_fallbacks.py` (main's two assertions with an `eval_league` fixture for the batch model's context, plus a page-level check that fails without the fallback), `tests/models/test_bucket_for_ratings_row.py` (main, unchanged), `tests/test_fv_calc_named_columns.py` (new: a table extended by another version and an older schema after `init_schema`; the first fails on the branch's positional inserts). The first merge commit (`3a395b8`) failed the architecture test (the new helper imported `data.player_inputs` from the web layer); fixed through `utils.positions` / the facade and amended into the unpushed merge, so no commit carries the failure.
+
+### Step 2: checks on `1193fe7` (worktree `statsplusplus-wt-p5test`)
+- Suite **1,701 passed / 1 skipped** in both orders; mypy clean; `check_docs --strict` 0; architecture allow-list 0.
+- **Golden:** `golden-5s` built from the rc code on `golden-5m`'s inputs (`baseline-s112/frozen`); every column of `player_evaluation`, `player_outcome_view`, `player_value_path` and `player_outcome_points` against `golden-5m`: **0 rows differ, 0 unmatched**, all three leagues (`p5s_golden_diff.py`). Main's fixes change no model value.
+- **Render** (`data/baselines/phase5/display_render_rc.md`, snapshot copies of `golden-5m`): 22 of 22 players match, 0 mismatches; TB farm chips 15 visible; Prospects tab 100 chips visible, no page errors.
+
+### Step 3: backups (`data/baselines/pre_rc_backup/`, app running; sqlite3 online backup API, no sqlite3 CLI on the box)
+`quick_check` ok and row counts equal to live: emlb players 45,884 / player_evaluation 11,318; ppl 32,730 / 9,081; vmlb 70,202 / 14,201; each league's `config/` and `app_config.json` copied. The live DBs were on `main`'s schema (no `model_epoch`). Rollback recipe: `data/baselines/pre_rc_backup/ROLLBACK.md`.
+
+### Step 4: dry run on copies (`data/baselines/pre_rc_dryrun/`, rc code, no API calls)
+`init_schema` -> calibrate -> engine -> fv_calc via `eval_baseline._run_pipeline` (league pinned to the copy): **pass** in all three. emlb 73 s, ppl 80 s, vmlb 108 s; migration ran on the live schema; every `player_evaluation` row at epoch 1; `player_outcome_view` rows = the graded-with-distribution count (8,280 / 7,055 / 10,709), epoch 1. The live DBs were unchanged afterwards (no `model_epoch` column).
+
+### Step 5: switch and refresh
+- App stopped: `.venv/bin/python3 web/app.py` (PID 1034, reloader child 1038; `app.run(debug=True, port=5001)`). The rc worktree was detached at `1193fe7` so the main checkout could take the branch; the main checkout's tree was clean.
+- Refreshes (`python -m statsplusplus.data.refresh --force`, logs `pre_rc_backup/refresh_<league>.log`, `p5s_refresh_live.sh`): each exited 0 on the first attempt, no rate limit. Per league: epoch 1 on every row, `player_outcome_view` rows = the graded count, refresh lock released, `quick_check` ok.
+
+| league | duration | player_evaluation | graded (outcome view) | game date |
+|---|---|---|---|---|
+| emlb | 4 m 13 s | 11,324 | 8,277 | 2034-08-25 -> 2034-08-28 |
+| ppl | 4 m 7 s | 9,081 | 7,055 | 1956-05-28 (unchanged) |
+| vmlb | 4 m 36 s | 14,201 | 10,709 | 2035-07-27 (unchanged) |
+
+- Each log has one warning: the StatsPlus ratings CSV carries new columns (emlb `ArmSlot`, `FBType`, `G/F`, `GBType`, `PotVel`; ppl `G/F`; vmlb `G/F`, `Ovr`, `Pot`, `Prone`; counts 118 / 128 / 131 against the known 113 / 126 / 127). Columns are read by name; the newest snapshot's key columns (ovr, pot, contact, power, eye, stuff, movement, control, stamina, C / SS / CF) have the same means and null shares as the backup's (`p5s_ratings_sanity.py`), so nothing shifted. The client is the same on `main`. **Follow-up:** add the new formats to `_RATINGS_KNOWN_FORMATS`.
+- `active_league` restored to `emlb`. The app was not restarted.
+
+### Decisions needed (Thomas)
+1. Local testing on `rc/outcome-distribution` (start: `.venv/bin/python3 web/app.py` from the main checkout), then release-note approval.
+2. The ratings-CSV format follow-up (known formats), this release or later.
