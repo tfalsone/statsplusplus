@@ -91,13 +91,13 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | Document | Owns | Last verified |
 |---|---|---|
 | `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (5s: main's fixes carried onto the branch) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5t: Surplus Projection labels) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5u: development timeline across a model update) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (5m: chip C, Upside rename) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (5r: release-gate accuracy tables) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (5m: chip C, Upside rename) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (affiliate league ids stored from /lgdata; no client change) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (5t: Surplus Projection labels) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (5u: development timeline across a model update) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)

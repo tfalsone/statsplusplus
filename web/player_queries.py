@@ -495,6 +495,31 @@ def _prospect_total_labels(has_distribution, path):
             "raw_total": sum(round(y.value) - round(y.salary) for y in path)}
 
 
+def _model_segments(snapshots, x_positions, key, label, color):
+    """One chart series per run of consecutive points graded by one model (§5u): an earlier model's runs are marked
+    ``prior_model`` (drawn dimmed) and carry no legend entry; no series spans a model change, so no line joins
+    points across it. A run of one point is still a series (its dot is drawn)."""
+    out: list[dict] = []
+    last = None                         # index of the previous point drawn
+    for i, s in enumerate(snapshots):
+        if s.get(key) is None:
+            continue
+        if last is None or any(snapshots[j]["model_break"] for j in range(last + 1, i + 1)):
+            out.append({"key": key, "label": label, "color": color, "points": [],
+                        "prior_model": s["prior_model"], "legend": not s["prior_model"]})
+        out[-1]["points"].append({"x": x_positions[i], "y": s[key], "date": s["date_short"]})
+        last = i
+    if out and not any(seg["legend"] for seg in out):
+        out[-1]["legend"] = True        # every point is from an earlier model: keep one legend entry
+    return out
+
+
+def _same_model_delta(snapshots, key):
+    """First-to-last change of ``key`` over the current model's points only, or None with fewer than two."""
+    vals = [s[key] for s in snapshots if not s["prior_model"] and s.get(key) is not None]
+    return vals[-1] - vals[0] if len(vals) >= 2 else None
+
+
 def _evaluate_unstored(conn, pid, age=None, fv_continuous=None, bucket=None, level=None, composite=None, ceiling=None):
     """The batch model's evaluation of one player, not stored (``evaluate``); each argument left None is the player's
     own input, ``level`` a level key (``"aa"``) or label (``"AA"``). None when the model cannot value him."""
@@ -1269,12 +1294,13 @@ def get_player(pid):
                     ("speed", None, "Spd"),
                 ]
 
-            # Composite and ceiling are model scores: only the points written under the newest point's model epoch
-            # are shown (older ones are on another model's scale, so a move across the boundary is not development).
-            # Tool ratings are game ratings and are shown for every point.
+            # Composite and ceiling are model scores: a point written under an earlier model than the newest point's
+            # (``prior_model``) is on another model's scale, so it is shown dimmed, the chart draws each model's run
+            # of points as its own line (never joined across a model change, §5u), and the Comp / Ceil first-to-last
+            # change uses the current model's points only. Tool ratings are game ratings: one series, every point.
             _dh_epochs = [_svc.history_entry_epoch(dict(zip(_dh_cols, r))) for r in _dh_rows]
             _cur_epoch = _dh_epochs[-1]
-            _hidden = sum(1 for e in _dh_epochs if e != _cur_epoch)
+            _prior = sum(1 for e in _dh_epochs if e != _cur_epoch)
             snapshots = []
             for i, row in enumerate(_dh_rows):
                 d = dict(zip(_dh_cols, row))
@@ -1282,9 +1308,10 @@ def get_player(pid):
                 snap = {
                     "date": d["snapshot_date"],
                     "date_short": d["snapshot_date"][5:],  # "MM-DD"
-                    "composite": d.get("composite_score") if _same else None,
-                    "ceiling": d.get("ceiling_score") if _same else None,
+                    "composite": d.get("composite_score"),
+                    "ceiling": d.get("ceiling_score"),
                     "prior_model": not _same,
+                    "model_break": i > 0 and _dh_epochs[i] != _dh_epochs[i - 1],   # first point after a model change
                     "tools": {},
                 }
                 # Days since previous snapshot
@@ -1313,8 +1340,11 @@ def get_player(pid):
                 "snapshots": snapshots,
                 "tools": _dh_tools,  # [(key, label), ...]
                 "tool_pairs": _dh_pairs,  # [(cur_key, pot_key, label), ...]
-                # Points whose composite / ceiling come from an earlier model (not shown; tools are).
-                "prior_model_points": _hidden,
+                # Points whose composite / ceiling come from an earlier model (shown dimmed; tools are plain).
+                "prior_model_points": _prior,
+                # First-to-last Comp / Ceil change over the current model's points only (None below two points).
+                "comp_delta": _same_model_delta(snapshots, "composite"),
+                "ceil_delta": _same_model_delta(snapshots, "ceiling"),
             }
 
             # Compute chart-ready data: x positions proportional to time
@@ -1345,15 +1375,11 @@ def get_player(pid):
                     lo, hi = max(20, mid - 10), min(80, mid + 10)
                 return int(lo), int(hi)
 
-            # Panel 1: Overview (composite + ceiling)
-            overview_series = [
-                {"key": "composite", "label": "Composite", "color": "#42a5f5",
-                 "points": [{"x": x_positions[i], "y": s["composite"], "date": s["date_short"]}
-                            for i, s in enumerate(snapshots) if s["composite"] is not None]},
-                {"key": "ceiling", "label": "Ceiling", "color": "#ffc107",
-                 "points": [{"x": x_positions[i], "y": s["ceiling"], "date": s["date_short"]}
-                            for i, s in enumerate(snapshots) if s["ceiling"] is not None]},
-            ]
+            # Panel 1: Overview (composite + ceiling), one series per run of points under one model (§5u)
+            overview_series = (_model_segments(snapshots, x_positions, "composite", "Composite", "#42a5f5")
+                               + _model_segments(snapshots, x_positions, "ceiling", "Ceiling", "#ffc107"))
+            overview_breaks = [(x_positions[i - 1] + x_positions[i]) / 2
+                               for i, s in enumerate(snapshots) if s["model_break"]]
 
             # Strong, distinct colors for each tool
             _primary_colors = {"stf": "#66bb6a", "mov": "#42a5f5", "ctrl": "#ffc107", "stm": "#ff7043",
@@ -1398,7 +1424,8 @@ def get_player(pid):
                         _pi += 1
 
                 panels = [
-                    {"title": "Overview", "series": overview_series, "y_min": None, "y_max": None},
+                    {"title": "Overview", "series": overview_series, "y_min": None, "y_max": None,
+                     "model_breaks": overview_breaks},
                     {"title": "Primary Ratings", "series": primary_cur, "y_min": None, "y_max": None},
                     {"title": "Primary Potential", "series": primary_pot, "y_min": None, "y_max": None},
                     {"title": "Pitch Arsenal", "series": pitch_cur, "y_min": None, "y_max": None},
@@ -1423,7 +1450,8 @@ def get_player(pid):
                 ] if s]
 
                 panels = [
-                    {"title": "Overview", "series": overview_series, "y_min": None, "y_max": None},
+                    {"title": "Overview", "series": overview_series, "y_min": None, "y_max": None,
+                     "model_breaks": overview_breaks},
                     {"title": "Current Tools", "series": cur_series, "y_min": None, "y_max": None},
                     {"title": "Potential Tools", "series": pot_series, "y_min": None, "y_max": None},
                 ]

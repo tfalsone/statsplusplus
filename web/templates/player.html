@@ -895,6 +895,8 @@
   .dev-chart-line { fill:none; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
   .dev-chart-dot { stroke:var(--bg); stroke-width:2; cursor:pointer; }
   .dev-chart-dot:hover { r:6; }
+  .dev-chart-line-prior { stroke-opacity:0.35; stroke-dasharray:5,4; }
+  .dev-chart-dot-prior { stroke-width:2; opacity:0.35; }
   .dev-chart-info { height:20px; font-size:11px; color:var(--text-dim); margin-bottom:4px; display:flex; align-items:center; gap:12px; }
   .dev-chart-info-item { display:flex; align-items:center; gap:3px; }
   .dev-chart-info-swatch { width:8px; height:8px; border-radius:50%; }
@@ -917,7 +919,7 @@
   {% set chart_id = "devchart_" ~ loop.index0 %}
   <div class="dev-chart-panel-content{% if loop.first %} active{% endif %}" data-panel-idx="{{ loop.index0 }}">
     <div class="dev-chart-info" id="info-{{ chart_id }}">
-      {% for series in panel.series %}
+      {% for series in panel.series if series.legend is not defined or series.legend %}
       <span class="dev-chart-info-item"><span class="dev-chart-info-swatch" style="background:{{ series.color }}"></span>{{ series.label }}</span>
       {% endfor %}
     </div>
@@ -946,28 +948,44 @@
         <text x="{{ x }}" y="{{ h - 4 }}" class="dev-chart-date-label">{{ charts.date_labels[i] }}</text>
         {% endfor %}
 
-        {# Data lines #}
+        {# Model update lines: earlier-model grades sit left of the line; nothing joins points across it #}
+        {% for bx in panel.model_breaks or [] %}
+        {% set x = pad_l + bx * plot_w %}
+        <g class="dev-chart-model-break"><title>Grades left of this line come from the earlier model. Compare points on the same side; a jump across the line is not development.</title>
+          <line x1="{{ x }}" y1="{{ pad_t + 13 }}" x2="{{ x }}" y2="{{ pad_t + plot_h }}" stroke="var(--text-dim)" stroke-width="1" stroke-dasharray="4,3"/>
+          <rect x="{{ x - 32 }}" y="{{ pad_t }}" width="64" height="{{ plot_h }}" fill="transparent"/>
+          <text x="{{ x }}" y="{{ pad_t + 9 }}" class="dev-chart-axis-label" text-anchor="middle">Model update</text>
+        </g>
+        {% endfor %}
+
+        {# Data lines (an earlier model's run: same colour, dimmed and dashed) #}
         {% for series in panel.series %}
         {% if series.points|length >= 2 %}
-        <polyline class="dev-chart-line" stroke="{{ series.color }}" points="{% for pt in series.points %}{{ pad_l + pt.x * plot_w }},{{ pad_t + plot_h - (pt.y - y_min) / (y_max - y_min) * plot_h }} {% endfor %}"/>
+        <polyline class="dev-chart-line{% if series.prior_model %} dev-chart-line-prior{% endif %}" stroke="{{ series.color }}" points="{% for pt in series.points %}{{ pad_l + pt.x * plot_w }},{{ pad_t + plot_h - (pt.y - y_min) / (y_max - y_min) * plot_h }} {% endfor %}"/>
         {% endif %}
         {% endfor %}
 
-        {# Dots (rendered after lines so they appear on top) #}
+        {# Dots (rendered after lines so they appear on top); an earlier model's dots are hollow and dimmed #}
         {% for series in panel.series %}
         {% for pt in series.points %}
         {% set cx = pad_l + pt.x * plot_w %}
         {% set cy = pad_t + plot_h - (pt.y - y_min) / (y_max - y_min) * plot_h + (pt.get('nudge', 0)) %}
+        {% if series.prior_model %}
+        <circle cx="{{ cx }}" cy="{{ cy }}" r="4.5" style="fill:var(--bg); stroke:{{ series.color }}"
+                class="dev-chart-dot dev-chart-dot-prior" data-chart="{{ chart_id }}"
+                data-label="{{ series.label }} (earlier model)" data-value="{{ pt.y }}" data-date="{{ pt.date }}" data-color="{{ series.color }}"/>
+        {% else %}
         <circle cx="{{ cx }}" cy="{{ cy }}" r="4.5" fill="{{ series.color }}"
                 class="dev-chart-dot" data-chart="{{ chart_id }}"
                 data-label="{{ series.label }}" data-value="{{ pt.y }}" data-date="{{ pt.date }}" data-color="{{ series.color }}"/>
+        {% endif %}
         {% endfor %}
         {% endfor %}
       </svg>
     </div>
     {# Legend below #}
     <div class="dev-chart-legend">
-      {% for series in panel.series %}
+      {% for series in panel.series if series.legend is not defined or series.legend %}
       <span class="dev-chart-legend-item"><span class="dev-chart-legend-swatch" style="background:{{ series.color }}"></span>{{ series.label }}</span>
       {% endfor %}
     </div>
@@ -1030,9 +1048,12 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
     .dh-table .dh-pot { font-size:10px; opacity:0.6; }
     .dh-table tr:not(:last-child) td { border-bottom:1px solid var(--border); }
     .dh-table .dh-delta-row td { border-top:2px solid var(--border); font-weight:600; font-size:11px; }
+    .dh-table .dh-prior-grade { color:var(--text-dim); }
+    .dh-table .dh-model-row td { padding:1px 6px; font-size:9px; color:var(--text-dim); text-align:left;
+      border-top:1px dashed var(--text-dim); border-bottom:none; cursor:help; }
   </style>
   {% if p.dev_history.prior_model_points %}
-  <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px">Comp and Ceil are hidden for the {{ p.dev_history.prior_model_points }} earlier update{{ 's' if p.dev_history.prior_model_points != 1 }}: they were graded by an earlier version of the model, so a change against them is not development. Tool ratings are shown for every update.</div>
+  <div class="dh-model-note" style="font-size:11px; color:var(--text-dim); margin-bottom:6px">Dimmed grades come from the earlier model; compare points on the same side of the Model update line.</div>
   {% endif %}
   <div style="overflow-x:auto">
   <table class="dh-table">
@@ -1047,14 +1068,21 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
       </tr>
     </thead>
     <tbody>
+      {% set model_tip = "Grades left of this line come from the earlier model. Compare points on the same side; a jump across the line is not development." %}
       {% for snap in p.dev_history.snapshots|reverse %}
-      <tr>
+      {% if not loop.first and loop.previtem.model_break %}
+      <tr class="dh-model-row" title="{{ model_tip }}">
+        <td colspan="{{ 3 + p.dev_history.tool_pairs|length }}">Model update</td>
+      </tr>
+      {% endif %}
+      <tr{% if snap.prior_model %} class="dh-prior"{% endif %}>
         <td class="dh-date-cell">
           {{ snap.date_short }}
           {% if snap.days_since_prev %}<span class="dh-interval">+{{ snap.days_since_prev }}d</span>{% endif %}
         </td>
-        <td>{% if snap.composite %}<span class="ovr-color" data-g="{{ snap.composite }}">{{ snap.composite }}</span>{% else %}—{% endif %}</td>
-        <td>{% if snap.ceiling %}<span class="ovr-color" data-g="{{ snap.ceiling }}">{{ snap.ceiling }}</span>{% else %}—{% endif %}</td>
+        {% for v in (snap.composite, snap.ceiling) %}
+        <td>{% if v and snap.prior_model %}<span class="dh-prior-grade" title="{{ model_tip }}">{{ v }}</span>{% elif v %}<span class="ovr-color" data-g="{{ v }}">{{ v }}</span>{% else %}—{% endif %}</td>
+        {% endfor %}
         {% for cur_key, pot_key, label in p.dev_history.tool_pairs %}
           {% set cur_val = snap.tools.get(cur_key) %}
           {% set pot_val = snap.tools.get(pot_key) if pot_key else none %}
@@ -1067,20 +1095,16 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
       {# Delta row #}
       <tr class="dh-delta-row">
         <td class="dh-date-cell">Δ</td>
-        {# Composite delta #}
-        {% set ns_comp = namespace(first=none, last=none) %}
-        {% for snap in p.dev_history.snapshots %}
-          {% if snap.composite and ns_comp.first is none %}{% set ns_comp.first = snap.composite %}{% endif %}
-          {% if snap.composite %}{% set ns_comp.last = snap.composite %}{% endif %}
+        {# Comp / Ceil change: the current model's points only (blank below two; earlier grades are another scale) #}
+        {% for dv in (p.dev_history.comp_delta, p.dev_history.ceil_delta) %}
+        {% if dv is none %}
+        <td class="dh-delta-blank"{% if p.dev_history.prior_model_points %} title="{{ model_tip }}"{% endif %}></td>
+        {% elif dv %}
+        <td><span class="{% if dv > 0 %}pos{% else %}neg{% endif %}">{{ "%+d"|format(dv) }}</span></td>
+        {% else %}
+        <td>0</td>
+        {% endif %}
         {% endfor %}
-        <td>{% if ns_comp.first and ns_comp.last and ns_comp.first != ns_comp.last %}<span class="{% if ns_comp.last > ns_comp.first %}pos{% elif ns_comp.last < ns_comp.first %}neg{% endif %}">{{ "%+d"|format(ns_comp.last - ns_comp.first) }}</span>{% else %}0{% endif %}</td>
-        {# Ceiling delta #}
-        {% set ns_ceil = namespace(first=none, last=none) %}
-        {% for snap in p.dev_history.snapshots %}
-          {% if snap.ceiling and ns_ceil.first is none %}{% set ns_ceil.first = snap.ceiling %}{% endif %}
-          {% if snap.ceiling %}{% set ns_ceil.last = snap.ceiling %}{% endif %}
-        {% endfor %}
-        <td>{% if ns_ceil.first and ns_ceil.last and ns_ceil.first != ns_ceil.last %}<span class="{% if ns_ceil.last > ns_ceil.first %}pos{% elif ns_ceil.last < ns_ceil.first %}neg{% endif %}">{{ "%+d"|format(ns_ceil.last - ns_ceil.first) }}</span>{% else %}0{% endif %}</td>
         {# Tool deltas #}
         {% for cur_key, pot_key, label in p.dev_history.tool_pairs %}
           {% set ns_t = namespace(first=none, last=none) %}
