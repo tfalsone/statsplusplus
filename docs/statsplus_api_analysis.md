@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Action Items
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (affiliate league ids stored from /lgdata; no client change)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5u: 2026-12 ratings export formats)
 
 Analysis of the updated StatsPlus API wiki (saved at
 `docs/StatsPlus APIs _ StatsPlus Wiki.html`). Captures the authentication,

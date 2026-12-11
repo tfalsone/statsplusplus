@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (affiliate league ids stored from /lgdata; no client change)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5u: 2026-12 ratings export formats)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -278,6 +278,10 @@ Key fields: `ID`, `Name`, `Team`, `Pos`, `Ovr`, `Pot`, plus per-attribute rating
 Two known column formats:
 - **113-column** — older OOTP versions
 - **126-column** — adds BABIP, HRA, PBABIP splits + PotBABIP/PotHRA/PotPBABIP + Prone
+- **127-column** — adds GBType, FBType, PotVel, ArmSlot; no Ovr / Pot / Prone (PPL-style)
+- **118 / 128 / 131-column** (exports since 2026-12) — the 113 layout plus ArmSlot, FBType, G/F, GBType, PotVel; the
+  127 layout plus G/F; the 127 layout plus G/F, Ovr, Pot, Prone. Known by column set (`_RATINGS_KNOWN_SETS`), since rows
+  are read by name; any other header logs "Ratings CSV header changed"
 
 Overall/Potential are stored as `(stars × 2)`, e.g. 3.5 stars = `7`.
 

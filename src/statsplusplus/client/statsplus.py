@@ -654,6 +654,16 @@ _RATINGS_KNOWN_FORMATS: dict[int, list[str]] = {
 }
 
 
+# Exports seen since 2026-12 (logged by the warning below as additions to a known layout, nothing removed), known by
+# their column SET: the refresh logs record which columns were added, not their order, and rows are read by column
+# name (csv.DictReader), so a set match is what matters; a renamed or dropped column still warns.
+_RATINGS_KNOWN_SETS: dict[int, frozenset[str]] = {
+    118: frozenset(_RATINGS_EXPECTED_113) | {"ArmSlot", "FBType", "G/F", "GBType", "PotVel"},
+    128: frozenset(_RATINGS_EXPECTED_127) | {"G/F"},
+    131: frozenset(_RATINGS_EXPECTED_127) | {"G/F", "Ovr", "Pot", "Prone"},
+}
+
+
 def _fix_ratings_header(text: str) -> str:
     """Fix known API header issues and validate against expected columns."""
     lines = text.split("\n", 1)
@@ -697,6 +707,8 @@ def _fix_ratings_header(text: str) -> str:
             "Ratings CSV header: %d columns match count but %d differ: %s",
             len(actual), len(diff), diff[:5],
         )
+    elif not expected and _RATINGS_KNOWN_SETS.get(len(actual)) == frozenset(actual):
+        pass  # a known newer export (same columns, read by name)
     elif not expected:
         closest = min(_RATINGS_KNOWN_FORMATS.values(), key=lambda f: abs(len(f) - len(actual)))
         added = set(actual) - set(closest)
