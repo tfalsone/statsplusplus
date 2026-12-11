@@ -26,7 +26,7 @@ Row = Any   # sqlite3.Row or a dict with the board columns
 # ═══════════════════════════════════════════════════════════════════════════
 
 _BOARD_SQL = """
-    SELECT pf.fv, pf.fv_continuous, pf.peak_war, pf.fv_str, pf.risk, pf.bucket, pf.prospect_surplus, pf.bust_pct,
+    SELECT pf.fv, pf.fv_continuous, pf.peak_war, pf.fv_str, pf.bucket, pf.prospect_surplus, pf.bust_pct, pf.fv_if_works,
            p.name, p.age, p.player_id,
            r.composite_score, r.true_ceiling, r.offensive_grade,
            r.pot_cntct, r.pot_gap, r.pot_pow, r.pot_eye,
@@ -213,7 +213,9 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
                 params: Optional[dict[str, float]] = None) -> float:
     """Compute draft value score for a prospect row.
 
-    Components: FV + ceiling bonus + Acc=VL penalty + floors / arsenal + needs + personality (no reliever discount).
+    Components: FV + Acc=VL penalty + contact floor / arsenal + needs + personality. No reliever discount, no ceiling
+    bonus and no SP control floor (finalization Phase 5: FV is ceiling-anchored and carries the distribution, and the
+    pitcher spine prices control; upside preference belongs to the outcome-presentation risk-appetite toggle).
 
     Args:
         r: Prospect row (sqlite3.Row or dict with rating fields).
@@ -233,11 +235,7 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
             return None
     fvc = _col("fv_continuous")
     fv = prospect_rank_score(float(fvc) if fvc is not None else float(r["fv"] or 0), _col("peak_war"))
-    ceil = r["true_ceiling"] or 0
-
-    # Ceiling weight: how much upside matters beyond base FV
-    ceiling_weight = params["ceiling_weight"] if params else 0.2
-    val = fv + (ceil - 55) * ceiling_weight
+    val = fv
 
     # No reliever discount: on the absolute FV ladder a reliever's FV already carries the role (pitcher evaluation
     # step 4 removed the former -5 / -2 "tweener" block and its slider, which counted the role twice).
@@ -255,9 +253,6 @@ def draft_value(r: Row, needs: Optional[dict[str, int]] = None, pick_round: Opti
     contact_floor_scale = params.get("contact_floor_scale", 1.0) if params else 1.0
     if r["bucket"] not in ("SP", "RP") and (r["pot_cntct"] or 0) < 50 and (r["pot_pow"] or 0) >= 80 and (r["pot_eye"] or 0) < 70:
         val -= 2 * contact_floor_scale
-    # Control floor penalty: SP with control ceiling < 45 (reliever risk)
-    if r["bucket"] == "SP" and (r["pot_ctrl"] or 0) < 45:
-        val -= 3
     # Thin arsenal penalty: SP whose 3rd pitch is underdeveloped relative to age.
     # An 18yo with a raw 3rd pitch is normal; a 21+ yo with the same is a red flag.
     # Also rewards elite arsenal depth (4+ plus pitches).

@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
-from statsplusplus.presentation import bust_flag
+from statsplusplus.presentation import bust_flag, upside_risk
 from statsplusplus.draft.board import (
     _arsenal_adjustment, _connect, _load_pool_ids, _query_board, build_pick_list, compute_adp, draft_value,
     load_board, simulate_draft,
@@ -57,11 +57,9 @@ def _flags(r):
     flags = []
     if r["acc"] == "L":
         flags.append("Acc=L!")
-    if "bust_pct" in r.keys() and r["bust_pct"] is not None and r["bucket"] not in ("SP", "RP"):
-        if bust_flag(r["bust_pct"], r["fv"]):
-            flags.append(f"BUST{r['bust_pct']:.0f}%")
-    elif r["risk"] == "Extreme":
-        flags.append("EXTREME")
+    # Bust % for hitters and pitchers (both carry the outcome distribution); the stored risk label is not read.
+    if bust_flag(r["bust_pct"], r["fv"]):
+        flags.append(f"BUST{r['bust_pct']:.0f}%")
     if r["bucket"] in ("SP", "RP") and (r["pot_ctrl"] or 0) < 45:
         flags.append("ctl<45")
     if r["bucket"] == "SP" and _arsenal_adjustment(r) < 0:
@@ -69,10 +67,18 @@ def _flags(r):
     return " ".join(flags)
 
 
+def _ut(r):
+    """Upper tail grade and its upside label (``presentation.upside_risk``), e.g. ``58 Med``; ``-`` without a distribution."""
+    if r["fv_if_works"] is None:
+        return "-"
+    lab = upside_risk(r["fv_if_works"], r["fv_continuous"]) or ""
+    return f"{r['fv_if_works']:.0f} {lab.replace('Very High', 'VHigh').replace('Medium', 'Med')}"
+
+
 def _print_board(rows, limit=None, adp=None):
     if limit:
         rows = rows[:limit]
-    print(f"{'#':>3} {'Name':24s} {'Age':>3} {'Pos':4s} {'FV':>3} {'Risk':>7} "
+    print(f"{'#':>3} {'Name':24s} {'Age':>3} {'Pos':4s} {'FV':>3} {'UT':>9} "
           f"{'Ceil':>4} {'$M':>6} {'ExpRd':>5} {'Flags'}")
     print("-" * 90)
     for i, r in enumerate(rows, 1):
@@ -85,7 +91,7 @@ def _print_board(rows, limit=None, adp=None):
             if a["label"]:
                 f = f"{a['label']} {f}".strip()
         print(f"{i:3d} {r['name']:24s} {r['age']:3d} {r['bucket']:4s} "
-              f"{r['fv_str']:>3} {r['risk']:>7} {r['true_ceiling']:4d} "
+              f"{r['fv_str']:>3} {_ut(r):>9} {r['true_ceiling']:4d} "
               f"{surplus_m:6.1f} {exp_rd:>5} {f}")
 
 
@@ -133,7 +139,9 @@ def _print_compare(rows):
         print(f"{n:>{w}}", end="")
     print("\n" + "-" * (12 + w * len(rows)))
 
-    _row("FV", [f"{r['fv_str']} {r['risk']}" for r in rows])
+    _row("FV", [r["fv_str"] for r in rows])
+    _row("Upper tail", [_ut(r) for r in rows])
+    _row("Bust %", ["-" if r["bust_pct"] is None else f"{r['bust_pct']:.0f}" for r in rows])
     _row("Ceiling", [r["true_ceiling"] for r in rows])
     _row("Composite", [r["composite_score"] for r in rows])
     _row("Surplus", [f"${r['prospect_surplus']/1e6:.1f}M" for r in rows])
@@ -259,12 +267,12 @@ def cmd_upload(args):
         print(f"Org needs (Rd3+): {', '.join(f'{b}(+{v})' for b, v in sorted(needs.items(), key=lambda x: -x[1]))}")
 
     print(f"\nTop 30:")
-    print(f"{'#':>3} {'Name':24s} {'Pos':4s} {'FV':>4} {'Risk':>7} {'ExpRd':>5}")
+    print(f"{'#':>3} {'Name':24s} {'Pos':4s} {'FV':>4} {'UT':>9} {'ExpRd':>5}")
     print("-" * 55)
     for i, r in enumerate(ordered[:30], 1):
         a = adp.get(r["player_id"], {})
         print(f"{i:3d} {r['name']:24s} {r['bucket']:4s} {r['fv_str']:>4} "
-              f"{r['risk']:>7} Rd{a.get('exp_round', '?'):>2}")
+              f"{_ut(r):>9} Rd{a.get('exp_round', '?'):>2}")
 
 
 def cmd_compare(args):

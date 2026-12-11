@@ -1868,9 +1868,6 @@ var _dsSettings = null;  // current settings state
 var _dsPresets = null;   // preset definitions from API
 
 var DS_SLIDER_CONFIG = [
-  {key: 'upside', label: 'Upside vs Safety', left: 'Safe', right: 'Upside',
-   values: ['Very Safe', 'Safe', 'Balanced', 'Upside', 'Max Upside'],
-   tooltip: 'Controls how much the board favors high-ceiling players over predictable outcomes. Higher = prefer players who could be stars but may not pan out. Lower = prefer players with a clearer path to the majors, even if their ceiling is lower.'},
   {key: 'balance', label: 'Pitcher/Hitter Mix', left: 'More Bats', right: 'More Arms',
    values: ['Heavy Bats', 'More Bats', 'Balanced', 'More Arms', 'Heavy Arms'],
    tooltip: 'Sets the target ratio of pitchers to hitters in your draft class. The board will give a slight boost to the underrepresented group as picks are made to stay near your target. Center = roughly even split.'},
@@ -2334,7 +2331,7 @@ function renderDraftBoard(view) {
       '<th data-sort="num">SCR</th><th data-sort="num">KC</th><th data-sort="num">KN</th><th data-sort="num">#P</th>' +
       '<th data-sort="str" class="col-sep">W/E</th><th data-sort="str">Lead</th><th data-sort="str">Int</th></tr>';
   } else {
-    thead.innerHTML = '<tr>' + base + '<th data-sort="str">Bat</th><th data-sort="str">Thr</th><th data-sort="num" class="col-sep" title="P(Contributor): peaks at an FV 40+ role (0.5+ WAR)">C%</th><th data-sort="num" title="P(Regular): peaks at an FV 50+ role (2.0+ WAR)">R%</th><th data-sort="num" title="P(Star): peaks at an FV 60+ role (about 4.2+ WAR). -- = ceiling below the star line (FV 60); upside beyond the ceiling is not modeled yet.">Star%</th><th data-sort="num" title="Bust: peaks below an FV 40 role (under 0.5 WAR)">Bust%</th><th data-sort="str">Profile</th><th data-sort="num" class="col-sep" title="Expected draft round based on POT rank">ExpRd</th><th data-sort="str" title="Value gap vs other GMs">ADP</th></tr>';
+    thead.innerHTML = '<tr>' + base + '<th data-sort="str">Bat</th><th data-sort="str">Thr</th><th data-sort="num" class="col-sep" title="P(Contributor): peaks at an FV 40+ role (0.5+ WAR)">C%</th><th data-sort="num" title="P(Regular): peaks at an FV 50+ role (2.0+ WAR)">R%</th><th data-sort="num" title="P(Star): peaks at an FV 60+ role (about 4.2+ WAR). -- = ceiling below the star line (FV 60); upside beyond the ceiling is not modeled yet.">Star%</th><th data-sort="num" title="Bust: peaks below an FV 40 role (under 0.5 WAR)">Bust%</th><th data-sort="num" title="Upper tail: the grade of the 90th percentile of his outcomes (never below his FV), with the upside risk label (Upper tail minus FV: Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14+)">UT</th><th data-sort="str">Profile</th><th data-sort="num" class="col-sep" title="Expected draft round based on POT rank">ExpRd</th><th data-sort="str" title="Value gap vs other GMs">ADP</th></tr>';
   }
   applyDraftFilters();
   initDraftSort();
@@ -2345,7 +2342,7 @@ var DRAFT_SORT_MAP = {
   'Rk': 'rank', 'Pos': 'pos', 'Name': 'name', 'Age': 'age', 'Lvl': 'type',
   'Ovr': 'ovr', 'Pot': 'pot', 'FV': 'fv', '$Val': 'surplus', 'Acc': 'acc',
   'ExpRd': 'exp_round',
-  'C%': 'contrib_pct', 'R%': 'regular_pct', 'Star%': 'allstar_pct', 'Bust%': 'bust_pct'
+  'C%': 'contrib_pct', 'R%': 'regular_pct', 'Star%': 'allstar_pct', 'Bust%': 'bust_pct', 'UT': 'upper_tail'
 };
 
 function _draftSortVal(p, key) {
@@ -2361,6 +2358,7 @@ function _draftSortVal(p, key) {
     case 'regular_pct': return p.outcome && p.outcome.thresholds ? (p.outcome.thresholds.Regular || 0) : 0;
     case 'allstar_pct': return p.outcome && p.outcome.thresholds ? (p.outcome.thresholds.Star || 0) : 0;
     case 'bust_pct': return p.outcome && p.outcome.thresholds ? (1 - (p.outcome.thresholds.Contributor || 0)) : 1;
+    case 'upper_tail': return p.fv_if_works != null ? p.fv_if_works : 0;
     default: return 0;
   }
 }
@@ -2481,7 +2479,7 @@ function applyDraftFilters() {
     if (p.acc === 'L') flags += ' <span class="draft-flag draft-flag-acc" title="Low accuracy — development uncertain">⚠</span>';
     if (p.bust_pct != null) {
       if (p.bust_pct >= {{ pres.BUST_FLAG_PCT }} && p.fv >= {{ pres.BUST_FLAG_MIN_FV }}) flags += ' <span class="draft-flag draft-flag-risk" title="Bust risk: ' + Math.round(p.bust_pct) + '% chance he never becomes a big-league part-timer (flag: {{ pres.BUST_FLAG_PCT }}%+ on a prospect graded FV {{ pres.BUST_FLAG_MIN_FV }} or better)">☠</span>';
-    } else if (p.risk === 'Extreme') flags += ' <span class="draft-flag draft-flag-risk" title="Extreme bust risk">☠</span>';
+    }
     tr += '<td class="left"><a class="player-link" href="/player/' + p.pid + '">' + p.name + '</a>' + flags + '</td>';
     tr += '<td>' + p.age + '</td><td>' + lvlPill(p.type) + '</td>';
     tr += gtd(p.ovr) + gtd(p.pot) + '<td>' + fvPill(p.fv_str) + '</td>';
@@ -2526,6 +2524,9 @@ function applyDraftFilters() {
       var starCapped = p.outcome && p.outcome.star_capped;
       tr += '<td' + (starCapped ? ' title="-- = ceiling below the star line (FV 60); upside beyond the ceiling is not modeled yet."' : '') + '>' + (starCapped ? '--' : (oc.Star ? Math.round(oc.Star*100) + '%' : '-')) + '</td>';
       tr += '<td>' + bustPct(p.outcome, p) + '</td>';
+      tr += (p.fv_if_works != null)
+        ? '<td data-sort-value="' + p.fv_if_works + '" title="Upper tail ' + Math.round(p.fv_if_works) + (p.upside ? ' · ' + p.upside + ' upside risk' : '') + '">' + Math.round(p.fv_if_works) + (p.upside ? ' <span class="text-dim" style="font-size:10px">' + p.upside + '</span>' : '') + '</td>'
+        : '<td>-</td>';
       tr += '<td>' + profilePill(p.outcome, p) + '</td>';
       var adp = p.adp || {};
       tr += '<td class="col-sep" data-sort-value="' + (adp.exp_round || 99) + '">' + (adp.exp_round ? 'Rd' + adp.exp_round : '-') + '</td>';

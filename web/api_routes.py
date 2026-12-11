@@ -734,13 +734,15 @@ def api_draft_sim():
         our_picks, _ = simulate_draft(rows, adp, needs, num_teams, pick_pos,
                                       num_rounds, seed, settings=settings)
 
+        from statsplusplus.presentation import upside_risk as _upside_risk
         picks_out = [{"round": rd, "overall": (rd - 1) * num_teams + slot,
                       "pid": r["player_id"], "name": r["name"],
                       "pos": r["bucket"], "fv": r["fv"],
                       "fv_str": r["fv_str"], "pot": r["pot"],
                       "ceiling": r["true_ceiling"],
                       "surplus": round(r["prospect_surplus"] / 1e6, 1),
-                      "risk": r["risk"]}
+                      "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
+                      "upside": _upside_risk(r["fv_if_works"], r["fv_continuous"])}
                      for rd, slot, r in our_picks]
 
         need_strs = [f"{b}(+{v})" for b, v in sorted(needs.items(), key=lambda x: -x[1])] if needs else []

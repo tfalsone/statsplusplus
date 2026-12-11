@@ -18,6 +18,7 @@ from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
 from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, pos_order, year, mlb_team_ids, level_map, get_eval_ctx
 from statsplusplus.utils.positions import ROLE_MAP
+from statsplusplus import presentation as _pres
 
 # Wrap norm functions to use the request-scoped scale
 def _norm(val):
@@ -1211,11 +1212,10 @@ def get_draft_pool():
             fv_cont = pf_row.fv_continuous if pf_row.fv_continuous is not None else float(pf_row.fv)
             peak_war = pf_row.peak_war
             fv_str_display = pf_row.fv_str
-            pf_risk = pf_row.risk
             pf_surplus = pf_row.surplus or 0
             pf_bust, pf_iiw = pf_row.bust_pct, pf_row.fv_if_works
         else:   # not graded (no ratings snapshot yet): shown last, no grade
-            fv_base, fv_str_display, pf_risk, pf_surplus, pf_bust, pf_iiw = 0, "–", None, 0, None, None
+            fv_base, fv_str_display, pf_surplus, pf_bust, pf_iiw = 0, "–", 0, None, None
             fv_cont, peak_war = 0.0, None
         pos_str = ROLE_MAP.get(p.get("role"), _POS_LABEL.get(p.get("pos"), "?"))
         college_hs = "College" if level == '10' else "HS" if level == '11' else ("HS" if (p.get("Age") or 0) <= 18 else "College")
@@ -1225,7 +1225,8 @@ def get_draft_pool():
             "ovr": n(p["Ovr"]) or p.get("composite_score") or 0,
             "pot": n(p["Pot"]) or p.get("true_ceiling") or p.get("ceiling_score") or 0,
             "fv": fv_base, "fv_cont": fv_cont, "peak_war": peak_war, "fv_str": fv_str_display,
-            "risk": pf_risk,
+            # The upside label (Upper tail - fv_continuous, display only; Phase 5), not the stored risk column.
+            "upside": (_pres.upside_risk(pf_row.fv_if_works, pf_row.fv_continuous) if pf_row else None),
             "bats": p.get("Bats", ""), "throws": p.get("Throws", ""),
             "acc": p.get("Acc", ""), "we": p.get("WrkEthic", ""),
             "lead": p.get("Lead", ""), "int": p.get("Int", ""),

@@ -748,14 +748,13 @@ class TestDraftSettings:
                                     "personality", "arsenal", "contact_floor",
                                     "balance_strength")}
         result = map_to_params(zeros)
-        assert result["ceiling_weight"] == 0.0
+        assert "ceiling_weight" not in result          # Phase 5: no ceiling bonus, the upside setting is ignored
         assert result["risk_scale"] == 2.0
         assert result["need_scale"] == 0.0
 
         # All sliders at 1 — max aggression
         ones = {k: 1.0 for k in zeros}
         result = map_to_params(ones)
-        assert result["ceiling_weight"] == 0.4
         assert result["risk_scale"] == 0.0
         assert result["need_scale"] == 3.0
 
@@ -765,15 +764,15 @@ class TestDraftSettings:
         settings = copy.deepcopy(DEFAULT_SETTINGS)
         # Group 1: rounds 1-3, upside=0.5 (default)
         # Group 2: rounds 4+, upside=0.5 (default)
-        settings["round_groups"][0]["settings"]["upside"] = 1.0
-        settings["round_groups"][1]["settings"]["upside"] = 0.0
+        settings["round_groups"][0]["settings"]["need"] = 1.0
+        settings["round_groups"][1]["settings"]["need"] = 0.0
 
         params_rd1 = resolve_for_round(settings, 1)
         params_rd5 = resolve_for_round(settings, 5)
-        # Round 1 should use group 0 (upside=1.0 → ceiling_weight=0.4)
-        assert params_rd1["ceiling_weight"] == 0.4
-        # Round 5 should use group 1 (upside=0.0 → ceiling_weight=0.0)
-        assert params_rd5["ceiling_weight"] == 0.0
+        # Round 1 should use group 0 (need=1.0 → need_scale=3.0)
+        assert params_rd1["need_scale"] == 3.0
+        # Round 5 should use group 1 (need=0.0 → need_scale=0.0)
+        assert params_rd5["need_scale"] == 0.0
 
     def test_load_settings_returns_defaults_for_missing_file(self, tmp_path):
         from statsplusplus.config.draft_settings import load_settings, DEFAULT_SETTINGS

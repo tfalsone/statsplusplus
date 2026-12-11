@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5b: phase5_modifiers; star_check_gate port)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit; 5b: phase5_modifiers; star_check_gate port)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -222,7 +222,11 @@ python3 scripts/draft_board.py compare "Name1" "Name2"    # Side-by-side compari
 python3 scripts/draft_board.py sim PICK [--rounds 7] [--seed S]  # Draft simulation
 ```
 
-Draft value formula: `FV + (ceiling-55)×0.2 + Acc(VL:-4) + contact(-2 if cnt<50,pow≥80,eye<70) + ctl<45(-3) + arsenal(-2 to +1) + personality(±0.9) + needs(Rd3+)`.
+Draft value formula: `FV + Acc(VL:-4) + contact(-2 if cnt<50,pow≥80,eye<70) + arsenal(-2 to +1, SP) + personality(±0.9) + needs(Rd3+)`
+(FV = the continuous FV with peak WAR as the tie-break). The ceiling bonus `(ceiling-55)×0.2` and the SP `pot_ctrl < 45` −3
+were removed in finalization Phase 5: FV is ceiling-anchored and carries the outcome distribution, and the pitcher spine prices
+control (`ctl<45` stays as a CLI flag only). The CLI shows the Upper tail with its upside label (`UT`, e.g. `58 Med`) where it showed
+the stored risk label, and flags `BUST{n}%` for hitters and pitchers (Bust >= 60 % on FV 40+).
 Development risk and the Acc=L −5 penalty are inside every prospect's FV, so `draft_value` adds no risk-label or Acc=L
 penalty (Phase R step R7; pitchers previously paid both twice).
 No reliever discount: on the absolute FV ladder a reliever's FV already carries the role (pitcher evaluation step 4 removed the −5 / −2 "tweener" block and the `rp_discount` slider; a saved settings file with the key still loads and the key is dropped).
@@ -272,11 +276,11 @@ copy_settings(Path("data/vmlb"), league_dir)      # Copy settings between league
 The last round group must have `"end": null` (catch-all). Validation enforces no overlaps,
 proper ordering, and snaps slider values to the nearest discrete position.
 
-**11 slider parameters** (all 0.0–1.0, midpoint 0.5 = original hardcoded behavior):
+**Slider parameters** (all 0.0–1.0, midpoint 0.5 = original hardcoded behavior; `upside` and `risk_tolerance` are kept in stored files and read by nothing):
 
 | Slider | Setting key | Internal param | 0.0 | 0.5 (default) | 1.0 |
 |--------|-------------|----------------|-----|----------------|-----|
-| Upside vs Safety | `upside` | `ceiling_weight` | 0.0× | 0.2× | 0.4× |
+| (Upside vs Safety, slider removed in Phase 5) | `upside` | (none) | saved setting kept; no effect (no ceiling bonus) | | |
 | (Risk Tolerance, slider removed in R8) | `risk_tolerance` | `risk_scale` | saved setting kept; no effect (risk is inside FV) | | |
 | Pitcher/Hitter Mix | `balance` | `balance_target` | 25% pitcher target | 45% (standard) | 65% pitcher target |
 | Organizational Need | `need` | `need_scale` | No needs bonus | 1.5× | 3× needs bonus |
@@ -287,8 +291,8 @@ proper ordering, and snaps slider values to the nearest discrete position.
 | Contact Floor | `contact_floor` | `contact_floor_scale` | No cnt penalty | 1× (standard) | 2× contact penalty |
 | Balance Enforcement | `balance_strength` | `balance_bonus` | No balance | 2.0 (standard) | 4.0 (aggressive) |
 
-**Presets:** `balanced` (all 0.5, need 0.25 early), `upside` (ceiling 1.0, risk 0.75, acc 0.25),
-`conservative` (ceiling 0.0, risk 0.25, acc 0.75, personality 0.75, arsenal 0.75),
+**Presets:** `balanced` (all 0.5, need 0.25 early), `upside` (need 0, acc 0.25, contact floor 0.25),
+`conservative` (acc 0.75, survival 0.25, personality 0.75, arsenal 0.75, contact floor 0.75),
 `org_needs` (need 1.0, everything else 0.5).
 
 **Web API endpoints:**

@@ -66,8 +66,8 @@ PRESETS: dict[str, dict[str, float]] = {
 # Ranges are calibrated so that slider midpoint (0.5) produces the original
 # hardcoded defaults — ensuring backwards compatibility when settings are untouched.
 _PARAM_RANGES: dict[str, tuple[float, float]] = {
-    "ceiling_weight": (0.0, 0.40),       # upside slider: 0.5 → 0.2 (original)
     "risk_scale": (2.0, 0.0),            # risk_tolerance: slider removed (R8), setting kept; draft_value ignores it (risk is inside FV)
+    # upside: slider and the ceiling bonus removed (Phase 5); the setting stays in stored files and is ignored.
     "balance_target": (0.25, 0.65),      # balance slider: 0.5 → 0.45 (original)
     "need_scale": (0.0, 3.0),            # need slider: 0.5 → 1.5
     "acc_scale": (2.0, 0.0),             # acc_penalty slider: 0.5 → 1.0 (original)
@@ -81,7 +81,6 @@ _PARAM_RANGES: dict[str, tuple[float, float]] = {
 
 # Default internal parameters (equivalent to all sliders at 0.5)
 DEFAULT_PARAMS: dict[str, float] = {
-    "ceiling_weight": 0.2,
     "risk_scale": 1.0,
     "acc_scale": 1.0,
     "balance_target": 0.45,
@@ -177,7 +176,6 @@ def map_to_params(normalized: dict[str, Any]) -> dict[str, float]:
     Returns:
         Dict with internal parameter names and computed values.
     """
-    upside = normalized.get("upside", 0.5)
     risk = normalized.get("risk_tolerance", 0.5)
     balance = normalized.get("balance", 0.5)
     need = normalized.get("need", 0.5)
@@ -189,7 +187,6 @@ def map_to_params(normalized: dict[str, Any]) -> dict[str, float]:
     balance_strength = normalized.get("balance_strength", 0.5)
 
     return {
-        "ceiling_weight": _lerp(upside, *_PARAM_RANGES["ceiling_weight"]),
         "risk_scale": _lerp(risk, *_PARAM_RANGES["risk_scale"]),
         "acc_scale": _lerp(acc_penalty, *_PARAM_RANGES["acc_scale"]),
         "balance_target": _lerp(balance, *_PARAM_RANGES["balance_target"]),

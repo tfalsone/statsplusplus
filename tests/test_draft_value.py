@@ -38,7 +38,18 @@ def test_relievers_get_no_role_discount():
     """Pitcher evaluation step 4: a reliever's FV is on the absolute ladder, so the board adds no -5 / -2 discount."""
     rp = dict(bucket="RP", stm=30)
     assert _v(**rp) == _v(bucket="RP", stm=40)          # no stamina "tweener" test either
-    assert _v(**rp) == 45 + (55 - 55) * 0.2             # FV + ceiling term only
+    assert _v(**rp) == 45                               # FV only
+
+
+def test_no_ceiling_bonus_and_no_sp_control_floor():
+    """Phase 5: FV is ceiling-anchored and the spine prices control, so neither moves the value."""
+    assert _v(true_ceiling=75) == _v(true_ceiling=40) == _v()
+    assert _v(pot_ctrl=30) == _v(pot_ctrl=55) == _v()
+    assert _v() == 45
+    from statsplusplus.config.draft_settings import map_to_params
+    assert "ceiling_weight" not in map_to_params({"upside": 1.0})
+    assert draft_value(_BASE, params={**map_to_params({"upside": 1.0}), "need_scale": 0}) == \
+        draft_value(_BASE, params={**map_to_params({"upside": 0.0}), "need_scale": 0})
 
 
 def test_a_settings_file_with_the_old_reliever_slider_still_loads(tmp_path):
