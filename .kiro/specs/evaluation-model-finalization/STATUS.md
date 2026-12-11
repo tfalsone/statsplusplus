@@ -5353,3 +5353,47 @@ minimum, for the 0-4 career-WAR band. That changes model form, so it needs its o
 
 **§5w** is on hold until the main session's §5x writes `data/baselines/eyetest_rc_v2/`. §5w will then run on the v2
 copies.
+
+## 5x. Control years and arbitration salaries (bug A), perpetual-arbitration inputs (bug B) (Session 122; `rc/outcome-distribution`; the gate's §5v / §5v-b merged above, `STATUS_gate.md` deleted)
+
+### Decisions (Thomas, by the §5x brief)
+- Fix both before release. Bug A: pass the pre-arb years the player actually has; a 1-year deal above the minimum before 6 service years keeps its known salary this year and adds the remaining arbitration years priced by the arbitration model. Super Two out of scope. Bug B: the batch uses the league's calibrated perpetual model and the player's career WAR, as the player page does; formula and fit unchanged (the low-WAR arbitration base is a later model-form item, in tasks.md).
+- Step 4 (the live re-run, no API) approved by Thomas after Step 3 passed.
+
+### Commits
+| commit | content | tests |
+|---|---|---|
+| `439e641` | STATUS: the gate's §5v / §5v-b merged | - |
+| `20b8f1e` | **Bug A.** `arb.pre_arb_years_left(service)` (3 − service, 0 once arbitration-eligible; `ARB_ELIGIBILITY_SERVICE_YEARS`), the rule `estimate_control` already used, now shared with the batch. `estimate_control` as a whole was not reused: its other branches (age 30+ on a minimum deal reads as a free agent, the salary-based service floor) would move control years beyond the bug. The batch passes `pre_arb_years`: under 130 AB / 50 IP stays 3 of 6; a 1-year minimum deal gives 6 − service years, `pre_arb_years_left` of them at the minimum; arbitration and the no-contract default 0. A 1-year deal above the minimum with service < 6 is `arb`, 6 − service years: its salary this year, then arbitration years (`pre_arb` 0: not renewed at the minimum, and on the fitted curve each later year is floored at the prior). `compute_player_value` estimates any year whose `salaries` entry is None | `tests/test_control_years.py` (7): the shared rule; arbitration player above the minimum from year 0; no-contract default; service-1 pre-arb 2 minimum years then arbitration; 1-year arbitration deal keeps its salary then raises; service-1 above-minimum deal never falls back to the minimum; service 6 stays a 1-year contract. 4 fail on the old code |
+| `fbf8070` | **Bug B.** The batch passes `perp_model` = the league's `ARB_SALARY_MODEL` and the new `compute_player_value(career_war_start=...)` from `arb_fit.career_war_by_player` (one grouped read; same formula as `career_war`) | `tests/test_perpetual_arb_batch.py`: every path year equals the perpetual model on the calibrated model and career WAR to date (the player page's inputs) and is above the minimum (fails on the old code); `career_war_by_player` = `career_war` |
+
+A first version of bug A gave a 1-year above-minimum deal with service < 3 `pre_arb_years_left(service)` minimum years after its known salary (13 vMLB / 14 eMLB paths fell back to the minimum, e.g. Howell $1.7M -> $670K). It was corrected to the brief's rule (`pre_arb` 0) and folded into `20b8f1e` before the checks below.
+
+Suites: `20b8f1e` 1,718 / `fbf8070` 1,720 passed, 1 skipped, both orders; mypy clean; `check_docs --strict` 0; allow-list 0.
+
+### Golden diff (`golden-5x` from `fbf8070` on `golden-5m`'s inputs; `data/baselines/phase5/golden_5x_diff.md`)
+Only `surplus`, `surplus_yr1`, `years_control`, `ctrl_type` and the value path's salary / surplus / rows moved, only for players the fixes cover; `player_outcome_view` and `player_outcome_points` 0 rows differ. **Violations 0.**
+
+| league | players moved (A / B) | control changes | stored surplus |
+|---|---|---|---|
+| vMLB | 632 (632 / 0) | contract 1 yr -> arb: 246 | $52,874.9M -> $53,076.0M (+$201.1M) |
+| PPL | 3,185 (226 / 3,185) | contract 1 yr -> arb: 179 | $122.2M -> $120.4M (−$1.8M) |
+| eMLB | 698 (698 / 0) | contract 1 yr -> arb: 206 | $22,657.8M -> $22,075.9M (−$581.9M) |
+
+- Largest moves are case (3) up (a 1-year arbitration deal now carries its remaining arbitration years: vMLB Hay $33.1M -> $84.3M, Gehring $34.7M -> $84.8M) and arbitration / service 1-2 pre-arb players down (eMLB Neuman $99.6M -> $76.1M, Heo $64.4M -> $42.4M, Sewer $57.9M -> $36.8M; vMLB Weiss $125.5M -> $89.3M).
+- Arbitration players flat at the minimum every year: vMLB 55 -> 0, eMLB 136 -> 0, PPL 47 -> 36 (the 36 are the low-career-WAR band the perpetual model's form pays at the minimum: the later model-form item).
+
+### Live re-run (approved; no API: the refresh's calibrate -> engine -> fv_calc -> outcome validation under the lock, `p5x_rerun_live.sh`)
+- App stopped first: `.venv/bin/python3 web/app.py`, PID 143388 (started 15:59:46 from Thomas's shell), reloader child 151416. Not restarted.
+- emlb 54 s, ppl 51 s, vmlb 65 s; every step complete, no errors in `data/logs/statspp.log`; locks released; `active_league` restored to emlb.
+- Every `player_evaluation` and `player_outcome_view` row at epoch 1; outcome-view rows unchanged (8,277 / 7,055 / 10,709); `quick_check` ok.
+- Arbitration players flat at the minimum: vMLB 0 of 317, eMLB 0 of 343 (the gate's §5v: 32 / $719M and 54 / $740M); PPL 35 of 232 (model form). Bobby Willison: arb 3 yrs, $6.2M / $10.4M / $17.5M, surplus $112.4M -> $82.4M. Santamaria $12,027 / $13,923 (gate D $12,133 / $14,093), Munoz $11,367 / $14,284 / $16,657 (gate D $11,536 / $14,553 / $17,009); the gap is realized WAR against the full-season rate D used.
+- Rollback stays `data/baselines/pre_rc_backup/` (`ROLLBACK.md`).
+- Copies for the gate's §5w: `data/baselines/eyetest_rc_v2/{emlb,ppl,vmlb}/` (sqlite3 backup API + `config/`, marker `.snapshot_copy_of_live_5x`, row counts equal to live).
+
+### Release notes (`data/baselines/release_gate/release_notes_draft.md`)
+Added the arbitration bullet; the History timeline bullet names farm reports again ("…, and farm reports mark it as a model change"; farm reports do not dim, so the wording says what they do). Four bullets reworded shorter, no fact dropped. Body 3,722 characters, 3,797 with the title (cap 3,800). Previous draft: `release_notes_draft_5u.md`.
+
+### Decisions needed (Thomas)
+1. Restart the app to see the re-run (`.venv/bin/python3 web/app.py` from the main checkout).
+2. The arbitration-year index for a player already in arbitration: year 0 is priced as arbitration year 1 (`pre_arb` 0), not his actual arbitration year (service − 3 + 1), as briefed. On the fitted curve that understates the first projected year for service 4-5 players a little. A follow-up if wanted.
