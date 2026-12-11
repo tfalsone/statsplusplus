@@ -93,7 +93,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (5r: chip Bust segment) |
 | `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5r: chip Bust segment) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (5m: chip C, Upside rename) |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 122 (5r: chip Bust segment) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (5r: release-gate accuracy tables) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (5m: chip C, Upside rename) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (affiliate league ids stored from /lgdata; no client change) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (affiliate league ids stored from /lgdata; no client change) |

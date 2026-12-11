@@ -6,6 +6,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ## Session 122 — Pooled pitcher spine for single-snapshot leagues
 
+- **Model accuracy tables re-measured.** `evaluation_model_findings.md` now reports the release-gate measurement: next-season WAR R² for established players, old engine against new with 90 % intervals and a last-season-WAR baseline, and the within-role prospect ranking on MLB arrival and value (FV, surplus and a no-development floor). It replaces the Session 79 tables.
 - **The range chip's red Bust segment matches the printed Bust %.** A Bust share below 0.5 % prints as 0 %, so its segment is now drawn dim like an empty one instead of red.
 - **README and agent guidance describe the new outcome display.** "How prospect grades work" now explains the FV outcome chart, the Career Outcome panel's middle half and the range chip in the words the app uses.
 - **"Upper tail" is now "Upside", with a range chip in the lists.** Every page and CLI tool calls the 1-in-10 outcome "Upside" and rounds it the way FV is shown there (the 5-point grade in lists and tools). Prospect lists, team / farm / minors rows and the draft board show a small range chip: Bust red, the grades that hold half or more of his outcomes bright, the rest dim, with FV and Upside marked; hovering explains each mark. The draft-board CLI now prints Upside and the risk label in separate columns, so they line up.

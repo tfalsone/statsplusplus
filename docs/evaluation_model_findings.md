@@ -1,43 +1,97 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5r: chip Bust segment)
-> **Scope note:** The empirical WAR-driver findings, defense/aging insights, and
-> calibration architecture below are durable and current. The **Model Accuracy**
-> R² tables are a Session 79 baseline (pre-run-space / pre-ceiling-anchored FV) —
-> see the banner on that section. For current pipeline mechanics, see
-> `evaluation_system_overview.md`.
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5r: release-gate accuracy tables)
+> **Scope note:** The **Model Accuracy** tables are the Session 122 release-gate measurement (old `f38bd0c` vs
+> new `6cf46b1`, finalization STATUS §5n / §5o). The empirical WAR-driver findings, defense/aging insights and
+> calibration architecture below date from Session 79 and remain broadly valid. For current pipeline
+> mechanics, see `evaluation_system_overview.md`.
 
-*Last validated: 2026-08-10 (Session 79)*
-*Leagues tested: EMLB (1-100 scale, 2033 season), VMLB (20-80 scale, 2034 season)*
+*Accuracy last validated: Session 122 (release gate). WAR-driver findings: Session 79 (2026-08-10).*
+*Leagues tested: vMLB and PPL (gate), eMLB (reference); Session 79 findings: EMLB, VMLB*
 
 ---
 
 ## Model Accuracy
 
-> **⚠ Baseline note (Session 95):** The accuracy tables below were measured in
-> **Session 79**, BEFORE the run-space facet model (Session 92), the
-> ceiling-anchored FV (Session 94) and the distribution-mean hitter FV (Session 115). They describe the previous grade-space
-> composite. Treat the R² figures as a historical baseline, not current accuracy.
-> The empirical WAR-driver findings (contact/power/movement correlations) are
-> still broadly valid. Re-validation against the current model is a backlog item.
+Measured at the release gate (Session 122, finalization STATUS §5n / §5o) on as-of copies: each league was
+rebuilt at an earlier date, both engines evaluated it, and the next season scored them. **Old engine:** `main`
+`f38bd0c`. **New engine:** `6cf46b1` (the display build after it changes no model value). Scoring is season-level:
+the scored season's WAR is scaled to the reference season's league level (factors vMLB 0.972 / 0.973, PPL
+0.839 / 1.176, eMLB 1.059 / 1.022). CIs are paired bootstrap 90 % intervals over players. eMLB is reference only
+(a partial scored season).
 
-### Composite Score vs OOTP OVR — Predicting Same-Year WAR
+> **Fielding caveat:** the as-of prospect evaluations used fielding ratings and listed positions from 1.5-2.6
+> seasons later (the rebuild read `ratings_history`, which held no fielding then). Every hitter-prospect result
+> carries this bias.
 
-| League/Type | Our Composite R² | OOTP OVR R² | Gap | Verdict |
-|---|---|---|---|---|
-| EMLB Hitters (n=311) | 0.667 | 0.727 | -0.060 | OVR slightly better |
-| EMLB Pitchers (n=242) | 0.531 | 0.415 | +0.116 | **We win** |
-| VMLB Hitters (n=212) | 0.397 | 0.372 | +0.025 | **We win** |
-| VMLB Pitchers (n=141) | 0.384 | 0.470 | -0.086 | OVR better (compressed tools) |
+### Established players: next-season WAR (R²)
 
-Measurement methodology: same-year only (current ratings snapshot vs current-year
-qualifying stats). No stale comparisons. Min 300 PA (hitters) / 80 IP (pitchers).
+Projection = each engine's expected WAR for the scored season; actual = that season's WAR (pitchers blended
+`war` / `ra9war`); hitters >= 130 PA, pitchers >= 30 IP. **Last-season WAR** is the no-model baseline (his
+previous season's WAR as the projection; not rescaled, reference only). Baseline commits: old `f38bd0c`, new
+`6cf46b1`.
 
-### What R² Means for Users
+| League | Role | n | Old R² | New R² | New - old [90 % CI] | Last-season WAR R² |
+|---|---|---|---|---|---|---|
+| vMLB | Hitters | 152 | .266 | .570 | +.305 [+.195, +.439] | .125 |
+| vMLB | Starters | 69 | .393 | .457 | +.065 [+.001, +.117] | -.037 |
+| vMLB | Relievers | 90 | -.401 | .141 | +.542 [+.189, +.964] | -.170 |
+| PPL | Hitters | 139 | .310 | .361 | +.051 [-.065, +.176] | .188 |
+| PPL | Starters | 56 | .462 | .411 | **-.051 [-.096, -.005]** | .529 |
+| PPL | Relievers | 42 | -2.010 | .091 | +2.101 [+.533, +5.090] | -.071 |
+| eMLB (ref) | Hitters | 222 | .507 | .554 | +.048 [+.013, +.091] | .508 |
+| eMLB (ref) | Starters | 87 | .360 | .374 | +.014 [-.049, +.066] | .223 |
+| eMLB (ref) | Relievers | 114 | -.684 | .089 | +.773 [+.469, +1.206] | -.516 |
 
-R² = 0.67 means ~67% of WAR variance is explained by ratings. The remaining 33%
-is unpredictable noise (injuries, luck, role changes, hidden attributes).
+- The new engine beats the old in every vMLB and PPL role except PPL starters. That miss is accepted as a known
+  miss tied to playing-time variance (starter innings): its CI includes -.02.
+- Last-season WAR beats both engines only for PPL starters (.529) and is close for eMLB hitters (.508 vs .554).
+  Elsewhere it is far behind, and it is negative for every reliever group.
+- Bias at full stat confidence (.95-1.00), mean actual - projected, new (old): vMLB hitters -0.06 (-0.78),
+  starters -0.02 (+0.03), relievers +0.01 (-0.67); PPL hitters +0.20 (-0.50), starters +0.60 (+0.23),
+  relievers +0.26 (-1.56).
+
+### Prospects: ranking on value, within role (Spearman)
+
+Org prospects (non-MLB, graded by both engines, stat confidence < .5), by the new engine's role. Outcomes in the
+scored season: **arrival** (reached MLB) and **value** (MLB WAR if he arrived, else 0). FV and surplus are each
+engine's stored values; **floor-only** ranks by current ratings with no development (the spine at current
+ratings), the no-development baseline. Baseline commits: old `f38bd0c`, new `6cf46b1`.
+
+| League | Role | Outcome | n (non-zero) | FV old | FV new | FV new - old [90 % CI] | Floor-only (new) | Surplus old | Surplus new | Surplus new - old [90 % CI] |
+|---|---|---|---|---|---|---|---|---|---|---|
+| vMLB | Hitters | Arrival | 3,355 (93) | .203 | .232 | +.029 [+.023, +.036] | .250 | .234 | .247 | +.013 [+.004, +.022] |
+| vMLB | Hitters | Value | 3,355 (93) | .101 | .110 | +.009 [+.001, +.016] | .108 | .121 | .123 | +.002 [-.008, +.012] |
+| vMLB | Starters | Arrival | 1,109 (27) | .246 | .248 | +.003 [-.002, +.007] | .262 | .286 | .263 | -.023 [-.030, -.015] |
+| vMLB | Starters | Value | 1,109 (27) | .156 | .155 | -.001 [-.006, +.004] | .166 | .180 | .164 | -.016 [-.023, -.007] |
+| vMLB | Relievers | Arrival | 1,348 (51) | .298 | .306 | +.008 [+.002, +.014] | .308 | .330 | .389 | +.059 [+.035, +.085] |
+| vMLB | Relievers | Value | 1,348 (51) | .103 | .105 | +.002 [-.003, +.008] | .098 | .131 | .155 | +.024 [-.001, +.051] |
+| PPL | Hitters | Arrival | 1,301 (48) | .185 | .223 | +.038 [+.024, +.053] | .241 | .159 | .201 | +.042 [+.027, +.059] |
+| PPL | Hitters | Value | 1,301 (48) | .041 | .025 | -.016 [-.031, -.001] | .018 | .063 | .044 | -.019 [-.037, -.000] |
+| PPL | Starters | Arrival | 478 (12) | .239 | .257 | +.018 [+.002, +.033] | .261 | .237 | .229 | -.008 [-.019, +.003] |
+| PPL | Starters | Value | 478 (12) | .050 | .047 | -.004 [-.020, +.014] | .050 | .051 | .052 | +.001 [-.009, +.011] |
+| PPL | Relievers | Arrival | 457 (12) | .215 | .223 | +.008 [-.007, +.024] | .232 | .206 | .205 | -.001 [-.057, +.051] |
+| PPL | Relievers | Value | 457 (12) | -.026 | -.030 | -.004 [-.020, +.011] | -.017 | -.002 | -.031 | -.029 [-.091, +.022] |
+
+- The new FV is within -.02 of the old on arrival and value in every role, and better for vMLB hitters. The
+  release gate passes on value.
+- Floor-only (current ratings, no development) still out-ranks FV on arrival in every role: one season
+  is mostly a near-ready player's outcome. FV adds development on top of that floor.
+- The new starter surplus ranks vMLB starters worse than the old surplus (value -.016, arrival -.023). Smoothing
+  adds option value to FV 35-40 starters, which reshuffles the low tier. Check this before ranking pitcher
+  prospects by surplus.
+- Samples are thin: 27 vMLB starters and 12 PPL starters reached MLB. Re-score with a second post-as-of season.
+
+### Reading R²
+
+R² is the share of the spread in next-season WAR that the projection explains. A negative R² means the
+projection does worse than predicting the group's average for everyone (the old engine's relievers). The rest is
+season noise (injuries, luck, role and playing-time changes) and what the ratings do not capture.
+
+**Historical (Session 79, grade-space composite, pre-run-space):** the margin-of-error table below describes the
+old composite scale. It is kept for reference; the player page's FV outcome chart and Career Outcome panel show
+each player's current range.
 
 **Practical margin of error by composite tier:**
 
