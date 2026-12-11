@@ -107,14 +107,29 @@ Phase 2 review decisions applied first: V1 miss recorded (league-season term in 
 
 **Order after §3y (Session 122).** T DONE (`64280a9`, `7a0c344`, `173eb3b`; validated on a held-out table re-measure) -> anchor estimator decision (spread matching vs regression, its own scoped step; §3y Step 5 evidence) -> fielding curve (arm F, held behind the anchor) -> star-gate re-baseline (definition (ii), horizon-matched, T(4)) -> item 8. The error-term drop (arm TE) is measured and not committed (fails (c) in PPL by 0.02 in one cell). Expected PA by tier stays held.
 
-**Order after §5j (Session 122; supersedes the §5h Phase 5 order below).** The main fix `a605d59` stays on local branch `fix/snapshot-deltas-text` and reaches `main` only through the release flow, with the other unpushed `main` commits (Thomas, §5j brief). Steering and agent docs DONE (`d8a4c42`); README "How prospect grades work" DONE (`21f1c78`, chart / panel wording left as placeholders for the display build); `whats_new` waits for the release step. Defect found while checking the CLI tools on a snapshot copy and fixed: fv_calc rebuilt the `prospect_fv` view without `peak_war` (`f4ecbcb` added it to `db.SCHEMA` only), so after a refresh the draft board, depth chart and `prospect_query.py` failed until `init_schema` ran again (`3cc5722`, test that fv_calc's views match `init_schema`'s).
+**Order after §5k (Session 122; supersedes the §5j Phase 5 order below).** Decisions (Thomas, §5k): smoothing v2 APPROVED after the eye test (a rule decision made after seeing the data: better calibrated than HEAD in 5 of 6 established-player tail cells; the remaining misses are playing-time variance); surplus priced on the smoothed distribution (one distribution for FV, surplus and the panel), no reliever-only rate, accuracy has no role this release; `trade_assets.py` Status shows team control; Upside rounding follows FV's on each surface (display build); display colouring = intensity (§5l Variant 1). Only the main session commits `STATUS.md` (the gate session's §5l merged, `STATUS_gate.md` deleted).
+
+| Phase 5 item | Status | Pointer |
+|---|---|---|
+| Smoothing v2: talent residual | DONE | `96850c8`, §5k |
+| Smoothing v2: 256 stored pitcher points, display axis / star_capped | DONE | `6cf46b1`, §5k |
+| Rebuild check vs the v2 prototype (`golden-5fv2`) | DONE: only the Acc=L players differ (+5) | §5k |
+| Reproduction of `golden-smooth` from HEAD | DONE: 0 rows differ | §5k |
+| `trade_assets.py` team control | DONE | `274796e`, §5k |
+| Display build | NEXT | below |
+
+**Phase 5 order (remaining):** (1) **display build**: player-page FV-bucket chart in layout B beside the Career Outcome panel, chip C in compact rows, intensity colouring (§5l Variant 1), the "Half or more of his outcomes" run label, "Middle half" in the Career Outcome panel, "Upside" (the "UT" / "Upper tail" rename) with FV-matched rounding on every surface, "Most likely grade", the FV marker at the mean, the README and steering placeholders filled; (2) the release-gate scorecard on the final code (rule (2) within role); (3) `whats_new` and the tag notes from the §5h draft (plus the smoothing and trade_assets lines); (4) history fold (the survivor-anchor refit, `01a5db5` into `31d5d39`, `039f5bc` into `0861286`); (5) release, with `fix/snapshot-deltas-text` (`a605d59`) merged into `main` at prepare with `main`'s other unpushed commits.
+
+**Open item (Later):** playing-time variance (starter innings, reliever usage, part-time hitters): realized IP / PA are outcome-correlated and the by-realized-innings table is partly selection; evidence §5g / §5i.
+
+**Order after §5j (Session 122; supersedes the §5h Phase 5 order below; its Phase 5 order superseded by §5k above).** The main fix `a605d59` stays on local branch `fix/snapshot-deltas-text` and reaches `main` only through the release flow, with the other unpushed `main` commits (Thomas, §5j brief). Steering and agent docs DONE (`d8a4c42`); README "How prospect grades work" DONE (`21f1c78`, chart / panel wording left as placeholders for the display build); `whats_new` waits for the release step. Defect found while checking the CLI tools on a snapshot copy and fixed: fv_calc rebuilt the `prospect_fv` view without `peak_war` (`f4ecbcb` added it to `db.SCHEMA` only), so after a refresh the draft board, depth chart and `prospect_query.py` failed until `init_schema` ran again (`3cc5722`, test that fv_calc's views match `init_schema`'s).
 
 | Phase 5 item | Status | Pointer |
 |---|---|---|
 | Steering: trade-analyst, draft-agent, beat-reporter | DONE | `d8a4c42`, §5j |
 | User docs: README section | DONE (placeholders for the chart / panel wording) | `21f1c78`, §5j |
 | fv_calc `prospect_fv` view missing `peak_war` | FIXED | `3cc5722`, §5j |
-| `trade_assets.py` Status reads the contract, not team control (a pre-arb player on a one-year minimum deal shows RENTAL) | FOUND, documented in trade-analyst steering; fix decision with Thomas | §5j |
+| `trade_assets.py` Status reads the contract, not team control | FIXED (§5k, `274796e`) | §5j, §5k |
 | Display naming: the app prints "UT" / "Upper tail", the plain wording and README say "Upside" | rename in the display build | §5g, §5j |
 | Draft-board CLI column alignment (UT + label column shifts by the label length) | cosmetic, display build | §5j |
 
