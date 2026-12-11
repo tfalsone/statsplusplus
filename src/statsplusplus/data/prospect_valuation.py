@@ -130,11 +130,11 @@ def pitcher_penalty_war(dist: Any, penalty: float, war_floor: Optional[float]) -
     return max(0.0, mean - peak_war_from_fv(base - penalty, ABSOLUTE_LADDER_BUCKET, None, war_floor=war_floor))
 
 
-def ratings_penalty(acc: Any, contact_l: Any, contact_r: Any, scale: str) -> float:
-    """Documented hitter FV penalty points from stored ratings (as ``calc_fv_from_dict``)."""
+def ratings_penalty(contact_l: Any, contact_r: Any, scale: str) -> float:
+    """Documented hitter FV penalty points (the weak-platoon split) from stored ratings (as ``calc_fv_from_dict``)."""
     from statsplusplus.config.ratings import norm_floor
     from statsplusplus.evaluation.fv import fv_penalty
-    return fv_penalty(str(acc or "N"), False, norm_floor(contact_l or 0, scale), norm_floor(contact_r or 0, scale))
+    return fv_penalty(False, norm_floor(contact_l or 0, scale), norm_floor(contact_r or 0, scale))
 
 
 def _stored_hitter_inputs(

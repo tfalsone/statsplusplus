@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5c: timeline epoch, stored risk retired)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5h: Acc=L penalty removed)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -233,8 +233,8 @@ Draft value formula: `FV + Acc(VL:-4) + contact(-2 if cnt<50,pow≥80,eye<70) + 
 were removed in finalization Phase 5: FV is ceiling-anchored and carries the outcome distribution, and the pitcher spine prices
 control (`ctl<45` stays as a CLI flag only). The CLI shows the Upper tail with its upside label (`UT`, e.g. `58 Med`) where it showed
 the stored risk label, and flags `BUST{n}%` for hitters and pitchers (Bust >= 60 % on FV 40+).
-Development risk and the Acc=L −5 penalty are inside every prospect's FV, so `draft_value` adds no risk-label or Acc=L
-penalty (Phase R step R7; pitchers previously paid both twice).
+Development risk is inside every prospect's FV, so `draft_value` adds no risk-label penalty (Phase R step R7), and
+scouting accuracy L carries no penalty anywhere (finalization §5h: no measured effect on development, §5b).
 No reliever discount: on the absolute FV ladder a reliever's FV already carries the role (pitcher evaluation step 4 removed the −5 / −2 "tweener" block and the `rp_discount` slider; a saved settings file with the key still loads and the key is dropped).
 ADP computed from POT rank. `pick` and `upload` commands use two-list merge: List A (our draft_value + position-scaled surplus weight `0.02+0.06/√pos`) vs List B (POT rank),
 deferring sleepers beyond survival threshold (default: `30 + 6√pos`, configurable via `_threshold_sqrt` or `_threshold_fixed`).
@@ -1206,11 +1206,11 @@ Prospect FV grade calculation. Closure from the league's measured development ra
 ```python
 from statsplusplus.evaluation.fv import calc_fv_from_dict
 # player_dict needs: Ovr (composite), Pot (true_ceiling/ceiling), Age, _bucket,
-#   _norm_age, _is_pitcher, Acc, WrkEthic, Int (+ split tools for platoon penalty)
+#   _norm_age, _is_pitcher, WrkEthic, Int (+ split tools for platoon penalty)
 fv_grade, risk = calc_fv_from_dict(player_dict, scale="1-100", ctx=eval_ctx)  # ctx: EvaluationContext, None = built-in defaults
 # Hitters (Session 115): grade of the outcome-distribution MEAN —
 #   dist = outcome_dist.hitter_outcome(tool grade, ceiling, age, bucket, paths, ...)  # the league's development paths
-#   FV   = documented FV→WAR ladder⁻¹(dist.mean_war) − accuracy/platoon penalties
+#   FV   = documented FV→WAR ladder⁻¹(dist.mean_war) − weak-platoon penalty
 #   sets player_dict["_fv_continuous"] and player_dict["_outcome_dist"] (OutcomeDist)
 # calc_fv_with_dist(...) returns (fv_grade, risk, fv_continuous, dist).
 # Pitchers: legacy composite-gap path (dist None). Needs run-space anchor +

@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (5h: Acc=L penalty removed)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -118,8 +118,9 @@ since hitter displays use Bust % from the distribution):
 Development confidence combines the measured closure (per league), age-based
 discount, gap normality for age, and character traits (work ethic, intelligence).
 
-**Modifiers** (both FV paths): scouting accuracy L −5; weak platoon split
-(weaker-side contact / stuff ≤ 25 and a gap ≥ 10) −5. Work ethic and intelligence
+**Modifiers** (both FV paths): weak platoon split
+(weaker-side contact / stuff ≤ 25 and a gap ≥ 10) −5. (The scouting-accuracy L −5 is removed, finalization §5h:
+accuracy has no measured effect on the development mean or spread, §5b.) Work ethic and intelligence
 move only the risk label.
 
 **No reliever FV discount or cap** (since pitcher evaluation step 4): the former 85 % ceiling scale and the FV-55 cap
@@ -148,7 +149,7 @@ the composite's WAR (stat confidence or near-maxed) and the league's FV-20 floor
 the FV-to-WAR step, so the stored peak WAR is the distribution's mean. A point still
 developing (some MLB time, gap left) climbs year by year from the WAR of its current
 ratings toward its own WAR on the same chain, not on the composite's WAR table. **The documented FV
-penalties reach surplus too:** an Acc=L or weak-platoon penalty becomes a WAR shift
+penalties reach surplus too:** a weak-platoon penalty becomes a WAR shift
 `mean_WAR − peak_war_from_fv(fv_from_peak_war(mean_WAR) − penalty)`, subtracted from
 every point before pricing, so FV and surplus tell the same story. One function
 (`data/prospect_valuation.py`) prices the stored surplus, the player-page breakdown

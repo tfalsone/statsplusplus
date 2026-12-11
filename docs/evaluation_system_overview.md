@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5c: timeline epoch, stored risk retired)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5h: Acc=L penalty removed)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -279,7 +279,7 @@ with one documented role ladder. The steps are:
                                      │
                  read the grade off the documented FV→WAR ladder
                                      │
-                     subtract the accuracy / platoon penalties
+                     subtract the weak-platoon penalty
                                      │
                                      ▼
                              FV GRADE (20-80)
@@ -392,7 +392,7 @@ prices each path's ratings with fixed PBABIP through the pitcher run spine (belo
 (`evaluation/pitcher_dist.py`; the shrunk bottom anchor, decided at the step 4 gate; the league's own stays in the spine for reports). The ladder is the one absolute ladder of the hitters
 (`FV_TO_PEAK_WAR_DEFAULT`, FV 50 = 2.0 WAR; sub-40 steps to FV 20 at the league's hitter `sat_bot`), for starters and
 relievers alike: there is no reliever FV cap and no reliever potential discount. FV counts each path as max(peak WAR, 0) as for hitters and the ladder needs no clamp at the league floor (the pitcher FV-20 clamp is retired). The documented penalties
-(Acc=L −5, weak stuff split −5) come off the grade as for hitters. Bust %, Star % and the *Upper tail* come from the same
+(the weak stuff split −5; the Acc=L −5 is removed, finalization §5h) come off the grade as for hitters. Bust %, Star % and the *Upper tail* come from the same
 distribution. The legacy composite-anchored method stays only as the fallback for hitters in a league without run-space
 calibration; a league with no pitcher in a season with enough pitchers has no spine and grades no pitcher prospect until its next calibrate (a league with one ratings snapshot gets the pooled spine: pooled slopes, rho, beta, delta_sp and saturation anchors, with each role's innings and the league's level taken from its own stats and current ratings). Pitcher
 prospect surplus (step 5) is the expectation over the same distribution, as for hitters (`data/prospect_valuation.py`):
@@ -598,7 +598,7 @@ For **hitter prospects** (Phase 4b) the system computes this total at each point
 the outcome distribution and takes the weighted average. It sets the development
 discount, the certainty multiplier and the option value to 1.0 for these players,
 because the distribution holds that risk. Scarcity, the time discount, salary, ramp
-and aging stay. An FV penalty (Acc=L, weak platoon split) is converted to a WAR shift
+and aging stay. An FV penalty (the weak platoon split) is converted to a WAR shift
 and subtracted from every point. `data/prospect_valuation.py` is the one function for
 the stored value, the player-page breakdown and the trade calculator. Pitcher prospects
 (pitcher evaluation step 5) use the same expectation over their own distribution.

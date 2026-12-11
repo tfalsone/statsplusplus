@@ -511,16 +511,16 @@ class TestFV:
         with pytest.raises(ValueError):
             calc_fv(ovr=55, pot=75, age=20, bucket="RP", norm_age=22)
 
-    def test_accuracy_penalty(self):
-        """Acc=L reduces FV."""
+    def test_platoon_penalty(self):
+        """A weak platoon split (contact) reduces FV; scouting accuracy no longer does (finalization §5h)."""
         normal_grade, _, _ = calc_fv(
             ovr=50, pot=65, age=20, bucket="CF", norm_age=22,
         )
-        low_acc_grade, _, _ = calc_fv(
+        weak_split_grade, _, _ = calc_fv(
             ovr=50, pot=65, age=20, bucket="CF", norm_age=22,
-            accuracy="L",
+            contact_l=20, contact_r=40,
         )
-        assert low_acc_grade < normal_grade
+        assert weak_split_grade < normal_grade
 
     def test_risk_low_for_realized(self):
         """Small gap (ovr close to pot) → Low risk."""

@@ -117,7 +117,7 @@ class League:
     def penalty(self, pid: int) -> float:
         r = self.ratings.get(pid) or {}
         nf = lambda v: norm_floor(v or 0, self.scale)          # noqa: E731
-        return fv_penalty(str(r.get("acc") or "N"), self.is_pitcher(pid), nf(r.get("cntct_l")), nf(r.get("cntct_r")),
+        return fv_penalty(self.is_pitcher(pid), nf(r.get("cntct_l")), nf(r.get("cntct_r")),
                           nf(r.get("stf_l")), nf(r.get("stf_r")))
 
     def name(self, pid: int) -> str:

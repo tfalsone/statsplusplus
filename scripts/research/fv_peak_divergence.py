@@ -79,7 +79,7 @@ def decompose(conn: sqlite3.Connection, ctx: Any, ev: Any) -> Optional[dict[str,
     def fv(x: float) -> float:
         return fv_from_peak_war(x, b, None, war_floor=wf)
 
-    pen = ratings_penalty(r["acc"], r["cntct_l"], r["cntct_r"], ctx.ratings_scale)
+    pen = ratings_penalty(r["cntct_l"], r["cntct_r"], ctx.ratings_scale)
     w0 = dist.mean_war_floored(REPLACEMENT_WAR)
     w1 = dist.mean_war
     shift = penalty_war(dist, pen, b, wf)

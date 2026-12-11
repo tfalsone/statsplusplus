@@ -364,7 +364,7 @@ def _named(g: Gold, hit: dict[int, Any], cs: dict[str, dict[str, dict[str, float
             continue
         dl = f1["comp"] - f0["comp"]
         t, ce = float(g.lr[p]["tool_only_score"]), float(r["ceiling"])
-        pen = ratings_penalty(g.lr[p]["acc"], g.lr[p]["cntct_l"], g.lr[p]["cntct_r"], g.scale)
+        pen = ratings_penalty(g.lr[p]["cntct_l"], g.lr[p]["cntct_r"], g.scale)
         vals = []
         for add in (0.0, dl):
             d = prospect_dist(octx, t + add, ce + add, r["age"], r["level"], r["bucket"], 0, 0.0)

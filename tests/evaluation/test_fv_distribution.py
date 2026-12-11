@@ -42,8 +42,8 @@ def test_floored_mean_matches_a_numeric_integral_of_the_distribution():
         assert d.mean_war_floored(-9.0) == pytest.approx(d.mean_war)
 
 
-@pytest.mark.parametrize("kw,pen", [({"accuracy": "L"}, 5), ({"contact_l": 20, "contact_r": 60}, 5),
-                                    ({"accuracy": "L", "contact_l": 20, "contact_r": 60}, 10)])
+@pytest.mark.parametrize("kw,pen", [({"contact_l": 20, "contact_r": 60}, 5), ({"contact_l": 60, "contact_r": 20}, 5),
+                                    ({"contact_l": 20, "contact_r": 28}, 0)])   # gap < 10: no penalty
 def test_documented_penalties_apply_after_the_mean(kw, pen):
     base = _fv(45, 65, 20, "a")[2]
     assert _fv(45, 65, 20, "a", **kw)[2] == pytest.approx(max(20.0, base - pen))
@@ -136,7 +136,7 @@ def test_penalized_surplus_not_above_unpenalized(pen):
 
 def test_fv_invariant_holds_with_penalties():
     fv0 = _fv(45, 65, 23, "aa")[2]
-    _, _, fv_l, dist = _fv(45, 65, 23, "aa", accuracy="L")
+    _, _, fv_l, dist = _fv(45, 65, 23, "aa", contact_l=20, contact_r=40)   # weak platoon split -5
     assert fv_l == pytest.approx(max(20.0, fv_from_peak_war(dist.mean_war_floored(0.0), "SS", None,
                                                             war_floor=ANCHOR["sat_bot"]) - 5))
     assert fv_l == pytest.approx(fv0 - 5)

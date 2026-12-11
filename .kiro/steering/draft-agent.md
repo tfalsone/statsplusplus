@@ -85,7 +85,7 @@ draft_value = FV                 (continuous FV, peak WAR as the tie-break)
 | **FV** | 45-65 | Dominant factor. 5-point gap = 5 points. |
 | **Ceiling bonus** | none | Removed in finalization Phase 5: FV is ceiling-anchored and carries the outcome distribution (Upper tail, Star %); a separate upside preference belongs to the outcome-presentation risk-appetite toggle |
 | **RP discount** | none | Removed in pitcher evaluation step 4: a reliever's FV is on the absolute ladder, so the role is already in it |
-| **Acc penalty** | -4 | Acc=VL (Acc=L is the −5 inside FV) |
+| **Acc penalty** | -4 | Acc=VL (Acc=L carries no penalty; FV dropped its −5 in finalization §5h) |
 | **Risk penalty** | none | Development risk is inside FV (removed in Phase R step R7) |
 | **Control penalty** | none | Removed in finalization Phase 5: the pitcher run spine prices control inside FV. `ctl<45` stays as a flag only |
 | **Contact penalty** | -2 | Hitter with `pot_cntct < 50`, `pot_pow >= 80`, `pot_eye < 70` |
@@ -228,7 +228,7 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 
 5. **Personality** — WE/INT/Lead. Development probability modifiers.
 
-6. **Risk/Accuracy** — Inside FV (development risk, Acc=L −5); the board adds only Acc=VL −4.
+6. **Risk/Accuracy** — Development risk is inside FV; Acc=L carries no penalty (no measured effect on development); the board adds only Acc=VL −4.
 
 7. **Positional Value** — C > SS > CF > 2B/3B > COF > 1B (via surplus).
 

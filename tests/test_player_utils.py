@@ -111,7 +111,8 @@ def test_calc_fv_pitcher_counts_a_bust_as_replacement_and_penalties_move_below_3
                                          pitcher_dist=_pitcher_dist([mean - 0.01, mean, mean + 0.01]))
         grades.append(fvc)
     assert grades[:3] == [35.0, 35.0, 35.0] and grades == sorted(grades)
-    _, _, pen, _ = calc_fv_with_dist(48, 55, 21, "RP", 26, is_pitcher=True, run_anchor={"sat_bot": -1.0}, accuracy="L",
+    _, _, pen, _ = calc_fv_with_dist(48, 55, 21, "RP", 26, is_pitcher=True, run_anchor={"sat_bot": -1.0},
+                                     stuff_l=20, stuff_r=40,   # weak platoon split -5
                                      pitcher_dist=_pitcher_dist([-1.1, -1.0, -0.9]))
     assert pen == pytest.approx(30.0)
 
@@ -141,12 +142,15 @@ def test_calc_fv_rp_reads_the_same_ladder_with_no_cap():
 
 def test_calc_fv_pitcher_penalty_lowers_the_grade_by_its_points():
     from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-    a, b = _sp(), _sp()
-    a["_pitcher_dist"] = b["_pitcher_dist"] = _pitcher_dist([1.5, 2.5, 3.5])
-    b["Acc"] = "L"
+    a, b, c = _sp(), _sp(), _sp()
+    a["_pitcher_dist"] = b["_pitcher_dist"] = c["_pitcher_dist"] = _pitcher_dist([1.5, 2.5, 3.5])
+    b["Stf_L"], b["Stf_R"] = 1, 80          # weak platoon split (stuff), 20-80 after normalisation
+    c["Acc"] = "L"                          # scouting accuracy carries no penalty (finalization §5h)
     calc_fv(a)
     calc_fv(b)
+    calc_fv(c)
     assert b["_fv_continuous"] == pytest.approx(a["_fv_continuous"] - 5.0) and b["_fv_penalty"] == 5.0
+    assert c["_fv_continuous"] == a["_fv_continuous"] and c["_fv_penalty"] == a["_fv_penalty"] == 0.0
 
 
 # ---------------------------------------------------------------------------

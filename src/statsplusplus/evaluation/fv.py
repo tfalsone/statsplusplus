@@ -40,19 +40,19 @@ EXPECTED_GAP_PITCHER_DEFAULT: dict[int, float] = {
 # ---------------------------------------------------------------------------
 
 def fv_penalty(
-    accuracy: str = "N",
     is_pitcher: bool = False,
     contact_l: int = 0,
     contact_r: int = 0,
     stuff_l: int = 0,
     stuff_r: int = 0,
 ) -> float:
-    """Documented FV penalty points: scouting accuracy L −5, weak platoon split −5.
+    """Documented FV penalty points: weak platoon split −5.
 
     Weak split = the weaker side (contact for hitters, stuff for pitchers, 20-80)
-    at or below 25 with a gap of at least 10.
+    at or below 25 with a gap of at least 10. (The scouting-accuracy L −5 is removed, finalization §5h: accuracy has
+    no measured effect on the development mean or spread, either type, held out both ways, §5b.)
     """
-    pen = 5.0 if accuracy == "L" else 0.0
+    pen = 0.0
     lo, hi = (stuff_l, stuff_r) if is_pitcher else (contact_l, contact_r)
     if lo and hi and min(lo, hi) <= 25 and abs(lo - hi) >= 10:
         pen += 5.0
@@ -66,7 +66,6 @@ def calc_fv_with_dist(
     bucket: str,
     norm_age: int,
     is_pitcher: bool = False,
-    accuracy: str = "N",
     contact_l: int = 0,
     contact_r: int = 0,
     stuff_l: int = 0,
@@ -97,7 +96,6 @@ def calc_fv_with_dist(
         bucket: Positional bucket ("SS", "SP", etc.).
         norm_age: Expected age at current level.
         is_pitcher: Whether this is a pitcher.
-        accuracy: Scouting accuracy code ("L" = low).
         contact_l/contact_r: Split contact ratings (for platoon penalty).
         stuff_l/stuff_r: Split stuff ratings (for platoon penalty).
         offensive_ceiling: Offensive ceiling (caps FV for bat-limited players).
@@ -191,7 +189,7 @@ def calc_fv_with_dist(
     # Documented penalties, applied after the base FV on both paths (for hitter
     # prospects: after the distribution-mean grade, so
     # fv_continuous == max(20, fv_from_peak_war(dist.mean_war) - penalties)).
-    fv -= fv_penalty(accuracy, is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
+    fv -= fv_penalty(is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
 
     if not ceiling_anchored and dist is None:
         # Composite-scale caps — only meaningful for the legacy composite path.
@@ -333,7 +331,7 @@ def calc_fv_from_dict(
 
     Args:
         p: Player dict with keys: Ovr, Pot, Age, _bucket, _is_pitcher,
-           Acc, Cntct_L, Cntct_R, Stf_L, Stf_R, _offensive_ceiling,
+           Cntct_L, Cntct_R, Stf_L, Stf_R, _offensive_ceiling,
            WrkEthic, Int, _norm_age.
         scale: Ratings scale for norm_floor.
         ctx: League evaluation context (calibrated dev curves, run-space
@@ -383,7 +381,6 @@ def calc_fv_from_dict(
     bucket = p["_bucket"]
     is_pitcher = bool(p.get("_is_pitcher"))
 
-    accuracy = p.get("Acc", "N")
     contact_l = _nf(p.get("Cntct_L", 0), scale)
     contact_r = _nf(p.get("Cntct_R", 0), scale)
     stuff_l = _nf(p.get("Stf_L", 0), scale)
@@ -398,7 +395,7 @@ def calc_fv_from_dict(
 
     fv_grade, risk, fv_continuous, dist = calc_fv_with_dist(
         ovr=ovr, pot=pot, age=age, bucket=bucket, norm_age=norm_age,
-        is_pitcher=is_pitcher, accuracy=accuracy,
+        is_pitcher=is_pitcher,
         contact_l=contact_l, contact_r=contact_r,
         stuff_l=stuff_l, stuff_r=stuff_r,
         offensive_ceiling=offensive_ceiling,
@@ -418,6 +415,6 @@ def calc_fv_from_dict(
     # Mutate player dict (legacy behavior)
     p["_fv_continuous"] = fv_continuous
     p["_outcome_dist"] = dist
-    p["_fv_penalty"] = fv_penalty(accuracy, is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
+    p["_fv_penalty"] = fv_penalty(is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
 
     return fv_grade, risk
