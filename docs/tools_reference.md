@@ -177,7 +177,9 @@ python3 scripts/free_agents.py --my-team
 python3 scripts/free_agents.py [--bucket SP] [--min-war 2.0] [--years 1]
 ```
 
-Output: Players approaching free agency with age, position, salary, surplus, and status:
+Output: Players approaching free agency with age, position, projected peak WAR (the stored evaluation's `peak_war`),
+salary, surplus, and status. `--min-war` filters on that peak WAR (until Phase 5 it used surplus / $/WAR, which mixed
+contract length and pay into a WAR filter). Status:
 - **FA** — true walk-year, hits free agency after this season
 - **ARB** — arb-eligible (service time < 6 years), another year of team control after this season
 - **TO** — team option exists

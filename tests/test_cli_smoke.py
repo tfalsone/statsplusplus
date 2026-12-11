@@ -72,6 +72,26 @@ def _run_tool(tool_args, slug):
 
 
 @pytest.mark.parametrize("slug_key", list(_SLUGS))
+def test_free_agents_min_war_reads_the_stored_peak_war(fixture_leagues, slug_key, monkeypatch):
+    """Phase 5: --min-war filters on the stored projected peak WAR, not on surplus / $/WAR (surplus is not a WAR rate)."""
+    import runpy
+    from statsplusplus.data import evaluation_store as store
+    from statsplusplus.data.db import get_connection
+    monkeypatch.setenv("STATSPP_LEAGUE", slug_key)
+    ns = runpy.run_path(str(BASE / "scripts" / "free_agents.py"), run_name="fa")
+    everyone = ns["upcoming_fas"](None, 3, None, None, False)
+    conn = get_connection(BASE / "data" / slug_key)
+    peak = {p: e.peak_war for p, e in store.get_evaluations(conn, [r["pid"] for r in everyone]).items()}
+    conn.close()
+    for r in everyone:
+        assert r["war"] == peak.get(r["pid"])
+    cut = sorted(w for w in peak.values() if w is not None)
+    mw = cut[len(cut) // 2] if cut else 0.0
+    kept = {r["pid"] for r in ns["upcoming_fas"](None, 3, None, mw, False)}
+    assert kept == {p for p, w in peak.items() if w is not None and w >= mw}
+
+
+@pytest.mark.parametrize("slug_key", list(_SLUGS))
 @pytest.mark.parametrize("tool_args", _TOOLS, ids=lambda a: "_".join(a).replace(".py", ""))
 def test_cli_tool_runs_cleanly(fixture_leagues, tool_args, slug_key):
     """Every CLI tool exits 0 on both OVR-present and OVR-less fixture leagues."""
