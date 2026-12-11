@@ -18,6 +18,16 @@ from typing import Any, Optional
 
 
 # ---------------------------------------------------------------------------
+# Model epoch (history version stamp)
+# ---------------------------------------------------------------------------
+# Bump on every model change that moves stored grades (FV, composite, surplus). fv_calc stamps it on every
+# player_evaluation row (model_epoch); the farm report stamps it on each history/prospects.json entry and the
+# roster-note guide on each history/roster_notes.json note. Deltas compare entries of one epoch only; across a
+# boundary they read "model change (epoch a -> b)". Unstamped rows and entries are epoch 0 (before the stamp).
+MODEL_EPOCH: int = 1
+
+
+# ---------------------------------------------------------------------------
 # wOBA (offensive tool-weight target)
 # ---------------------------------------------------------------------------
 # The offensive hitter tools (contact/gap/power/eye) are regressed against

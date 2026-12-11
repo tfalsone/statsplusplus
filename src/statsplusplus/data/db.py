@@ -384,6 +384,7 @@ CREATE TABLE IF NOT EXISTS player_evaluation (
     fv_if_works     REAL,    -- Upper tail: ladder FV of the P90 outcome, floored at fv_continuous
     bust_pct        REAL,    -- P(peak below the FV-40 role), percent 0-100
     star_pct        REAL,    -- P(peak at or above the FV-60 role), percent 0-100
+    model_epoch     INTEGER, -- constants.MODEL_EPOCH the row was computed under; NULL = epoch 0 (before the stamp)
     PRIMARY KEY (player_id, eval_date)
 );
 
@@ -629,6 +630,9 @@ def _migrate_misc(conn: sqlite3.Connection) -> None:
     for col in ("fv_if_works", "bust_pct", "star_pct"):
         if pe_cols and col not in pe_cols:
             conn.execute(f"ALTER TABLE player_evaluation ADD COLUMN {col} REAL")
+    # player_evaluation.model_epoch (history version stamp; NULL = epoch 0)
+    if pe_cols and "model_epoch" not in pe_cols:
+        conn.execute("ALTER TABLE player_evaluation ADD COLUMN model_epoch INTEGER")
 
     # player_value_path.war_rate (full-season talent WAR, no playing-time ramp)
     vp_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_value_path)").fetchall()}

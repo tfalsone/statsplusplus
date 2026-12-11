@@ -1,6 +1,6 @@
 # Farm System Analysis Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 117
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit)
 > Methodology doc. Verify only when the farm-report process changes.
 
 ## Purpose
@@ -340,6 +340,7 @@ Run in this order each evaluation cycle:
 5. Read the scaffold. For each prospect:
    - If marked `[EXISTING SUMMARY]` or `[FV STABLE]`: review the summary against the current grade table. If FV moved ±5 or more, rewrite it. Otherwise use as-is.
    - If marked with a rewrite flag (FV moved, developing, stagnant, or new season): rewrite the summary to reflect current grades, level, age, and any FV movement.
+   - If marked `[model change (epoch a -> b): ...]`: the prospect's FV history was graded by an earlier model and is not comparable. Rewrite the summary against the current grades and do not describe the FV difference as a rise or fall.
    - If marked `[NEW PLAYER]`: write a new scouting summary per the Output Format standards below.
 6. Write Section 3 (System Snapshot) using the org data block at the bottom of the scaffold.
 7. Assemble the final report and write it to `reports/<year>/farm_report_<game_date>.md`. Do not print the report to the terminal — confirm the file path and provide a brief bullet summary of key findings only.
@@ -363,12 +364,13 @@ Each entry has the following shape:
     "archived": false,
     "history": [
       {"date": "2033-04-22", "fv": 45, "fv_str": "45", "level": "A-Short", "bucket": "COF", "ovr": 28},
-      {"date": "2033-10-15", "fv": 45, "fv_str": "45+", "level": "A",      "bucket": "COF", "ovr": 33}
+      {"date": "2033-10-15", "fv": 45, "fv_str": "45+", "level": "A",      "bucket": "COF", "ovr": 33, "model_epoch": 1}
     ]
   }
 }
 ```
 
+- `model_epoch` (written by `farm_analysis.py`) is the model epoch the entry's FV was graded under; an entry without it is epoch 0. FV movement compares entries of one epoch only.
 - `summary` is used for top-15 prospect cards
 - `watch_summary` is used for the Players to Watch section; falls back to `summary` if absent
 - When a player moves from the watch list into the top 15, write a full `summary` entry

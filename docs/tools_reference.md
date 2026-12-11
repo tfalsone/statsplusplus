@@ -198,6 +198,7 @@ python3 scripts/farm_analysis.py
 Output: Writes `tmp/farm_scaffold_<date>.md` — ranked prospect cards with grade tables,
 FV history, development signals, and rewrite flags. **Read the scaffold, don't read the
 script source.**
+FV movement compares only `history/prospects.json` entries of the stored evaluation's model epoch; each new entry is stamped `model_epoch`, and a history from another epoch shows "model change (epoch a -> b)".
 
 ### `scripts/roster_analysis.py`
 
@@ -208,7 +209,8 @@ python3 scripts/roster_analysis.py
 ```
 
 Output: Writes `tmp/roster_scaffold_<date>.md` — player cards with stat lines, ratings,
-contract info, surplus, and summary rewrite flags.
+contract info, surplus, and summary rewrite flags (including "model change (epoch a -> b)" for a
+`roster_notes.json` note written under another model epoch).
 
 ### `scripts/draft_board.py`
 
@@ -975,6 +977,7 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 `player_evaluation`, `prospect_fv`, `player_surplus` and `player_value_path`. Every reader takes `eval_date=None` for the latest.
 
 - Dates: `latest_evaluation_date(conn)`, `latest_prospect_date(conn)`, `latest_surplus_date(conn)`.
+- Model epoch: `stored_model_epoch(conn) -> int` (`player_evaluation.model_epoch`; 0 when unstamped or the column is missing). `evaluation.service`: `model_epoch()`, `history_entry_epoch(entry)`, `history_same_epoch(entries, epoch)`, `model_change_note(a, b)`.
 - Single and batch: `get_evaluation(conn, pid, eval_date=None) -> PlayerEvaluation | None`, `get_evaluations(conn, ids, eval_date=None) -> dict`,
   `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `season_war_rates(conn, season, eval_date=None) -> {pid: war_rate}` (nearest path season), `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
   `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`, `evaluation_buckets(conn) -> {pid: bucket}` (latest date; the anchor sample's bucket),

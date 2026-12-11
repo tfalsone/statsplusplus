@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (4c: fv_calc runtime)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -672,6 +672,12 @@ because later stages read the output of earlier stages.
 **Rule:** `fv_calc` is the only writer of the final value tables. Every other
 script and the whole web layer read these tables. They never recompute value.
 
+**Model epoch:** every `player_evaluation` row carries `model_epoch`, the value of
+`constants.MODEL_EPOCH` it was computed under (NULL = epoch 0, before the stamp; read with
+`evaluation_store.stored_model_epoch`). Bump the constant on every model change that moves stored
+grades. Stored history (`history/prospects.json` entries, `history/roster_notes.json` notes) is
+stamped with it, and a delta compares entries of one epoch only (`evaluation/history.py`).
+
 ### The Code Map
 
 | Concept | File |
@@ -690,6 +696,7 @@ script and the whole web layer read these tables. They never recompute value.
 | Development-rate measurement, common prior and per-league blend (Phases 1-2 of the model finalization; the FV / surplus path does not read them yet) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py`, `DEVELOPMENT_PRIOR` in `evaluation/constants.py`. Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the prior). Rates are per season; the prior pools vMLB and PPL seasons with equal weight per season; a league blends with it at `w = S / (S + 2)`; read through `evaluation.service.development_rates`. See `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
+| Model-epoch rules for stored history (`MODEL_EPOCH` in `constants.py`) | `evaluation/history.py`, `evaluation.service.history_same_epoch` |
 | Per-player model inputs (ratings row, role class, bucket, level key, norm age, floor / ceiling scores) | `data/player_inputs.py`, `models/player_inputs.py` (`PlayerInputs`) |
 | League inputs to the model (weights, run-space calibration, $/WAR, minimum salary, arbitration rules, development rates and the hidden development settings), loaded once | `config/evaluation_context.py`, `models/evaluation.py` (`EvaluationContext`) |
 | Per-league calibration | `data/calibrate.py` |

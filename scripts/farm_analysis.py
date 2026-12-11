@@ -12,6 +12,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from statsplusplus.data import evaluation_store as store
+from statsplusplus.evaluation import service as svc
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm as _norm_pkg, norm_floor as _norm_floor_pkg
@@ -292,7 +293,7 @@ def batter_card(p, bucket):
 
     return table
 
-def prospect_card(rank, p, history):
+def prospect_card(rank, p, history, epoch=0):
     pid = p["ID"]
     name = p["Name"]
     bucket = p["_bucket"]
@@ -301,12 +302,16 @@ def prospect_card(rank, p, history):
     fv_str = p["_fv_str"]
 
     # FV movement
-    prior = history.get(pid)
+    # (only against the last entry of the same model epoch; across a boundary the note names the model change)
+    entries = history.get(pid, [])
+    same = svc.history_same_epoch(entries, epoch)
     fv_note = ""
-    if prior:
-        delta = p["_fv"] - prior["fv"]
+    if same:
+        delta = p["_fv"] - _parse_fv(same[-1]["fv"])
         if delta > 0:   fv_note = f" (↑{delta} since last eval)"
         elif delta < 0: fv_note = f" (↓{abs(delta)} since last eval)"
+    elif entries:
+        fv_note = f" ({svc.model_change_note(svc.history_entry_epoch(entries[-1]), epoch)})"
 
     ht = height_str(p["Height"]) if p.get("Height") else None
     bats = p.get("Bats")
@@ -459,12 +464,19 @@ def _parse_fv(fv):
         return fv
     return int(str(fv).rstrip("+"))
 
-def dev_signal(pid, current_fv, history, current_ovr=None, game_year=None):
-    """Return a scaffold flag string describing development trajectory."""
+def dev_signal(pid, current_fv, history, current_ovr=None, game_year=None, epoch=0):
+    """Return a scaffold flag string describing development trajectory.
+
+    ``epoch`` is the model epoch of ``current_fv`` (the stored evaluation's). Only history entries of that epoch are
+    compared; a player whose history is all from another epoch gets the model-change flag, never an FV move."""
     from datetime import date, timedelta
-    entries = history.get(pid, [])
-    if not entries:
+    all_entries = history.get(pid, [])
+    if not all_entries:
         return "[NEW PLAYER]"
+    entries = svc.history_same_epoch(all_entries, epoch)
+    if not entries:
+        prior_epoch = svc.history_entry_epoch(all_entries[-1])
+        return f"[{svc.model_change_note(prior_epoch, epoch)}: FV history not comparable, review summary]"
 
     today = date.fromisoformat(entries[-1]["date"])
     window_start = today - timedelta(days=180)
@@ -506,8 +518,9 @@ def dev_signal(pid, current_fv, history, current_ovr=None, game_year=None):
 
     return "[FV STABLE — reuse summary]"
 
-def append_history(top15, watch, game_date):
-    """Update prospects.json with current eval snapshot; trim entries >3 game-years old."""
+def append_history(top15, watch, game_date, epoch=0):
+    """Update prospects.json with current eval snapshot (stamped with the stored evaluation's model ``epoch``);
+    trim entries >3 game-years old."""
     cutoff_year = int(game_date[:4]) - 3
     cutoff = f"{cutoff_year}{game_date[4:]}"
 
@@ -523,6 +536,7 @@ def append_history(top15, watch, game_date):
             "level": p["_level_label"],
             "bucket": p["_bucket"],
             "ovr": p.get("Ovr"),
+            "model_epoch": epoch,
         }
         if pid not in prospects:
             prospects[pid] = {"name": p["Name"], "history": []}
@@ -572,13 +586,13 @@ def near_mlb_note(p):
 def acc_note(p):
     return " [Acc=L: wider range of outcomes]" if p.get("Acc") == "L" else ""
 
-def prospect_scaffold(rank, p, history, notes, game_year=None):
+def prospect_scaffold(rank, p, history, notes, game_year=None, epoch=0):
     pid = p["ID"]
     bucket = p["_bucket"]
     level = p["_level_label"]
     age = p["Age"]
     fv_str = p["_fv_str"]
-    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year)
+    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year, epoch=epoch)
     flags  = near_mlb_note(p) + acc_note(p)
 
     ht = height_str(p["Height"]) if p.get("Height") else None
@@ -619,14 +633,14 @@ def prospect_scaffold(rank, p, history, notes, game_year=None):
 
     return "\n".join(lines)
 
-def watch_scaffold(p, history, notes, game_year=None):
+def watch_scaffold(p, history, notes, game_year=None, epoch=0):
     pid = p["ID"]
     bucket = p["_bucket"]
     level = p["_level_label"]
     age = p["Age"]
     fv_str = p["_fv_str"]
 
-    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year)
+    signal = dev_signal(pid, p["_fv"], history, current_ovr=p.get("Ovr"), game_year=game_year, epoch=epoch)
     flags  = acc_note(p)
 
     lines = [
@@ -690,6 +704,10 @@ def main():
     all_players = load_all(game_date=game_date)
     history     = load_history()
     notes       = load_notes()
+    from statsplusplus.data.db import get_connection
+    _conn = get_connection(league_dir)
+    epoch = store.stored_model_epoch(_conn)   # the epoch of the FVs this report reads and stamps
+    _conn.close()
 
     # Intl players get a sort penalty so same-FV players at higher levels rank above them
     def sort_key(p):
@@ -711,12 +729,12 @@ def main():
         "",
     ]
     for i, p in enumerate(top15, 1):
-        lines.append(prospect_scaffold(i, p, history, notes, game_year))
+        lines.append(prospect_scaffold(i, p, history, notes, game_year, epoch))
         lines.append("\n---\n")
 
     lines.append("# Section 2 — Players to Watch\n")
     for p in watch:
-        lines.append(watch_scaffold(p, history, notes, game_year))
+        lines.append(watch_scaffold(p, history, notes, game_year, epoch))
         lines.append("")
 
     lines.append(org_data(top15, all_players))
@@ -736,7 +754,7 @@ def main():
         if os.path.isfile(fpath) and os.path.getmtime(fpath) < cutoff:
             os.remove(fpath)
 
-    append_history(top15, watch, game_date)
+    append_history(top15, watch, game_date, epoch)
 
     print(scaffold)
     print(f"\n--- Scaffold written to {out_path} ---")

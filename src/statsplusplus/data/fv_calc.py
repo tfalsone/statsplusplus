@@ -68,7 +68,9 @@ def _store_arb_fits(conn, ctx, env) -> None:
 
 
 def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
-    """Replace ``player_evaluation`` and ``player_value_path`` with ``evaluations``; refresh dev-speed."""
+    """Replace ``player_evaluation`` and ``player_value_path`` with ``evaluations``; refresh dev-speed. Every row is
+    stamped with ``MODEL_EPOCH``."""
+    from statsplusplus.evaluation.constants import MODEL_EPOCH
     conn.execute("""CREATE TABLE IF NOT EXISTS player_evaluation (
         player_id INTEGER, eval_date TEXT, name TEXT, bucket TEXT,
         age INTEGER, level TEXT, team_id INTEGER, parent_team_id INTEGER,
@@ -76,7 +78,7 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
         fv INTEGER, fv_str TEXT, fv_continuous REAL, risk TEXT,
         tool_war REAL, stat_war REAL, stat_confidence REAL, peak_war REAL,
         surplus INTEGER, surplus_yr1 INTEGER, years_control INTEGER, ctrl_type TEXT,
-        fv_if_works REAL, bust_pct REAL, star_pct REAL,
+        fv_if_works REAL, bust_pct REAL, star_pct REAL, model_epoch INTEGER,
         PRIMARY KEY (player_id, eval_date))""")
     conn.execute("""CREATE TABLE IF NOT EXISTS player_outcome_points (
         player_id INTEGER, eval_date TEXT, floor_war REAL, ceiling_war REAL, points TEXT,
@@ -87,8 +89,8 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
     if evaluations:
         conn.executemany(
             "INSERT OR REPLACE INTO player_evaluation VALUES "
-            "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            [e.to_row() for e in evaluations.values()],
+            "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [e.to_row() + (MODEL_EPOCH,) for e in evaluations.values()],
         )
         conn.executemany(
             "INSERT OR REPLACE INTO player_value_path VALUES (?,?,?,?,?,?,?,?,?,?)",

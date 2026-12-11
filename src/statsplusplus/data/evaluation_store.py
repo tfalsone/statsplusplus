@@ -77,6 +77,16 @@ def latest_evaluation_date(conn: Any) -> Optional[str]:
     return date
 
 
+def stored_model_epoch(conn: Any) -> int:
+    """Model epoch of the stored evaluation (``player_evaluation.model_epoch``): 0 when the rows are unstamped
+    (written before the stamp) or the column does not exist yet."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(player_evaluation)").fetchall()}
+    if "model_epoch" not in cols:
+        return 0
+    epoch = conn.execute("SELECT MAX(COALESCE(model_epoch, 0)) FROM player_evaluation").fetchone()[0]
+    return int(epoch or 0)
+
+
 def latest_prospect_date(conn: Any) -> Optional[str]:
     """Latest ``eval_date`` of the prospect view."""
     date: Optional[str] = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]

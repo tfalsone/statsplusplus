@@ -13,6 +13,7 @@ import pytest
 from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.data import fv_calc
 from statsplusplus.data.db import get_connection
+from statsplusplus.evaluation.constants import MODEL_EPOCH
 from statsplusplus.evaluation.player_value import compute_player_value
 from statsplusplus.evaluation.service import Overrides, build_env, evaluate
 from tests._fixture_league import build_fixture, remove_fixture
@@ -56,7 +57,7 @@ def test_evaluate_without_overrides_reproduces_stored_rows_and_path(league):
     evals = evaluate(conn, None, ctx)
     assert set(evals) == set(stored)
     for pid, e in evals.items():
-        assert e.to_row() == stored[pid]
+        assert e.to_row() + (MODEL_EPOCH,) == stored[pid]      # the stored row carries the stamp
         got = [(y.year_index, y.season, y.age, y.war, y.salary, y.value, y.surplus, y.war_rate) for y in e.path]
         assert got == [tuple(r) for r in _stored_path(conn, pid)]
 
@@ -93,7 +94,7 @@ def test_overrides_change_the_result_and_are_not_stored(league):
     cheap = evaluate(conn, [pid], ctx, Overrides(years_control=3, salaries=(900_000, 900_000, 900_000)))[pid]
     dear = evaluate(conn, [pid], ctx, Overrides(years_control=3, salaries=(30_000_000,) * 3))[pid]
     assert cheap.surplus > dear.surplus
-    assert len(cheap.path) == 3 and base.to_row() == tuple(before)
+    assert len(cheap.path) == 3 and base.to_row() + (MODEL_EPOCH,) == tuple(before)
     assert tuple(conn.execute("SELECT * FROM player_evaluation WHERE player_id=?", (pid,)).fetchone()) == tuple(before)
 
 

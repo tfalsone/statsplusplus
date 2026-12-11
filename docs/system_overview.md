@@ -487,6 +487,8 @@ tool grades and how projection models interpret raw inputs.
 - `farm_analysis.py` reads `history/prospects.json` — dev signals (FV movement, stagnation, new season)
 - `roster_analysis.py` reads `history/roster_notes.json` — Ovr movement ±5 and season-based refresh triggers
 
+**Model epoch** (finalization Phase 5) — `constants.MODEL_EPOCH` is bumped on every model change that moves stored grades. `fv_calc` stamps it on every `player_evaluation` row (`model_epoch`, nullable; NULL = epoch 0, written before the stamp); `evaluation_store.stored_model_epoch(conn)` reads it. The farm report stamps each `history/prospects.json` entry with the stored epoch and compares FV only within one epoch (rules in `evaluation/history.py`, reached through `evaluation.service`); across a boundary it prints "model change (epoch a -> b)" instead of a move. A `roster_notes.json` note written under another epoch gets a rewrite flag. Not stamped: `ratings_history` composites (the player page's development timeline and snapshot deltas).
+
 ---
 
 ## Standard Workflows

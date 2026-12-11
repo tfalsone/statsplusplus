@@ -35,7 +35,8 @@ statsplusplus/
 │   │   ├── team_projection.py          # Spring Opening Day team projection (WAR→record→run-diff→facets)
 │   │   ├── slot_facets.py              # Per-slot facet runs for roster what-ifs (spring); reached through service
 │   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation
-│   │   └── constants.py                # All model constants, ModelWeights container
+│   │   ├── history.py                  # Model-epoch rules for stored history deltas (pure)
+│   │   └── constants.py                # All model constants, ModelWeights container, MODEL_EPOCH
 │   ├── config/                     # League resolution, ratings normalization
 │   │   ├── league_config.py            # LeagueConfig class, dollars_per_war, league_minimum
 │   │   ├── league_context.py           # Active league resolution, token management

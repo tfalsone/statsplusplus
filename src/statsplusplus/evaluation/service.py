@@ -150,6 +150,30 @@ def odds_refresh_note(conn: Any, player_id: int) -> Optional[str]:
     return _note(conn, player_id)
 
 
+def model_epoch() -> int:
+    """The code's model epoch (``constants.MODEL_EPOCH``): the stamp a history entry written now carries."""
+    from statsplusplus.evaluation.constants import MODEL_EPOCH
+    return MODEL_EPOCH
+
+
+def history_entry_epoch(entry: Mapping[str, Any]) -> int:
+    """Model epoch of a stored history entry or note (0 when unstamped; ``evaluation.history``)."""
+    from statsplusplus.evaluation.history import entry_epoch
+    return entry_epoch(entry)
+
+
+def history_same_epoch(entries: Iterable[Mapping[str, Any]], epoch: int) -> list[Mapping[str, Any]]:
+    """The history entries written under ``epoch`` (the only ones a delta may compare)."""
+    from statsplusplus.evaluation.history import same_epoch
+    return same_epoch(list(entries), epoch)
+
+
+def model_change_note(prior_epoch: int, epoch: int) -> str:
+    """"model change (epoch a -> b)": printed instead of a move across an epoch boundary."""
+    from statsplusplus.evaluation.history import model_change_note as _note
+    return _note(prior_epoch, epoch)
+
+
 def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, level: str, composite: Any,
                    ceiling: Any) -> dict[str, Any]:
     """Value of one outcome point (an FV), prospect development / certainty / option multipliers off.

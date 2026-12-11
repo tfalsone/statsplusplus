@@ -1,6 +1,6 @@
 # MLB Roster Analysis Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 74
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 122 (5a: Phase 5 consumer audit)
 > Methodology doc. Verify only when the roster-scaffold process changes.
 
 ## Purpose
@@ -302,6 +302,7 @@ Run in this order each evaluation cycle:
    - `[EXISTING SUMMARY]` with prior text pre-filled for returning players
    - `[EXISTING SUMMARY — Ovr moved ±X, consider rewrite]` when Ovr changed ±5 or more
    - `[EXISTING SUMMARY — new season (YYYY → YYYY), consider rewrite]` at season boundaries
+   - `[EXISTING SUMMARY — model change (epoch a -> b), consider rewrite]` when the note predates the current model
 5. Read the scaffold. For each player:
    - **The grade callout block is authoritative.** If it says a grade is plus, the prose must not describe it as average or below — and vice versa. Early-season stats that contradict a grade should be noted as small-sample noise, not used to override the grade.
    - **AAV in prose must match the contract line in the scaffold**, not the current-year salary. Many contracts are backloaded.
@@ -317,8 +318,8 @@ Run in this order each evaluation cycle:
    Do not print the report to the terminal — confirm the file path and provide
    a brief bullet summary of key findings only.
 8. For any player who received a new or updated summary, update their entry in
-   `history/roster_notes.json` — set `summary`, `summary_date`, `last_ovr`, and
-   `last_year` to the current values.
+   `history/roster_notes.json` — set `summary`, `summary_date`, `last_ovr`,
+   `last_year` and `model_epoch` (the stored evaluation's, `evaluation_store.stored_model_epoch`) to the current values.
 
 ---
 
@@ -336,7 +337,8 @@ Each entry:
     "summary": "Assessment paragraph for the roster report.",
     "summary_date": "2033-04-22",
     "last_ovr": 55,
-    "last_year": 2033
+    "last_year": 2033,
+    "model_epoch": 1
   }
 }
 ```
@@ -345,6 +347,7 @@ The scaffold script uses `last_ovr` and `last_year` to detect when a summary
 needs refreshing:
 - **Ovr moved ±5:** player's ratings changed meaningfully — rewrite
 - **New season:** age, contract, and stats have all reset — rewrite
+- **Model change:** the note's `model_epoch` (missing = 0) differs from the stored evaluation's — rewrite
 - **New player:** no existing entry — write from scratch
 
 On subsequent evaluations, look up prior entries by `player_id` and note movement:
