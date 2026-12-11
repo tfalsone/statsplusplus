@@ -4379,3 +4379,121 @@ Full suite forward and reversed, mypy, `check_docs --strict`, architecture allow
 ### Decisions needed (Thomas)
 1. Acc=L removal: eye test of `data/baselines/phase5/accl_eye_test.md`; on approval it ships as one commit (the prototype line plus the docstring, tests and docs).
 2. `dev_speed` across the epoch boundary: accept (z-scored, about 7 % of labels move on the release refresh) or restrict its window to one epoch (dev speed would then be unavailable for everyone until three same-epoch snapshots over 150 days exist).
+
+## 5g. Mockup fixes, rule (a) with season noise, surplus decomposition, accuracy as spread (Session 122; report only; code = `wip/smooth-outcomes` `de20aad` (prototype `1c56c3a` + research scripts `tail_calib_5g.py`, `surplus_decomp_5f.py`, `acc_spread_5g.py`), data = `golden-5fhead` / `golden-5fsmooth` and `scorecard/5fheadasof` / `5fsmoothasof` read-only; reports `data/baselines/phase5f/{tails5g_head,tails5g_smooth,surplus_decomp,acc_spread,residual_5g}.md`)
+
+### Findings from the §5f review (recorded)
+- **Career Outcome panel label.** The highlighted rows are correct on every card: cumulative about 75 % -> about 25 %, the middle half. The label "Most likely" is wrong for a middle-half range.
+- **FV-bucket "likely range" bar misleads.** The grey bar lays the P25-P75 grade linearly across 5-point buckets, so the bars under it hold far more than half. Curry's range 53.7-58.4 sits under 55 (48 %) and 60 (32 %).
+- **Rule (a) as run in §5f** compared a talent distribution with realized seasons, which include season noise. The correct test adds season noise to the prediction for scoring only; the stored distribution stays talent-only.
+- **Acc=L penalty (Thomas, this round).** The Acc=L -5 FV penalty is being removed (main session). The mockups drop every penalty / "FV below the distribution" note, and the FV marker is the distribution mean for everyone. Hall shows FV 65 (mean grade 62.7) instead of 57.7.
+
+### Step 1: mockups re-rendered (`data/vmlb/tmp/fv_outcome_mockup_smooth.html`, `data/ppl/tmp/fv_outcome_mockup_smooth.html`; generator `data/vmlb/tmp/fv_outcome_mockup_smooth.py`)
+- **Bucket chart.** The grey range bar is removed. The smallest run of adjacent buckets with a combined probability of at least 50 % is outlined (tie: the run containing the most likely bucket, then the larger share), with "Likely: a-b · N% of outcomes" giving the true share. A one-bucket player shows that bucket at its share. The FV diamond and the Upside tick stay.
+- **Career Outcome panel.** "Middle half: x-y WAR" with the card line "Half of his outcomes fall in this range" (template text only, applied in the mockup render; the app template is unchanged).
+- **Chip C** shows the same Likely run and share, and its tooltip uses the same labels.
+- **Plain variant word check:** 0 occurrences of mean, sigma, percentile, P25/P75/P90, penalty, "best case" or "Most likely:".
+
+| player | now: Likely | smoothed: Likely |
+|---|---|---|
+| Curry | 55-60 · 79 % | 55-60 · 72 % |
+| Nance | 50-55 · 72 % | 50-55 · 59 % |
+| Rosner | 55 · 78 % | 55-60 · 77 % |
+| Read | 55 · 77 % | 50-55 · 76 % |
+| Davis | 55 · 100 % | 55 · 56 % |
+| Mead | 50 · 100 % | 45-50 · 72 % |
+| Vallejos | 45-50 · 63 % | 45-50 · 51 % |
+| Musser | 40 · 100 % | below 40-40 · 59 % |
+| Serrano | 45 · 78 % | 45-50 · 73 % |
+| Mendez | below 40-40 · 81 % | below 40-40 · 70 % |
+| Bloom | below 40 · 73 % | below 40 · 71 % |
+| Teeple | 45-55 · 57 % | 45-55 · 54 % |
+| Hall | 65+ · 52 % | 65+ · 52 % |
+| Cohen | 60-65+ · 55 % | 60-65+ · 54 % |
+| Coyle | below 40-45 · 50 % | below 40-50 · 60 % |
+| Hubbard | below 40-45 · 51 % | below 40-45 · 51 % |
+
+### Step 2: rule (a) rescored with season noise (`tails5g_*.md`)
+**Noise SD: re-measured on the current code** (`residual_5g.md`: the within-player season-noise SD, pooled vMLB + PPL) per type and role: hitters 1.30 (per 600 PA), starters 1.05, relievers 0.69 (per role IP). The 1.51 / 1.01 suggested for this round are the total per-season SDs, talent included, so adding them to the talent spread would count the talent residual twice.
+
+Scoring only:
+- HEAD = the point prediction + N(0, noise).
+- Prototype = the prediction + the talent offsets (0.73 / 0.48) + N(0, noise).
+- Season-level scoring (§3uu).
+
+Shares are < P10 / > P90:
+
+| league | role | n | HEAD | prototype | prototype 6-14 % |
+|---|---|---|---|---|---|
+| vMLB | H | 152 | 5.9 / 7.2 | 3.9 / 3.9 | FAIL (too wide) |
+| vMLB | SP | 69 | 15.9 / 17.4 | 14.5 / 15.9 | FAIL |
+| vMLB | RP | 90 | 10.0 / 16.7 | 5.6 / 13.3 | FAIL (< P10 too few) |
+| PPL | H | 139 | 12.2 / 11.5 | 8.6 / 9.4 | pass |
+| PPL | SP | 56 | 28.6 / 35.7 | 26.8 / 33.9 | FAIL |
+| PPL | RP | 42 | 19.0 / 21.4 | 9.5 / 19.0 | FAIL |
+| eMLB (ref) | H / SP / RP | 222 / 87 / 114 | 18.5 / 21.6; 11.5 / 33.3; 14.9 / 20.2 | 14.9 / 18.9; 11.5 / 31.0; 12.3 / 14.0 | - |
+
+**Starter decomposition** (prototype; bias = mean actual - prediction; IP tier of the scored season):
+
+| league | role | tier | n | bias | < P10 / > P90 |
+|---|---|---|---|---|---|
+| vMLB | SP | < 100 IP | 5 | -1.62 | 40.0 / 0.0 |
+| vMLB | SP | 100-150 | 13 | -0.66 | 15.4 / 0.0 |
+| vMLB | SP | 150+ | 51 | +0.27 | 11.8 / 21.6 |
+| PPL | SP | < 100 IP | 9 | -2.16 | 66.7 / 0.0 |
+| PPL | SP | 100-150 | 8 | -1.73 | 50.0 / 0.0 |
+| PPL | SP | 150+ | 39 | +1.64 | 12.8 / 48.7 |
+| vMLB | RP | < 50 / 50-70 / 70+ | 23 / 29 / 38 | -0.14 / +0.13 / +0.40 | 4.3 / 0.0; 6.9 / 17.2; 5.3 / 18.4 |
+| PPL | RP | < 50 / 50-70 / 70+ | 12 / 9 / 21 | -0.20 / -0.33 / +0.52 | 16.7 / 8.3; 0.0 / 0.0; 9.5 / 33.3 |
+
+- **The starters' miss is bias by innings, not spread.** A starter who threw under 150 innings is over-predicted (-0.7 to -2.2 WAR), and a 150+ inning starter is under-predicted (+0.27 vMLB, +1.64 PPL). The prediction carries the expected-IP volume, while realized WAR carries the realized volume. Removing the league x role mean bias leaves the tails as they were (vMLB SP 13.0 / 15.9, PPL SP 35.7 / 30.4) because the bias changes sign across tiers.
+- **Link:** this is the held starter-innings item (the innings volume in the starter prediction; `sp_innings_quality.py`, Phase 4 "starter decline beyond the spine" scope). The spread is not changed for it.
+- **Relievers** show a smaller version of the same pattern (70+ IP under-predicted, +0.40 / +0.52).
+- **Hitters:** vMLB is too wide with talent plus noise (3.9 / 3.9; HEAD noise-only 5.9 / 7.2). PPL passes. Scoring vMLB's raw season WAR (130+ PA) against a per-600-PA noise SD overstates the noise for part-time seasons; not adjusted.
+
+### Step 3: surplus effect by mechanism (`surplus_decomp.md`)
+- **Method.** Seven in-memory batch evaluations of the prototype copy, which differ only in the distribution and the pricing: residual off; prototype; offsets after the bends; and each without the release floor (point surplus >= 0) and without the per-season replacement floor (a season's WAR floored at 0, market value held at the league minimum at or below 0 WAR).
+- **Reproduction:** residual off = the HEAD copy's stored surplus in every prospect, and the prototype = the prototype copy's, in all three leagues.
+
+| league | prospects $M | change | season replacement floor | release floor | bend | other |
+|---|---|---|---|---|---|---|
+| vMLB | 25,282.6 -> 27,904.5 | +2,622.0 | +3,948.6 | -161.4 | -1,317.3 | +152.1 |
+| PPL | 85.1 -> 91.4 | +6.3 | +7.1 | -0.0 | -3.5 | +2.7 |
+| eMLB (ref) | 10,695.7 -> 12,702.0 | +2,006.3 | +3,480.1 | -380.2 | -1,282.5 | +188.9 |
+
+| vMLB HEAD Bust band | hitters: n, change (season floor / release / bend / other) | pitchers: n, change (same) |
+|---|---|---|
+| 0 % | 214, +123.7 (+92.6 / +51.4 / +5.6 / -25.8) | 59, +22.0 (+11.1 / +14.4 / +13.6 / -17.1) |
+| 0-10 % | 81, +71.4 (+32.0 / +27.1 / +21.1 / -8.8) | 2, -1.7 |
+| 10-30 % | 107, +223.3 (+224.8 / +49.0 / -34.7 / -15.8) | 9, +8.7 |
+| 30-60 % | 218, +589.1 (+745.8 / +42.1 / -182.1 / -16.7) | 44, +51.1 (+77.6 / +9.8 / -31.5 / -4.8) |
+| 60+ % | 5,043, +1,106.2 (+1,711.5 / -174.4 / -697.3 / +266.5) | 5,051, +428.0 (+1,046.7 / -185.7 / -411.0 / -22.0) |
+
+- **The rise is the per-season replacement floor's option value.** A season at or below 0 WAR is priced at the league minimum against a minimum salary (zero surplus), so spreading the outcomes adds the upside seasons and loses nothing on the downside ones.
+- The bend takes back about a third, mostly at the bottom, where the role / saturation bend compresses the lower offsets.
+- The release floor nets about zero.
+- **Where:** 59 % of the vMLB rise is in the 10,094 prospects with a Bust % of 60 % or more. Those are FV 35-40 depth arms and bats, each priced near $0-10M.
+- **Largest movers:**
+  - vMLB, all FV 35 -> 40 relievers with floor WAR -0.2 to 0.3 and Bust % 90-100 -> 69-79: Woodworth 5.2 -> 10.8 ($M; season floor +5.3), Rockhold 5.1 -> 10.7, Powell 2.2 -> 7.1, Anderson 2.7 -> 7.6, Vazquez 0.0 -> 4.8. The first non-reliever is Orbe (CF, 2.1 -> 6.8).
+  - PPL: the same reliever profile on PPL's scale, Coker 4.4 -> 14.0 ($K), Henry 7.3 -> 16.4, Soto 6.5 -> 15.2.
+  - The full lists of 20 per league are in the report.
+
+### Step 4: accuracy as spread, measured on performance (`acc_spread.md`)
+- **Prospects.** MiLB production around the ratings' prediction: hitters relative OPS, pitchers relative K-BB %, each relative to the league-season. The prediction is fitted per MiLB league on the season-end ratings plus age-band intercepts, so level and age band are held fixed. Talent SD uses the §3z within / between method. Acc is the current `latest_ratings.acc` (a proxy; no accuracy history is stored).
+
+| league | type | Acc=L rows / players (2+ rows) | Acc=L SD per row; talent SD [90 %] | A/H/VH SD per row; talent SD [90 %] |
+|---|---|---|---|---|
+| vMLB | hitters | 19 / 19 (0) | .095; not measurable | .085; .029 [.020, .035] |
+| vMLB | pitchers | 1 / 1 | - | .036; .018 [.015, .020] |
+| PPL | hitters | 45 / 37 (7) | .105; .041 [.000, .087] | .087; .000 [.000, .019] |
+| PPL | pitchers | 2 / 2 | - | .034; .012 [.004, .017] |
+
+- **MLB:** no Acc=L cell reaches 30 players (vMLB hitters 1, pitchers 0; PPL hitters 1, pitchers 0).
+- **Why so few:** Acc=L prospects are almost all amateurs (vMLB 259 of 448 graded Acc=L are HS / College, 118 Rookie; PPL 912 of 1,055 Draft), so few have a qualifying MiLB line. By band, the A/H/VH spreads are flat: vMLB hitters A .092 / H .092 / VH .083 per row.
+- **Rule** (Acc=L talent SD above A/H/VH with CIs that exclude each other in both vMLB and PPL): **does not hold.** vMLB is not measurable, and PPL's CIs overlap (.041 [.000, .087] vs .000 [.000, .019]). No scaled-spread prototype was run. Accuracy has no measured effect on spread either, with the caveat that Acc=L players have almost no performance sample at all.
+
+### Decisions needed (Thomas)
+1. **Rule (a):** with season noise, hitters pass in PPL and run wide in vMLB, and starters fail in both leagues from innings-volume bias (sign flips across IP tiers). Accept (a) as passed for hitters and relievers and route the starter miss to the held starter-innings item, or hold the prototype until that item lands.
+2. **Surplus:** the +7-19 % prospect surplus comes from the per-season replacement floor (zero-surplus downside seasons), concentrated in FV 35-40 depth arms with Bust % of 60+. Accept it as the honest option value of a talent spread, or apply the residual to the display / FV / Bust distribution only and keep surplus on the HEAD distribution.
+3. **Mockups:** eye test of the "Likely" run (outlined buckets with their true share), "Middle half" on the Career Outcome panel, and the FV marker at the distribution mean (Hall 65).
+4. **Accuracy:** with no measured mean effect (§5b) and no measured spread effect (here), confirm that Acc has no model role once the -5 is removed.
