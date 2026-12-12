@@ -170,7 +170,7 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
         trade = tc["value_player"]({"player_id": pid})["data"]
         check("trade calculator", pid, "fv", trade["fv"], ev.fv)
         check("trade calculator", pid, "bust_pct", trade.get("bust_pct"), ev.bust_pct)
-        check("trade calculator", pid, "surplus", trade["total_surplus"]["base"], max(0, ev.surplus))
+        check("trade calculator", pid, "surplus", trade["total_surplus"]["base"], ev.surplus)
 
         if pid in board:
             e = board[pid]
