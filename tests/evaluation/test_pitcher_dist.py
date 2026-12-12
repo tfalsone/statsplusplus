@@ -223,7 +223,9 @@ def test_linear_form_is_the_spine(space: pr.PitcherRunSpace) -> None:
         const, coef = pr.linear_form(space, sp, st, 47.0)
         for x in ((30.0, 45.0, 60.0), (20.0, 20.0, 20.0), (80.0, 70.0, 50.0)):
             tools = {"stuff": x[0], "movement": x[1], "control": x[2], "pbabip": 47.0}
-            assert const + coef["stuff"] * x[0] + coef["movement"] * x[1] + coef["control"] * x[2] == pytest.approx(pr.linear_war(space, tools, sp, st))
+            eff = pr.respond_tools(tools)       # the form is linear in the effective ratings (§6h response)
+            assert (const + coef["stuff"] * float(eff["stuff"]) + coef["movement"] * float(eff["movement"])
+                    + coef["control"] * float(eff["control"])) == pytest.approx(pr.linear_war(space, tools, sp, st))
 
 
 def test_saturator_equals_saturate_war() -> None:

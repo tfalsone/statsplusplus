@@ -890,7 +890,12 @@ DEFENSIVE_WEIGHTS: dict[str, dict[str, float]] = {
 # Used as shrinkage targets and as the fallback when a league cannot fit a role.
 # ---------------------------------------------------------------------------
 
-PITCHER_SPINE_VERSION: int = 2
+PITCHER_SPINE_VERSION: int = 3              # 3: control and movement/HRA effective rating bent above PITCHER_RESPONSE_KNOT
+# Finalization §6h, pooled vMLB + PPL (by-player hold-out and forward split): control and movement/HRA respond
+# linearly up to the knot (20-80 scale) and at PITCHER_RESPONSE_SLOPE of the slope above it. Provisional; re-measure
+# as ratings history grows. Not refit per league. Stuff stays linear.
+PITCHER_RESPONSE_KNOT: float = 60.0
+PITCHER_RESPONSE_SLOPE: float = 0.31
 PITCHER_BETA_PRIOR: float = 0.115            # WAR per 9 IP per run per 9 (Phase A .109-.127)
 PITCHER_DELTA_SP_PRIOR: float = 0.053        # starter WAR/9 offset at equal runs (Phase A .046-.057)
 PITCHER_RHO_PRIOR: float = 0.52              # runs per hit on a ball in play (Phase A .48-.57)

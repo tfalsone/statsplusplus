@@ -61,10 +61,35 @@ def test_spine_is_monotone_in_every_tool(space: pr.PitcherRunSpace) -> None:
 
 def test_linear_spine_has_no_clamp_below_40(space: pr.PitcherRunSpace) -> None:
     ws = [pr.linear_war(space, {"stuff": float(v), "movement": float(v), "control": float(v), "pbabip": 50.0}, True, 55.0)
-          for v in range(20, 81, 5)]
+          for v in range(20, 61, 5)]
     steps = [b - a for a, b in zip(ws, ws[1:])]
-    assert max(steps) - min(steps) < 1e-9              # exactly linear, from 20 to 80
+    assert max(steps) - min(steps) < 1e-9              # exactly linear, from 20 to the response knot (60)
     assert ws[0] < space.sat["SP"].sat_bot < 0 < ws[-1]  # the bottom runs far below the anchor, unclamped
+
+
+def _slope(space: pr.PitcherRunSpace, tool: str, lo: float, hi: float) -> float:
+    base = {"stuff": 50.0, "movement": 50.0, "control": 50.0, "pbabip": 50.0}
+    a = pr.linear_war(space, {**base, tool: lo}, True, 55.0)
+    b = pr.linear_war(space, {**base, tool: hi}, True, 55.0)
+    return (b - a) / (hi - lo)
+
+
+def test_control_and_movement_slope_is_031_above_60_and_unchanged_below(space: pr.PitcherRunSpace) -> None:
+    from statsplusplus.evaluation.constants import PITCHER_RESPONSE_KNOT, PITCHER_RESPONSE_SLOPE
+    assert (PITCHER_RESPONSE_KNOT, PITCHER_RESPONSE_SLOPE) == (60.0, 0.31)
+    for tool in ("control", "movement"):
+        below = _slope(space, tool, 40.0, 60.0)
+        assert _slope(space, tool, 20.0, 40.0) == pytest.approx(below)
+        assert _slope(space, tool, 60.0, 80.0) == pytest.approx(0.31 * below)
+        assert pr.respond(55.0) == 55.0 and pr.respond(70.0) == pytest.approx(63.1)
+    assert _slope(space, "stuff", 60.0, 80.0) == pytest.approx(_slope(space, "stuff", 20.0, 40.0))   # stuff stays linear
+
+
+def test_linear_form_prices_effective_ratings(space: pr.PitcherRunSpace) -> None:
+    tools = {"stuff": 55.0, "movement": 72.0, "control": 66.0, "pbabip": 50.0}
+    const, coef = pr.linear_form(space, True, 55.0, 50.0)
+    eff = pr.respond_tools(tools)
+    assert const + sum(coef[t] * float(eff[t]) for t in coef) == pytest.approx(pr.linear_war(space, tools, True, 55.0))
 
 
 def test_both_tails_saturate_and_the_centre_is_kept(space: pr.PitcherRunSpace) -> None:

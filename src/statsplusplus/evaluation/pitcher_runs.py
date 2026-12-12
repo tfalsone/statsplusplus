@@ -29,7 +29,7 @@ from statsplusplus.evaluation.constants import (
     PITCHER_MIN_BF, PITCHER_MIN_SEASON_PITCHERS, PITCHER_RHO_PRIOR, PITCHER_RHO_SE_TARGET, PITCHER_RP_MIN_IP,
     PITCHER_SAT_BOOT_N, PITCHER_SAT_BOOT_RANGE, PITCHER_SAT_BOOT_SEED, PITCHER_SAT_MIN_N, PITCHER_SAT_POOLED,
     PITCHER_SAT_RP_MIN_IP, PITCHER_SAT_SHRINK_K, PITCHER_SAT_SP_MIN_IP, PITCHER_SNAPSHOT_WINDOW_AFTER,
-    PITCHER_POOLED_SLOPES, PITCHER_SNAPSHOT_WINDOW_BEFORE, PITCHER_SP_MIN_GS, PITCHER_SPINE_VERSION,
+    PITCHER_POOLED_SLOPES, PITCHER_RESPONSE_KNOT, PITCHER_RESPONSE_SLOPE, PITCHER_SNAPSHOT_WINDOW_BEFORE, PITCHER_SP_MIN_GS, PITCHER_SPINE_VERSION,
 )
 from statsplusplus.evaluation.facet_runs import saturate_war
 from statsplusplus.models.pitcher_runs import (
@@ -281,8 +281,32 @@ def tools_of(s: PitcherSeason) -> dict[str, Optional[float]]:
     return {"stuff": s.stuff, "movement": s.movement, "control": s.control, "pbabip": s.pbabip}
 
 
-def raw_runs9(space: PitcherRunSpace, tools: Mapping[str, Optional[float]]) -> float:
-    """Predicted runs per 9 before centring: FIP weights on the predicted rates plus the BABIP term at half weight."""
+RESPONSE_TOOLS = ("control", "movement")
+
+
+def respond(x: float) -> float:
+    """Effective rating of a control or movement/HRA rating: identity up to the knot, a reduced slope above it."""
+    if x <= PITCHER_RESPONSE_KNOT:
+        return x
+    return PITCHER_RESPONSE_KNOT + PITCHER_RESPONSE_SLOPE * (x - PITCHER_RESPONSE_KNOT)
+
+
+def respond_tools(tools: Mapping[str, Optional[float]]) -> dict[str, Optional[float]]:
+    """``tools`` with control and movement replaced by their effective ratings (stuff and PBABIP stay linear)."""
+    out = dict(tools)
+    for t in RESPONSE_TOOLS:
+        v = out.get(t)
+        if v is not None:
+            out[t] = respond(float(v))
+    return out
+
+
+def raw_runs9(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], effective: bool = False) -> float:
+    """Predicted runs per 9 before centring: FIP weights on the predicted rates plus the BABIP term at half weight.
+
+    ``tools`` are the 20-80 ratings; ``effective=True`` says control and movement are already effective ratings."""
+    if not effective:
+        tools = respond_tools(tools)
     k = predict_rate(space.rates["K"], tools)
     bb = predict_rate(space.rates["BB"], tools)
     hr = predict_rate(space.rates["HR"], tools)
@@ -292,14 +316,14 @@ def raw_runs9(space: PitcherRunSpace, tools: Mapping[str, Optional[float]]) -> f
     return fip9 + PITCHER_BABIP_WEIGHT * babip9
 
 
-def xruns9(space: PitcherRunSpace, tools: Mapping[str, Optional[float]]) -> float:
+def xruns9(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], effective: bool = False) -> float:
     """Predicted runs per 9 above the league's average predicted pitcher (positive = worse)."""
-    return raw_runs9(space, tools) - space.xruns_mean
+    return raw_runs9(space, tools, effective) - space.xruns_mean
 
 
-def war9(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: bool) -> float:
+def war9(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: bool, effective: bool = False) -> float:
     """Predicted WAR per 9 innings in the role."""
-    return space.intercept - space.beta * xruns9(space, tools) + (space.delta_sp if sp else 0.0)
+    return space.intercept - space.beta * xruns9(space, tools, effective) + (space.delta_sp if sp else 0.0)
 
 
 def expected_ip(space: PitcherRunSpace, sp: bool, stamina: Optional[float]) -> float:
@@ -309,9 +333,11 @@ def expected_ip(space: PitcherRunSpace, sp: bool, stamina: Optional[float]) -> f
     return max(0.0, r.mean_ip + adj)
 
 
-def linear_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: bool, stamina: Optional[float]) -> float:
-    """Season WAR on the linear spine. Linear in every rating at any value: the ranking and the floor / ceiling."""
-    return war9(space, tools, sp) * expected_ip(space, sp, stamina) / 9.0
+def linear_war(space: PitcherRunSpace, tools: Mapping[str, Optional[float]], sp: bool, stamina: Optional[float],
+               effective: bool = False) -> float:
+    """Season WAR on the spine before the role's bend. Linear in the effective ratings (control and movement are bent
+    above the knot by ``respond``; stuff is linear)."""
+    return war9(space, tools, sp, effective) * expected_ip(space, sp, stamina) / 9.0
 
 
 LINEAR_TOOLS = ("stuff", "movement", "control")
@@ -319,14 +345,15 @@ LINEAR_TOOLS = ("stuff", "movement", "control")
 
 def linear_form(space: PitcherRunSpace, sp: bool, stamina: Optional[float],
                 pbabip: Optional[float] = None) -> tuple[float, dict[str, float]]:
-    """``linear_war`` as ``const + sum(coef[tool] * rating[tool])`` for a role, stamina and (fixed) PBABIP.
+    """``linear_war`` as ``const + sum(coef[tool] * e[tool])`` for a role, stamina and (fixed) PBABIP.
 
-    The spine is exactly linear in every rating, so the form is read off by finite differences. It lets a distribution of
-    many paths price each path with three multiply-adds instead of a full spine evaluation.
+    The spine is exactly linear in the effective ratings ``e`` (``respond`` of control and movement, the rating itself
+    for stuff), so the form is read off by finite differences; the caller passes effective ratings. It lets a
+    distribution of many paths price each path with three multiply-adds instead of a full spine evaluation.
     """
     base = {"stuff": 50.0, "movement": 50.0, "control": 50.0, "pbabip": pbabip}
-    const = linear_war(space, base, sp, stamina)
-    coef = {t: linear_war(space, {**base, t: 51.0}, sp, stamina) - const for t in LINEAR_TOOLS}
+    const = linear_war(space, base, sp, stamina, True)        # linear in the effective rating: the caller applies ``respond``
+    coef = {t: linear_war(space, {**base, t: 51.0}, sp, stamina, True) - const for t in LINEAR_TOOLS}
     const -= sum(c * 50.0 for c in coef.values())
     return const, coef
 

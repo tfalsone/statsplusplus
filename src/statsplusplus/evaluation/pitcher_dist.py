@@ -18,7 +18,7 @@ from statsplusplus.evaluation.constants import (DEVELOPMENT_LAST_AGE, FV_TO_PEAK
                                                 PITCHER_JOINT_BANDS)
 from statsplusplus.evaluation.development_paths import N_PATHS, RATING_MAX, PathTable, build_path_table
 from statsplusplus.evaluation.development_tools import Row, band_of
-from statsplusplus.evaluation.pitcher_runs import anchor_of, expected_ip, linear_form
+from statsplusplus.evaluation.pitcher_runs import RESPONSE_TOOLS, anchor_of, expected_ip, linear_form, respond
 from statsplusplus.models.development import PitcherToolRates
 from statsplusplus.models.outcome import EmpiricalOutcomeDist
 from statsplusplus.models.pitcher_runs import PitcherRunSpace
@@ -271,19 +271,29 @@ def pitcher_outcome(space: PitcherRunSpace, table: PathTable, *, sp: bool, stami
     sat = _saturator(anchor_of(space, sp, bottom))
     cs = [cur[t] for t in TOOLS]
     ps = [max(cur[t], min(RATING_MAX, pot[t])) for t in TOOLS]
-    base = const + sum(coef[t] * c for t, c in zip(TOOLS, cs))
-    a0, a1, a2 = (coef[t] * (p - c) for t, p, c in zip(TOOLS, ps, cs))
-    floor = sat(base)
-    ceiling = sat(base + a0 + a1 + a2)
+    cf = [coef[t] for t in TOOLS]
+    bent = [t in RESPONSE_TOOLS for t in TOOLS]
+
+    def lin(u0: float, u1: float, u2: float) -> float:
+        """Spine WAR (before the role's bend) of the path at progress (u0, u1, u2) per tool; control and movement enter
+        through their effective rating."""
+        v = const
+        for k, u in enumerate((u0, u1, u2)):
+            x = cs[k] + (ps[k] - cs[k]) * u
+            v += cf[k] * (respond(x) if bent[k] else x)
+        return v
+
+    floor = sat(lin(0.0, 0.0, 0.0))
+    ceiling = sat(lin(1.0, 1.0, 1.0))
     ladder = (FV_TO_PEAK_WAR_DEFAULT[40], FV_TO_PEAK_WAR_DEFAULT[50], FV_TO_PEAK_WAR_DEFAULT[60])
     # The talent residual is a rate (WAR per 9 IP, STATUS 5i) scaled to the role's expected innings (the same volume the
     # spine's season WAR uses), times ``residual_scale`` (1 - the stat-WAR weight for a player with an MLB record).
     sd = float(OUTCOME_RESIDUAL_SD["pitcher"]) * expected_ip(space, sp, stamina) / 9.0 * float(residual_scale)
     if sd <= 0.0:
-        values = sorted(sat(base + a0 * x + a1 * y + a2 * z) for x, y, z in table.progress)
+        values = sorted(sat(lin(x, y, z)) for x, y, z in table.progress)
         n = len(values)
         return EmpiricalOutcomeDist(floor, ceiling, tuple(values), tuple([1.0 / n] * n), *ladder)
     # The talent residual (STATUS 5f) is added to each path's linear (unbent) WAR, before the role's bend.
     from statsplusplus.evaluation.outcome_dist import convolve_residual
-    vals, wts = convolve_residual([base + a0 * x + a1 * y + a2 * z for x, y, z in table.progress], sd, sat)
+    vals, wts = convolve_residual([lin(x, y, z) for x, y, z in table.progress], sd, sat)
     return EmpiricalOutcomeDist(floor, ceiling, vals, wts, *ladder)
