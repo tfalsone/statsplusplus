@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5y: arbitration years indexed by service)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6f: negative surplus on guaranteed money)
 > **Scope note:** The **Model Accuracy** tables are the Session 122 release-gate measurement (old `f38bd0c` vs
 > new `6cf46b1`, finalization STATUS §5n / §5o). The empirical WAR-driver findings, defense/aging insights and
 > calibration architecture below date from Session 79 and remain broadly valid. For current pipeline
@@ -58,6 +58,8 @@ Org prospects (non-MLB, graded by both engines, stat confidence < .5), by the ne
 scored season: **arrival** (reached MLB) and **value** (MLB WAR if he arrived, else 0). FV and surplus are each
 engine's stored values; **floor-only** ranks by current ratings with no development (the spine at current
 ratings), the no-development baseline. Baseline commits: old `f38bd0c`, new `6cf46b1`.
+
+These tables score prospects and next-season WAR. Established players' surplus has been signed since §6f (guaranteed money is owed); the tables were measured before that change and do not use it.
 
 | League | Role | Outcome | n (non-zero) | FV old | FV new | FV new - old [90 % CI] | Floor-only (new) | Surplus old | Surplus new | Surplus new - old [90 % CI] |
 |---|---|---|---|---|---|---|---|---|---|---|

@@ -1,7 +1,7 @@
 # Value Grade Research — Findings
 
 > **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/research/analyze_grade_divergence.py`, `scripts/research/proto_value_grade.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5y: arbitration years indexed by service)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6f: negative surplus on guaranteed money)
 
 Research into whether composite/ceiling grades mislead users on non-prospect
 players, and whether a separate WAR-anchored "value grade" should be added.
