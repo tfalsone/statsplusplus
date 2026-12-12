@@ -41,7 +41,9 @@ def run(league_dir: Path | None = None) -> None:
     _init_schema(league_dir)
     ctx = load_evaluation_context(league_dir)
     env = build_env(conn, ctx)
-    evaluations = evaluate(conn, None, ctx, env=env)
+    market: dict = {}
+    evaluations = evaluate(conn, None, ctx, env=env, market=market)
+    _store_market_rate(league_dir, market)
 
     _store_evaluations(conn, evaluations, env.game_date)
     _store_arb_fits(conn, ctx, env)
@@ -52,6 +54,19 @@ def run(league_dir: Path | None = None) -> None:
 
     n_prospects = sum(1 for e in evaluations.values() if e.fv is not None)
     print(f"fv_calc: {n_prospects} prospects evaluated — eval_date {env.game_date}")
+
+
+def _store_market_rate(league_dir, market: dict) -> None:
+    """Write the run's market $/WAR and its note to ``config/league_averages.json`` (the one place every reader takes it
+    from). Nothing is written when the run found no market contracts with a projection (the seed stays)."""
+    import json
+    if "dollar_per_war" not in market:
+        return
+    path = league_dir / "config" / "league_averages.json"
+    averages = json.loads(path.read_text()) if path.exists() else {}
+    averages["dollar_per_war"] = int(market["dollar_per_war"])
+    averages["dollar_per_war_note"] = market["dollar_per_war_note"]
+    path.write_text(json.dumps(averages, indent=2))
 
 
 def _store_arb_fits(conn, ctx, env) -> None:

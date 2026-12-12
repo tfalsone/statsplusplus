@@ -706,6 +706,8 @@ def compute_player_value(
         "scarcity_mult": round(scar_mult, 3),
         "years_control": years_control,
         "years_to_mlb": round(years_out, 1),
+        # The WAR year 0 is priced on, before the in-season share (the market $/WAR reads it; not stored).
+        "year0_full_war": full_wars[0] if full_wars else None,
     }
 
 

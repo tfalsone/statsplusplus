@@ -1278,45 +1278,26 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
 
 
 def _refresh_dollar_per_war(year):
-    """Compute market $/WAR from free agent contracts.
+    """Seed the market $/WAR from last season's realized WAR of the market contracts.
 
-    Uses multi-year contracts to players aged 28+ (past arbitration) as the
-    true market rate. This is what a team would pay on the open market to
-    acquire WAR — the relevant figure for surplus calculations.
+    The rate the model prices with is rewritten by every ``fv_calc`` run from the model's expected WAR on the same
+    contract set (``evaluation_run.market_rate``). This seed is the basis for a league with no evaluation yet and the
+    fallback when no market contract has a projection. The salary is that of each contract's current year.
     """
     league_dir = get_league_dir()
     conn = _get_connection(league_dir)
 
-    from statsplusplus.config.league_config import league_minimum as _lm_fn; league_minimum = lambda: _lm_fn(league_dir)
-    from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
-    min_sal = league_minimum()
-    sal_threshold = round(5_000_000 * min_sal / DEFAULT_MINIMUM_SALARY) if min_sal else 5_000_000
-    sal_threshold = max(sal_threshold, min_sal * 3) if min_sal else sal_threshold
-
-    # Free agent contracts: multi-year deals to players past arb (age 28+)
-    # These represent the true open-market price for WAR.
-    signed_rows = conn.execute("""
-        SELECT p.player_id, c.salary_0
-        FROM contracts c JOIN players p ON c.player_id = p.player_id
-        WHERE p.level = 1 AND c.is_major = 1
-          AND c.salary_0 >= ? AND c.years >= 2 AND p.age >= 28
-    """, (sal_threshold,)).fetchall()
-
-    # Fallback: if too few FA contracts, use all contracts above threshold
-    if len(signed_rows) < 30:
-        signed_rows = conn.execute("""
-            SELECT p.player_id, c.salary_0
-            FROM contracts c JOIN players p ON c.player_id = p.player_id
-            WHERE p.level = 1 AND c.is_major = 1
-              AND c.salary_0 >= ?
-        """, (sal_threshold,)).fetchall()
-
-    if not signed_rows:
+    from statsplusplus.config.league_config import league_minimum as _lm_fn
+    from statsplusplus.data.market_contracts import market_contracts, salary_threshold
+    min_sal = _lm_fn(league_dir)
+    sal_threshold = salary_threshold(min_sal)
+    salaries = market_contracts(conn, min_sal)
+    if not salaries:
         conn.close()
         return
 
-    pids = [r["player_id"] for r in signed_rows]
-    total_salary = sum(r["salary_0"] for r in signed_rows)
+    pids = list(salaries)
+    total_salary = sum(salaries.values())
 
     placeholders = ",".join("?" * len(pids))
     bat_war = conn.execute(
@@ -1340,12 +1321,12 @@ def _refresh_dollar_per_war(year):
     averages = json.loads(avg_path.read_text())
     averages["dollar_per_war"] = dpw
     averages["dollar_per_war_note"] = (
-        f"Market rate: {len(pids)} MLB contracts (salary >= ${sal_threshold:,}), "
-        f"total salary ${total_salary:,} / prior-season WAR {total_war:.1f}. "
-        f"Recalculated each league refresh."
+        f"Seed from realized WAR: {len(pids)} MLB contracts (first-year salary >= ${sal_threshold:,}), "
+        f"current-year salary ${total_salary:,} / prior-season WAR {total_war:.1f}. "
+        f"Replaced by the expected-WAR market rate on the next evaluation run."
     )
     avg_path.write_text(json.dumps(averages, indent=2))
-    log.info(f"  $/WAR calibrated: ${dpw:,} ({len(pids)} contracts, "
+    log.info(f"  $/WAR seeded: ${dpw:,} ({len(pids)} contracts, "
           f"payroll ${total_salary:,} / WAR {total_war:.1f})")
 
 

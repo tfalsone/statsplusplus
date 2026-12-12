@@ -11,7 +11,7 @@ Public API:
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from statsplusplus.evaluation.constants import (
     FV_TO_PEAK_WAR_DEFAULT,
@@ -274,6 +274,18 @@ def certainty_multiplier(ovr: int, pot: int) -> float:
         return 1.0
     realization = ovr / pot
     return max(0.85, min(1.0, 0.8 + 0.4 * realization))
+
+
+def market_dollars_per_war(salaries: Mapping[int, int], wars: Mapping[int, float]) -> Optional[tuple[int, int, int, float]]:
+    """League dollars per WAR from market contracts: sum of current-year salary / sum of the model's expected
+    full-season year-0 WAR, over the players that have both. Returns ``(rate, n, salary, war)``; None when no player
+    has both or the WAR sums to zero or less (the caller keeps its existing rate)."""
+    pids = [p for p in salaries if p in wars]
+    sal = sum(int(salaries[p]) for p in pids)
+    war = sum(float(wars[p]) for p in pids)
+    if not pids or war <= 0:
+        return None
+    return round(sal / war), len(pids), sal, war
 
 
 def market_value(war: float, dpw: int, min_sal: int) -> float:

@@ -35,6 +35,7 @@ def evaluate(
     overrides: Optional[Overrides] = None,
     *,
     env: Any = None,
+    market: Optional[dict[str, Any]] = None,
 ) -> dict[int, PlayerEvaluation]:
     """Evaluate players, keyed by player id.
 
@@ -49,7 +50,7 @@ def evaluate(
     Players the model cannot value (foreign leagues, no ratings) are absent from the result.
     """
     from statsplusplus.data.evaluation_run import evaluate_players
-    return evaluate_players(conn, ctx, player_ids, overrides, env)
+    return evaluate_players(conn, ctx, player_ids, overrides, env, market)
 
 
 # ---------------------------------------------------------------------------

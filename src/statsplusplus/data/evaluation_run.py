@@ -124,8 +124,15 @@ def evaluate_players(
     player_ids: Optional[Iterable[int]] = None,
     overrides: Optional[Overrides] = None,
     env: Optional[EvalEnv] = None,
+    market: Optional[dict[str, Any]] = None,
 ) -> dict[int, PlayerEvaluation]:
-    """Evaluate ``player_ids`` (None = every rated player in the league's organizations)."""
+    """Evaluate ``player_ids`` (None = every rated player in the league's organizations).
+
+    ``market`` (the batch only: every player, no overrides) asks for the league's market $/WAR from this run's own
+    projections: the market contracts are evaluated first, the rate is their current-year salary over their expected
+    year-0 WAR, and everyone is then priced at it. The rate and its note are returned in ``market``
+    (``dollar_per_war``, ``dollar_per_war_note``); when no market contract has a projection the context's rate is kept
+    and ``market`` stays empty."""
     env = env or build_env(conn, ctx)
     ids = None if player_ids is None else list(player_ids)
     inputs = load_player_inputs(conn, env.role_map, ids, with_history=True,
@@ -145,7 +152,41 @@ def evaluate_players(
             logger.warning("pitcher role: %d pitchers without MLB usage or a role label took the listed-position "
                            "fallback", fallback)
     fv_lookup, dists, adjusted_ceilings = _fv_pass(conn, ctx, env, inputs)
+    if market is not None and ids is None and overrides is None:
+        ctx = _market_priced(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, market)
     return _value_pass(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, overrides)
+
+
+def _market_priced(conn: Any, ctx: EvaluationContext, env: EvalEnv, inputs: list[PlayerInputs],
+                   fv_lookup: dict[int, tuple[Any, ...]], dists: dict[int, tuple[Any, ...]],
+                   adjusted_ceilings: dict[int, int], market: dict[str, Any]) -> EvaluationContext:
+    """``ctx`` priced at the market rate of this run (finalization §6k); ``ctx`` itself when there is none.
+
+    A player's projected WAR does not depend on the rate (known contract salaries; arbitration salaries only follow it),
+    so the market contracts are valued once at the context's rate to read their year-0 WAR."""
+    from dataclasses import replace
+    from statsplusplus.data.market_contracts import market_contracts, salary_threshold
+    from statsplusplus.evaluation.surplus import market_dollars_per_war
+
+    skip = 1 if env.clock is not None and env.clock.over else 0
+    salaries = market_contracts(conn, ctx.league_minimum, skip)
+    subset = [i for i in inputs if i.player_id in salaries]
+    wars: dict[int, float] = {}
+    if subset:
+        _value_pass(conn, ctx, env, subset, fv_lookup, dists, adjusted_ceilings, None, wars)
+    found = market_dollars_per_war(salaries, wars)
+    if found is None:
+        logger.warning("market $/WAR: no market contract has a projection; keeping $%s per WAR", f"{ctx.dollars_per_war:,}")
+        return ctx
+    rate, n, sal, war = found
+    market["dollar_per_war"] = rate
+    market["dollar_per_war_note"] = (
+        f"Market rate: {n} MLB contracts (first-year salary >= ${salary_threshold(ctx.league_minimum):,}), "
+        f"current-year salary ${sal:,} / the model's expected full-season WAR {war:.1f}. "
+        f"Recalculated on every evaluation run.")
+    logger.info("market $/WAR: $%s (%d contracts, salary $%s / expected WAR %.1f); was $%s", f"{rate:,}", n, f"{sal:,}", war,
+                f"{ctx.dollars_per_war:,}")
+    return replace(ctx, dollars_per_war=rate)
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +407,7 @@ def _value_pass(
     dists: dict[int, tuple[Any, ...]],
     adjusted_ceilings: dict[int, int],
     overrides: Optional[Overrides],
+    year0_out: Optional[dict[int, float]] = None,
 ) -> dict[int, PlayerEvaluation]:
     from statsplusplus.data.prospect_valuation import (
         expected_prospect_value, facet_runs_from_grades, outcome_context,
@@ -666,6 +708,8 @@ def _value_pass(
             errors += 1
             continue
 
+        if year0_out is not None and result.get("year0_full_war") is not None:
+            year0_out[pid] = float(result["year0_full_war"])
         first_season = int(base_year + (result.get("years_to_mlb") or 0))   # as the player page shows the ETA (a major leaguer after the season: the next one)
         results[pid] = PlayerEvaluation(
             player_id=pid, eval_date=env.game_date, name=p["Name"], bucket=bucket, age=age,
