@@ -59,6 +59,7 @@ DOC_OWNERSHIP: dict[str, list[str]] = {
         "src/statsplusplus/data/arb_fit.py",
         "src/statsplusplus/data/usage_factor.py",
         "src/statsplusplus/data/season_clock.py",
+        "src/statsplusplus/data/market_contracts.py",
         "src/statsplusplus/models/arb.py",
     ],
     "valuation_model.md": [

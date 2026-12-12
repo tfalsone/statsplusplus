@@ -5409,3 +5409,22 @@ Added the arbitration bullet; the History timeline bullet names farm reports aga
 **Live re-run** (no API, `p5x_rerun_live.sh`): the app was running again (PID 154259, started 17:42:08 from Thomas's shell, reloader 154455) and was stopped; not restarted. emlb 56 s, ppl 52 s, vmlb 67 s; no errors; locks released; `active_league` emlb; every row at epoch 1; outcome-view rows unchanged. Live against the pre-§5y v2 copies: vMLB 96 players moved (−$135.1M), PPL 0, eMLB 107 (−$88.0M), only service 4-5 arbitration players, plus one eMLB player outside the rule: Eli Cosme (Rookie COF, FV 35, surplus $0 in both runs), path WAR years 1-3 slightly different because his dev-speed row became unavailable after §5x (last composite 25 -> 24, below the reporting floor) and the value pass reads the previous run's dev speed (the known one-run lag on the development-pace input). Not this change; the next run reads the same dev-speed table, so it is settled.
 
 **v2 copies refreshed:** `data/baselines/eyetest_rc_v2/{emlb,ppl,vmlb}/` replaced from live (sqlite3 backup API + `config/`; row counts and value / surplus sums equal to live). Release notes unchanged (the arbitration bullet still holds): 3,797 characters with the title.
+
+## 6k. Rounds §6a-§6k: decisions and report paths (Session 122; `rc/outcome-distribution`)
+
+Reports are under `data/baselines/`; the scratch branches (`scratch/pitcher-6h`, `scratch/proj-6j`) are not on rc.
+
+| round | topic | decision | report |
+|---|---|---|---|
+| §6a, §6c, §6d, §6e | role mix, pitcher spine, top tail, concave pitcher response and regular-role mass | Research; the spine's concave response and the regular-role mass were prototypes only. Nothing from §6e went onto rc as built. | `role_mix_6a/`, `spine_6c/`, `toptail_6d/`, `pitcher_6e/` |
+| §6b, §6f | negative surplus on guaranteed money | Built on rc (committed in §6f): established players owe guaranteed years at their real sign; prospects keep the $0 floor. | `neg_surplus_6b/` |
+| §6g | hitter age 19 | Check only; the age-19 development row stays a follow-up. | `age19_6g/` |
+| §6h | pitcher curve A' and "never a regular" mass B' | **A' shipped** (control and movement/HRA: linear to 60, 0.31 of the slope above; pooled vMLB + PPL; provisional). **B' not shipped** (it prices the whole prospect pool too low; the symmetric version breaks PPL): known limit, follow-up as a time-to-arrival model. Movement 55-59 stays under-predicted. | `pitcher_6h/pitcher_6h.md` |
+| §6i | in-season pro-rating; $/WAR basis | Pro-rating built (7cc5fc5). $/WAR basis: Σ current-year salary / Σ expected full-season year-0 WAR over the same market set (option B), with the `salary_0` defect fixed. | `dpw_6i/dpw_6i.md` |
+| §6j | projection level at the top end (C1 stat cap, C2 starter volume) | Neither adopted; $/WAR unaffected (moves 1-3%). Top-starter innings and the stat-weight re-measure are follow-ups. | `proj_6j/proj_6j.md` |
+| §6k | implementation | Commits `b5f25fb` (A'), `c85e784` ($/WAR); docs, notes and task list in the §6k docs commit. Starter innings volume deferred. One combined live re-run after the checks. | this section |
+
+**Built in §6k.**
+- A': `respond` in `evaluation/pitcher_runs.py` (constants `PITCHER_RESPONSE_KNOT = 60`, `PITCHER_RESPONSE_SLOPE = 0.31`, `PITCHER_SPINE_VERSION` 3 so a stored spine refits on the next calibrate), applied in the fit's centring, `war9` / `linear_war` (established pitchers, `war_path`) and `pitcher_dist.pitcher_outcome` (prospects' paths). Hitters do not touch it.
+- $/WAR: `data/market_contracts.py` (the set and the current-year salary; `current_year` is a 0-based index, one later after the regular season), `evaluation_run._market_priced` (market contracts valued first, rate, then everyone priced at it), `surplus.market_dollars_per_war` (pure), `fv_calc._store_market_rate` (writes `dollar_per_war` and the note). The refresh keeps a realized-WAR seed with current-year salary; a league with no market contract that has a projection keeps the stored rate (the seed, or the minimum-salary default for a new league).
+- Release notes: `release_gate/release_notes_draft.md`, Discord body 4,050 characters (title 74 plus the 33 bullets joined by newlines).

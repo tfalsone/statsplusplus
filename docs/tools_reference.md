@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6i: in-season pro-rating, rc daba85c)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1435,7 +1435,7 @@ panels show; all reuse existing valuation data.
 |---|---|
 | `config/state.json` | Current game date, year, my_team_id |
 | `config/league_settings.json` | Division structure, team maps, rating thresholds |
-| `config/league_averages.json` | League-wide batting/pitching averages, $/WAR |
+| `config/league_averages.json` | League-wide batting/pitching averages, $/WAR (market rate written by `fv_calc`; refresh writes a seed) |
 | `config/model_weights.json` | Calibrated valuation tables (OVR_TO_WAR, COMPOSITE_TO_WAR, FV, ARB, scarcity) |
 | `config/tool_weights.json` | Per-league calibrated tool weights from component regression (hitting→WAR, baserunning→SB, fielding→ZR, pitching→FIP). Source: `calibrated` or `default`. Includes R² and sample size per bucket. Hitting regression excludes `avoid_k` and `speed`. |
 | `history/prospects.json` | Scouting summaries + FV history by player_id |

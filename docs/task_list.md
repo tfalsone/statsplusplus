@@ -176,6 +176,22 @@ from `evaluation_system_overview.md` §12 (simplification review); the last two 
 
 ---
 
+## Model Follow-ups From Rounds §6a-§6k
+
+Reports under `data/baselines/` (`pitcher_6h/`, `dpw_6i/`, `proj_6j/`); decisions in `.kiro/specs/evaluation-model-finalization/STATUS.md` §6k.
+
+- [ ] **Pitcher "never becomes a regular" chance (§6e / §6h)** — The regular-role mass (B') was measured and not shipped: it prices the whole prospect pool too low and the symmetric version breaks PPL. Pitching prospects with poor stuff but elite command can read safer than they are (Dana Ernst, PPL: Bust 0.8% at FV 55-60). Revisit as a time-to-arrival (arrival hazard) model, for hitters and pitchers together, when the history allows (three seasons of `ratings_history`). **LOE: High.**
+- [ ] **Top-starter innings volume (§6j C2)** — PPL top starters pitch 14-19% more innings than the staff-wide stamina slope gives. The by-tier volume candidate passed on the qualifying population and failed the all-comers and prospect-scope checks, with no vMLB forward test. **LOE: Medium.**
+- [ ] **Movement 55-59 hump (§6h)** — The pitcher spine under-predicts movement/HRA 55-59 in both leagues (vMLB +0.20, PPL +0.41 WAR per 180 IP) under the linear spine and under A'; the diagnosis says it is not an input bug. A second knot (concave low end) cost 21-24% of prospect surplus in 6e. **LOE: Medium.**
+- [ ] **Hitter age-19 development row check (§6g)** — Check the age-19 row of the hitter development table against the measured rates. **LOE: Low.**
+- [ ] **Two-way players valued on one side only** — eMLB Tim Lane is valued as a hitter or a pitcher, not both. **LOE: Medium.**
+- [ ] **Aging over-projects ages 34+ (§6j)** — The value path's tables hold flat through 28 and the measured WAR aging declines from 26-27; ages 34+ are the part that over-projects. **LOE: Medium.**
+- [ ] **Stat-weight re-measure for players out-producing their tools on limited PA (§6j)** — Alec Burleson (2.9 WAR in 326 PA against 1.02 tool WAR): the stat-WAR cap of 0.30 closes little of the gap, and raising it to 0.50 (C1) moved stars in opposite directions. Re-measure with more seasons. **LOE: Medium.**
+- [ ] **Development-speed one-run lag (§5y)** — Eli Cosme: the dev-speed pace reads the prior run, so a change shows one refresh late. **LOE: Low.**
+- [ ] **Outcome chart "Most likely" tag reads Bust for most mid-FV prospects (display)** — The tag picks the single most likely bucket, and with a large Bust bucket it wins for most mid-FV prospects. Pick the most likely non-Bust bucket or label it differently. **LOE: Low.**
+
+---
+
 ## Bugs — CLI Scripts
 
 - [ ] **Two carrying-tool bonus implementations** — Seen Phase R step R8. `data/evaluation_engine.compute_carrying_tool_bonus` (player page panel, via `service.carrying_tool_bonus`) and `evaluation/carrying_tools.compute_carrying_tool_bonus` (used by `evaluation/ceiling.py` in the batch) are different code; the panel can disagree with the bonus the model applies. Keep one (the evaluation one) and point the panel at it. Output change on the player page. **LOE: Low.**

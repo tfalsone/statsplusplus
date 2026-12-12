@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6i: in-season pro-rating, rc daba85c)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -432,7 +432,11 @@ snapshot at the end of the same season (the snapshot nearest the last game, on t
    ball in play is measured per league.
 3. WAR per 9 IP = intercept - beta x `xruns9` + delta_SP for starters; innings = league role mean plus the measured slope on
    current stamina. Role is the usage role (GS at least half of G), never a stamina threshold.
-4. The linear spine is used for ranking and for floor and ceiling WAR. The value tails bend at both ends with the hitters'
+   Control and the movement tool enter the rate fits through an effective rating (§6h, pooled vMLB + PPL): the rating
+   itself up to 60 and 0.31 of the slope above 60 (`PITCHER_RESPONSE_KNOT`, `PITCHER_RESPONSE_SLOPE`; provisional, not refit
+   per league). Stuff stays linear. Each league's `xruns_mean` is centred on the effective ratings. This applies to
+   established pitchers and to prospects' paths (`pitcher_runs.respond`, `pitcher_dist.pitcher_outcome`).
+4. The spine (linear in the effective ratings) is used for ranking and for floor and ceiling WAR. The value tails bend at both ends with the hitters'
    `saturate_war` and anchors per league and role (p02 / median / p98 of full-time pitcher WAR; the p98 is read from the full-time seasons of the calibration years, stats only; the p02 and median from the fitted seasons, with bootstrap ranges and a second, shrunk bottom anchor; pooled values below 40
    pitcher-seasons).
 
@@ -628,8 +632,19 @@ scarcity ceiling shift (SP +2, RP −2) and the arbitration salary model.
 
 Key rules:
 
-- **$/WAR** is the league's open-market price for one win. The system calibrates it
-  per league from real free-agent contracts.
+- **$/WAR** is the league's open-market price for one win. Each evaluation run sets it
+  (finalization §6k) as the sum of the current-year salaries of the league's market
+  contracts divided by the sum of the model's expected full-season year-0 WAR of the
+  same players (the WAR the value path multiplies, before the in-season share). The
+  market contracts are the multi-year major-league contracts of players aged 28 and over
+  whose first-year salary is above a threshold scaled to the league minimum (all
+  major-league contracts above it when there are fewer than 30). A player's projected WAR
+  does not depend on the rate, so the run values the market contracts first, computes the
+  rate, then prices every player at it (`evaluation_run._market_priced`; `fv_calc` writes
+  the rate and a note to `config/league_averages.json`, where every reader takes it). A
+  league with no market contract that has a projection keeps the stored rate: the
+  refresh's seed (current-year salary over the previous season's realized WAR), or the
+  default scaled by the minimum salary for a brand-new league.
 - **Salary** comes from the real contract when one exists. Otherwise the system
   estimates it: the league minimum for pre-arb years, then an arbitration model.
 - **Scarcity** raises the value of hard-to-fill positions (shortstop, catcher,

@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Action Items
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5u: 2026-12 ratings export formats)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
 
 Analysis of the updated StatsPlus API wiki (saved at
 `docs/StatsPlus APIs _ StatsPlus Wiki.html`). Captures the authentication,

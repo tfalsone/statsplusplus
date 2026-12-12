@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6i: in-season pro-rating, rc daba85c)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -49,7 +49,9 @@ earning $2M who produces $15M of value has $13M of surplus. Surplus is the curre
 of trades: a fair trade has roughly equal surplus on both sides.
 
 **$/WAR** is the market rate for one win above replacement, derived from actual
-free agent contracts in the league. Currently $8.62M. This converts WAR into dollars.
+contracts in the league: what the league pays now for the wins the model expects those players to produce
+(current-year salary over expected full-season WAR; §6k). This converts WAR into dollars, so a fair long-term deal
+no longer shows as an overpay. Each evaluation run recomputes it.
 
 ---
 
