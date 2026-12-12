@@ -58,6 +58,7 @@ statsplusplus/
 │   │   ├── pitcher_spine_data.py       # MLB pitcher-seasons joined to the end-of-season ratings snapshot (input of the pitcher run spine)
 │   │   ├── pitcher_perf_data.py        # Pitcher performance-modifier inputs: prior-season MiLB lines, environment FIP, residual on the spine
 │   │   ├── hitter_perf_data.py         # Hitters' MiLB panel line: prior-season OPS above the level, residual on the ratings' projected wOBA
+│   │   ├── season_clock.py             # Season phase + share of the regular season still to play, from the games table (in-season pro-rating, path start after the season)
 │   │   ├── arb_fit.py                  # Pitcher arbitration salary fit from the league's contracts (models/arb.py ArbFit)
 │   │   # evaluation/development_paths.py (generic path engine), evaluation/pitcher_dist.py (pitcher outcome distribution),
 │   │   # evaluation/development_tools.py + development_prior_tools.py (per-tool rates, joint rows, generated prior), evaluation/pitcher_runs.py (spine), evaluation/pitcher_role.py (pitcher evaluation bucket),

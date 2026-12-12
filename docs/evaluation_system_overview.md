@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6f: negative surplus on guaranteed money)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6i: in-season pro-rating)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -655,6 +655,20 @@ Key rules:
     old floor. The path rows come from `evaluation_run.contract_option_years`
     (option flags and buyouts of the `contracts` table). Not modelled: no-trade
     clauses, incentives, and whether declining an option cancels later years.
+- **A season in progress counts only its unplayed share (finalization §6i).**
+  `data.season_clock.SeasonClock` reads the league's phase and each team's games
+  played from the `games` table. For a player at the MLB level whose path starts now,
+  `compute_player_value(year0_share=...)` weights year 0 (value, salary, surplus, and
+  the WAR shown) by the share of the regular season still to play. Spring is 1.0.
+  Once the regular season is over (`clock.over`), `season_shift = 1`: the path starts
+  at the next season (age and development one year on, no extra time discount), and
+  the contract's signed years start at `current_year + 1`, because OOTP advances
+  `current_year` when the new season begins. Service-time control (pre-arb and
+  arbitration) already includes the finished season. A contract that ends with the
+  finished season and a player with six years of service give `years_control = 0`.
+  The schedule length is the median games per team in the latest earlier season with
+  games; with none, nothing is pro-rated. `scripts/trade_targets.py` pro-rates only
+  the salary it displays, from the same clock; the stored surplus is not scaled again.
 - **Free agents have zero team control, hence zero controlled surplus.** An
   unsigned free agent (`team_id = 0`, `free_agent = 1`) is tagged `ctrl_type = "fa"`
   with `years_control = 0`, so his stored surplus is $0 and he gets no prospect FV

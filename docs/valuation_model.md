@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6f: negative surplus on guaranteed money)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6i: in-season pro-rating)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -246,6 +246,18 @@ than he is worth"). Each remaining year counts by the option the team holds:
 | Guaranteed: a signed year, the current season, a player-option year | value − salary, its real sign. The block's total is not shrunk by the multipliers when negative. |
 | Team or vesting option | value − salary when positive, else minus the buyout (the team declines) |
 | Arbitration or pre-arb | max(0, value − salary): the team can non-tender or release |
+
+**Season in progress (§6i).** Year 0 of a player already in the majors is the current
+season, so only the part still to be played counts: the stored year 0 value, salary
+and surplus are the full-season figures times the share of the regular season still to
+play (his team's games played against the league's full schedule), and the WAR shown
+is the expected remaining WAR. Later years count in full. Spring counts year 0 in full.
+Once the regular season is over the finished season counts for nothing: the path
+starts at the next season, with every control year kept (service time already
+includes the finished season; a contract's `current_year` still indexes it, so the
+signed years start one later). The schedule length is the median games per team in
+the latest earlier season with games; a league with no earlier season is not
+pro-rated. The shared reader is `statsplusplus.data.season_clock`.
 
 A prospect (an outcome point) keeps the $0 floor, because he can be released at no
 cost. Trade scenarios (0.85 / 1.00 / 1.15) scale only a positive surplus; a negative

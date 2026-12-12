@@ -163,7 +163,7 @@ python3 scripts/trade_targets.py --bucket C --vs-hand R             # Sort by vs
 ```
 
 Output: Ranked target list grouped by contract status (RENTAL / OPTION / CONTROLLED). Shows
-OVR/Pot, team, pro-rated and full salary, surplus value, production stats, CF grade for OF.
+OVR/Pot, team, pro-rated (share of the season still to play per team, `data.season_clock`; the stored surplus is already the remaining value and is not scaled again) and full salary, surplus value, production stats, CF grade for OF.
 Seller teams (>8 GB from last playoff spot) flagged with `SELL`. Injured players annotated
 with 🏥 and DL days remaining. DFA'd players excluded automatically.
 

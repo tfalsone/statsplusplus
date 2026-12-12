@@ -61,7 +61,7 @@ column and bump its *Last verified* line. This is the authoritative map for the
 | `src/statsplusplus/evaluation/` (facet_runs, fv, composite, ceiling, player_value, surplus, woba, war) | `evaluation_system_overview.md` |
 | `src/statsplusplus/evaluation/` empirical accuracy, $/WAR, surplus concepts | `valuation_model.md`, `evaluation_model_findings.md` |
 | `src/statsplusplus/evaluation/{surplus,player_value,fv}.py` value-grade research | `value_grade_research.md` (`scripts/research/{analyze_grade_divergence,proto_value_grade}.py`) |
-| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py`, `outcome_validation.py`, `development_rates.py`, `prospect_valuation.py`, `src/statsplusplus/config/evaluation_context.py`, `src/statsplusplus/models/evaluation.py`, `src/statsplusplus/data/player_inputs.py`, `src/statsplusplus/models/player_inputs.py`, `src/statsplusplus/data/evaluation_run.py`, `src/statsplusplus/data/evaluation_store.py`, `src/statsplusplus/models/player_evaluation.py`, `src/statsplusplus/data/pitcher_spine_data.py`, `src/statsplusplus/models/pitcher_runs.py`, `src/statsplusplus/data/pitcher_perf_data.py`, `src/statsplusplus/data/hitter_perf_data.py`, `src/statsplusplus/data/arb_fit.py`, `src/statsplusplus/data/usage_factor.py`, `src/statsplusplus/models/arb.py` | `evaluation_system_overview.md`, `system_overview.md` |
+| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py`, `outcome_validation.py`, `development_rates.py`, `prospect_valuation.py`, `src/statsplusplus/config/evaluation_context.py`, `src/statsplusplus/models/evaluation.py`, `src/statsplusplus/data/player_inputs.py`, `src/statsplusplus/models/player_inputs.py`, `src/statsplusplus/data/evaluation_run.py`, `src/statsplusplus/data/evaluation_store.py`, `src/statsplusplus/models/player_evaluation.py`, `src/statsplusplus/data/pitcher_spine_data.py`, `src/statsplusplus/models/pitcher_runs.py`, `src/statsplusplus/data/pitcher_perf_data.py`, `src/statsplusplus/data/hitter_perf_data.py`, `src/statsplusplus/data/arb_fit.py`, `src/statsplusplus/data/usage_factor.py`, `src/statsplusplus/data/season_clock.py`, `src/statsplusplus/models/arb.py` | `evaluation_system_overview.md`, `system_overview.md` |
 | `src/statsplusplus/config/league_context.py`, `league_config.py`, multi-league resolution | `system_overview.md` (§ "Active league" design decision; `archive/multi_league_spec.md` is the original planning spec) |
 | MiLB stat ingestion (refresh; no evaluation reader since Session 122) | `evaluation_system_overview.md` §4.3 (`archive/milb_stat_integration_spec.md` is the original design spec) |
 | `src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py` | `client_reference.md`, `statsplus_api_analysis.md` |
@@ -90,9 +90,9 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6f: negative surplus on guaranteed money) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6i: in-season pro-rating) |
 | `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6f: negative surplus on guaranteed money) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6f: negative surplus on guaranteed money) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6i: in-season pro-rating) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6f: negative surplus on guaranteed money) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (6f: negative surplus on guaranteed money) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (5u: 2026-12 ratings export formats) |
