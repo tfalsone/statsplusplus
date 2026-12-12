@@ -624,3 +624,9 @@ def comp_war(ctx: EvaluationContext, ev: PlayerEvaluation) -> float:
     WAR (the run spine at his current ratings)."""
     w = chain_war_of_score(ctx, ev.composite, ev.bucket)
     return float(w if w is not None else (ev.tool_war or 0.0))
+
+
+def scenario_surplus(base: float, mult: float) -> int:
+    """A trade scenario's surplus: the multiplier scales the positive part only; a liability is the same in every scenario."""
+    from statsplusplus.evaluation.surplus import scenario_surplus as _s
+    return _s(base, mult)

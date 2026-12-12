@@ -6,7 +6,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
-from statsplusplus.evaluation.service import odds_refresh_note, outcome_display
+from statsplusplus.evaluation.service import odds_refresh_note, outcome_display, scenario_surplus
 from statsplusplus.data.db import ORG_ID_SQL
 from web_league_context import get_db, get_cfg, team_abbr_map, level_map, year, get_eval_ctx
 
@@ -138,7 +138,7 @@ def get_trade_value(player_id, retention_pct=0.0):
 
         base = store.get_evaluation(conn, player_id)
         base_surplus = base.surplus if base else 0
-        surplus = {s: max(0, round(base_surplus * m)) for s, m in SENSITIVITY.items()}
+        surplus = {s: scenario_surplus(base_surplus, m) for s, m in SENSITIVITY.items()}
 
         # The stored distribution (hitters and pitchers); None for a league not yet refreshed on the current model.
         outcome = outcome_display(conn, get_eval_ctx(), player_id, fv=fv, age=age, level=level, bucket=bucket,
@@ -190,6 +190,6 @@ def get_trade_value(player_id, retention_pct=0.0):
         "years_left": pe.years_control,
         "flags": [],
         "retention_pct": retention_pct,
-        "surplus": {s: max(0, round(base_surplus * m)) for s, m in SENSITIVITY.items()},
+        "surplus": {s: scenario_surplus(base_surplus, m) for s, m in SENSITIVITY.items()},
         "breakdown": None,
     }

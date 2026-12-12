@@ -90,3 +90,26 @@ class TestComputePlayerValueEstablished:
         r = compute_player_value(**_veteran(age=27, composite=60, ceiling=60, stat_war=5.0, salaries=[2 * M] * 4))
         assert r["surplus"] > 0
         assert sum(p["surplus"] for p in r["path"]) == pytest.approx(r["surplus"], abs=1.0)
+
+
+class TestTradeScenarios:
+    """The 0.85 / 1.00 / 1.15 scenarios scale upside only; a liability is the same in all three."""
+
+    def test_positive_value_scales(self):
+        from statsplusplus.evaluation.surplus import scenario_surplus
+        assert [scenario_surplus(10 * M, m) for m in (0.85, 1.0, 1.15)] == [8_500_000, 10 * M, 11_500_000]
+
+    def test_negative_value_is_the_same_in_every_scenario(self):
+        from statsplusplus.evaluation.surplus import scenario_surplus
+        assert {scenario_surplus(-20 * M, m) for m in (0.85, 1.0, 1.15)} == {-20 * M}
+
+    def test_zero_stays_zero(self):
+        from statsplusplus.evaluation.surplus import scenario_surplus
+        assert scenario_surplus(0, 1.15) == 0
+
+    def test_moving_a_bad_contract_costs_a_sweetener(self):
+        """A receives a -20M contract and sends a +5M prospect: net is negative in every scenario (the old clamp read
+        the contract as 0 and the trade as -5M at worst)."""
+        from statsplusplus.evaluation.surplus import scenario_surplus
+        for m_recv, m_send in ((0.85, 1.15), (1.0, 1.0), (1.15, 0.85)):
+            assert scenario_surplus(-20 * M, m_recv) - scenario_surplus(5 * M, m_send) < -14 * M

@@ -88,7 +88,7 @@ def value_player(spec):
     override prices that one FV).
     """
     from statsplusplus.data import evaluation_store as store
-    from statsplusplus.evaluation.service import Overrides, evaluate
+    from statsplusplus.evaluation.service import Overrides, evaluate, scenario_surplus
 
     pid = spec["player_id"]
     retention = spec.get("retention", 0.0)
@@ -134,7 +134,7 @@ def value_player(spec):
                 retention_value = int(retention * c["salary_0"] * remaining_yrs)
                 base_surplus += retention_value
 
-        total_surplus = {s: max(0, round(base_surplus * mult)) for s, mult in SENSITIVITY.items()}
+        total_surplus = {s: scenario_surplus(base_surplus, mult) for s, mult in SENSITIVITY.items()}
         conn.close()
 
         val_type = "contract" if (pe.stat_confidence or 0) >= 0.75 else "prospect"
@@ -162,7 +162,7 @@ def value_player(spec):
     if ev is None:
         return {"type": "unknown", "player_id": pid, "error": f"{name} cannot be valued (no evaluation inputs)"}
 
-    total_surplus = {s: max(0, round(ev.surplus * mult)) for s, mult in SENSITIVITY.items()}
+    total_surplus = {s: scenario_surplus(ev.surplus, mult) for s, mult in SENSITIVITY.items()}
     fv_int = int(spec["fv"]) if spec.get("fv") else ev.fv
     val_type = "contract" if ev.stat_confidence >= 0.75 else "prospect"
     return {"type": val_type, "data": {

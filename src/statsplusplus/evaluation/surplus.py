@@ -322,3 +322,13 @@ def calc_pap(
     annualized = war * (162 / team_games)
     surplus = annualized * dpw - salary
     return round(5 + 5 * tanh(surplus / pap_scale), 2)
+
+
+def scenario_surplus(base: float, mult: float) -> int:
+    """A trade scenario's surplus (pessimistic 0.85 / base 1.00 / optimistic 1.15 of the stored value).
+
+    The scenario scales the positive part only. A negative surplus is guaranteed money owed more than the player is
+    worth: it is certain, so it is the same in every scenario (scaling it by 0.85 would make a bad contract look better
+    in the pessimistic case). A prospect's stored surplus is never negative, so he is scaled as before.
+    """
+    return round(mult * max(base, 0.0) + min(base, 0.0))
