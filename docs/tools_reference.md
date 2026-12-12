@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5u: development timeline across a model update)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6f: negative surplus on guaranteed money)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -95,7 +95,7 @@ python3 scripts/trade_calculator.py --trade '{"my_team_send": [...], "my_team_re
 ```
 
 Output: Per-player surplus breakdown (pessimistic/base/optimistic), net surplus for each side,
-verdict. Each player's JSON carries `fv`, `fv_display`, `bust_pct` and `fv_if_works` (Upside: the P90 grade of the
+verdict. The scenarios scale a positive surplus only (`surplus.scenario_surplus`); a player owed more than he is worth (negative surplus on guaranteed money) counts the same in all three, so moving a bad contract needs a sweetener. Each player's JSON carries `fv`, `fv_display`, `bust_pct` and `fv_if_works` (Upside: the P90 grade of the
 outcome distribution, never below FV); the stored risk label is no longer sent (Phase 5). Team name derived from `config/state.json`. Legacy `angels_send`/`angels_receive` keys
 still accepted.
 

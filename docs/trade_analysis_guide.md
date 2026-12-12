@@ -118,7 +118,7 @@ Sum across all remaining contract years for total surplus.
 
 ### 2e — Sensitivity range
 
-Run three scenarios using WAR multipliers of 0.85× (pessimistic), 1.0× (base), and 1.15× (optimistic) applied to the entire projection. Report all three in output.
+Run three scenarios using WAR multipliers of 0.85× (pessimistic), 1.0× (base), and 1.15× (optimistic) applied to the entire projection. Report all three in output. The calculator applies the multiplier to a positive surplus only. A player owed more than he is worth (negative surplus on guaranteed money) counts the same in all three scenarios, so taking a bad contract costs a sweetener in every scenario (`surplus.scenario_surplus`).
 
 ### 2f — Flag contract features
 

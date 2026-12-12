@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (5y: arbitration years indexed by service)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6f: negative surplus on guaranteed money)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -94,8 +94,9 @@ distribution spans the owned floor (pure tool grade) to the ceiling:
   115, Phase 4b): see Prospect Surplus below.
 - **Role ladder below 40** (`FV_SUB40_WAR_LADDER`: 35 up/down AAAA, 30 org,
   25/20 fringe) lets below-replacement talent grade sub-40 per the industry role
-  scale instead of flooring at 40. These are TALENT grades; **surplus keeps its
-  $0 floor** separately (you never pay negative dollars). The same ladder prices
+  scale instead of flooring at 40. These are TALENT grades; a **prospect's surplus
+  keeps its $0 floor** separately (he can be released at no cost). An established
+  player on guaranteed money can be below $0 (see "Owed money" below). The same ladder prices
   sub-40 players in surplus, so a 30 or 25 no longer values as a 40.
 
 **Pitchers** are graded from their own peak-WAR distribution (pitcher evaluation step 4): current and potential
@@ -236,6 +237,20 @@ of the base and the option-weighted value.
 
 For MLB players, surplus is the difference between projected on-field value and
 actual contract cost over remaining team control.
+
+**Owed money.** Guaranteed money is owed, so surplus can be negative ("owed more
+than he is worth"). Each remaining year counts by the option the team holds:
+
+| Year | Counts |
+|---|---|
+| Guaranteed: a signed year, the current season, a player-option year | value − salary, its real sign. The block's total is not shrunk by the multipliers when negative. |
+| Team or vesting option | value − salary when positive, else minus the buyout (the team declines) |
+| Arbitration or pre-arb | max(0, value − salary): the team can non-tender or release |
+
+A prospect (an outcome point) keeps the $0 floor, because he can be released at no
+cost. Trade scenarios (0.85 / 1.00 / 1.15) scale only a positive surplus; a negative
+one is the same in every scenario. Not modelled: no-trade clauses, incentives, and
+whether declining an option cancels later years.
 
 **WAR projection** uses a blend of two approaches:
 

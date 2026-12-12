@@ -118,8 +118,8 @@ FV_TO_PEAK_WAR_DEFAULT: dict[int, float] = {
 # anchored FV to grade below-replacement talent (a bad bat or miscast glove whose
 # projected peak WAR is sub-replacement) instead of flooring everyone at FV 40.
 # The 20-floor WAR is overridden per-league by the run-space saturation bottom cap
-# (anchor.sat_bot) when available. These are TALENT grades; surplus keeps its $0
-# floor separately (you never pay negative dollars).
+# (anchor.sat_bot) when available. These are TALENT grades; a prospect's surplus keeps its $0
+# floor separately (he can be released at no cost), while an established player owes his guaranteed money (can be < 0).
 # FV is the ladder grade of the mean of max(peak WAR, REPLACEMENT_WAR) over a prospect's outcomes: a bust below replacement
 # counts as replacement, as surplus already prices it (Session 122, finalization step 2b).
 REPLACEMENT_WAR: float = 0.0

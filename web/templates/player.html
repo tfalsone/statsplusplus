@@ -592,7 +592,7 @@
       </tr>
       <tr>
         <td></td><td></td><td></td><td></td>
-        <td style="text-align:right; color:var(--text-dim)">Adjusted <span class="info-tip" title="Risk-adjusted trade value. The raw surplus is multiplied by his development probability (age vs level), certainty (how close he is to his ceiling) and positional scarcity, and young prospects with room to grow get an upside premium; the total is never below $0.">ⓘ</span></td>
+        <td style="text-align:right; color:var(--text-dim)">Adjusted <span class="info-tip" title="Risk-adjusted trade value. The raw surplus is multiplied by his development probability (age vs level), certainty (how close he is to his ceiling) and positional scarcity, and young prospects with room to grow get an upside premium. A prospect's total is never below $0 (he can be released); a player on guaranteed money can be negative.">ⓘ</span></td>
         <td class="{% if p.surplus_detail.total.base > 0 %}pos{% elif p.surplus_detail.total.base < 0 %}neg{% endif %}" style="font-weight:600">{{ p.surplus_detail.total.base|money }}</td>
       </tr>
       {% elif p.surplus_detail.distribution %}
@@ -604,7 +604,7 @@
       {% else %}
       <tr>
         <td></td><td></td><td></td><td></td>
-        <td style="text-align:right; color:var(--text-dim)">Total</td>
+        <td style="text-align:right; color:var(--text-dim)">Total{% if p.surplus_detail.total.base < 0 %} <span class="info-tip" title="Owed more than he is worth: the guaranteed money left on his contract is more than his projected play is worth. Only guaranteed years count against him; an arbitration year or a team option he would not be kept for costs nothing (a declined option costs its buyout).">ⓘ</span>{% endif %}</td>
         <td class="{% if p.surplus_detail.total.base > 0 %}pos{% elif p.surplus_detail.total.base < 0 %}neg{% endif %}" style="font-weight:600">{{ p.surplus_detail.total.base|money }}</td>
       </tr>
       {% endif %}

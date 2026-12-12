@@ -90,14 +90,14 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (5y: arbitration years indexed by service) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (5y: arbitration years indexed by service) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (5y: arbitration years indexed by service) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6f: negative surplus on guaranteed money) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6f: negative surplus on guaranteed money) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6f: negative surplus on guaranteed money) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (5y: arbitration years indexed by service) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (5y: arbitration years indexed by service) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (5u: 2026-12 ratings export formats) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (5u: 2026-12 ratings export formats) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (5u: development timeline across a model update) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (6f: negative surplus on guaranteed money) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)

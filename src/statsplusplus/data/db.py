@@ -390,7 +390,7 @@ CREATE TABLE IF NOT EXISTS player_evaluation (
 
 -- Per-year value path of every evaluated player (written by fv_calc from the same
 -- evaluate() call as player_evaluation). surplus is each year's share of
--- player_evaluation.surplus: the years sum to it (all zero when the total is floored at 0).
+-- player_evaluation.surplus: the years sum to it (prospects: all zero when the total is floored at 0; established players: signed).
 -- war is the expected realized WAR (with the playing-time ramp); war_rate is the
 -- full-season talent WAR for that season (development + aging, no ramp).
 CREATE TABLE IF NOT EXISTS player_value_path (

@@ -599,11 +599,16 @@ def get_arbitration(team_id):
             proj_sal = sal
 
         surplus = r[6] or 0
-        # Tender recommendation from surplus (value net of cost over control),
-        # scaled to the league's $/WAR.
-        if surplus >= strong_tender:
+        # Tender recommendation from the value of the arbitration years still to come, scaled to the league's $/WAR.
+        # The stored surplus also holds his signed current season, which can now be negative (owed money); that
+        # is sunk, so it must not drive the tender decision. Each later year is priced at max(0, value - salary)
+        # (a player can be non-tendered), so this value is never below 0: it is 0 when every projected arbitration
+        # salary is above what he is worth. A player with no later path year keeps the stored value, floored at 0.
+        later = [y.surplus for y in store.get_path(conn, pid, ed) if y.year_index >= 1]
+        tender_value = sum(later) if later else max(surplus, 0)
+        if tender_value >= strong_tender:
             rec, rec_class = "Tender", "good"
-        elif surplus >= 0:
+        elif tender_value > 0:
             rec, rec_class = "Tender (marginal)", "ok"
         else:
             rec, rec_class = "Consider non-tender", "bad"

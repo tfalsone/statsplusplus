@@ -21,7 +21,7 @@ class YearValue:
     war: float
     salary: float          # undiscounted salary
     value: float           # market value of the WAR, time-discounted
-    surplus: float         # this year's share of ``PlayerEvaluation.surplus`` (sums to it, floored at 0)
+    surplus: float         # this year's share of ``PlayerEvaluation.surplus`` (sums to it; prospects floored at 0, established players signed)
     war_rate: float = 0.0  # full-season talent WAR (development + aging, no playing-time ramp)
 
 

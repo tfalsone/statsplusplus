@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (5y: arbitration years indexed by service)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6f: negative surplus on guaranteed money)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -634,9 +634,27 @@ Key rules:
   estimates it: the league minimum for pre-arb years, then an arbitration model.
 - **Scarcity** raises the value of hard-to-fill positions (shortstop, catcher,
   center field) and lowers easy ones (first base, corner outfield, reliever).
-- **The surplus floor is zero.** A player's talent can project below replacement
-  (a negative WAR for the FV grade). But the trade value cannot go below zero. You
-  do not pay a negative price. You release the player instead.
+- **A prospect's surplus floor is zero; an established player can go below it
+  (finalization §6f).** A prospect can be released at no cost, so each outcome point
+  counts at least $0. An established player is owed his guaranteed money, so each
+  year of control counts by the option the team holds on it
+  (`player_value.established_year_values`):
+  - *Guaranteed years* (a signed contract year, the current season even when its
+    option is undecided, any player-option year, because a released player is
+    still paid the option) count at their real sign, value − salary. They are one
+    block. A negative block total is not shrunk by the multipliers (a liability is
+    certain). A positive block total takes the multiplier. Each year in the block
+    takes the same factor, so the stored per-year path sums to the stored total
+    when the block mixes signs.
+  - *Team and vesting option years* count the multiplier times value − salary when
+    positive, else at worst minus the buyout (the team declines and pays it).
+  - *Arbitration and pre-arb years* count the multiplier times max(0, value −
+    salary) (non-tender or release).
+  - A player is established when he is not an outcome-distribution point and has
+    stat confidence of 0.5 or more or a signed contract. Other players keep the
+    old floor. The path rows come from `evaluation_run.contract_option_years`
+    (option flags and buyouts of the `contracts` table). Not modelled: no-trade
+    clauses, incentives, and whether declining an option cancels later years.
 - **Free agents have zero team control, hence zero controlled surplus.** An
   unsigned free agent (`team_id = 0`, `free_agent = 1`) is tagged `ctrl_type = "fa"`
   with `years_control = 0`, so his stored surplus is $0 and he gets no prospect FV

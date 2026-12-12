@@ -418,6 +418,37 @@ def test_arb_board_includes_min_salary_eligible_player(q):
     assert board["Danny Haas"]["proj_salary"] > 720_000
 
 
+def _set_arb_path(conn, pid, surplus_total, years):
+    """Store a surplus total and a per-year path (list of year surpluses) for an arb-board player."""
+    conn.execute("UPDATE player_evaluation SET surplus=? WHERE player_id=?", (surplus_total, pid))
+    conn.execute("DELETE FROM player_value_path WHERE player_id=?", (pid,))
+    for i, s in enumerate(years):
+        conn.execute("INSERT INTO player_value_path (player_id, eval_date, year_index, season, age, war, salary, "
+                     "value, surplus, war_rate) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (pid, EVAL_DATE, i, YEAR + i, 27 + i, 1.0, 0, 0, s, 1.0))
+    conn.commit()
+
+
+def test_negative_surplus_on_a_signed_year_does_not_mean_non_tender(q):
+    """§6f: the stored surplus holds the signed current season, which can be negative (owed money). The tender
+    label reads the arbitration years still to come, so a negative total alone must not say 'Consider non-tender'."""
+    conn = q.get_db()
+    _set_arb_path(conn, 410, -3_000_000, [-9_000_000, 4_000_000, 2_000_000])
+    board = {a["name"]: a for a in q.get_arbitration(TEAM_ID)}
+    assert board["Danny Haas"]["surplus"] == -3_000_000
+    assert board["Danny Haas"]["rec"].startswith("Tender")
+
+
+def test_non_tender_when_no_arbitration_year_is_worth_its_salary(q):
+    conn = q.get_db()
+    _set_arb_path(conn, 410, -9_000_000, [-9_000_000, 0, 0])
+    board = {a["name"]: a for a in q.get_arbitration(TEAM_ID)}
+    assert board["Danny Haas"]["rec"] == "Consider non-tender"
+    _set_arb_path(conn, 410, 4_000_000, [])      # restore the fixture's stored row for later tests
+    conn.execute("DELETE FROM player_value_path WHERE player_id=410")
+    conn.commit()
+
+
 def test_arb_board_excludes_free_agent_eligible(q):
     """A player with 6+ completed service years has graduated to free agency
     (standard arb) and must NOT appear on the arb board."""
