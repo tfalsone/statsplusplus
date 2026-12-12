@@ -626,7 +626,7 @@ def compute_player_value(
         full_sals.append(salary)
         surplus = (mkt_val - salary * time_discount) * share
         mkt_val *= share
-        salary *= share
+        salary_w = salary * share
         war *= share
         total_surplus += surplus
         if known_salary is None:
@@ -647,10 +647,10 @@ def compute_player_value(
             "player_age": round(player_age, 1),
             "war": round(war, 2),
             "market_value": round(mkt_val),
-            "salary": round(salary),
+            "salary": round(salary_w),
             "surplus": round(surplus),
         })
-        exact.append((war, mkt_val, salary, surplus, war_rate))
+        exact.append((war, mkt_val, salary_w, surplus, war_rate))
 
     # --- Step 6: Apply evaluation multipliers ---
     # No reliever surplus discount (pitcher evaluation step 5 review, R2): a reliever's lower WAR on the reliever spine
