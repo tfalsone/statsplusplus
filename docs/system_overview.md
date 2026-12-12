@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708)
 
 ## Purpose
 

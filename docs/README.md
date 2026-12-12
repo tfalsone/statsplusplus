@@ -91,9 +91,9 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | Document | Owns | Last verified |
 |---|---|---|
 | `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
