@@ -105,7 +105,8 @@ def arb_salary_perpetual(
 
     Model: salary = min(growth, ceiling), floored at league minimum.
       growth  = min_sal + k × max(0, career_WAR - discount)^exp
-      ceiling = ceiling_pct × current_WAR × $/WAR
+      ceiling = ceiling_dpw × current_WAR   (measured $/WAR; no market rate)
+      (a model without ceiling_dpw falls back to ceiling_pct × current_WAR × $/WAR)
 
     Args:
         age: Player age for the projected year.
@@ -113,7 +114,7 @@ def arb_salary_perpetual(
         dpw: League dollars-per-WAR.
         min_sal: League minimum salary.
         career_war: Cumulative career WAR entering this year.
-        model: Calibrated model dict (k, exp, discount, ceiling_pct).
+        model: Calibrated model dict (k, exp, discount, ceiling_dpw or ceiling_pct).
 
     Returns:
         Projected salary as integer.
@@ -133,8 +134,10 @@ def arb_salary_perpetual(
     effective_war = max(0.0, career_war - discount)
     growth_sal = min_sal + k * (effective_war ** exp) if effective_war > 0 else min_sal
 
-    # Ceiling: can't exceed ceiling_pct of current market value
-    ceiling_sal = ceiling_pct * projected_war * dpw if projected_war > 0 else float(min_sal)
+    # Ceiling: measured dollars per WAR, or the older share of the market rate
+    ceiling_dpw = model.get("ceiling_dpw") if model else None
+    per_war = ceiling_dpw if ceiling_dpw else ceiling_pct * dpw
+    ceiling_sal = per_war * projected_war if projected_war > 0 else float(min_sal)
 
     salary = max(min_sal, min(growth_sal, ceiling_sal))
     return int(round(salary))

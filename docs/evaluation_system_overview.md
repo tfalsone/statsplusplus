@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -706,7 +706,12 @@ Key rules:
   modeled. In a perpetual-arbitration league each
   year is priced by the league's calibrated `ARB_SALARY_MODEL` on career WAR to date
   (`arb_fit.career_war` plus the projected path so far), the inputs the player page and
-  arbitration board use.
+  arbitration board use. The model's salary ceiling is `ceiling_dpw x WAR`, where
+  `ceiling_dpw` is the median of salary / prior-season WAR over established players on
+  one-year deals (career WAR above 15, prior WAR above 2), measured by calibrate. It
+  carries no market rate, so the `dollar_per_war` that `fv_calc` rewrites after calibrate
+  cannot make it stale. A model fitted before this change has only `ceiling_pct` and
+  prices the ceiling as `ceiling_pct x WAR x dollar_per_war` until the next calibrate.
 
 This is a deliberate split: the WAR can be negative for the FV grade, but it is
 floored at zero for the dollar value.

@@ -1555,12 +1555,12 @@ def _calibrate_arb_salary_model(conn, game_year, dpw):
     Fits parameters from actual 1-year contract data:
       salary = min(growth, ceiling), floor at min_sal
       growth  = min_sal + k × max(0, career_WAR - discount)^exp
-      ceiling = ceiling_pct × current_WAR × $/WAR
+      ceiling = ceiling_dpw × current_WAR   (dollars per WAR as measured; no rate)
 
     Only uses players on 1-year contracts (true arb, not long-term deals).
     Requires WAR >= 0.5 and at least 30 qualifying players.
 
-    Returns dict with keys: k, exp, discount, ceiling_pct, calibration_n.
+    Returns dict with keys: k, exp, discount, ceiling_dpw, ceiling_pct, calibration_n.
     Returns None if insufficient data.
     """
     import math
@@ -1666,23 +1666,28 @@ def _calibrate_arb_salary_model(conn, game_year, dpw):
     exp = max(0.5, min(1.5, exp))
     k = max(100, k)
 
-    # --- Fit ceiling_pct ---
+    # --- Fit the ceiling ---
     # For established players (career_war > 15, prior_war > 2), salary should be
-    # hitting the ceiling. ceiling_pct = median(salary / (prior_war × dpw))
-    ceiling_data = [d["salary"] / (d["prior_war"] * dpw)
-                    for d in data
-                    if d["career_war"] > 15 and d["prior_war"] > 2.0 and d["prior_war"] * dpw > 0]
+    # hitting the ceiling. ceiling_dpw = median(salary / prior_war): the measured
+    # dollars per WAR, independent of the market rate (a ratio to the rate would be
+    # stale against a rate that fv_calc rewrites after this fit). ceiling_pct is the
+    # same median as a share of dpw, kept for display and as the fallback form.
+    established = [d for d in data if d["career_war"] > 15 and d["prior_war"] > 2.0]
+    ceiling_dpw = None
+    if len(established) >= 10:
+        ceiling_dpw = statistics.median(d["salary"] / d["prior_war"] for d in established)
 
-    if len(ceiling_data) >= 10:
-        ceiling_pct = statistics.median(ceiling_data)
-        ceiling_pct = max(0.20, min(0.80, ceiling_pct))  # sanity clamp
+    if ceiling_dpw is not None and dpw > 0:
+        ceiling_pct = max(0.20, min(0.80, ceiling_dpw / dpw))  # sanity clamp
     else:
         ceiling_pct = 0.35  # fallback
 
+    out_dpw = {"ceiling_dpw": round(ceiling_dpw, 1)} if ceiling_dpw is not None else {}
     return {
         "k": round(k, 1),
         "exp": round(exp, 3),
         "discount": round(discount, 1),
+        **out_dpw,
         "ceiling_pct": round(ceiling_pct, 3),
         "calibration_n": len(data),
         "calibration_r2": round(best_r2, 4),
@@ -2196,7 +2201,7 @@ def calibrate(dry_run=False):
         if arb_salary_model:
             print(f"  k={arb_salary_model['k']:.0f}, exp={arb_salary_model['exp']:.3f}, "
                   f"discount={arb_salary_model['discount']:.1f}, "
-                  f"ceiling={arb_salary_model['ceiling_pct']:.0%}")
+                  f"ceiling={arb_salary_model.get('ceiling_dpw', 0):,.0f}/WAR")
             print(f"  N={arb_salary_model['calibration_n']}, R²={arb_salary_model['calibration_r2']:.4f}")
         else:
             print("  Insufficient data — using defaults")

@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -197,7 +197,7 @@ get called up to MLB.
   Pitchers (since the pitcher evaluation step 7 review) and hitters (finalization Phase 4) in leagues with standard
   arbitration instead use the league's own arbitration contracts: one curve on WAR and arbitration year per player type
   (starters and relievers share one, so a reliever is not paid less than a starter at the same WAR). Perpetual arbitration
-  keeps its own model
+  keeps its own model (growth on career WAR, capped at a measured dollars-per-WAR ceiling that does not move with the market rate)
 - Surplus = market value minus salary
 - Each year's WAR is the talent WAR times the league's usage factor: a regular is expected to play a little less than the season the WAR is priced at (injuries, minor-league time, benching), so hitters are scaled by about .92-.96, measured per league (`data/usage_factor.py`); pitchers are not scaled, because their priced basis already averages pitchers who pitched. A hitter's projected arbitration salary uses the same scaled WAR. Only the dollars move; FV and the peak WAR do not.
 
