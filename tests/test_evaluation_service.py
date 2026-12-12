@@ -105,7 +105,7 @@ def test_overrides_change_the_result_and_are_not_stored(league):
     dict(fv_continuous=0, bucket="CF", age=29, level="MLB", composite=58, ceiling=58, career_pa=2000,
          stat_war=3.5, years_control=3, salaries=[9_000_000, 9_000_000, 9_000_000]),
     dict(fv_continuous=0, bucket="1B", age=33, level="MLB", composite=45, ceiling=45, career_pa=3000,
-         stat_war=0.2, years_control=3, salaries=[25_000_000, 25_000_000, 25_000_000]),   # floored at 0
+         stat_war=0.2, years_control=3, salaries=[25_000_000, 25_000_000, 25_000_000]),   # owed money: negative
 ])
 def test_path_sums_to_total_for_the_pure_value_function(kw):
     r = compute_player_value(dpw=8_000_000, min_sal=800_000, **kw)

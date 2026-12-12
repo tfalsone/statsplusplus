@@ -205,6 +205,32 @@ def usage_factor(weights: Optional[ModelWeights], bucket: str) -> float:
     return min(1.0, float(node["u"])) if isinstance(node, dict) and node.get("u") is not None else 1.0
 
 
+def established_year_values(sp: list[float], kinds: list[str], buyout_pv: list[float], mult: float) -> list[float]:
+    """Each year's stored surplus for an established player, by the option the team holds on that year (§6f).
+
+    ``sp`` is the year's present-value surplus (market value minus salary), ``kinds`` is "G" (guaranteed: a signed
+    year, the current season, a player option), "T" (team option) or "A" (arbitration / pre-arb), ``buyout_pv`` the
+    present value of a team option year's buyout, ``mult`` the development x certainty x scarcity (x option) multiplier.
+
+    - Guaranteed years are one block. Their total counts as ``mult`` x total when positive (the multipliers discount
+      upside) and unscaled when negative (a liability is certain). Each year in the block takes the same factor, so
+      the years sum to the block even when they mix signs.
+    - A team option year counts ``mult`` x surplus when positive, else at worst minus its buyout (the team declines).
+    - An arbitration / pre-arb year counts ``mult`` x max(surplus, 0) (non-tender or release).
+    """
+    block = sum(s for s, k in zip(sp, kinds) if k == "G")
+    g_scale = mult if block > 0 else 1.0
+    out: list[float] = []
+    for s, k, b in zip(sp, kinds, buyout_pv):
+        if k == "G":
+            out.append(s * g_scale)
+        elif k == "T":
+            out.append(s * mult if s > 0 else max(s, -b))
+        else:
+            out.append(mult * max(s, 0.0))
+    return out
+
+
 def compute_player_value(
     # Tool-based inputs
     fv_continuous: float,
@@ -242,6 +268,8 @@ def compute_player_value(
     floor_war: Optional[float] = None,
     score_war: Optional[Callable[[float], float]] = None,
     tool_score: Optional[float] = None,
+    year_kinds: Optional[list[Optional[str]]] = None,
+    option_buyouts: Optional[list[int]] = None,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -306,6 +334,9 @@ def compute_player_value(
             current tool ratings) through it, and the development projection grows the composite on it (finalization
             STATUS 3pp-3ww, item 1). None (no run-space calibration) keeps the default OVR -> WAR table. Pitchers ignore it.
         tool_score: The hitter's current tool-only score (``tool_only``); None uses ``composite``.
+        year_kinds: Per path year of a known contract: ``"team"`` / ``"vesting"`` / ``"player"`` for an option year, None for
+            a guaranteed year (see ``established_year_values``). None = every known salary is guaranteed.
+        option_buyouts: Per path year, the buyout paid when a team option year is declined (0 elsewhere).
 
     Returns:
         Dict with stat_confidence, tool_war, stat_war, peak_war, surplus,
@@ -472,6 +503,13 @@ def compute_player_value(
     )
 
     usage_u = usage_factor(weights, bucket)
+    # Established players owe their guaranteed money (§6f). A prospect keeps the $0 floor: an outcome-distribution
+    # point, or (without a distribution) a player with little MLB record and no signed contract (stat confidence < 0.5,
+    # the ``prospect_fv`` cut).
+    established_contracts = (not neutralize_prospect_risk and point_war is None
+                             and (sc >= 0.5 or use_known_salaries))
+    year_kind: list[str] = []           # per path year: "G" guaranteed, "T" team option, "A" arbitration / pre-arb
+    year_buyout_pv: list[float] = []    # present value of a team option year's buyout
     for yr in range(years_control):
         ctrl_year = yr + 1
         player_age = age + years_out + yr
@@ -572,6 +610,18 @@ def compute_player_value(
 
         surplus = mkt_val - salary * time_discount
         total_surplus += surplus
+        if known_salary is None:
+            year_kind.append("A")          # arbitration or pre-arb: not yet signed
+            year_buyout_pv.append(0.0)
+        else:
+            opt = year_kinds[yr] if year_kinds is not None and yr < len(year_kinds) else None
+            # A team (or vesting) option is declined when it loses money; a player option is guaranteed (a released
+            # player is still paid the option), as is the current season, whatever the contract's flags say.
+            is_team_opt = yr > 0 and opt in ("team", "vesting")
+            year_kind.append("T" if is_team_opt else "G")
+            year_buyout_pv.append(
+                float(option_buyouts[yr]) * time_discount
+                if is_team_opt and option_buyouts is not None and yr < len(option_buyouts) else 0.0)
 
         rows.append({
             "control_year": ctrl_year,
@@ -588,24 +638,39 @@ def compute_player_value(
     # and the absolute ladder already carries the role, so a further 0.35-0.65 multiplier counted it twice.
     combined_mult = effective_dev_discount * effective_cert_mult * scar_mult * option_mult
 
-    final_surplus = max(0, round(total_surplus * combined_mult))
+    if established_contracts:
+        # An established player (no outcome distribution): guaranteed money is owed, so it is not floored at 0 (§6f).
+        # Each year is priced by the option the team holds on it (``established_year_values``); the years sum to the total.
+        contrib = established_year_values([e[3] for e in exact], year_kind, year_buyout_pv, combined_mult)
+        exact_total = sum(contrib)
+        final_surplus = round(exact_total)
+        for r, c in zip(rows, contrib):
+            r["surplus"] = round(c)
+        # The stored years sum to the stored (rounded) total, as for prospects.
+        round_scale = (final_surplus / exact_total) if exact_total != 0 else 1.0
+        path_surplus = [c * round_scale for c in contrib]
+        path_unfloored = contrib
+    else:
+        final_surplus = max(0, round(total_surplus * combined_mult))
 
-    # Apply multipliers to per-year breakdown for display
-    for r in rows:
-        r["surplus"] = round(r["surplus"] * combined_mult)
+        # Apply multipliers to per-year breakdown for display
+        for r in rows:
+            r["surplus"] = round(r["surplus"] * combined_mult)
+
+        # Per-year path (unrounded). ``surplus`` is each year's share of the stored total:
+        # the multiplied year surplus, scaled so the years sum to ``final_surplus`` (all zero
+        # when the total is floored at 0). Stored in ``player_value_path``.
+        exact_total = total_surplus * combined_mult
+        floor_scale = (final_surplus / exact_total) if exact_total > 0 else 0.0
+        path_surplus = [e[3] * combined_mult * floor_scale for e in exact]
+        path_unfloored = [e[3] * combined_mult for e in exact]
 
     surplus_yr1 = rows[0]["surplus"] if rows else 0
 
-    # Per-year path (unrounded). ``surplus`` is each year's share of the stored total:
-    # the multiplied year surplus, scaled so the years sum to ``final_surplus`` (all zero
-    # when the total is floored at 0). Stored in ``player_value_path``.
-    exact_total = total_surplus * combined_mult
-    floor_scale = (final_surplus / exact_total) if exact_total > 0 else 0.0
     path = [
         {"control_year": r["control_year"], "player_age": r["player_age"], "war": w, "market_value": v,
-         "salary": sal, "surplus": sp * combined_mult * floor_scale,
-         "surplus_unfloored": sp * combined_mult, "war_rate": wr}
-        for r, (w, v, sal, sp, wr) in zip(rows, exact)
+         "salary": sal, "surplus": ps, "surplus_unfloored": pu, "war_rate": wr}
+        for r, (w, v, sal, _sp, wr), ps, pu in zip(rows, exact, path_surplus, path_unfloored)
     ]
 
     return {

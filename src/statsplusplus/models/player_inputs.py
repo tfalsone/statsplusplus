@@ -19,6 +19,15 @@ class ContractTerms:
     years: int
     current_year: int
     salaries: tuple[Optional[int], ...]      # salary_0 .. salary_14
+    # Option slots: the last season (index years - 1) and the one before it (years - 2), with the team-option buyout.
+    last_year_team_option: bool = False
+    last_year_player_option: bool = False
+    last_year_vesting_option: bool = False
+    last_year_option_buyout: int = 0
+    next_last_year_team_option: bool = False
+    next_last_year_player_option: bool = False
+    next_last_year_vesting_option: bool = False
+    next_last_year_option_buyout: int = 0
 
 
 @dataclass

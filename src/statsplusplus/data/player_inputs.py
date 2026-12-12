@@ -279,7 +279,12 @@ def _fill_history(conn: sqlite3.Connection, inputs: list[PlayerInputs], only: Op
         keys = c.keys()
         contracts[c["player_id"]] = ContractTerms(
             years=c["years"] or 0, current_year=c["current_year"] or 0,
-            salaries=tuple(c[f"salary_{i}"] if f"salary_{i}" in keys else None for i in range(15)))
+            salaries=tuple(c[f"salary_{i}"] if f"salary_{i}" in keys else None for i in range(15)),
+            **{f"{s}_{k}_option": bool(c[f"{s}_{k}_option"]) if f"{s}_{k}_option" in keys else False
+               for s in ("last_year", "next_last_year") for k in ("team", "player", "vesting")},
+            last_year_option_buyout=int(c["last_year_option_buyout"] or 0) if "last_year_option_buyout" in keys else 0,
+            next_last_year_option_buyout=(int(c["next_last_year_option_buyout"] or 0)
+                                          if "next_last_year_option_buyout" in keys else 0))
     for i in inputs:
         ab, pa = bat.get(i.player_id, (0, 0))
         i.career_ab, i.career_pa = int(ab or 0), int(pa or 0)

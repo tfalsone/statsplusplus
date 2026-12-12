@@ -291,6 +291,31 @@ def established_war_path(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs
                     age=age, tool_ages=tool_ages)
 
 
+def contract_option_years(c: Any, n: int) -> tuple[list[Optional[str]], list[int]]:
+    """Option kind ("team" / "player" / "vesting", else None) and team-option buyout for each of the next ``n`` seasons of
+    a contract. ``current_year`` is the 0-based index of this season; the last season is index ``years - 1`` and the
+    one before it ``years - 2`` (the two option slots the ``contracts`` table stores)."""
+    kinds: list[Optional[str]] = []
+    buyouts: list[int] = []
+    for i in range(n):
+        k = c.current_year + i
+        kind: Optional[str] = None
+        buyout = 0
+        for slot, (team, player, vesting, bo) in (
+            (c.years - 1, (c.last_year_team_option, c.last_year_player_option, c.last_year_vesting_option,
+                           c.last_year_option_buyout)),
+            (c.years - 2, (c.next_last_year_team_option, c.next_last_year_player_option,
+                           c.next_last_year_vesting_option, c.next_last_year_option_buyout)),
+        ):
+            if k == slot and (team or player or vesting):
+                kind = "team" if team else "player" if player else "vesting"
+                buyout = int(bo or 0)
+                break
+        kinds.append(kind)
+        buyouts.append(buyout)
+    return kinds, buyouts
+
+
 def _pitcher_prospect_dist(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs,
                            age: Optional[int] = None, bucket: Optional[str] = None) -> Any:
     """A pitcher prospect's peak-WAR distribution on the league's spine and path tables (built once per run), or None.
@@ -493,6 +518,8 @@ def _value_pass(
 
         # Get salary schedule from contract if available
         salaries: Optional[list[Optional[int]]] = None
+        year_kinds: Optional[list[Optional[str]]] = None
+        option_buyouts: Optional[list[int]] = None
         if arb_first_salary is not None:
             salaries = [arb_first_salary] + [None] * (years_ctrl - 1)
         if ctrl_type == "contract" and c is not None:
@@ -502,6 +529,7 @@ def _value_pass(
                     sals.append(c.salaries[i] or min_sal)
             if len(sals) >= years_ctrl:
                 salaries = sals[:years_ctrl]
+                year_kinds, option_buyouts = contract_option_years(c, years_ctrl)
 
         # Per-facet aging weights (spec: per-facet-aging-projection, P1). Derive
         # approximate facet run-shares from the stored grade-space components
@@ -539,6 +567,7 @@ def _value_pass(
             years_ctrl = ov.years_control
         if ov.salaries is not None:
             salaries = list(ov.salaries) or None
+            year_kinds = option_buyouts = None     # a what-if schedule is not the stored contract: every year guaranteed
         if ov.salary_retention and salaries:
             salaries = [max(0, int(s * (1 - ov.salary_retention))) if s is not None else None for s in salaries]
         if ov.stat_war is not None:
@@ -583,6 +612,8 @@ def _value_pass(
                 stat_war=sw,
                 years_control=years_ctrl,
                 salaries=salaries,
+                year_kinds=year_kinds,
+                option_buyouts=option_buyouts,
                 pre_arb_years=pre_arb,
                 dpw=dpw,
                 min_sal=min_sal,
