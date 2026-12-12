@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
 from statsplusplus.config.league_config import LeagueConfig
+from statsplusplus.data.season_clock import SeasonClock, load_clock
 from statsplusplus.data.player_inputs import (
     LEVEL_INT_LABEL, is_draft_amateur, load_player_inputs,
 )
@@ -57,6 +58,9 @@ class EvalEnv:
     hitter_arb: Optional[tuple[Any]] = None
     # Hitter development path tables (prototype, STATUS 3dd Step 3), built on the first hitter prospect graded.
     hitter_paths: Optional[Any] = None
+    # Where the league is in its season (``data.season_clock``): the share of the current season still to play, and
+    # whether the path of an established player starts at the next season. None = no pro-rating, no shift.
+    clock: Optional[SeasonClock] = None
 
 
 def hitter_paths_for(ctx: EvaluationContext, env: EvalEnv) -> Any:
@@ -106,6 +110,7 @@ def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
             pass
 
     return EvalEnv(
+        clock=load_clock(conn, game_date, cfg.year),
         draft_pool=draft_pool,
         cfg=cfg, game_date=game_date, role_map={str(k): v for k, v in cfg.role_map.items()},
         use_custom_scores=use_custom_scores, bat_hist=bat_hist, pit_hist=pit_hist, two_way=two_way,
@@ -291,14 +296,15 @@ def established_war_path(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs
                     age=age, tool_ages=tool_ages)
 
 
-def contract_option_years(c: Any, n: int) -> tuple[list[Optional[str]], list[int]]:
+def contract_option_years(c: Any, n: int, offset: int = 0) -> tuple[list[Optional[str]], list[int]]:
     """Option kind ("team" / "player" / "vesting", else None) and team-option buyout for each of the next ``n`` seasons of
     a contract. ``current_year`` is the 0-based index of this season; the last season is index ``years - 1`` and the
-    one before it ``years - 2`` (the two option slots the ``contracts`` table stores)."""
+    one before it ``years - 2`` (the two option slots the ``contracts`` table stores). ``offset`` starts ``offset`` seasons
+    after ``current_year`` (1 once the regular season is over and ``current_year`` still indexes the finished season)."""
     kinds: list[Optional[str]] = []
     buyouts: list[int] = []
     for i in range(n):
-        k = c.current_year + i
+        k = c.current_year + offset + i
         kind: Optional[str] = None
         buyout = 0
         for slot, (team, player, vesting, bo) in (
@@ -389,6 +395,11 @@ def _value_pass(
     war_floor = out_ctx.war_floor if out_ctx is not None else None
     base_year = env.cfg.year
     ov = overrides or Overrides()
+    clock = env.clock
+    # Once the regular season is over the finished season counts for nothing: a contract's ``current_year`` still
+    # indexes it, so the signed years start one later (``contract_skip``); service time already includes it.
+    contract_skip = 1 if clock is not None and clock.over else 0
+    season_shift = clock.shift if clock is not None else 0
 
     results: dict[int, PlayerEvaluation] = {}
     errors = 0
@@ -482,8 +493,13 @@ def _value_pass(
             # of compute_player_value, 3 minimum years, priced arbitration-eligible players at the minimum).
             pre_arb = 0
             if c and c.years:
-                contract_years_left = max(1, c.years - c.current_year)
+                contract_years_left = max(1, c.years - c.current_year - contract_skip)
                 contract_salary = c.salaries[0] or 0
+                if contract_skip:
+                    # The finished season is behind him: the first signed year is the next one (none left: his
+                    # contract is up, so he follows his service time like a one-year minimum deal).
+                    nxt = c.current_year + contract_skip
+                    contract_salary = (c.salaries[nxt] or 0) if nxt < min(c.years, len(c.salaries)) else 0
                 if contract_years_left == 1:
                     from statsplusplus.evaluation.arb import service_time as _svc
                     svc_years = _svc(conn, pid).completed_years
@@ -498,7 +514,8 @@ def _value_pass(
                         ctrl_type = "arb"
                         pre_arb = arb_year_offset(svc_years)    # year 0 = his actual arbitration year (§5y)
                     else:
-                        years_ctrl = 1
+                        # Contract up after the finished season and six years of service: a free agent, no control.
+                        years_ctrl = 0 if contract_skip and c.current_year + contract_skip >= c.years else 1
                         ctrl_type = "contract"
                 elif contract_years_left == 1 and svc_years < FREE_AGENCY_SERVICE_YEARS:
                     # A 1-year deal above the minimum before free agency (an arbitration year): its known salary
@@ -524,12 +541,12 @@ def _value_pass(
             salaries = [arb_first_salary] + [None] * (years_ctrl - 1)
         if ctrl_type == "contract" and c is not None:
             sals: list[Optional[int]] = []
-            for i in range(c.current_year, c.years):
+            for i in range(c.current_year + contract_skip, c.years):
                 if i < len(c.salaries):
                     sals.append(c.salaries[i] or min_sal)
             if len(sals) >= years_ctrl:
                 salaries = sals[:years_ctrl]
-                year_kinds, option_buyouts = contract_option_years(c, years_ctrl)
+                year_kinds, option_buyouts = contract_option_years(c, years_ctrl, contract_skip)
 
         # Per-facet aging weights (spec: per-facet-aging-projection, P1). Derive
         # approximate facet run-shares from the stored grade-space components
@@ -615,6 +632,8 @@ def _value_pass(
                 year_kinds=year_kinds,
                 option_buyouts=option_buyouts,
                 pre_arb_years=pre_arb,
+                season_shift=season_shift,
+                year0_share=clock.remaining(p.get("team_id")) if clock is not None else 1.0,
                 dpw=dpw,
                 min_sal=min_sal,
                 perpetual_arb=perpetual_arb,
@@ -647,7 +666,7 @@ def _value_pass(
             errors += 1
             continue
 
-        first_season = int(base_year + (result.get("years_to_mlb") or 0))   # as the player page shows the ETA
+        first_season = int(base_year + (result.get("years_to_mlb") or 0))   # as the player page shows the ETA (a major leaguer after the season: the next one)
         results[pid] = PlayerEvaluation(
             player_id=pid, eval_date=env.game_date, name=p["Name"], bucket=bucket, age=age,
             level=level_str, team_id=p.get("team_id"), parent_team_id=p.get("parent_team_id"),

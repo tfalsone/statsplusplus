@@ -26,6 +26,7 @@ from statsplusplus.data import evaluation_store as store
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
+from statsplusplus.data.season_clock import load_clock
 from standings import _standings_from_db
 
 league_dir = get_league_dir(get_active_league_slug())
@@ -252,15 +253,9 @@ def find_targets(bucket, min_ovr=50, sellers_only=False, include_controlled=Fals
         """, (year, split_id)).fetchall()
         split_stats = {r["player_id"]: r for r in split_rows}
 
-    from datetime import datetime
-    try:
-        gd = datetime.strptime(_cfg.game_date, "%Y-%m-%d")
-        season_start = datetime(gd.year, 4, 1)
-        season_end = datetime(gd.year, 10, 1)
-        elapsed = (gd - season_start).days / (season_end - season_start).days
-        games_remaining = max(1, round(162 * (1 - elapsed)))
-    except Exception:
-        games_remaining = 53  # fallback
+    # Share of the season still to play, per team, from the league's own games (the same clock the stored surplus
+    # uses: surplus_m is already the remaining value, so only the salary cost is pro-rated here, once).
+    clock = load_clock(conn, _cfg.game_date, _cfg.year)
     conn.close()
 
     results = []
@@ -308,7 +303,7 @@ def find_targets(bucket, min_ovr=50, sellers_only=False, include_controlled=Fals
             if not _svc(conn2, pid).is_free_agent_eligible:
                 status = "ARB"
             conn2.close()
-        prorated = sal * (games_remaining / 162)
+        prorated = sal * clock.remaining(r["team_id"])
         if max_salary_m is not None and prorated > max_salary_m:
             continue
 

@@ -551,6 +551,10 @@ def get_arbitration(team_id):
     # Tender tiers scaled to the league: a clear tender has surplus worth roughly
     # a win or more; anything positive is at least a marginal tender.
     strong_tender = 1.0 * dpw  # ~1 WAR of surplus
+    # The first season that is still to come: in-season the current one is sunk (path year 0); once the regular season
+    # is over the path already starts at the next season, so every path year counts.
+    _clk = get_eval_env(conn).clock
+    first_later_season = (int(_clk.year) + _clk.shift) if _clk is not None and _clk.over else int(get_cfg().year) + 1
 
     # Attribute by the player's CURRENT org (ORG_ID_SQL), not c.contract_team_id:
     # the API retains the original signing team's ID in contract_team_id even
@@ -604,7 +608,7 @@ def get_arbitration(team_id):
         # is sunk, so it must not drive the tender decision. Each later year is priced at max(0, value - salary)
         # (a player can be non-tendered), so this value is never below 0: it is 0 when every projected arbitration
         # salary is above what he is worth. A player with no later path year keeps the stored value, floored at 0.
-        later = [y.surplus for y in store.get_path(conn, pid, ed) if y.year_index >= 1]
+        later = [y.surplus for y in store.get_path(conn, pid, ed) if y.season >= first_later_season]
         tender_value = sum(later) if later else max(surplus, 0)
         if tender_value >= strong_tender:
             rec, rec_class = "Tender", "good"

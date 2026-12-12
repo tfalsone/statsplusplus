@@ -2027,7 +2027,7 @@ def get_player(pid):
                     # market price). We reuse the engine's WAR aging + market
                     # value, then recompute surplus = value − salary per year.
                     _rows_fa = [
-                        {"year": game_year + y.year_index,
+                        {"year": y.season,
                          "age": y.age, "war": round(round(y.war, 2), 1),
                          "value": round(y.value), "salary": round(y.salary),
                          "surplus": round(y.value) - round(y.salary)}

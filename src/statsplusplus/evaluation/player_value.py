@@ -270,6 +270,8 @@ def compute_player_value(
     tool_score: Optional[float] = None,
     year_kinds: Optional[list[Optional[str]]] = None,
     option_buyouts: Optional[list[int]] = None,
+    season_shift: int = 0,
+    year0_share: float = 1.0,
 ) -> dict[str, Any]:
     """Compute unified surplus for any player.
 
@@ -337,6 +339,12 @@ def compute_player_value(
         year_kinds: Per path year of a known contract: ``"team"`` / ``"vesting"`` / ``"player"`` for an option year, None for
             a guaranteed year (see ``established_year_values``). None = every known salary is guaranteed.
         option_buyouts: Per path year, the buyout paid when a team option year is declined (0 elsewhere).
+        season_shift: A player at the MLB level whose path starts ``season_shift`` seasons after the current one (1 once
+            the regular season is over: the finished season counts for nothing). Ages and development start there;
+            the time discount does not (the path is priced as of the start of that season). Ignored below MLB.
+        year0_share: Share of the current regular season still to be played (``data.season_clock``). It weights year 0
+            (value, salary, surplus and the WAR shown) of a player at the MLB level whose path starts now. 1.0 = no
+            pro-rating (spring, a prospect whose path starts later, or after the season: ``season_shift`` covers that).
 
     Returns:
         Dict with stat_confidence, tool_war, stat_war, peak_war, surplus,
@@ -418,8 +426,9 @@ def compute_player_value(
         peak_war = tool_war
 
     # --- Step 3: Determine years-to-MLB (for prospects not yet at MLB) ---
+    shift = int(season_shift) if level.upper() == "MLB" else 0
     if level.upper() == "MLB":
-        years_out = 0.0
+        years_out = float(shift)
     else:
         # For amateur/draft/low-level players, use composite to estimate
         # effective level (same logic as prospect_surplus).
@@ -471,6 +480,8 @@ def compute_player_value(
 
     # --- Step 5: Project year-by-year WAR and surplus ---
     rows: list[dict[str, Any]] = []
+    full_wars: list[float] = []      # per year, before the year 0 share (the arbitration pricing reads the full seasons)
+    full_sals: list[float] = []
     exact: list[tuple[float, float, float, float, float]] = []   # unrounded (war, value, salary, surplus, war_rate) per year
     total_surplus = 0.0
     use_known_salaries = salaries is not None and len(salaries) >= years_control
@@ -513,7 +524,10 @@ def compute_player_value(
     for yr in range(years_control):
         ctrl_year = yr + 1
         player_age = age + years_out + yr
-        time_discount = (1 - PROSPECT_DISCOUNT_RATE) ** (years_out + yr)
+        time_discount = (1 - PROSPECT_DISCOUNT_RATE) ** (years_out - shift + yr)
+        # Year 0 of a player already in the majors is the season in progress: only its unplayed part is still worth
+        # anything (value and salary alike). Every other year, and any year 0 that starts later, counts in full.
+        share = year0_share if (yr == 0 and level.upper() == "MLB" and shift == 0) else 1.0
 
         # WAR projection for this year
         # Development ramp: a prospect's climb to peak production over control
@@ -546,7 +560,7 @@ def compute_player_value(
                 # Per-tool development (step 7): each tool closes its own gap at the league's per-tool rates.
                 projected_war = pitcher_war.at(player_age)
             else:
-                progress = min(1.0, closure_between(dev_ages, age + years_out, player_age) * dev_pace)
+                progress = min(1.0, closure_between(dev_ages, age + years_out - shift, player_age) * dev_pace)
                 if chain_dev:
                     projected_war = start_war + (peak_war - start_war) * progress
                 else:
@@ -587,7 +601,7 @@ def compute_player_value(
         if known_salary is not None:
             salary = known_salary
         elif perpetual_arb:
-            cum_war = career_war_start + sum(r["war"] for r in rows) + war
+            cum_war = career_war_start + sum(round(w, 2) for w in full_wars) + war
             salary = arb_salary_perpetual(
                 int(player_age), war, dpw, min_sal,
                 career_war=cum_war, model=perp_model,
@@ -600,15 +614,20 @@ def compute_player_value(
             arb_ovr = max(40, min(75, int(peak_war / 0.19 + 50)))
             if arb_fit is not None:
                 # The league's contract fit on WAR (pitchers: step 7 review, one curve for both roles; hitters: Phase 4), never a cut.
-                prior_sal = rows[-1]["salary"] if rows else min_sal
+                prior_sal = round(full_sals[-1]) if full_sals else min_sal
                 salary = max(arb_fit.salary(peak_war * usage_u, arb_yr, min_sal, bucket), prior_sal if arb_yr > 1 else min_sal)
             elif arb_yr == 1:
                 salary = arb_salary(arb_ovr, bucket, 1, min_sal, min_sal)
             else:
-                prior_sal = rows[-1]["salary"] if rows else min_sal
+                prior_sal = round(full_sals[-1]) if full_sals else min_sal
                 salary = arb_salary(arb_ovr, bucket, arb_yr, prior_sal, min_sal)
 
-        surplus = mkt_val - salary * time_discount
+        full_wars.append(war)
+        full_sals.append(salary)
+        surplus = (mkt_val - salary * time_discount) * share
+        mkt_val *= share
+        salary *= share
+        war *= share
         total_surplus += surplus
         if known_salary is None:
             year_kind.append("A")          # arbitration or pre-arb: not yet signed
