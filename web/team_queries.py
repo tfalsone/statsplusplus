@@ -4,6 +4,7 @@ Note: query functions use sqlite3.Row access. Integer indexing (r[0]) is used
 for compactness in many functions; named access (r["col"]) works equally well.
 """
 
+import logging
 import os, sys
 from collections import defaultdict
 
@@ -1262,6 +1263,7 @@ def _league_pos_rankings(conn, year):
     try:
         rates = store.season_war_rates(conn, int(year))
     except Exception:
+        logging.getLogger("statspp").warning("position rankings: stored season WAR rates unavailable", exc_info=True)
         rates = {}
 
     team_pos = defaultdict(lambda: defaultdict(list))
@@ -1402,6 +1404,7 @@ def _path_war_by_season(conn, pid):
     try:
         return {y.season: round(y.war_rate, 2) for y in store.get_path(conn, pid)}
     except Exception:
+        logging.getLogger("statspp").warning("player %s: stored value path unreadable", pid, exc_info=True)
         return {}
 
 
@@ -1441,7 +1444,8 @@ def _depth_chart_staff_ip(conn, league_key):
             if len(sp_vals) >= 4:
                 out = (sum(sp_vals) / len(sp_vals), sum(rp_vals) / len(rp_vals))
     except Exception:
-        out = None
+        logging.getLogger("statspp").warning("depth chart: staff innings unavailable", exc_info=True)
+        return None             # a failure is not cached: the next request tries again
     _DC_STAFF_CACHE[key] = out
     return out
 

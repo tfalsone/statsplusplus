@@ -1538,6 +1538,7 @@ def get_player(pid):
     surplus_detail = _stored_surplus_detail(
         conn, pid, ed, unified_row, valuation, int(get_cfg().year))
     outcome_probs = None
+    valuation_failed = False
     try:
         if valuation.get("type") == "prospect":
             fv = valuation.get("fv", 0)
@@ -1584,9 +1585,11 @@ def get_player(pid):
                              "level": _ev.level}
                 surplus_detail = _ps[1]
     except Exception:
-        pass
-    # A graded prospect without a stored outcome view (league evaluated before the current model).
-    odds_note = _svc.odds_refresh_note(conn, pid) if outcome_probs is None else None
+        logging.getLogger("statspp").warning("player %s: valuation / outcome display failed", pid, exc_info=True)
+        valuation_failed = True
+    # A graded prospect without a stored outcome view (league evaluated before the current model). Not after a code
+    # error above: "run a refresh" would be the wrong advice then.
+    odds_note = _svc.odds_refresh_note(conn, pid) if outcome_probs is None and not valuation_failed else None
     # The FV outcome chart (finalization §5m), beside the Career Outcome panel: the stored view of his distribution, or
     # for an established player without one a single "current grade" bar at his stored peak WAR.
     outcome_chart = None

@@ -427,8 +427,6 @@ def league():
     _tnm = cfg.team_names_map
     trade_orgs = sorted([{"tid": t, "abbr": _tam.get(t, "?"), "name": _tnm.get(t, _tam.get(t, "?"))}
                          for t in mlb_team_ids()], key=lambda x: x["name"])
-    avg_gp = sum(r["w"] + r["l"] for r in standings) / max(len(standings), 1)
-    season_remaining = max(0, (162 - avg_gp) / 162)
 
     draft_pool = queries.get_draft_pool()
     draft_depth = queries.get_draft_org_depth(my_team_id()) if draft_pool else {}
@@ -445,7 +443,6 @@ def league():
                            pit_leaders=pit_leaders, power=power,
                            summary=summary, my_abbr=my_abbr, lg_avg=lg_avg,
                            trade_orgs=trade_orgs, my_team_id=my_team_id(),
-                           season_remaining=round(season_remaining, 3),
                            draft_pool=draft_pool, draft_depth=draft_depth,
                            pos_rankings=pos_rankings,
                            standings=standings, h2h=h2h,

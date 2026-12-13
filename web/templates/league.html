@@ -1339,7 +1339,6 @@ function renderPanel(d) {
 /* ── Trade Tab ── */
 const TRADE_ORGS = {{ trade_orgs|tojson }};
 const MY_TEAM_ID = {{ my_team_id|tojson }};
-const SEASON_REMAINING = {{ season_remaining }};
 const sides = {
   a: { teamId: null, players: [], roster: [], cash: 0 },
   b: { teamId: null, players: [], roster: [], cash: 0 }
@@ -1516,16 +1515,6 @@ function renderCards(side) {
 function renderContractCard(side, p) {
   const ret = Math.round((p.retention_pct || 0) * 100);
   const flags = p.flags && p.flags.length ? `<div class="trade-card-flags">${p.flags.join(', ')}</div>` : '';
-  let breakdown = '';
-  if (p.breakdown && p.breakdown.length) {
-    breakdown = `<details class="trade-card-details"><summary>Year-by-year</summary><table class="trade-breakdown">` +
-      '<thead><tr><th>Year</th><th>Age</th><th>WAR</th><th>Market</th><th>Salary</th><th>Surplus</th></tr></thead><tbody>' +
-      p.breakdown.map(r =>
-        `<tr><td>${r.year}</td><td>${r.age}</td><td>${r.war_base.toFixed(1)}</td>` +
-        `<td>${fmtM(r.market_value)}</td><td>${fmtM(r.salary_full)}</td>` +
-        `<td class="${surplusClass(r.surplus)}">${fmtM(r.surplus)}</td></tr>`
-      ).join('') + '</tbody></table></details>';
-  }
   return `<div class="trade-card">
     <div class="trade-card-header">
       <a href="/player/${p.player_id}" class="player-link">${p.name}</a>
@@ -1540,7 +1529,6 @@ function renderContractCard(side, p) {
       <input type="range" min="0" max="100" step="5" value="${ret}"
              onchange="updateRetention('${side}',${p.player_id},this.value)">
     </div>
-    ${breakdown}
   </div>`;
 }
 
@@ -1588,14 +1576,8 @@ function renderBalance() {
   const scenarios = ['pessimistic', 'base', 'optimistic'];
   const sumSide = (s) => scenarios.reduce((obj, sc) => {
     obj[sc] = s.players.reduce((sum, p) => {
-      const sv = p.surplus[sc] || p.surplus.base || 0;
-      if (p.type === 'contract' && p.breakdown && p.breakdown.length > 1) {
-        // Pro-rate: first year's share of total, discounted by season remaining
-        const yr1Frac = p.breakdown[0].surplus / (p.surplus.base || 1);
-        const yr1Val = sv * yr1Frac;
-        return sum + (sv - yr1Val) + yr1Val * SEASON_REMAINING;
-      }
-      return sum + sv;
+      // ``??``: a scenario value of 0 is a value, not a missing one (surplus is signed).
+      return sum + (p.surplus[sc] ?? p.surplus.base ?? 0);
     }, 0) + s.cash;
     return obj;
   }, {});

@@ -137,7 +137,7 @@ def get_trade_value(player_id, retention_pct=0.0):
         def_rating = rr[_dk[bucket]] if rr and bucket in _dk else None
 
         base = store.get_evaluation(conn, player_id)
-        base_surplus = base.surplus if base else 0
+        base_surplus = (base.surplus or 0) if base else 0
         surplus = {s: scenario_surplus(base_surplus, m) for s, m in SENSITIVITY.items()}
 
         # The stored distribution (hitters and pitchers); None for a league not yet refreshed on the current model.

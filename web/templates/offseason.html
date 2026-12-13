@@ -619,7 +619,7 @@
         <th data-sort="text" class="left">Readiness</th>
         <th data-sort="num" class="left">FV</th>
         <th class="left" title="Last season's line and the level it was accrued at">Last season</th>
-        <th data-sort="text" class="left">Bust</th>
+        <th data-sort="num" class="left">Bust</th>
         <th data-sort="num" class="center" title="Fills a need for your org">Need</th>
       </tr></thead>
       <tbody>
@@ -633,7 +633,7 @@
           <td class="left">{{ t.readiness }}</td>
           <td class="left" data-sort-value="{{ t.fv }}"><span class="r5-fv-pill r5-fvp-{{ 'hi' if t.fv >= 55 else 'mid' if t.fv >= 45 else 'lo' }}">{{ t.fv_str }}</span></td>
           <td class="left r5-pool-stat">{% if t.stat_line %}<span class="r5-stat-lvl">{{ t.stat_level }}</span> {{ t.stat_line }}{% else %}<span class="r5-dim">—</span>{% endif %}</td>
-          <td class="left">{% if t.bust_pct is not none %}{{ t.bust_pct|round|int }}% bust{% else %}<span class="r5-dim">—</span>{% endif %}</td>
+          <td class="left" data-sort-value="{{ t.bust_pct if t.bust_pct is not none else -1 }}">{% if t.bust_pct is not none %}{{ t.bust_pct|round|int }}% bust{% else %}<span class="r5-dim">—</span>{% endif %}</td>
           <td class="center r5-need-cell" data-sort-value="{{ 1 if t.fills_need else 0 }}">{% if t.fills_need %}★{% endif %}</td>
         </tr>
         {% endfor %}
