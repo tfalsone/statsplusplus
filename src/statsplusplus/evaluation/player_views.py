@@ -27,6 +27,7 @@ GRADE_HEX: dict[int, str] = {20: "#c0392b", 25: "#d35400", 30: "#e67e22", 35: "#
                              80: "#3a6fd8"}
 SEGMENT_ALPHA = (0.95, 0.78, 0.60, 0.42, 0.26)   # 3 in 4, 1 in 2, 1 in 4, 1 in 10, long shot to potential
 MIN_SEGMENT = 0.3                                # rating points: narrower segments are collapsed
+PAGE_TOOLS = {"hit": "contact", "gap": "gap", "power": "power", "eye": "eye", "krate": "avoidk"}   # page rating key -> bat tool (§6z7)
 CURVE_STEP = 0.25                                # rating points between hover samples
 NOWC, BANDC, UPC, POTC, AVGC = "#4caf50", "#f0b429", "#ffd166", "#f3e3b0", "#8a8a9a"
 SHADES = ("#1b2f52", "#22406b", "#2a4f82", "#335e96")
@@ -310,7 +311,8 @@ def pitch_projection(cur: float, pot: float, share: Sequence[float]) -> Optional
 def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tuple[Any, Any]]
                      ) -> dict[str, dict[str, Any]]:
     """The tool rails of every rating ``tools`` names (key -> (today, potential) as the panel shows them). Hitters: one
-    shared gap-closure share for all bat tools; pitchers: each tool's own progress (keys ``stuff``, ``movement`` /
+    own marks for each of the five bat tools (contact, gap, power, eye, avoid K; §6z7; the unit's shared share for a detail
+    stored before that and for BABIP); pitchers: each tool's own progress (keys ``stuff``, ``movement`` /
     ``hra`` (the league's movement tool), ``control``) and each pitch's simplified rail (keys ``pitch:<column>``, from the
     stored ``pitches`` marks). Empty without a stored view."""
     if not detail:
@@ -326,7 +328,11 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
         for key, (c, p) in tools.items():
             if c is None or p is None:
                 continue
-            row = tool_projection(c, max(c, p), detail["share_at"], detail["share_curve"], detail["pot_odds"])
+            own = (detail.get("tools") or {}).get(PAGE_TOOLS.get(key, ""))
+            if own:       # §6z7: the tool's own marks, curve and chance of potential
+                row = tool_projection(c, max(c, p), own["share_at"], own["share_curve"], own["p_reach"])
+            else:         # a detail stored before §6z7, or a rating with no own development (BABIP): the unit's shared share
+                row = tool_projection(c, max(c, p), detail["share_at"], detail["share_curve"], detail["pot_odds"])
             if row is not None:
                 out[key] = row
         return out

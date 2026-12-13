@@ -302,3 +302,13 @@ def test_pitch_hover_text_has_no_percentages():
         assert phrase in block
     macro = html.split("macro pitch_row(", 1)[1].split("endmacro", 1)[0]
     assert 'data-pts="[]"' in macro and 'data-pot-txt=""' in macro            # no odds are handed to the hover
+
+
+def test_hitter_rails_read_each_tools_own_marks_with_the_shared_share_as_fallback():
+    own = {"share_at": [0.1, 0.2, 0.4, 0.7], "share_curve": CURVE, "p_reach": 0.25}
+    hit = {"kind": "hitter", "share_at": SHARE, "share_curve": CURVE, "pot_odds": 0.0069,
+           "tools": {"eye": own, "avoidk": dict(own, p_reach=0.01)}}
+    out = pv.tool_projections(hit, {"eye": (40, 75), "krate": (40, 70), "babip": (40, 70), "gap": (40, 70)})
+    assert out["eye"]["pot_txt"] == "about 1 in 4" and out["krate"]["pot_txt"] == "about 1 in 100"
+    assert out["eye"]["ends"][:4] == [round(40 + s * 35, 2) for s in own["share_at"]]      # the tool's own segment ends
+    assert out["babip"]["pot_txt"] == out["gap"]["pot_txt"] == "about 1 in 140"            # no own marks: the unit's odds
