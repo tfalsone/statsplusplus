@@ -434,48 +434,54 @@
 {% endif %}
 {% endmacro %}
 
-{# FV outcome chart (finalization §5m, layout B): the stored view of his outcome distribution, beside the Career
-   Outcome panel. Bust red, the smallest run of adjacent grades holding half or more bright, the rest dim. #}
-{% macro fv_chart_panel() %}
-{% if p.outcome_chart %}
-{% set ch = p.outcome_chart %}
-<div class="panel fv-chart">
-  <h2>FV Outcomes</h2>
-  {% if ch.current %}
-  <div class="fv-chart-line">Established player: one bar at his current grade.</div>
-  {% else %}
-  <div class="fv-chart-run">Half or more of his outcomes: <strong>{{ ch.run }}</strong></div>
-  <div class="fv-chart-line">The brighter grades together hold at least half of his likely outcomes; the share shows how much.</div>
-  {% endif %}
-  {% set mx = [ch.bars|map(attribute='prob')|max, 0.0001]|max %}
+{# Outlook (finalization §6z): one panel. A prospect: the FV grade buckets (Bust red, the half-or-more run bright), each
+   with its WAR a season, the FV diamond and Upside tick, scouted potential as one faint end marker, one summary sentence
+   from the same bucket edges, the middle half. An established player: one line. #}
+{% macro outlook_panel() %}
+{% set ol = p.outlook %}
+{% if ol %}
+<div class="panel ol-panel">
+  <h2>Outlook</h2>
+  <div class="ol-sum">{{ ol.sentence }}</div>
+  {% set mx = [ol.bars|map(attribute='prob')|max, 0.0001]|max %}
   <div class="fv-bars">
-    {% for b in ch.bars %}
+    {% for b in ol.bars %}
     <div class="fv-col">
-      <div class="fv-ml">{% if b.most_likely %}Most likely{% endif %}</div>
-      <div class="fv-pct">{% if b.prob > 0 %}{{ b.pct }}%{% endif %}</div>
+      <div class="fv-pct">{% if b.prob >= 0.005 %}{{ b.pct }}%{% endif %}</div>
       <div class="fv-track"><div class="fv-bar fv-{{ b.kind }}" style="height:{{ (b.prob / mx * 100)|round(1) }}%" title="{{ b.label }}: {{ b.pct }}% of his outcomes"></div></div>
-      <div class="fv-lab">{% if ch.current and b.prob > 0 %}current grade{% else %}{{ b.label }}{% endif %}</div>
+      <div class="fv-lab">{{ b.label }}</div>
+      <div class="fv-war">{{ b.war }}</div>
     </div>
     {% endfor %}
   </div>
-  {% if not ch.current %}
   <div class="fv-axis">
-    <span class="fv-diamond" style="left:{{ (ch.fv_x * 100)|round(1) }}%" title="FV: His expected grade, counting the chance he doesn't make it">&#9670;</span>
-    <span class="fv-upside" style="left:{{ (ch.upside_x * 100)|round(1) }}%" title="Upside: 1 in 10 chance he reaches this grade or better"></span>
+    <span class="fv-diamond" style="left:{{ (ol.fv_x * 100)|round(1) }}%" title="FV: his expected grade, counting the chance he doesn't make it">&#9670;</span>
+    <span class="fv-upside" style="left:{{ (ol.upside_x * 100)|round(1) }}%" title="Upside: 1 in 10 chance he reaches this grade or better"></span>
+    {% if ol.pot %}<span class="ol-pot" style="left:{{ (ol.pot.x * 100)|round(1) }}%" title="Chance his peak lands at or near the grade his scouted potentials add up to"></span>{% endif %}
   </div>
   <div class="fv-keys">
-    <span title="FV: His expected grade, counting the chance he doesn't make it"><span class="fv-key-diamond">&#9670;</span> FV {{ ch.fv }}</span>
-    <span title="Upside: 1 in 10 chance he reaches this grade or better"><span class="fv-key-upside"></span> Upside {{ ch.upside }}</span>
+    <span title="FV: his expected grade, counting the chance he doesn't make it"><span class="fv-key-diamond">&#9670;</span> FV {{ ol.fv }}</span>
+    <span title="Upside: 1 in 10 chance he reaches this grade or better"><span class="fv-key-upside"></span> Upside {{ ol.upside }}</span>
+    {% if ol.pot %}<span class="ol-potkey" title="Chance his peak lands at or near the grade his scouted potentials add up to"><span class="ol-potdot"></span>Scouted potential {{ ol.pot.grade }}: {{ ol.pot.odds }}</span>{% endif %}
   </div>
-  <div class="fv-foot">Brighter bars hold half or more of his outcomes.</div>
-  {% endif %}
+  {% if ol.mid and ol.mid|length == 2 %}<div class="ol-mid">Middle half: <strong>{{ ol.mid[0] }}–{{ ol.mid[1] }} WAR a season</strong></div>{% endif %}
+  <div class="ol-legend">Brighter bars hold half or more of his outcomes; red is never a regular.</div>
 </div>
+{% elif p.outlook_line %}
+<div class="panel ol-panel">
+  <h2>Outlook</h2>
+  <div class="ol-sum" style="margin-bottom:0">{{ p.outlook_line }}</div>
+</div>
+{% elif p.odds_note %}
+<div class="panel">
+  <h2>Outlook</h2>
+  <div style="color:var(--text-dim)">{{ p.odds_note }}.</div>
+</div>
+{% endif %}
 <style>
-  .fv-chart-run { font-size:13px; margin-bottom:2px; }
-  .fv-chart-line { font-size:11px; color:var(--text-dim); margin-bottom:8px; }
+  .ol-sum { font-size:12px; font-weight:600; margin-bottom:10px; }
   .fv-bars { display:flex; gap:4px; align-items:flex-end; }
-  .fv-col { flex:1; display:flex; flex-direction:column; align-items:center; }
-  .fv-ml { height:14px; font-size:10px; font-weight:700; color:#e0e0e0; white-space:nowrap; }
+  .fv-col { flex:1; display:flex; flex-direction:column; align-items:center; min-width:0; }
   .fv-pct { height:14px; font-size:10px; color:var(--text-dim); }
   .fv-track { width:100%; height:120px; display:flex; align-items:flex-end; }
   .fv-bar { width:100%; border-radius:2px 2px 0 0; }
@@ -483,93 +489,65 @@
   .fv-run { background:#4ecca3; }
   .fv-other { background:#4f7a6d; }
   .fv-lab { font-size:11px; color:#e0e0e0; margin-top:3px; white-space:nowrap; }
+  .fv-war { font-size:9.5px; color:var(--text-dim); white-space:nowrap; }
   .fv-axis { position:relative; height:16px; border-top:1px solid var(--border); margin-top:4px; }
   .fv-diamond { position:absolute; top:-1px; transform:translateX(-50%); color:#ffffff; font-size:13px; line-height:13px; }
   .fv-upside { position:absolute; top:0; width:2px; height:12px; background:#d4ac0d; transform:translateX(-50%); }
-  .fv-keys { display:flex; gap:14px; font-size:11px; color:#e0e0e0; margin-top:2px; }
+  .ol-pot { position:absolute; top:2px; width:9px; height:9px; border-radius:50%; border:1.5px dashed #f3e3b0; opacity:.55; transform:translateX(-50%); cursor:help; }
+  .fv-keys { display:flex; gap:14px; font-size:11px; color:#e0e0e0; margin-top:2px; flex-wrap:wrap; align-items:center; }
   .fv-key-diamond { color:#ffffff; }
   .fv-key-upside { display:inline-block; width:2px; height:10px; background:#d4ac0d; vertical-align:middle; margin-right:2px; }
-  .fv-foot { font-size:11px; color:var(--text-dim); margin-top:6px; }
+  .ol-potkey { color:#cfc7a8; opacity:.85; cursor:help; }
+  .ol-potdot { display:inline-block; width:8px; height:8px; border-radius:50%; border:1.5px dashed #f3e3b0; opacity:.6; margin-right:4px; }
+  .ol-mid { font-size:11px; color:var(--text-dim); margin-top:8px; }
+  .ol-mid strong { color:var(--text); }
+  .ol-legend { font-size:11px; color:var(--text-dim); margin-top:4px; }
 </style>
-{% endif %}
 {% endmacro %}
 
-{# Career outcome probability chart #}
-{% macro outcome_panel() %}
-{% if not p.outcome_probs and p.odds_note %}
-<div class="panel">
-  <h2>Career Outcome Probabilities</h2>
-  <div style="color:var(--text-dim)">{{ p.odds_note }}.</div>
-</div>
-{% endif %}
-{% if p.outcome_probs %}
-{% set oc = p.outcome_probs %}
-<div class="panel">
-  <h2>Career Outcome Probabilities</h2>
-  <div class="outcome-thresholds">
-    {% for name, prob in oc.thresholds.items() %}
-    {% if name == 'Star' and oc.star_capped %}<span class="outcome-thresh" title="-- = none of his outcomes reaches the star line (FV 60).">Star <strong>--</strong></span>
-    {% else %}<span class="outcome-thresh">{{ name }} <strong>{{ (prob * 100)|round|int }}%</strong></span>{% endif %}
-    {% endfor %}
-    {% if oc.bust is defined %}<span class="outcome-thresh" title="Peaks below an FV 40 role">Bust <strong>{{ (oc.bust * 100)|round|int }}%</strong></span>{% endif %}
-  </div>
-  {% if oc.star_capped %}<div class="outcome-likely" style="font-size:11px;color:var(--text-dim)">-- = none of his outcomes reaches the star line (FV 60).</div>{% endif %}
-  <div class="outcome-likely">Middle half: <strong>{{ oc.likely_range[0] }}–{{ oc.likely_range[1] }} WAR</strong></div>
-  <div class="outcome-likely" style="font-size:11px;color:var(--text-dim)">Half of his outcomes fall in this range</div>
-  <div class="outcome-chart">
-    {% set ns = namespace(last_label='') %}
-    {% for t in oc.tiers %}
-    <div class="outcome-row{% if t.war == t.war|int and t.war > 0 %} outcome-major{% endif %}">
-      <span class="outcome-war">{% if loop.first %}&gt;0{% elif t.war == t.war|int %}{{ t.war|int }}{% else %}&nbsp;{% endif %}</span>
-      <div class="outcome-track">
-        <div class="outcome-bar{% if t.zone == 'mid' %} bar-mid{% endif %}{% if oc.pos_avg_war and (t.war - [oc.pos_avg_war, oc.tiers[-1].war]|min)|abs < 0.07 %} bar-pos-avg{% endif %}" style="width:{{ (t.prob * 100)|round|int }}%"></div>
-      </div>
-      <span class="outcome-pct">{% if loop.first or t.war == t.war|int %}{{ (t.prob * 100)|round|int }}%{% else %}&nbsp;{% endif %}</span>
-    </div>
-    {% endfor %}
-  </div>
-  <div class="outcome-axis">
-    <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
-  </div>
-  <div class="outcome-meta">
-    <span class="outcome-ylabel">Prime WAR / Season</span>
-    <span class="outcome-xlabel">Probability of Achieving</span>
-  </div>
-  <div class="confidence-meter" title="Projection confidence: {{ (oc.confidence * 100)|round|int }}%">
-    <span style="font-size:11px; color:var(--text-dim)">Confidence</span>
-    <div class="confidence-track">
-      <div class="confidence-fill" style="width:{{ (oc.confidence * 100)|round|int }}%"></div>
-    </div>
-  </div>
-</div>
-{% endif %}
-{% endmacro %}
-
-{# Prospect MLB comps panel #}
+{# Comps (finalization §6z, V6 option B): three named markers on a WAR-a-season scale for 1 in 10 / Middle / If he stalls;
+   each marker and name links to the player; a hollow marker where no comp is close. #}
 {% macro comps_panel() %}
-{% if p.prospect_comps %}
+{% set pc = p.prospect_comps %}
+{% if pc and pc.markers %}
 <div class="panel">
   <h2>MLB Comps</h2>
-  {% if p.comp_stats %}
-  <div class="comp-stats-summary" style="margin-bottom:1em;padding:0.6em 0.8em;background:var(--bg-alt,#1a1a2e);border-radius:4px;font-size:0.9em;">
-    <strong>Ceiling Profile:</strong> MLB players with similar potential tools ({{ p.comp_stats.n }} seasons) produce
-    median {{ "%.1f"|format(p.comp_stats.median) }} WAR/yr
-    (P25–P75: {{ "%.1f"|format(p.comp_stats.p25) }}–{{ "%.1f"|format(p.comp_stats.p75) }})
-    <span style="opacity:0.6;font-size:0.85em;" title="Matches prospect's potential ratings against current MLB player ratings. Shows what this ceiling looks like if fully realized. Does not account for development probability — see Career Outcomes for that.">ⓘ</span>
-  </div>
-  {% endif %}
-  <div class="comps-grid">
-    {% for c in p.prospect_comps %}
-    <div class="comp-card comp-{{ c.tier|lower }}" data-pid="{{ c.pid }}">
-      <div class="comp-tier">{{ c.tier }} <span class="comp-pct">{{ c.pct }}%</span></div>
-      <div class="comp-name"><a class="player-link" href="/player/{{ c.pid }}">{{ c.name }}</a></div>
-      <div class="comp-meta">{{ c.team }} · Age {{ c.age }} · <span class="ovr-color" data-g="{{ c.ovr }}">{{ c.ovr }} Ovr</span></div>
-      {% if c.line %}<div class="comp-stats">{{ c.line }}</div>{% endif %}
-      <div class="comp-detail" style="display:none"></div>
-    </div>
+  <div class="cm-sub">WAR a season</div>
+  <div class="cm">
+    <div class="cm-ax"></div>
+    {% for t in pc.markers.ticks %}<span class="cm-t" style="left:{{ t.x }}%">{{ t.label }}</span>{% endfor %}
+    {% for m in pc.markers.markers %}
+    {% if m.comp %}
+    <a class="cm-mk lv{{ m.level }}" href="/player/{{ m.comp.pid }}" style="left:{{ m.x }}%; --c:{{ m.color }}"><i class="cm-dm"></i><span class="cm-lab"><b style="color:{{ m.color }}">{{ m.label }}</b><u>{{ m.comp.name }}</u></span><span class="cm-tip">{{ m.comp.team }} · age {{ m.comp.age }} · {{ "%.1f"|format(m.comp.war) }} WAR a season<br>Matches his {{ m.label|lower }} outcome: {{ "%.1f"|format(m.war) }} WAR<br>{{ m.why }}</span></a>
+    {% else %}
+    <span class="cm-mk cm-none lv{{ m.level }}" style="left:{{ m.x }}%; --c:{{ m.color }}"><i class="cm-dm cm-hol"></i><span class="cm-lab"><b style="color:{{ m.color }}">{{ m.label }}</b><u>No close match</u></span></span>
+    {% endif %}
     {% endfor %}
   </div>
+  {% if pc.summary_war is not none %}<div class="cm-line">Players like his 1-in-10 outcome produce about <strong>{{ "%.1f"|format(pc.summary_war) }} WAR a season</strong></div>{% endif %}
 </div>
+<style>
+  .cm-sub { font-size:11px; color:var(--text-dim); margin:2px 0 6px; }
+  .cm { position:relative; height:128px; margin:0 4px; }
+  .cm-ax { position:absolute; left:0; right:0; top:60px; height:2px; background:#324c77; }
+  .cm-t { position:absolute; top:70px; transform:translateX(-50%); font-size:9px; color:#6a6a7a; }
+  .cm-mk { position:absolute; top:55px; width:12px; height:12px; margin-left:-6px; text-decoration:none; color:#e0e0e0; display:block; border-radius:3px; outline:none; }
+  .cm-dm { position:absolute; inset:1px; background:var(--c); transform:rotate(45deg); display:block; }
+  .cm-dm.cm-hol { background:transparent; border:1.5px dashed var(--c); opacity:.8; }
+  .cm-lab { position:absolute; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; white-space:nowrap; line-height:1.25; }
+  .cm-lab b { font-size:9.5px; font-weight:600; }
+  .cm-lab u { text-decoration:none; font-size:11.5px; font-weight:600; }
+  .cm-none .cm-lab u { color:#8a8a9a; font-weight:400; }
+  .lv0 .cm-lab { top:38px; } .lv1 .cm-lab { bottom:22px; }
+  a.cm-mk { cursor:pointer; } a.cm-mk:hover u, a.cm-mk:focus u { text-decoration:underline; color:#fff; }
+  a.cm-mk:focus-visible, a.cm-mk:focus { box-shadow:0 0 0 2px #16213e, 0 0 0 4px #ffd166; z-index:9; }
+  a.cm-mk:hover, a.cm-mk:focus { z-index:9; }
+  .cm-tip { display:none; position:absolute; left:50%; transform:translateX(-50%); z-index:10; background:#0b1530; border:1px solid #324c77; border-radius:4px; padding:6px 9px; font-size:11px; line-height:1.5; white-space:nowrap; font-weight:400; text-align:left; box-shadow:0 4px 12px rgba(0,0,0,.5); }
+  .lv0 .cm-tip { top:76px; } .lv1 .cm-tip { bottom:76px; }
+  a.cm-mk:hover .cm-tip, a.cm-mk:focus .cm-tip { display:block; }
+  .cm-line { font-size:12px; color:var(--text-dim); margin-top:2px; }
+  .cm-line strong { color:var(--text); }
+</style>
 {% endif %}
 {% endmacro %}
 
@@ -1113,7 +1091,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}<button class="tab" data-tab="stats">Stats</button>{% endif %}
   {% if p.pctile_history_all %}<button class="tab" data-tab="advanced">Advanced</button>{% endif %}
   {% if p.fan or (p.dev_history and p.dev_history.snapshots|length >= 2) %}<button class="tab" data-tab="development">Development</button>{% endif %}
-  {% if p.prospect_comps or p.outcome_probs or p.odds_note or p.outcome_chart %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
+  {% if p.outlook or p.outlook_line or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}<button class="tab" data-tab="valuation">Valuation</button>{% endif %}
 </div>
 
@@ -1378,22 +1356,13 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.prospect_comps or p.outcome_probs or p.odds_note or p.outcome_chart %}
-{# ══ Outlook tab ══ (layout B: the FV outcome chart beside the Career Outcome panel; comps below) #}
+{% if p.outlook or p.outlook_line or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}
+{# ══ Outlook tab ══ (finalization §6z: one panel, the comps below) #}
 <div class="tab-content" id="tab-outlook">
-  <div class="columns">
-    <div class="panel-stack">
-      {{ fv_chart_panel() }}
-    </div>
-    <div class="panel-stack">
-      {{ outcome_panel() }}
-    </div>
-  </div>
-  {% if p.prospect_comps %}
-  <div class="panel-stack" style="margin-top:16px">
+  <div class="panel-stack" style="max-width:760px">
+    {{ outlook_panel() }}
     {{ comps_panel() }}
   </div>
-  {% endif %}
 </div>
 {% endif %}
 
@@ -2135,65 +2104,5 @@ function openPlayerTab(name) {
   if (b) { b.click(); window.scrollTo({top: b.getBoundingClientRect().top + window.scrollY - 60}); }
 }
 
-// Comp card inline expand (side-panel style with grade bars)
-(function() {
-  var cache = {};
-
-  function gradeBar(cur, fut) {
-    if (!cur) return '\u2014';
-    var pot = (fut && fut > cur) ? fut : cur;
-    var curPct = cur > 20 ? Math.round((cur - 20) / 60 * 100) : 5;
-    var potPct = pot > 20 ? Math.round((pot - 20) / 60 * 100) : 5;
-    var label = pot > cur ? cur + '/' + pot : '' + cur;
-    return '<span class="grade" data-g="' + cur + '"><span class="grade-label-chip" data-g="' + cur + '">' + label + '</span><span class="grade-track"><span class="grade-pot" data-g="' + pot + '" style="width:' + potPct + '%"></span><span class="grade-cur" data-g="' + cur + '" style="width:' + curPct + '%"></span></span></span>';
-  }
-
-  function toolTable(items, sub) {
-    var h = '<table class="grade-table panel-grade-table"><tbody>';
-    items.forEach(function(t) {
-      h += '<tr' + (t.sub ? ' class="grade-sub"' : '') + '><td>' + (t.name || t.pos) + '</td><td>' + gradeBar(t.cur, t.fut) + '</td></tr>';
-    });
-    return h + '</tbody></table>';
-  }
-
-  function render(d) {
-    var h = '';
-    if (d.tools && d.tools.length) {
-      var tools = d.tools.filter(function(t) { return t.name !== 'Speed'; });
-      h += '<div class="panel-tools"><div class="panel-section-title">Tools</div>' + toolTable(tools) + '</div>';
-    }
-    if (d.pitches && d.pitches.length) {
-      h += '<div class="panel-tools"><div class="panel-section-title">Pitches' +
-        (d.velocity ? ' <span class="panel-vel">' + d.velocity + '</span>' : '') + '</div>' + toolTable(d.pitches) + '</div>';
-    }
-    if (d.defense && d.defense.length) {
-      h += '<div class="panel-tools"><div class="panel-section-title">Defense</div>' + toolTable(d.defense) + '</div>';
-    }
-    return h;
-  }
-
-  document.querySelectorAll('.comp-card').forEach(function(card) {
-    card.style.cursor = 'pointer';
-    card.addEventListener('click', function(e) {
-      if (e.target.closest('a')) return;
-      var detail = card.querySelector('.comp-detail');
-      var wasOpen = detail.style.display !== 'none';
-      document.querySelectorAll('.comp-detail').forEach(function(d) { d.style.display = 'none'; });
-      if (wasOpen) return;
-      var pid = card.dataset.pid;
-      if (cache[pid]) {
-        detail.innerHTML = render(cache[pid]);
-        detail.style.display = '';
-        return;
-      }
-      detail.innerHTML = '<span style="color:var(--text-dim);font-size:12px">Loading\u2026</span>';
-      detail.style.display = '';
-      fetch('/api/player-card/' + pid).then(function(r) { return r.json(); }).then(function(d) {
-        cache[pid] = d;
-        detail.innerHTML = render(d);
-      });
-    });
-  });
-})();
 </script>
 {% endblock %}

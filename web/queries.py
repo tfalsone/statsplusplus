@@ -796,99 +796,66 @@ def _fmt_ht(cm):
     return f"{ft}'{inch}\""
 
 
-def get_prospect_comps(pid):
-    """Find MLB player comps for a prospect at 3 outcome tiers (upside/likely/floor).
+_COMP_POINTS = (("1 in 10", 0.9), ("Middle", 0.5), ("If he stalls", 0.25))   # outcome points, as stored (QS)
+_COMP_CLOSE_WAR, _COMP_CLOSE_TOOLS = 1.0, 9.5        # a comp within 1 WAR a season and ~9.5 tool points (20-80, rms)
+_HIT_TOOL_NAMES = ("contact", "gap", "power", "eye", "avoid K", "speed", "defense")
+_PIT_TOOL_NAMES = ("stuff", "movement", "control")
 
-    Matches prospect's scaled potential ratings against MLB players' current ratings
-    in the same bucket, weighted 70% tool shape + 30% WAR proximity.
-    Returns list of {tier, pct, comp_pid, comp_name, comp_team, comp_ovr, comp_war, comp_age}.
-    """
+
+def get_prospect_comps(pid):
+    """MLB comps of a prospect at three points of his stored outcome distribution: 1 in 10, the middle and if he
+    stalls (finalization §6z, V6 option B).
+
+    WAR target = the distribution's peak WAR a season at that point (stored view ``detail.peak_war``); tool target =
+    today + F x (potential - today), F = that WAR's share of the gap between today's WAR and full closure (capped at
+    potential). The MLB pick minimizes 70% tool distance + 30% WAR distance among MLB players at the position. A point
+    with no comp within 1.0 WAR and ~9.5 tool points shows as "No close match". Returns ``{"markers", "summary_war",
+    "picks"}`` or None (no stored view: the league was evaluated before §6z)."""
     from math import sqrt
-    from statsplusplus.evaluation.service import comp_war
+    from statsplusplus.config.ratings import norm_continuous as _nc
+    from statsplusplus.data.comps import find_comps, summarize
+    from statsplusplus.evaluation.service import comp_markers, comp_war
 
     conn = get_db()
     _abbr = team_abbr_map()
-
     _DEF_COL = {"C": "r.c", "1B": "r.first_b", "2B": "r.second_b", "3B": "r.third_b",
                 "SS": "r.ss", "LF": "r.lf", "CF": "r.cf", "RF": "r.rf", "COF": "r.cf"}
-
-    # Get prospect info
     ed = _get_prospect_eval_date()
-    bucket_row = store.get_prospect(conn, pid, ed)
-    if not bucket_row:
+    prow = store.get_prospect(conn, pid, ed)
+    view = store.get_outcome_view(conn, pid)
+    detail = view.detail if view is not None else None
+    if not prow or not detail or not detail.get("peak_war"):
         return None
-    def_col = _DEF_COL.get(bucket_row.bucket, "NULL")
-    pf = conn.execute(f"""
-        SELECT pf.fv, pf.bucket, pf.level, p.age,
-               r.cntct, r.gap, r.pow, r.eye, r.ks, r.speed,
-               r.pot_cntct, r.pot_gap, r.pot_pow, r.pot_eye, r.pot_ks,
-               r.stf, r.mov, r.ctrl, r.pot_stf, r.pot_mov, r.pot_ctrl,
-               r.ovr, r.pot, p.role, {def_col}
-        FROM prospect_fv pf
-        JOIN players p ON pf.player_id = p.player_id
-        JOIN latest_ratings r ON pf.player_id = r.player_id
-        WHERE pf.eval_date = ? AND pf.player_id = ?
-    """, (ed, pid)).fetchone()
-    if not pf:
-        return None
-
-    fv, bucket, level, age = pf[0], pf[1], pf[2], pf[3]
+    bucket = prow.bucket
     is_pit = bucket in ("SP", "RP")
-
-    if is_pit:
-        cur_tools = [pf[15] or 20, pf[16] or 20, pf[17] or 20]  # stf, mov, ctrl
-        pot_tools = [pf[18] or 20, pf[19] or 20, pf[20] or 20]
-    else:
-        def_val = pf[24] or 20
-        cur_tools = [pf[4] or 20, pf[5] or 20, pf[6] or 20, pf[7] or 20, pf[8] or 20, pf[9] or 20, def_val]
-        pot_tools = [pf[10] or 20, pf[11] or 20, pf[12] or 20, pf[13] or 20, pf[14] or 20, pf[9] or 20, def_val]
-
-    # Build target tool vectors for 3 tiers (blend cur→pot)
-    # Upside: 100% pot, Likely: 70% pot, Floor: 40% pot
-    tiers = []
-    for label, blend in [("Upside", 1.1), ("Likely", 0.7), ("Floor", 0.4)]:
-        target = [c + blend * (p - c) for c, p in zip(cur_tools, pot_tools)]
-        tiers.append((label, target))
-
-    # Get outcome probabilities for the tier WAR targets
-    from statsplusplus.evaluation.service import outcome_display
-    outcome = outcome_display(conn, get_eval_ctx(), pid, fv=fv, age=age, level=level, bucket=bucket,
-                              ovr=pf[21], pot=pf[22])
-    if not outcome:            # no stored distribution (league not yet refreshed on the current model)
+    scale = get_eval_ctx().ratings_scale
+    def_col = _DEF_COL.get(bucket, "NULL")
+    r = conn.execute(f"""
+        SELECT r.cntct, r.gap, r.pow, r.eye, r.ks, r.speed,
+               r.pot_cntct, r.pot_gap, r.pot_pow, r.pot_eye, r.pot_ks,
+               r.stf, r.mov, r.ctrl, r.pot_stf, r.pot_mov, r.pot_ctrl, {def_col}
+        FROM latest_ratings r WHERE r.player_id = ?""", (pid,)).fetchone()
+    if not r:
         return None
-    # Extract p75/p50/p25 WAR from the tier distribution
-    total_area = sum(t["prob"] for t in outcome["tiers"])
-    cum = 0
-    p25_war, p50_war, p75_war = 0.125, 0.125, 0.125
-    p25_pct, p50_pct, p75_pct = 0, 0, 0
-    for t in outcome["tiers"]:
-        cum += t["prob"]
-        if cum < total_area * 0.25:
-            p25_war = t["war"]
-            p25_pct = t["prob"]
-        if cum < total_area * 0.50:
-            p50_war = t["war"]
-            p50_pct = t["prob"]
-        if cum < total_area * 0.75:
-            p75_war = t["war"]
-            p75_pct = t["prob"]
-    tier_wars = [p75_war, p50_war, p25_war]
+    if is_pit:
+        cur = [r[11] or 20, r[12] or 20, r[13] or 20]
+        pot = [r[14] or 20, r[15] or 20, r[16] or 20]
+        names = _PIT_TOOL_NAMES
+    else:
+        d = r[17] or 20
+        cur = [r[0] or 20, r[1] or 20, r[2] or 20, r[3] or 20, r[4] or 20, r[5] or 20, d]
+        pot = [r[6] or 20, r[7] or 20, r[8] or 20, r[9] or 20, r[10] or 20, r[5] or 20, d]
+        names = _HIT_TOOL_NAMES
+    pot = [max(c, p) for c, p in zip(cur, pot)]
+    w0, w1 = float(detail["w0"]), float(detail["w1"])
+    qs = list(detail.get("qs") or (0.1, 0.25, 0.5, 0.75, 0.9))
 
-    # Get all MLB players in matching bucket(s)
     of_buckets = ("CF", "COF", "LF", "RF")
     if bucket in of_buckets:
-        bucket_clause = f"ps.bucket IN ({','.join('?' * len(of_buckets))})"
-        bucket_params = list(of_buckets)
+        bucket_clause, bucket_params = f"ps.bucket IN ({','.join('?' * len(of_buckets))})", list(of_buckets)
     else:
-        bucket_clause = "ps.bucket = ?"
-        bucket_params = [bucket]
-
-    if is_pit:
-        tool_sql = "r.stf, r.mov, r.ctrl"
-    else:
-        mlb_def_col = _DEF_COL.get(bucket, "NULL")
-        tool_sql = f"r.cntct, r.gap, r.pow, r.eye, r.ks, r.speed, {mlb_def_col}"
-
+        bucket_clause, bucket_params = "ps.bucket = ?", [bucket]
+    tool_sql = "r.stf, r.mov, r.ctrl" if is_pit else f"r.cntct, r.gap, r.pow, r.eye, r.ks, r.speed, {def_col}"
     mlb_rows = conn.execute(f"""
         SELECT ps.player_id, p.name, ps.ovr, p.age,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) AS org_id,
@@ -901,161 +868,65 @@ def get_prospect_comps(pid):
           AND ps.player_id != ?
           AND ps.player_id NOT IN (SELECT player_id FROM prospect_fv)
     """, bucket_params + [pid]).fetchall()
-
     if not mlb_rows:
         return None
-
-    # Build MLB player list with tool vectors and WAR
-    n_tools = 3 if is_pit else 7
-    mlb_players = []
+    n_tools = len(cur)
     _ctx = get_eval_ctx()
     _evs = store.get_evaluations(conn, [row[0] for row in mlb_rows])
+    pool = []
     for row in mlb_rows:
-        tools = [row[5 + i] or 20 for i in range(n_tools)]
-        _ev = _evs.get(row[0])
-        if _ev is None:
+        ev = _evs.get(row[0])
+        if ev is None:
             continue
-        war = comp_war(_ctx, _ev)          # the chain WAR of his ratings (hitters: run-space chain; pitchers: spine)
-        mlb_players.append({
-            "pid": row[0], "name": row[1], "ovr": row[2], "age": row[3],
-            "team": _abbr.get(row[4], "FA"), "tools": tools, "war": round(war, 2),
-        })
+        pool.append({"pid": row[0], "name": row[1], "age": row[3], "team": _abbr.get(row[4], "FA"),
+                     "tools": [row[5 + i] or 20 for i in range(n_tools)], "war": round(comp_war(_ctx, ev), 2)})
+    if not pool:
+        return None
+    max_dist = sqrt(n_tools * 60 ** 2)
 
-    # For each tier, score all MLB players and pick best
-    def tool_dist(a, b):
-        return sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+    def n20(v):
+        return _nc(v, scale)
 
-    # Normalize distances for scoring
-    max_tool_dist = sqrt(n_tools * 60 ** 2)  # max possible (all 20 vs all 80)
+    def why(target, tools):
+        d = sorted(((abs(n20(a) - n20(b)), lab, round(n20(b)), round(n20(a)))
+                    for a, b, lab in zip(target, tools, names) if lab != "defense"), key=lambda t: t[0])
+        closest = ", ".join(f"{t[1]} {t[2]} vs {t[3]}" for t in d[:2])
+        return f"Closest tools: {closest}. Furthest: {d[-1][1]} {d[-1][2]} vs {d[-1][3]}"
 
-    comps = []
-    used_pids = set()
-    for (label, target), target_war in zip(tiers, tier_wars):
+    picks, used = [], set()
+    for label, q in _COMP_POINTS:
+        war = float(detail["peak_war"][qs.index(q)])
+        share = max(0.0, min(1.0, (war - w0) / (w1 - w0))) if w1 > w0 else 0.0
+        target = [c + share * (p - c) for c, p in zip(cur, pot)]
         best, best_score = None, float("inf")
-        for mp in mlb_players:
-            if mp["pid"] in used_pids:
+        for mp in pool:
+            if mp["pid"] in used:
                 continue
-            td = tool_dist(target, mp["tools"]) / max_tool_dist
-            wd = abs(mp["war"] - target_war) / max(target_war, 0.5)
+            td = sqrt(sum((x - y) ** 2 for x, y in zip(target, mp["tools"]))) / max_dist
+            wd = abs(mp["war"] - war) / max(war, 0.5)
             score = 0.7 * td + 0.3 * min(1.0, wd)
             if score < best_score:
-                best_score = score
-                best = mp
-        if best:
-            used_pids.add(best["pid"])
-            comps.append({
-                "tier": label,
-                "pid": best["pid"], "name": best["name"],
-                "team": best["team"], "ovr": best["ovr"],
-                "age": best["age"], "war": best["war"],
-            })
+                best, best_score = mp, score
+        pick = {"label": label, "q": q, "war": round(war, 2), "share": share, "comp": None, "why": None}
+        if best is not None:
+            used.add(best["pid"])
+            rms = sqrt(sum((n20(x) - n20(y)) ** 2 for x, y in zip(target, best["tools"])) / n_tools)
+            if abs(best["war"] - war) <= _COMP_CLOSE_WAR and rms <= _COMP_CLOSE_TOOLS:
+                pick["comp"] = {k: best[k] for k in ("pid", "name", "team", "age", "war")}
+                pick["why"] = why(target, best["tools"])
+        picks.append(pick)
 
-    # Attach outcome probability: P(WAR >= comp's WAR) from the tier distribution
-    for comp, target_war in zip(comps, tier_wars):
-        # Find the tier closest to the comp's projected WAR
-        prob = 0
-        for t in outcome["tiers"]:
-            if t["war"] <= comp["war"] + 0.063:  # half a tier step
-                prob = t["prob"]
-            else:
-                break
-        comp["pct"] = round(prob * 100)
-
-    # Attach current-year stats to each comp
-    yr = get_cfg().year
-    for comp in comps:
-        cpid = comp["pid"]
-        if is_pit:
-            st = conn.execute("""
-                SELECT SUM(ip), SUM(er)*27.0/NULLIF(SUM(outs),0), SUM(k), SUM(war)
-                FROM mlb_pitching_stats WHERE player_id=? AND year=? AND split_id=1
-            """, (cpid, yr)).fetchone()
-            if st and st[0]:
-                comp["line"] = f"{round(st[1],2) if st[1] else 0:.2f} ERA · {round(st[0],1)} IP · {round(st[3],1)} WAR"
-        else:
-            st = conn.execute("""
-                SELECT SUM(h)*1.0/NULLIF(SUM(ab),0),
-                       (SUM(h)+SUM(bb)+SUM(hbp))*1.0/NULLIF(SUM(ab)+SUM(bb)+SUM(hbp)+SUM(sf),0),
-                       (SUM(h)-SUM(d)-SUM(t)-SUM(hr)+2*SUM(d)+3*SUM(t)+4*SUM(hr))*1.0/NULLIF(SUM(ab),0),
-                       SUM(hr), SUM(war)
-                FROM mlb_batting_stats WHERE player_id=? AND year=? AND split_id=1
-            """, (cpid, yr)).fetchone()
-            if st and st[0]:
-                avg = f"{st[0]:.3f}"[1:]
-                obp = f"{st[1]:.3f}"[1:]
-                slg = f"{st[2]:.3f}"[1:]
-                comp["line"] = f"{avg}/{obp}/{slg} · {st[3]} HR · {round(st[4],1)} WAR"
-
-    return comps
-
-
-def get_prospect_comp_stats(pid):
-    """Get aggregate WAR statistics for MLB players matching a prospect's profile.
-
-    Uses tool-profile matching (no WAR bias) to find all similar MLB seasons,
-    then returns summary statistics. Complements get_prospect_comps() which
-    picks 3 named comps.
-
-    Returns dict with {n, mean, median, p25, p75, min, max, implied_fv} or None.
-    """
-    from statsplusplus.data.comps import find_comps, summarize
-    from statsplusplus.config.ratings import norm_continuous as _norm
-
-    conn = get_db()
-    ed = _get_prospect_eval_date()
-    row = conn.execute("""
-        SELECT r.pot_cntct, r.pot_pow, r.pot_eye, r.pot_gap,
-               r.pot_stf, r.pot_mov, r.pot_ctrl,
-               pf.bucket
-        FROM prospect_fv pf
-        JOIN latest_ratings r ON pf.player_id = r.player_id
-        WHERE pf.eval_date = ? AND pf.player_id = ?
-    """, (ed, pid)).fetchone()
-
-    if not row:
-        return None
-
-    bucket = row["bucket"]
-    is_pitcher = bucket in ("SP", "RP")
-    _scale = get_eval_ctx().ratings_scale   # one frame: target and comps on the league's scale
-
-    if is_pitcher:
-        tools = {
-            "stuff": _norm(row["pot_stf"], _scale),
-            "movement": _norm(row["pot_mov"], _scale),
-            "control": _norm(row["pot_ctrl"], _scale),
-        }
-    else:
-        tools = {
-            "contact": _norm(row["pot_cntct"], _scale),
-            "power": _norm(row["pot_pow"], _scale),
-            "eye": _norm(row["pot_eye"], _scale),
-            "gap": _norm(row["pot_gap"], _scale),
-        }
-    tools = {k: v for k, v in tools.items() if v is not None}
-    if not tools:
-        return None
-
-    min_pa = 50 if is_pitcher else 200
-    comps = find_comps(conn, tools, bucket, _scale, tolerance=10, min_pa=min_pa)
-    stats = summarize(comps)
-    if not stats:
-        return None
-
-    # Implied FV from median
-    med = stats["median"]
-    if med >= 4.0:
-        stats["implied_fv"] = "60+"
-    elif med >= 3.0:
-        stats["implied_fv"] = "55-60"
-    elif med >= 2.0:
-        stats["implied_fv"] = "50-55"
-    elif med >= 1.0:
-        stats["implied_fv"] = "45-50"
-    else:
-        stats["implied_fv"] = "40-45"
-
-    return stats
+    # One line: MLB seasons with the tools of his 1-in-10 outcome (20-80 tools; no WAR bias in the match).
+    keys = ("stuff", "movement", "control") if is_pit else ("contact", "gap", "power", "eye")
+    up_share = picks[0]["share"]
+    idx = (0, 1, 2) if is_pit else (0, 1, 2, 3)
+    t_up = {k: n20(cur[i]) + up_share * (n20(pot[i]) - n20(cur[i])) for k, i in zip(keys, idx)}
+    try:
+        st = summarize(find_comps(conn, t_up, bucket, scale, tolerance=10, min_pa=50 if is_pit else 200))
+    except Exception:
+        st = None
+    return {"markers": comp_markers(picks), "picks": picks, "summary_war": st["median"] if st else None,
+            "summary_n": st["n"] if st else 0}
 
 
 # ── re-exports from extracted modules ───────────────────────────────────

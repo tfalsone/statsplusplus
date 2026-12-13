@@ -503,8 +503,8 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
         tools = {k: ratings[k] for k in keys if isinstance(ratings.get(k), (tuple, list)) and len(ratings[k]) == 2}
         out["tool_proj"] = _svc.tool_projections(detail, tools)
     path = store.get_path(conn, pid) if unified_row is not None and not prospect else []
-    if prospect:
-        out["outlook"] = _svc.outlook_panel(view, unified_row.fv_continuous)
+    if view is not None and unified_row is not None and unified_row.fv_continuous:
+        out["outlook"] = _svc.outlook_panel(view, unified_row.fv_continuous)   # the potential marker needs the detail
     elif unified_row is not None and unified_row.fv is None and path:
         out["outlook_line"] = _svc.established_outlook(path)
     # Fan chart: composite history (dated snapshots -> age), then the stored bands or the aging line.
@@ -1695,16 +1695,13 @@ def get_player(pid):
     # Prospect comps
     prospect_comps = None
     comp_stats = None
-    if valuation and valuation.get("type") == "prospect":
-        from queries import get_prospect_comps, get_prospect_comp_stats
-        prospect_comps = get_prospect_comps(pid)
-        try:
-            comp_stats = get_prospect_comp_stats(pid)
-        except Exception:
-            pass
-    elif valuation and valuation.get("type") == "MLB" and prospect_row:
+    if valuation and (valuation.get("type") == "prospect" or (valuation.get("type") == "MLB" and prospect_row)):
         from queries import get_prospect_comps
-        prospect_comps = get_prospect_comps(pid)
+        try:
+            prospect_comps = get_prospect_comps(pid)     # the stored outcome points (finalization §6z); None without
+        except Exception:
+            import logging
+            logging.getLogger("statspp").warning("player %s: comps failed", pid, exc_info=True)
 
     # PAP score (MLB players only — from actual production)
     pap = None

@@ -359,7 +359,7 @@ def bucket_war_labels() -> list[str]:
     """Each FV bucket's WAR a season, from the documented ladder (Bust is below the FV-40 WAR)."""
     lad = [LADDER[g] for g in (40, 45, 50, 55, 60)]
     return ([f"under {_war_word(LADDER[40])} WAR"] + [f"~{_war_word(w)} WAR" for w in lad]
-            + [f"{_war_word(LADDER[65])}+ WAR"])
+            + [f"{int(LADDER[65])}+ WAR"])
 
 
 def _pct_word(v: float) -> str:

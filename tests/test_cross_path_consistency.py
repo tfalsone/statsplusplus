@@ -161,11 +161,18 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
             check("player panel", pid, "middle half", tuple(oc.get("likely_range") or ()),
                   (round(view.p25_war, 1) + 0.0, round(view.p75_war, 1) + 0.0))
             html = client.get(f"/player/{pid}").get_data(as_text=True)
-            for want in (f"Half or more of his outcomes: <strong>{run_label(view)}</strong>",
+            # finalization §6z: one Outlook panel; its sentence comes from the same bucket edges as the bars.
+            ol = page.get("outlook") or {}
+            probs = view.probs
+            check("player outlook", pid, "sentence numbers", ol.get("nums"),
+                  (round(100 * sum(probs[3:])), round(100 * (probs[5] + probs[6])), round(100 * probs[0])))
+            for want in (ol.get("sentence", "<no sentence>"),
                          f"FV {round(ev.fv_continuous)}</span>", f"Upside {round(view.upside)}</span>",
-                         f"Middle half: <strong>{oc.get('likely_range', ('', ''))[0]}–{oc.get('likely_range', ('', ''))[1]} WAR",
-                         "Brighter bars hold half or more of his outcomes."):
+                         f"Middle half: <strong>{oc.get('likely_range', ('', ''))[0]}–{oc.get('likely_range', ('', ''))[1]} WAR a season",
+                         "Brighter bars hold half or more of his outcomes;"):
                 check("rendered page", pid, want, want in html, True)
+            for gone in ("Career Outcome Probabilities", "FV Outcomes", "Most likely", "Ceiling Profile", "Confidence"):
+                check("rendered page", pid, f"no {gone}", gone in html, False)
 
         trade = tc["value_player"]({"player_id": pid})["data"]
         check("trade calculator", pid, "fv", trade["fv"], ev.fv)
@@ -409,3 +416,100 @@ def test_a_pitcher_prospect_s_outcome_panel_reads_the_stored_distribution(synthe
     assert none_est is None and none_gone is None
     # Step 8 review / §5m: a graded prospect without a stored outcome view says why there are no odds.
     assert note_gone == "Run a refresh to compute odds" and note_kept is None
+
+
+def test_projection_views_read_the_stored_detail_and_degrade_without_it(synthetic_league):
+    """finalization §6z: the batch stores each distribution's projection views; the player page draws the bell, the
+    tool rails, the fan chart, the one Outlook panel and the comps from them (the 1-in-10 point is the stored Upside path,
+    the middle is the stored median, comp WAR targets are the distribution's WAR there); an established player gets the
+    bell with Now only and one Outlook line; without a stored view the page shows today's values only."""
+    from statsplusplus.data import evaluation_store as store
+    from statsplusplus.data.db import get_connection
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    from statsplusplus.data.evaluation_run import _pitcher_prospect_dist, build_env, load_player_inputs
+    os.environ["STATSPP_LEAGUE"] = synthetic_league.name
+    sample = _sample(synthetic_league / "league.db", synthetic_league, odds=False)
+    from statsplusplus.data import fv_calc
+    from tests.evaluation.test_outcome_dist import ANCHOR, MAPPING
+    pit, est = sample["pitcher prospect SP"][0], sample["young MLB"][0]
+    # The synthetic league has no hitter run-space calibration (hitters graded on the legacy path, no distribution):
+    # give it the eMLB-shaped one for this test, re-run the batch, and restore both afterwards.
+    tw_path = synthetic_league / "config" / "tool_weights.json"
+    tw_saved = tw_path.read_text()
+    tw = json.loads(tw_saved)
+    tw["run_space"] = dict(tw.get("run_space") or {}, comp_mapping=MAPPING, anchor=ANCHOR)
+    tw_path.write_text(json.dumps(tw))
+    fv_calc.run(synthetic_league)
+    try:
+        _projection_checks(synthetic_league, store, get_connection, load_evaluation_context, _pitcher_prospect_dist,
+                           build_env, load_player_inputs, pit, est)
+    finally:
+        tw_path.write_text(tw_saved)
+        fv_calc.run(synthetic_league)
+
+
+def _projection_checks(synthetic_league, store, get_connection, load_evaluation_context, _pitcher_prospect_dist,
+                       build_env, load_player_inputs, pit, est):
+    conn = get_connection(synthetic_league)
+    hit = conn.execute("SELECT player_id FROM evaluated_player WHERE bust_pct IS NOT NULL AND bucket NOT IN ('SP','RP') "
+                       "AND level != 'MLB' ORDER BY player_id LIMIT 1").fetchone()[0]
+    views = store.get_outcome_views(conn, [hit, pit])
+    hv, pv_ = store.get_outcome_view(conn, hit), store.get_outcome_view(conn, pit)
+    ectx = load_evaluation_context(synthetic_league)
+    env = build_env(conn, ectx)
+    inp = load_player_inputs(conn, env.role_map, [pit], with_history=True, use_custom_scores=env.use_custom_scores,
+                             ratings_scale=ectx.ratings_scale)[0]
+    pdist = _pitcher_prospect_dist(ectx, env, inp)
+    conn.close()
+    assert views[hit].detail is None                 # the list reader leaves the projection out
+    for v, kind in ((hv, "hitter"), (pv_, "pitcher")):
+        d = v.detail
+        assert d is not None and d["kind"] == kind
+        assert d["peak_war"][4] == pytest.approx(v.p90_war, abs=1e-9)              # the 1-in-10 point = the Upside path
+        assert d["peak_war"][1] == pytest.approx(v.p25_war, abs=1e-9)
+        assert d["peak_war"][3] == pytest.approx(v.p75_war, abs=1e-9)
+        assert d["years"][-1]["war"] == d["peak_war"] and d["pot_grade"] is not None
+    assert pv_.detail["peak_war"][2] == pytest.approx(pdist.quantile(0.5), abs=1e-9)   # the middle = the stored median
+    assert set(pv_.detail["tools"]) == {"stuff", "movement", "control"}
+
+    from app import app as flask_app
+    import player_queries
+    client = flask_app.test_client()
+    with flask_app.test_request_context(f"/player/{hit}"):
+        flask_app.preprocess_request()
+        page = player_queries.get_player(hit)
+        epage = player_queries.get_player(est)
+        ppage = player_queries.get_player(pit)
+    assert page["projected"] and page["tool_proj"] and page["fan"]["prospect"] and page["outlook"]
+    assert page["bell"] is None or page["bell"]["prospect"]
+    comps = page["prospect_comps"]
+    if comps:
+        for pick, q in zip(comps["picks"], (0.9, 0.5, 0.25)):
+            assert pick["war"] == pytest.approx(round(hv.detail["peak_war"][hv.detail["qs"].index(q)], 2))
+    assert ppage["projected"] and set(ppage["tool_proj"]) <= {"stuff", "movement", "control"} and ppage["tool_proj"]
+    assert not epage["projected"] and not epage["tool_proj"] and epage["outlook"] is None
+    assert epage["outlook_line"] and epage["outlook_line"].startswith("Projects about ")
+    html = client.get(f"/player/{hit}").get_data(as_text=True)
+    for want in ("grade tp-row\"", "fan-chart", "ol-panel", 'class="label">Comp</span>', "What he could become"):
+        assert want in html, want
+    for gone in ("Career Outcome Probabilities", "FV Outcomes", "Ceiling Profile", "Comp / Ceil", "Ceil vs POT"):
+        assert gone not in html, gone
+    ehtml = client.get(f"/player/{est}").get_data(as_text=True)
+    assert "grade tp-row\"" not in ehtml and "Projects about " in ehtml and "Seasons ahead" in ehtml
+
+    # Without a stored projection view (a league evaluated before §6z): today's values only, nothing breaks.
+    conn = get_connection(synthetic_league)
+    conn.execute("UPDATE player_outcome_view SET detail = NULL")
+    conn.commit()
+    conn.close()
+    try:
+        html = client.get(f"/player/{hit}").get_data(as_text=True)
+        with flask_app.test_request_context(f"/player/{hit}"):
+            flask_app.preprocess_request()
+            page = player_queries.get_player(hit)
+        assert "grade tp-row\"" not in html and not page["projected"] and page["prospect_comps"] is None
+        assert page["outlook"] is not None and page["outlook"]["pot"] is None and "ol-panel" in html
+        assert page["fan"] is None or not page["fan"]["prospect"]
+    finally:
+        from statsplusplus.data import fv_calc
+        fv_calc.run(synthetic_league)       # the outer finally restores the calibration and re-runs the batch again

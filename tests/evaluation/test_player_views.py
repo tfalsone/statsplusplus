@@ -124,3 +124,41 @@ def test_fan_chart_established_aging_line_no_bands():
 
 def test_fan_chart_without_anything_to_draw_is_none():
     assert pv.fan_chart([], age=24, now=50, bucket="SS", pos_avg=None) is None
+
+
+# --------------------------------------------------------------------------- the Outlook panel and comps
+def _chart(probs):
+    from statsplusplus.models.outcome import OUTCOME_BUCKETS
+    return {"bars": [{"label": OUTCOME_BUCKETS[i], "prob": p, "pct": round(100 * p), "kind": "other", "most_likely": False}
+                     for i, p in enumerate(probs)], "fv": 45, "fv_x": 0.4, "upside": 55, "upside_x": 0.6}
+
+
+def test_outlook_sentence_uses_the_bars_bucket_edges():
+    probs = (0.30, 0.20, 0.15, 0.15, 0.10, 0.07, 0.03)
+    ol = pv.outlook_panel(_chart(probs), probs, [0.4, 1.9], {"pot_grade": 63.4, "pot_odds": 1 / 140}, 0.9)
+    assert ol["sentence"] == "35% solid regular (50) or better · 10% star (60+) · 30% never a regular"
+    assert ol["nums"] == (35, 10, 30)
+    assert [b["war"] for b in ol["bars"]] == ["under ½ WAR", "~½ WAR", "~1 WAR", "~2 WAR", "~3 WAR", "~4 WAR", "5+ WAR"]
+    assert ol["pot"] == {"x": 0.9, "grade": 65, "odds": "about 1 in 140"}
+    assert ol["mid"] == [0.4, 1.9]
+    small = (0.002, 0.3, 0.3, 0.2, 0.1, 0.098, 0.0)
+    assert "under 1% never a regular" in pv.outlook_panel(_chart(small), small, [], None, None)["sentence"]
+    assert pv.outlook_panel(_chart(small), small, [], None, None)["pot"] is None
+
+
+def test_established_line():
+    assert pv.established_line([(28, 2.1), (29, 2.0), (30, 1.8)]) == "Projects about 2.1 WAR a season through age 30"
+    assert pv.established_line([(31, 3.0), (32, 2.4), (33, 1.9)]) == "Projects about 3.0 WAR a season now, about 1.9 by age 33"
+    assert pv.established_line([]) is None
+
+
+def test_comp_markers_place_named_and_hollow_markers_on_the_war_scale():
+    picks = [{"label": "1 in 10", "q": 0.9, "war": 3.3, "comp": {"pid": 7, "name": "A Star", "team": "BOS", "age": 28, "war": 3.1}},
+             {"label": "Middle", "q": 0.5, "war": 1.8, "comp": None},
+             {"label": "If he stalls", "q": 0.25, "war": 1.0, "comp": {"pid": 8, "name": "B Guy", "team": "NYY", "age": 30, "war": 1.1}}]
+    m = pv.comp_markers(picks)
+    assert m is not None and [x["name"] for x in m["markers"]] == ["B Guy", "No close match", "A Star"]
+    xs = [x["x"] for x in m["markers"]]
+    assert xs == sorted(xs) and all(0 <= x <= 100 for x in xs)
+    assert m["markers"][2]["color"] == pv.UPC and m["markers"][1]["color"] == pv.BANDC
+    assert pv.comp_markers([]) is None
