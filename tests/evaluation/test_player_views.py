@@ -161,4 +161,5 @@ def test_comp_markers_place_named_and_hollow_markers_on_the_war_scale():
     xs = [x["x"] for x in m["markers"]]
     assert xs == sorted(xs) and all(0 <= x <= 100 for x in xs)
     assert m["markers"][2]["color"] == pv.UPC and m["markers"][1]["color"] == pv.BANDC
+    assert m["markers"][0]["tip_side"] == "l" and m["markers"][2]["tip_side"] == "r"     # tooltip stays inside the panel
     assert pv.comp_markers([]) is None

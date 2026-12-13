@@ -418,5 +418,6 @@ def comp_markers(picks: Sequence[Mapping[str, Any]]) -> Optional[dict[str, Any]]
         if lvl == 0:
             last_end = px + wd / 2
         col = UPC if x["q"] == 0.9 else BANDC if x["q"] == 0.5 else AVGC
-        out.append(dict(x, x=round(px, 2), level=lvl, color=col, name=nm))
+        side = "r" if px > 62 else ("l" if px < 38 else "c")      # keeps the tooltip inside the panel
+        out.append(dict(x, x=round(px, 2), level=lvl, color=col, name=nm, tip_side=side))
     return {"ticks": ticks, "markers": out}
