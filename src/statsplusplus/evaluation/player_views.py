@@ -393,8 +393,11 @@ def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: 
                 texts.append(f"{lo} today")
             else:
                 texts.append(f"{hi} · scouted potential")
-    zones: list[list[Any]] = [[20.0, float(lo), texts[0]]]
-    zones += [[float(g - LEVEL), float(g), t] for g, t in zip(levels[1:], texts[1:])]
+    # Today's zone runs to the end of today's drawn bar (at 20 the bar keeps a 2 % stub, so today stays hoverable there;
+    # the page reads the first zone that matches, so the next level starts where the stub ends).
+    today_end = round(20.0 + bar_pct(lo) * 60.0 / 100.0, 3)
+    zones: list[list[Any]] = [[20.0, today_end, texts[0]]]
+    zones += [[max(float(g - LEVEL), today_end), float(g), t] for g, t in zip(levels[1:], texts[1:])]
     return zones
 
 

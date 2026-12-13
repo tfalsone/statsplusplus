@@ -119,6 +119,15 @@ def test_per_level_odds_count_the_outcomes_that_round_to_the_level():
     assert pv.round_to_100([1 / 3, 1 / 3, 1 / 3]) == [34, 33, 33]
 
 
+def test_today_at_20_stays_hoverable_on_its_bar_stub():
+    """A rating of 20 is drawn as a 2 % stub; today's zone covers it and the next level starts where it ends."""
+    t = pv.tool_projection(20, 35, SHARE, CURVE)
+    zs = _zones(t)
+    assert zs[0][0] == 20.0 and zs[0][1] == pytest.approx(21.2) and zs[0][2].startswith("20 today")
+    assert zs[1][:2] == [pytest.approx(21.2), 25.0] and zs[1][2].startswith("25 ")
+    assert [z[:2] for z in zs[2:]] == [[25.0, 30.0], [30.0, 35.0]]
+
+
 def test_low_chance_wording():
     assert pv.chance_text(0.0, 0) == "essentially never"
     assert pv.chance_text(0.012, 1) == "about 1 in 83"
