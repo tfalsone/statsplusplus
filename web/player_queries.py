@@ -3,6 +3,8 @@
 import logging
 import os, sqlite3, sys, json
 
+_LOG = logging.getLogger("statspp")
+
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
@@ -1586,7 +1588,7 @@ def get_player(pid):
                              "level": _ev.level}
                 surplus_detail = _ps[1]
     except Exception:
-        logging.getLogger("statspp").warning("player %s: valuation / outcome display failed", pid, exc_info=True)
+        _LOG.warning("player %s: valuation / outcome display failed", pid, exc_info=True)
         valuation_failed = True
     # A graded prospect without a stored outcome view (league evaluated before the current model). Not after a code
     # error above: "run a refresh" would be the wrong advice then.
