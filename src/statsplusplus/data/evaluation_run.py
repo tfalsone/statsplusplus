@@ -341,6 +341,7 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
     its FV grade used; None when the league has no calibration for it or the replay does not reproduce the distribution."""
     from statsplusplus.evaluation import hitter_tool_split as hts
     from statsplusplus.evaluation import outcome_detail as od
+    from statsplusplus.evaluation import pitcher_tool_split as pts
     from statsplusplus.evaluation.constants import OUTCOME_RESIDUAL_SD
     try:
         if not inp.is_pitcher:
@@ -368,7 +369,7 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
             space, pdist.table_for(tables, x["age"], gaps), sp=x["sp"], stamina=x["stamina"], cur=x["cur"], pot=x["pot"],
             pbabip=x["pbabip"], residual_scale=residual_scale(inp.career_pa, inp.career_ip, "SP" if x["sp"] else "RP"),
             now_comp=float(p.get("Ovr") or 0), pot_comp=float(p.get("Pot") or 0), age=x["age"], dist=dist,
-            cache=env.progress_cache)
+            cache=env.progress_cache, split=pts.split_of(ctx.development_rates), step=hts.rating_step(ctx.ratings_scale))
         if d is None:
             return None
         return dict(d, movement_tool=space.movement_tool, pitches=_pitch_marks(ctx, env, inp))

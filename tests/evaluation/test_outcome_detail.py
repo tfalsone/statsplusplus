@@ -12,6 +12,7 @@ import pytest
 from statsplusplus.evaluation import outcome_detail as od
 from statsplusplus.evaluation import pitcher_dist as pd
 from statsplusplus.evaluation import pitcher_runs as pr
+from statsplusplus.evaluation import pitcher_tool_split as pts
 from statsplusplus.evaluation.constants import OUTCOME_RESIDUAL_SD
 from statsplusplus.evaluation.facet_runs import runs_to_composite
 from statsplusplus.evaluation.outcome_dist import hitter_outcome, score_to_war, unsaturate_war, war_to_score
@@ -100,12 +101,19 @@ def test_pitcher_detail_per_tool_progress_and_replay():
         assert war == pytest.approx(dist.quantile(q))
     assert d["peak_comp"][0] <= d["peak_comp"][-1]
     n = table.n
+    zero = od.pitcher_detail(space, table, sp=True, stamina=55.0, cur=CUR, pot=POT, pbabip=50.0, residual_scale=1.0,
+                             now_comp=40.0, pot_comp=60.0, age=20, dist=dist, split=pts.zero_split())
+    assert zero is not None
     for k, t in enumerate(pd.TOOLS):
         col = sorted(p[k] for p in table.progress)
-        tl = d["tools"][t]
+        tl = zero["tools"][t]            # a zero split is the rows' own progress (the replay of the table)
         assert tl["share_at"] == [col[min(n - 1, int(n * (1 - c)))] for c in od.CHANCES]
-        assert tl["p_reach"] == pytest.approx(sum(1 for v in col if v >= 1 - 1e-9) / n)
         assert tl["share_curve"][-1][1] == pytest.approx(tl["p_reach"], abs=1e-5)
+        own = d["tools"][t]              # the prior split: each tool its own term, the unit mean kept
+        assert own["share_curve"][-1][1] == pytest.approx(own["p_reach"], abs=1e-5)
+        assert set(own) == set(tl)
+    assert d["tools"]["stuff"]["share_at"] != zero["tools"]["stuff"]["share_at"]
+    assert zero["peak_war"] == d["peak_war"]                 # the valuation distribution is untouched
 
 
 # ---------------------------------------------------------------- per-tool hitter development (§6z7)
