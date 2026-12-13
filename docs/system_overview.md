@@ -450,7 +450,7 @@ FV = peak × (1 - ceil_weight) + ceiling × ceil_weight
 Stored risk labels (Low/Medium/High/Extreme) from development confidence (legacy; Phase 5):
 - `dev_confidence = closure_rate × age_discount × gap_scale + character_adj`
 - Still written to `prospect_fv.risk`, read by no page or tool: every display shows Bust %, Upside and the upside
-  label (`presentation.upside_risk`), or "Run a refresh to compute odds" before a league is refreshed on the model
+  label (`presentation.upside_risk`), or "Run a refresh to compute odds" before a league is refreshed on the model (not after a code error in the player page's valuation block, which is logged to `statspp` instead)
 - No "+" grades — clean FV tiers (40/45/50/55/60/65/70)
 
 **Tool interaction terms** — Disabled (Session 57). Were `contact × eye`, `power × eye` (hitters) and `stuff × movement` (pitchers). Empirically redundant with the piecewise tool transform — residual correlation with WAR is ~0.01 after the linear model. Product features are collinear with their components (r=0.85-0.93). Code retained but guarded by weight=0 check.

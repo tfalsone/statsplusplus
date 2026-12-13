@@ -1405,7 +1405,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 
 | Function | Returns |
 |---|---|
-| `get_player(pid)` | Full player detail — bio, ratings, stats, contract, surplus, splits, percentiles, evaluation panel data (composite/ceiling with MLB context), development-speed metric (`dev_speed` — pace vs peers) |
+| `get_player(pid)` | Full player detail — bio, ratings, stats, contract, surplus, splits, percentiles, evaluation panel data (composite/ceiling with MLB context), development-speed metric (`dev_speed` — pace vs peers). A failure in the valuation / outcome block is logged (`statspp` logger, with traceback) and leaves the valuation empty without the refresh note |
 | `get_player_popup(pid)` | Lightweight popup data — bio, key ratings, current stats, surplus |
 | `_mlb_context(conn, bucket, composite, ceiling)` | MLB percentile + tier label for composite and ceiling vs all MLB players at the position |
 
