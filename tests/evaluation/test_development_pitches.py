@@ -73,5 +73,6 @@ def test_pitch_detail_values_are_monotone_and_never_above_potential():
         v75, v25, v10 = row["v"]
         assert row["cur"] <= v75 <= v25 <= v10 <= row["pot"] + 1e-9
         assert row["share"] == sorted(row["share"])
+        assert row["share"][0] <= row["share50"] <= row["share"][1] and v75 <= row["v50"] <= v25   # 1 in 2 (§6z8 notch)
     assert out["sld"]["share"] == out["knbl"]["share"]      # the other pitches share one simulation per age
     assert out["fst"]["share"] != out["sld"]["share"]

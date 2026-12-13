@@ -207,7 +207,8 @@ def pitch_detail(pitches: Mapping[str, tuple[float, float]], age: int, sets: Map
     on its own kind's rows (fastball, or all other pitches pooled; paths are shared by every pitch of a kind and age, so
     ``cache`` keeps them). Stored per pitch: ``share`` and ``v``, the share of the gap closed and the rating reached at
     ``development_pitches.CHANCES`` (3 in 4 and 1 in 4 bound the middle half, 1 in 10 the outer mark), non-decreasing and
-    never above potential. A pitch rated 25 or less (being learned), with potential under 40 or a gap under 3 has none."""
+    never above potential, and ``share50`` / ``v50`` at 1 in 2 (the median path; the rail's notch, §6z8). A pitch rated
+    25 or less (being learned), with potential under 40 or a gap under 3 has none."""
     from statsplusplus.evaluation import development_pitches as dp
     out: dict[str, dict[str, Any]] = {}
     for col, (cur, pot) in pitches.items():
@@ -216,13 +217,16 @@ def pitch_detail(pitches: Mapping[str, tuple[float, float]], age: int, sets: Map
             continue
         kind = "fastball" if col == "fst" else "other"
         key = ("pitch", kind, int(age))
-        shares = cache.get(key) if cache is not None else None
-        if shares is None:
-            shares = dp.marks(dp.simulate_shares(sets[kind], int(age), 20261213 + 7 * int(age) + (kind == "other")))
+        got = cache.get(key) if cache is not None else None
+        if got is None:
+            sim = dp.simulate_shares(sets[kind], int(age), 20261213 + 7 * int(age) + (kind == "other"))
+            got = (dp.marks(sim), float(sim[min(len(sim) - 1, len(sim) // 2)]))
             if cache is not None:
-                cache[key] = shares
+                cache[key] = got
+        shares, s50 = got
         out[col] = {"cur": round(float(cur), 3), "pot": round(float(pot), 3), "share": [round(s, 4) for s in shares],
-                    "v": [round(cur + s * gap, 3) for s in shares]}
+                    "v": [round(cur + s * gap, 3) for s in shares], "share50": round(s50, 4),
+                    "v50": round(cur + s50 * gap, 3)}
     return out
 
 

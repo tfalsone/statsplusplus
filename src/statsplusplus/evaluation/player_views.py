@@ -6,7 +6,8 @@ the chance he doesn't make it; Upside is the 1 in 10 chance he reaches that grad
 
 * ``peer_bell``: the positional bell of MLB players at his position (Now dot; peak middle half as a slice; 1 in 10 as a
   thin mark; scouted potential as a faint ring; labels are peer shares; quartile shading of the field).
-* ``tool_projection``: one tool's five chance segments beyond today (3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 / potential).
+* ``tool_projection`` / ``pitch_projection``: one rated row's two-segment rail (middle half, then to the 1-in-10 value; a
+  notch at the 1-in-2 value) with its hover zones on the 5-point scale.
 * ``fan_chart``: composite history then nested bands by age to his peak age, the full-closure path to potential.
 * ``outlook_panel``: the FV grade buckets with WAR labels, potential marker, one summary sentence.
 * ``comp_markers``: the named comps on a WAR-a-season scale.
@@ -25,10 +26,8 @@ from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as LADDER
 GRADE_HEX: dict[int, str] = {20: "#c0392b", 25: "#d35400", 30: "#e67e22", 35: "#f39c12", 40: "#f1c40f", 45: "#d4ac0d",
                              50: "#b7b020", 55: "#7daf24", 60: "#27ae60", 65: "#1e8449", 70: "#2196a8", 75: "#2980b9",
                              80: "#3a6fd8"}
-SEGMENT_ALPHA = (0.95, 0.78, 0.60, 0.42, 0.26)   # 3 in 4, 1 in 2, 1 in 4, 1 in 10, long shot to potential
 MIN_SEGMENT = 0.3                                # rating points: narrower segments are collapsed
 PAGE_TOOLS = {"hit": "contact", "gap": "gap", "power": "power", "eye": "eye", "krate": "avoidk"}   # page rating key -> bat tool (§6z7)
-CURVE_STEP = 0.25                                # rating points between hover samples
 NOWC, BANDC, UPC, POTC, AVGC = "#4caf50", "#f0b429", "#ffd166", "#f3e3b0", "#8a8a9a"
 SHADES = ("#1b2f52", "#22406b", "#2a4f82", "#335e96")
 _Q = (0.1, 0.25, 0.5, 0.75, 0.9)                  # order of the stored per-age quantiles (outcome_detail.QS)
@@ -260,52 +259,135 @@ def _chance_at(curve: Sequence[Sequence[float]], f: float) -> float:
     return float(curve[-1][1])
 
 
-def tool_projection(cur: float, pot: float, share_at: Sequence[float], curve: Sequence[Sequence[float]],
-                    pot_chance: float) -> Optional[dict[str, Any]]:
-    """One tool's chance segments beyond today: ends at today + share x (potential - today) for the four stored shares,
-    then potential; each segment coloured by the grade at its end, brightness stepped, collapsed under ``MIN_SEGMENT``.
-    ``pts`` is the hover curve ``[[value, chance], ...]`` every ``CURVE_STEP`` points. None without a gap."""
-    cur, pot = float(cur), float(pot)
-    gap = pot - cur
-    if gap <= 1e-9:
-        return None
-    ends = [cur + max(0.0, min(1.0, float(f))) * gap for f in share_at] + [pot]
-    segs, lo = [], cur
-    for i, hi in enumerate(ends):
-        if hi - lo >= MIN_SEGMENT:
-            col = grade_hex(hi)
-            a, b = bar_pct(lo), bar_pct(hi)
-            segs.append({"left": round(a, 2), "width": round(b - a, 2), "bg": _rgba(col, SEGMENT_ALPHA[i]),
-                         "border": col})
-        lo = max(lo, hi)
-    xs = [cur + 1e-6] + [cur + CURVE_STEP * k for k in range(1, int(gap / CURVE_STEP) + 1)]
-    if xs[-1] < pot - 1e-9:
-        xs.append(pot)
-    pts = [[round(x, 3), round(_chance_at(curve, min(1.0, (x - cur) / gap)), 4)] for x in xs]
-    return {"cur": cur, "pot": pot, "segments": segs, "pts": json.dumps(pts, separators=(",", ":")),
-            "pot_txt": one_in(pot_chance), "ends": [round(x, 2) for x in ends]}
+RAIL_ALPHA = (0.78, 0.42)          # middle half (brighter), from there to the 1 in 10 value (fainter)
+MARK_ZONE = 0.75                   # rating points either side of the notch / 1-in-10 end / potential that name that mark
 
 
-def pitch_projection(cur: float, pot: float, share: Sequence[float]) -> Optional[dict[str, Any]]:
-    """One pitch's simplified rail (§6z5): after today's solid bar, the middle half (from where he gets 3 in 4 of the time
-    to where he gets 1 in 4, brighter) and from there to where he gets 1 in 10 (fainter); nothing past the 1 in 10 value
-    but the faint bar to scouted potential the panel already draws. ``share`` are the stored shares of the gap at 3 in 4,
-    1 in 4 and 1 in 10. Values only, no odds. None without a gap or when he stays at today's rating."""
+def g5(x: float) -> int:
+    """A rating shown on the app's 5-point scale (half up, 20 to 80): the hover's values, as the chip."""
+    return int(max(20, min(80, math.floor(float(x) / 5.0 + 0.5) * 5)))
+
+
+def _pct(p: float) -> str:
+    r = int(round(p * 100))
+    return "under 1%" if p > 0 and r < 1 else f"{r}%"
+
+
+def rail_hover(cur: float, pot: float, v75: float, v50: Optional[float], v25: float, v10: float,
+               chance: Optional[Any], pot_txt: Optional[str]) -> list[list[Any]]:
+    """The hover readout of a two-segment rail as zones ``[[from, to, text], ...]`` over the bar's rating axis (20 to
+    potential; the page prefixes the rating's label). Every value is on the app's 5-point scale (``g5``), as the chip.
+
+    Today ('40 today'), the notch at the 1-in-2 value ('50 · his most likely landing'), the middle half
+    ('45-55 · his middle outcomes'), the 1-in-10 end ('65 · 1 in 10 gets this far') and potential
+    ('75 · scouted potential · about 1 in N'). Elsewhere a tool (``chance``: rating -> chance of getting at least that far)
+    reads '60 · he gets this far 26% of the time' at the rounded value; a pitch (no ``chance``) has values only: below the
+    middle half it reads today, past it the 1-in-10 value, past that potential."""
+    cut: list[tuple[float, float, str]] = []
+
+    def add(lo: float, hi: float, text: str) -> None:
+        if hi > lo + 1e-9:
+            cut.append((lo, hi, text))
+
+    today = f"{g5(cur)} today"
+    mid = f"{g5(v75)}-{g5(v25)}" if g5(v75) != g5(v25) else f"{g5(v75)}"
+    pts = [(20.0, cur, today)]
+    pts.append((cur, v75, ""))                                                # tool: chance; pitch: today
+    pts.append((v75, v25, f"{mid} · his middle outcomes"))
+    pts.append((v25, v10 - MARK_ZONE, ""))                                    # tool: chance; pitch: the 1-in-10 value
+    pts.append((max(v25, v10 - MARK_ZONE), v10 + MARK_ZONE, f"{g5(v10)} · 1 in 10 gets this far"))
+    pts.append((v10 + MARK_ZONE, pot - MARK_ZONE, ""))                        # tool: chance; pitch: potential
+    pot_line = f"{g5(pot)} · scouted potential" + (f" · {pot_txt}" if chance is not None and pot_txt else "")
+    pts.append((max(v10 + MARK_ZONE, pot - MARK_ZONE), pot + 1e-6, pot_line))
+    fills = ("", today, "", f"{g5(v10)} · 1 in 10 gets this far", "", f"{g5(pot)} · scouted potential", "")
+    for i, (lo, hi, text) in enumerate(pts):
+        lo, hi = max(lo, cut[-1][1] if cut else 20.0), min(hi, pot + 1e-6)
+        if hi <= lo + 1e-9:
+            continue
+        if text:
+            add(lo, hi, text)
+        elif chance is None:
+            add(lo, hi, fills[i])
+        else:                                                                  # split at the 5-point rounding boundaries
+            x = lo
+            while x < hi - 1e-9:
+                v = g5(x)
+                nxt = min(hi, v + 2.5 if v + 2.5 > x + 1e-9 else v + 7.5)
+                add(x, nxt, today if v <= g5(cur) else f"{v} · he gets this far {_pct(float(chance(v)))} of the time")
+                x = nxt
+    def override(zs: list[tuple[float, float, str]], lo: float, hi: float, text: str) -> list[tuple[float, float, str]]:
+        out: list[tuple[float, float, str]] = []
+        for a, b, t in zs:
+            if b <= lo or a >= hi:
+                out.append((a, b, t))
+                continue
+            if a < lo:
+                out.append((a, lo, t))
+            if b > hi:
+                out.append((hi, b, t))
+        out.append((lo, hi, text))
+        return sorted(out)
+    if v50 is not None and v75 <= v50 <= v25:                                  # the notch overrides the middle half
+        cut = override(cut, max(v50 - MARK_ZONE, v75, cur), min(v50 + MARK_ZONE, v25, pot), f"{g5(v50)} · his most likely landing")
+    cut = override(cut, max(cur, pot - MARK_ZONE), pot + 1e-6, pot_line)       # potential always reads as potential
+    return [[round(a, 3), round(b, 3), t] for a, b, t in cut if b > a + 1e-9]
+
+
+def two_segment_rail(cur: float, pot: float, v75: float, v50: Optional[float], v25: float, v10: float, *,
+                     chance: Optional[Any] = None, pot_txt: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """One rated row's rail (§6z5 pitches; every rated row since §6z8): after today's solid bar, the middle half (from the
+    3-in-4 value to the 1-in-4 value, brighter) and from there to the 1-in-10 value (fainter), a white notch at the 1-in-2
+    value, and the faint bar to scouted potential the panel draws. ``hover`` is ``rail_hover``'s zones (JSON). None
+    without a gap or when he stays at today's rating."""
     cur, pot = float(cur), float(pot)
-    gap = pot - cur
-    if gap <= 1e-9 or len(share) < 3:
+    if pot - cur <= 1e-9:
         return None
-    v75, v25, v10 = (cur + max(0.0, min(1.0, float(s))) * gap for s in share[:3])
-    v25, v10 = max(v25, v75), max(v10, v25, v75)
+    v75 = max(cur, min(pot, v75))
+    v25 = max(v75, min(pot, v25))
+    v10 = max(v25, min(pot, v10))
     segs = []
-    for lo, hi, alpha in ((v75, v25, SEGMENT_ALPHA[1]), (v25, v10, SEGMENT_ALPHA[3])):
+    for lo, hi, alpha in ((v75, v25, RAIL_ALPHA[0]), (v25, v10, RAIL_ALPHA[1])):
         if hi - lo >= MIN_SEGMENT:
             col = grade_hex(hi)
             a, b = bar_pct(lo), bar_pct(hi)
             segs.append({"left": round(a, 2), "width": round(b - a, 2), "bg": _rgba(col, alpha), "border": col})
     if not segs:
         return None
-    return {"cur": cur, "pot": pot, "segments": segs, "v75": round(v75, 2), "v25": round(v25, 2), "v10": round(v10, 2)}
+    notch = None
+    if v50 is not None:
+        v50 = max(v75, min(v25, float(v50)))
+        notch = round(bar_pct(v50), 2)
+    hover = rail_hover(cur, pot, v75, v50, v25, v10, chance, pot_txt)
+    return {"cur": cur, "pot": pot, "segments": segs, "notch": notch, "v75": round(v75, 2),
+            "v50": round(v50, 2) if v50 is not None else None, "v25": round(v25, 2), "v10": round(v10, 2),
+            "hover": json.dumps(hover, separators=(",", ":"), ensure_ascii=False)}
+
+
+def tool_projection(cur: float, pot: float, share_at: Sequence[float], curve: Sequence[Sequence[float]],
+                    pot_chance: float) -> Optional[dict[str, Any]]:
+    """A tool's two-segment rail from its stored shares at 3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 and its survival curve
+    (calibrated odds: the hover gives the chance at each 5-point value and the chance of reaching potential)."""
+    cur, pot = float(cur), float(pot)
+    gap = pot - cur
+    if gap <= 1e-9 or len(share_at) < 4:
+        return None
+    v75, v50, v25, v10 = (cur + max(0.0, min(1.0, float(f))) * gap for f in share_at[:4])
+
+    def chance(v: float) -> float:
+        return _chance_at(curve, max(0.0, min(1.0, (float(v) - cur) / gap)))
+    return two_segment_rail(cur, pot, v75, v50, v25, v10, chance=chance, pot_txt=one_in(pot_chance))
+
+
+def pitch_projection(cur: float, pot: float, share: Sequence[float], share50: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """A pitch's two-segment rail from its stored shares at 3 in 4, 1 in 4 and 1 in 10 (and 1 in 2 when stored, the notch).
+    Values only, no odds (pitch rows are not calibrated across leagues)."""
+    cur, pot = float(cur), float(pot)
+    gap = pot - cur
+    if gap <= 1e-9 or len(share) < 3:
+        return None
+    v75, v25, v10 = (cur + max(0.0, min(1.0, float(s))) * gap for s in share[:3])
+    v50 = cur + max(0.0, min(1.0, float(share50))) * gap if share50 is not None else None
+    return two_segment_rail(cur, pot, v75, v50, v25, v10)
 
 
 def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tuple[Any, Any]]
@@ -321,7 +403,7 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
     for col, t in (detail.get("pitches") or {}).items():
         cp = tools.get("pitch:" + col)
         if cp and cp[0] is not None and cp[1] is not None:
-            row = pitch_projection(cp[0], max(cp[0], cp[1]), t["share"])
+            row = pitch_projection(cp[0], max(cp[0], cp[1]), t["share"], t.get("share50"))
             if row is not None:
                 out["pitch:" + col] = row
     if detail.get("kind") == "hitter":
