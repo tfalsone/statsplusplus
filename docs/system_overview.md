@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc f2a3fd3)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc cdd0279)
 
 ## Purpose
 
