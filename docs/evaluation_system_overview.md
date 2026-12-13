@@ -516,7 +516,7 @@ the distribution replayed year by year on the player's own path table (the last 
 distribution, else no detail), giving peak-WAR quantiles and their composite per age, the gap-closure share at
 3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 with its survival curve (hitters the unit's share, and since §6z7 each bat tool's
 own progress; pitchers each tool's own progress) and the potential odds and grade. Pages read it; they never rebuild a distribution
-(`evaluation/player_views.py` turns it into the bell, tool rails, fan chart and Outlook panel).
+(`evaluation/player_views.py` turns it into the bell, tool rails, fan chart and Outlook panel; since §7b the rails and their hover sit on 5-point levels, display only).
 A pitcher has no WAR-to-composite chain, so the bell counts his peer shares in WAR (against the stored peak WAR of
 the pool) and draws each mark at the pool's composite of that share.
 
