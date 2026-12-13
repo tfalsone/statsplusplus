@@ -74,11 +74,11 @@
   <table class="grade-table split-lr" style="display:none">
     <thead><tr><th></th><th>vs L</th><th>vs R</th></tr></thead>
     <tbody>
-      <tr><td>Stuff</td><td>{{ grade(r.splits.stuff[0]) }}</td><td>{{ grade(r.splits.stuff[1]) }}</td></tr>
-      <tr><td>Movement</td><td>{{ grade(r.splits.movement[0]) }}</td><td>{{ grade(r.splits.movement[1]) }}</td></tr>
-      {% if r.splits.hra is defined %}<tr class="grade-sub"><td>HR Allow</td><td>{{ grade(r.splits.hra[0]) }}</td><td>{{ grade(r.splits.hra[1]) }}</td></tr>{% endif %}
-      {% if r.splits.pbabip is defined %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ grade(r.splits.pbabip[0]) }}</td><td>{{ grade(r.splits.pbabip[1]) }}</td></tr>{% endif %}
-      <tr><td>Control</td><td>{{ grade(r.splits.control[0]) }}</td><td>{{ grade(r.splits.control[1]) }}</td></tr>
+      <tr><td>Stuff</td><td>{{ grade(r.splits.stuff[0], r.stuff[1]) }}</td><td>{{ grade(r.splits.stuff[1], r.stuff[1]) }}</td></tr>
+      <tr><td>Movement</td><td>{{ grade(r.splits.movement[0], r.movement[1]) }}</td><td>{{ grade(r.splits.movement[1], r.movement[1]) }}</td></tr>
+      {% if r.splits.hra is defined %}<tr class="grade-sub"><td>HR Allow</td><td>{{ grade(r.splits.hra[0], (r.hra[1] if r.hra else none)) }}</td><td>{{ grade(r.splits.hra[1], (r.hra[1] if r.hra else none)) }}</td></tr>{% endif %}
+      {% if r.splits.pbabip is defined %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ grade(r.splits.pbabip[0], (r.pbabip[1] if r.pbabip else none)) }}</td><td>{{ grade(r.splits.pbabip[1], (r.pbabip[1] if r.pbabip else none)) }}</td></tr>{% endif %}
+      <tr><td>Control</td><td>{{ grade(r.splits.control[0], r.control[1]) }}</td><td>{{ grade(r.splits.control[1], r.control[1]) }}</td></tr>
       <tr><td>Stamina</td><td colspan="2">{{ grade(r.stamina) }}</td></tr>
       {% if r.gb is defined %}<tr><td>GB%</td><td colspan="2" style="text-align:left; padding-left:4px; font-weight:600; font-size:12px">{{ r.gb }}% <span style="font-weight:400; font-size:11px; color:var(--text-dim); margin-left:6px">{{ r.gb_label }}</span></td></tr>{% endif %}
     </tbody>
@@ -120,12 +120,12 @@
   <table class="grade-table split-lr" style="display:none">
     <thead><tr><th></th><th>vs L</th><th>vs R</th></tr></thead>
     <tbody>
-      <tr><td>Hit</td><td>{{ grade(r.splits.hit[0]) }}</td><td>{{ grade(r.splits.hit[1]) }}</td></tr>
-      {% if r.splits.babip is defined %}<tr class="grade-sub"><td>BABIP</td><td>{{ grade(r.splits.babip[0]) }}</td><td>{{ grade(r.splits.babip[1]) }}</td></tr>{% endif %}
-      <tr class="grade-sub"><td>Avoid K's</td><td>{{ grade(r.splits.krate[0]) }}</td><td>{{ grade(r.splits.krate[1]) }}</td></tr>
-      <tr><td>Gap</td><td>{{ grade(r.splits.gap[0]) }}</td><td>{{ grade(r.splits.gap[1]) }}</td></tr>
-      <tr><td>Power</td><td>{{ grade(r.splits.power[0]) }}</td><td>{{ grade(r.splits.power[1]) }}</td></tr>
-      <tr><td>Eye</td><td>{{ grade(r.splits.eye[0]) }}</td><td>{{ grade(r.splits.eye[1]) }}</td></tr>
+      <tr><td>Hit</td><td>{{ grade(r.splits.hit[0], r.hit[1]) }}</td><td>{{ grade(r.splits.hit[1], r.hit[1]) }}</td></tr>
+      {% if r.splits.babip is defined %}<tr class="grade-sub"><td>BABIP</td><td>{{ grade(r.splits.babip[0], (r.babip[1] if r.babip else none)) }}</td><td>{{ grade(r.splits.babip[1], (r.babip[1] if r.babip else none)) }}</td></tr>{% endif %}
+      <tr class="grade-sub"><td>Avoid K's</td><td>{{ grade(r.splits.krate[0], r.krate[1]) }}</td><td>{{ grade(r.splits.krate[1], r.krate[1]) }}</td></tr>
+      <tr><td>Gap</td><td>{{ grade(r.splits.gap[0], r.gap[1]) }}</td><td>{{ grade(r.splits.gap[1], r.gap[1]) }}</td></tr>
+      <tr><td>Power</td><td>{{ grade(r.splits.power[0], r.power[1]) }}</td><td>{{ grade(r.splits.power[1], r.power[1]) }}</td></tr>
+      <tr><td>Eye</td><td>{{ grade(r.splits.eye[0], r.eye[1]) }}</td><td>{{ grade(r.splits.eye[1], r.eye[1]) }}</td></tr>
     </tbody>
   </table>
   {% endif %}

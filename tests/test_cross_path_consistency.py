@@ -493,6 +493,17 @@ def _developing_checks(synthetic_league, store, get_connection, flask_app, playe
     assert gone == [302, 305]
     assert without == with_view
     fv_calc.run(synthetic_league)
+    # vs L / R (§6z5): per-hand ratings keep the earlier faint potential bars, no rails and no hover odds; the overall
+    # table keeps its rails.
+    conn = get_connection(synthetic_league)
+    conn.execute("UPDATE ratings SET cntct_l=40, cntct_r=45, gap_l=40, gap_r=45, pow_l=40, pow_r=45, eye_l=40, eye_r=45, "
+                 "ks_l=40, ks_r=45 WHERE player_id=302")
+    conn.commit()
+    conn.close()
+    html = flask_app.test_client().get("/player/302").get_data(as_text=True)
+    split = html.split('<table class="grade-table split-lr"', 1)[1].split("</table>", 1)[0]
+    assert split.count('class="grade-pot"') == 10 and "tp-row" not in split and "tp-seg" not in split
+    assert 'class="grade tp-row"' in html.split('<table class="grade-table split-overall">', 1)[1].split("</table>", 1)[0]
 
 
 def _projection_checks(synthetic_league, store, get_connection, load_evaluation_context, _pitcher_prospect_dist,
