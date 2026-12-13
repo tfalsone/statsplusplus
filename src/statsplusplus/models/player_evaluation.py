@@ -89,7 +89,7 @@ class PlayerEvaluation:
         import json
         return (self.player_id, self.eval_date, model_epoch, *[float(p) for p in v.probs], v.run_first, v.run_last,
                 float(v.run_share), v.most_likely, float(v.p25_war), float(v.p75_war), float(v.p90_war), float(v.upside),
-                json.dumps(v.panel))
+                json.dumps(v.panel), json.dumps(v.detail) if v.detail is not None else None)
 
     def path_rows(self) -> list[tuple[Any, ...]]:
         """``player_value_path`` insert tuples."""

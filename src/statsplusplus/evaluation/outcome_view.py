@@ -48,14 +48,17 @@ def likely_run(probs: tuple[float, ...]) -> tuple[int, int, float]:
     return 0, n - 1, sum(probs)
 
 
-def outcome_view(dist: Any, upside: float, panel: dict[str, Any]) -> OutcomeView:
+def outcome_view(dist: Any, upside: float, panel: dict[str, Any],
+                 detail: Optional[dict[str, Any]] = None) -> OutcomeView:
     """The stored view of one distribution: bucket probabilities, the likely run, the most likely bucket, the panel's
-    middle half (P25 / P75 peak WAR), P90 and the Upside grade (``upside``, the stored ``fv_if_works``)."""
+    middle half (P25 / P75 peak WAR), P90 and the Upside grade (``upside``, the stored ``fv_if_works``), and the player
+    page's projection views (``detail``, ``evaluation.outcome_detail``)."""
     probs = bucket_probs(dist)
     first, last, share = likely_run(probs)
     return OutcomeView(probs=probs, run_first=first, run_last=last, run_share=share, most_likely=most_likely(probs),
                        p25_war=float(dist.quantile(0.25)), p75_war=float(dist.quantile(0.75)),
-                       p90_war=float(dist.quantile(FV_IF_WORKS_QUANTILE)), upside=float(upside), panel=panel)
+                       p90_war=float(dist.quantile(FV_IF_WORKS_QUANTILE)), upside=float(upside), panel=panel,
+                       detail=detail)
 
 
 def run_label(view: Optional[OutcomeView]) -> Optional[str]:

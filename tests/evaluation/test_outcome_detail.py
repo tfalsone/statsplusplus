@@ -1,0 +1,93 @@
+"""The stored projection views of an outcome distribution (finalization §6z, ``evaluation.outcome_detail``).
+
+The per-year replay must end on the stored distribution: the last age's 1-in-10 WAR is the Upside path (P90 of the
+stored distribution) and its middle is the stored median. The gap-closure shares at the tool view's marks are the stored
+quantiles mapped to the gap; the survival curve's end is the stored potential odds. Composite conversion follows the
+model's own chain (full closure lands on the ceiling).
+"""
+from __future__ import annotations
+
+import pytest
+
+from statsplusplus.evaluation import outcome_detail as od
+from statsplusplus.evaluation import pitcher_dist as pd
+from statsplusplus.evaluation import pitcher_runs as pr
+from statsplusplus.evaluation.constants import OUTCOME_RESIDUAL_SD
+from statsplusplus.evaluation.facet_runs import runs_to_composite
+from statsplusplus.evaluation.outcome_dist import hitter_outcome, score_to_war, unsaturate_war, war_to_score
+from statsplusplus.evaluation.service import default_hitter_path_tables
+from statsplusplus.models.development import PitcherToolRates
+from tests.evaluation.test_outcome_dist import ANCHOR, MAPPING
+from tests.evaluation.test_pitcher_dist import CUR, POT, _rows
+from tests.evaluation.test_pitcher_runs import _league
+
+
+def _hitter(floor=40.0, ceil=65.0, age=19, bucket="SS", scale=1.0):
+    paths = default_hitter_path_tables()
+    sd = OUTCOME_RESIDUAL_SD["hitter"] * scale
+    dist = hitter_outcome(floor, ceil, age, bucket, paths, None, MAPPING, ANCHOR, scale)
+    return dist, od.hitter_detail(dist, floor, ceil, age, bucket, paths, MAPPING, ANCHOR, sd)
+
+
+def test_war_to_score_inverts_the_chain_and_rounds_to_the_models_composite():
+    for bucket in ("SS", "1B", "COF"):
+        for s in (30, 40, 50, 60, 69, 75):
+            w = score_to_war(s, bucket, MAPPING, ANCHOR)
+            runs = unsaturate_war(w, ANCHOR) * ANCHOR["runs_per_win"] - ANCHOR["replacement_runs"]
+            assert round(war_to_score(w, bucket, MAPPING, ANCHOR)) == runs_to_composite(runs, MAPPING, bucket) == s
+
+
+def test_hitter_replay_ends_on_the_stored_distribution():
+    dist, d = _hitter()
+    assert d is not None and d["kind"] == "hitter"
+    last = d["years"][-1]
+    assert d["peak_age"] == last["age"] and d["years"][0]["age"] == 20
+    for war, q in zip(last["war"], od.QS):
+        assert war == pytest.approx(dist.quantile(q), abs=1e-9)
+    assert d["peak_war"][od.QS.index(0.9)] == pytest.approx(dist.quantile(0.9))      # the Upside path
+    assert d["peak_war"][od.QS.index(0.5)] == pytest.approx(dist.quantile(0.5))      # the middle
+    # bands nest at every age
+    for y in d["years"]:
+        assert y["war"] == sorted(y["war"])
+
+
+def test_hitter_shares_are_the_distributions_quantiles_on_the_gap_and_the_curve_ends_at_the_potential_odds():
+    dist, d = _hitter()
+    w0, w1 = d["w0"], d["w1"]
+    for f, c in zip(d["share_at"], od.CHANCES):
+        assert f == pytest.approx(max(0.0, min(1.0, (dist.quantile(1 - c) - w0) / (w1 - w0))))
+    assert d["share_at"] == sorted(d["share_at"])
+    assert d["pot_odds"] == pytest.approx(dist.p_at_least(w1 - 0.25))
+    assert d["share_curve"][-1] == [1.0, pytest.approx(d["pot_odds"], abs=1e-5)]
+    assert d["share_curve"][0][1] == pytest.approx(1.0, abs=0.01)
+    vals = [p[1] for p in d["share_curve"]]
+    assert all(a >= b - 1e-9 for a, b in zip(vals, vals[1:]))
+    # full closure lands on the ceiling, today on the floor (the model's chain, rounded as the composite is)
+    assert round(d["pot_comp"]) == 65 and round(d["now_comp"]) == 40
+
+
+def test_point_mass_has_no_detail():
+    dist, d = _hitter(floor=60.0, ceil=60.0, age=27)
+    assert d is None
+
+
+def test_pitcher_detail_per_tool_progress_and_replay():
+    space = pr.fit_pitcher_run_space(_league(), movement_tool="hra", has_pbabip=True)
+    assert space is not None
+    rates = PitcherToolRates("hra", "prior_only", {}, {"17-19": _rows(3, seed=1), "20-22": _rows(3, seed=2),
+                                                         "23-24": _rows(3, seed=3), "25-26": _rows(3, seed=4)}, {})
+    table = pd.table_for(pd.path_tables(rates, n_paths=256), 20)
+    dist = pd.pitcher_outcome(space, table, sp=True, stamina=55.0, cur=CUR, pot=POT, pbabip=50.0)
+    d = od.pitcher_detail(space, table, sp=True, stamina=55.0, cur=CUR, pot=POT, pbabip=50.0, residual_scale=1.0,
+                          now_comp=40.0, pot_comp=60.0, age=20, dist=dist)
+    assert d is not None and d["kind"] == "pitcher"
+    for war, q in zip(d["peak_war"], od.QS):
+        assert war == pytest.approx(dist.quantile(q))
+    assert d["peak_comp"][0] <= d["peak_comp"][-1]
+    n = table.n
+    for k, t in enumerate(pd.TOOLS):
+        col = sorted(p[k] for p in table.progress)
+        tl = d["tools"][t]
+        assert tl["share_at"] == [col[min(n - 1, int(n * (1 - c)))] for c in od.CHANCES]
+        assert tl["p_reach"] == pytest.approx(sum(1 for v in col if v >= 1 - 1e-9) / n)
+        assert tl["share_curve"][-1][1] == pytest.approx(tl["p_reach"], abs=1e-5)

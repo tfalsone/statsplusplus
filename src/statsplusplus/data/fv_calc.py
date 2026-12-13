@@ -92,7 +92,8 @@ _PATH_COLS = ("player_id", "eval_date", "year_index", "season", "age", "war", "s
               "war_rate")
 _POINTS_COLS = ("player_id", "eval_date", "floor_war", "ceiling_war", "points")
 _VIEW_COLS = ("player_id", "eval_date", "model_epoch", "p_bust", "p40", "p45", "p50", "p55", "p60", "p65",
-              "run_first", "run_last", "run_share", "most_likely", "p25_war", "p75_war", "p90_war", "upside", "panel")
+              "run_first", "run_last", "run_share", "most_likely", "p25_war", "p75_war", "p90_war", "upside", "panel",
+              "detail")
 
 
 def _insert_sql(table: str, cols: tuple[str, ...]) -> str:
@@ -121,8 +122,10 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
         player_id INTEGER, eval_date TEXT, model_epoch INTEGER,
         p_bust REAL, p40 REAL, p45 REAL, p50 REAL, p55 REAL, p60 REAL, p65 REAL,
         run_first INTEGER, run_last INTEGER, run_share REAL, most_likely INTEGER,
-        p25_war REAL, p75_war REAL, p90_war REAL, upside REAL, panel TEXT,
+        p25_war REAL, p75_war REAL, p90_war REAL, upside REAL, panel TEXT, detail TEXT,
         PRIMARY KEY (player_id, eval_date))""")
+    if "detail" not in {r[1] for r in conn.execute("PRAGMA table_info(player_outcome_view)")}:
+        conn.execute("ALTER TABLE player_outcome_view ADD COLUMN detail TEXT")   # §6z (db.init_schema migrates too)
     conn.execute("DELETE FROM player_outcome_points")
     conn.execute("DELETE FROM player_outcome_view")
     if evaluations:

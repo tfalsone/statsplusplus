@@ -26,7 +26,7 @@ def _evaluation(pid: int) -> SimpleNamespace:
         path_rows=lambda: [(pid, "2035-04-13", 1, 2036, 23.0, 0.8, 800_000, 9_000_000, 8_200_000, 1.4)],
         outcome_row=lambda: (pid, "2035-04-13", -0.2, 4.1, "[0.1, 1.0, 2.0]"),
         outcome_view_row=lambda epoch: (pid, "2035-04-13", epoch, 0.12, 0.1, 0.2, 0.3, 0.2, 0.08, 0.0,
-                                        2, 4, 0.7, 3, 1.0, 2.5, 3.4, 55.2, "{}"))
+                                        2, 4, 0.7, 3, 1.0, 2.5, 3.4, 55.2, "{}", None))
 
 
 @pytest.fixture
@@ -73,5 +73,35 @@ def test_store_writes_into_an_older_schema_after_init_schema(tmp_path, monkeypat
         assert c.execute("SELECT player_id, bust_pct, model_epoch FROM player_evaluation").fetchall() == \
             [(3, 12.0, MODEL_EPOCH)]
         assert c.execute("SELECT war_rate FROM player_value_path").fetchall() == [(1.4,)]
+    finally:
+        c.close()
+
+
+def test_outcome_view_detail_column_migrates_round_trips_and_degrades(tmp_path, monkeypatch):
+    """§6z: an outcome view stored before the ``detail`` column reads with ``detail=None``; ``init_schema`` adds the
+    column; a stored detail reads back as written."""
+    from statsplusplus.data.evaluation_store import get_outcome_view
+    monkeypatch.setattr(fv_calc, "_compute_dev_speed_pass", lambda *a, **k: None)
+    (tmp_path / "config").mkdir()
+    c = sqlite3.connect(tmp_path / "league.db")
+    c.execute("""CREATE TABLE player_outcome_view (player_id INTEGER, eval_date TEXT, model_epoch INTEGER,
+        p_bust REAL, p40 REAL, p45 REAL, p50 REAL, p55 REAL, p60 REAL, p65 REAL, run_first INTEGER, run_last INTEGER,
+        run_share REAL, most_likely INTEGER, p25_war REAL, p75_war REAL, p90_war REAL, upside REAL, panel TEXT,
+        PRIMARY KEY (player_id, eval_date))""")
+    c.execute("INSERT INTO player_outcome_view VALUES (9,'2035-04-13',1,0.1,0.1,0.2,0.3,0.2,0.1,0.0,2,4,0.7,3,1,2,3,55,'{}')")
+    c.commit()
+    v = get_outcome_view(c, 9)
+    assert v is not None and v.detail is None                       # an older table: no detail, no error
+    c.close()
+    init_schema(tmp_path)
+    c = sqlite3.connect(tmp_path / "league.db")
+    try:
+        assert "detail" in {r[1] for r in c.execute("PRAGMA table_info(player_outcome_view)")}
+        e = _evaluation(4)
+        row = e.outcome_view_row(MODEL_EPOCH)
+        e.outcome_view_row = lambda epoch: row[:-1] + ('{"v": 1, "kind": "hitter", "share_at": [0.1, 0.2]}',)
+        fv_calc._store_evaluations(c, {4: e}, "2035-04-13")
+        v = get_outcome_view(c, 4)
+        assert v is not None and v.detail == {"v": 1, "kind": "hitter", "share_at": [0.1, 0.2]}
     finally:
         c.close()

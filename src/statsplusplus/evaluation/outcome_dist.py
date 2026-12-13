@@ -76,6 +76,23 @@ def score_to_war(
     return saturate_war(runs_to_war(runs, dict(run_anchor)), dict(run_anchor))
 
 
+def war_to_score(war: float, bucket: str, comp_mapping: Mapping[str, Any], run_anchor: Mapping[str, float]) -> float:
+    """Peak WAR -> composite-scale score, unrounded: the inverse of ``score_to_war`` along the model's own chain (the
+    body of ``facet_runs.runs_to_composite`` for the hybrid map, without its final rounding). Rounded, it equals
+    ``runs_to_composite`` of the same runs."""
+    from statsplusplus.utils.positions import POSITIONAL_WAR_ADJUSTMENTS
+    m, a = comp_mapping, run_anchor
+    runs = unsaturate_war(war, a) * a["runs_per_win"] - a["replacement_runs"]
+    tc, ppw, slope, gc = m["target_center"], m["pts_per_war"], m["slope"], m["global_center"]
+    adj = POSITIONAL_WAR_ADJUSTMENTS.get(bucket, 0.0)
+    comp = tc + adj * ppw + (runs - adj * (ppw / slope) - gc) * slope
+    knee, cap = m.get("top_knee", 70.0), m.get("cap", 80.0)
+    if comp > knee:
+        span = cap - knee
+        comp = knee + span * math.tanh((comp - knee) / span)
+    return float(max(m.get("floor", 20.0), min(cap, comp)))
+
+
 def hitter_path_outcome(
     floor_score: float,
     ceiling_score: float,

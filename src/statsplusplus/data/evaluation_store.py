@@ -210,20 +210,37 @@ def get_outcome_points(conn: Any, player_id: int) -> Optional[tuple[float, float
 def _outcome_view(row: Any) -> Any:
     import json
     from statsplusplus.models.outcome import OutcomeView
+    detail = None
+    if len(row) > 17 and row[17]:
+        try:
+            detail = json.loads(row[17])
+        except ValueError:
+            detail = None
     return OutcomeView(probs=tuple(float(v) for v in row[1:8]), run_first=int(row[8]), run_last=int(row[9]),
                        run_share=float(row[10]), most_likely=int(row[11]), p25_war=float(row[12]),
-                       p75_war=float(row[13]), p90_war=float(row[14]), upside=float(row[15]), panel=json.loads(row[16]))
+                       p75_war=float(row[13]), p90_war=float(row[14]), upside=float(row[15]), panel=json.loads(row[16]),
+                       detail=detail)
 
 
 _VIEW_COLS = ("player_id, p_bust, p40, p45, p50, p55, p60, p65, run_first, run_last, run_share, most_likely, "
               "p25_war, p75_war, p90_war, upside, panel")
 
 
-def get_outcome_view(conn: Any, player_id: int) -> Optional[Any]:
-    """A player's stored outcome view (``models.outcome.OutcomeView``: the FV chart, chip and Career Outcome panel) at
-    the latest evaluation date, or None (no distribution, or a league DB from before the table)."""
+def _view_cols(conn: Any) -> str:
+    """The view columns to read: with the §6z ``detail`` column when the table has it (a DB not yet migrated reads
+    without it, and the page shows today's values only)."""
     try:
-        row = conn.execute(f"SELECT {_VIEW_COLS} FROM player_outcome_view WHERE player_id = ? "
+        have = {r[1] for r in conn.execute("PRAGMA table_info(player_outcome_view)")}
+    except Exception:
+        have = set()
+    return _VIEW_COLS + (", detail" if "detail" in have else "")
+
+
+def get_outcome_view(conn: Any, player_id: int) -> Optional[Any]:
+    """A player's stored outcome view (``models.outcome.OutcomeView``: the FV chart, chip, Career Outcome panel and the
+    projection views) at the latest evaluation date, or None (no distribution, or a league DB from before the table)."""
+    try:
+        row = conn.execute(f"SELECT {_view_cols(conn)} FROM player_outcome_view WHERE player_id = ? "
                            "ORDER BY eval_date DESC LIMIT 1", (player_id,)).fetchone()
     except Exception:
         return None

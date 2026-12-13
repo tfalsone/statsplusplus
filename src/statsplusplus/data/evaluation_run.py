@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
@@ -61,6 +61,9 @@ class EvalEnv:
     # Where the league is in its season (``data.season_clock``): the share of the current season still to play, and
     # whether the path of an established player starts at the next season. None = no pro-rating, no shift.
     clock: Optional[SeasonClock] = None
+    # The projection views (``evaluation.outcome_detail``) of the prospects graded in the FV pass, by player id; stored
+    # with the outcome view (finalization §6z).
+    outcome_details: dict[int, dict[str, Any]] = field(default_factory=dict)
 
 
 def hitter_paths_for(ctx: EvaluationContext, env: EvalEnv) -> Any:
@@ -260,9 +263,46 @@ def _fv_pass(
         fv_base, fv_risk = calc_fv(p, scale=scale, ctx=ctx)
         if p.get("_outcome_dist") is not None:
             dists[pid] = (p["_outcome_dist"], float(p.get("_fv_penalty") or 0.0))
+            detail = _outcome_detail(ctx, env, inp, p, p["_outcome_dist"])
+            if detail is not None:
+                env.outcome_details[pid] = detail
         fv_continuous = p.get("_fv_continuous", fv_base)
         fv_lookup[pid] = (pid, fv_base, str(fv_base), fv_continuous, level_label, bucket, fv_risk)
     return fv_lookup, dists, adjusted_ceilings
+
+
+def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: dict[str, Any], dist: Any) -> Any:
+    """The projection views of a graded prospect's distribution (``evaluation.outcome_detail``), built from the inputs
+    its FV grade used; None when the league has no calibration for it or the replay does not reproduce the distribution."""
+    from statsplusplus.evaluation import outcome_detail as od
+    from statsplusplus.evaluation.constants import OUTCOME_RESIDUAL_SD
+    try:
+        if not inp.is_pitcher:
+            rs = ctx.run_space or {}
+            mapping, anchor = rs.get("comp_mapping"), rs.get("anchor")
+            if not mapping or not anchor or not p.get("_hitter_paths"):
+                return None
+            tool = p.get("ToolOnly")
+            floor = float(tool if tool is not None else (p.get("Ovr") or 0))
+            sd = float(OUTCOME_RESIDUAL_SD["hitter"]) * float(p.get("_residual_scale", 1.0))
+            return od.hitter_detail(dist, floor, float(p.get("Pot") or 0), float(p["Age"]), inp.bucket,
+                                    p["_hitter_paths"], mapping, anchor, sd)
+        from statsplusplus.evaluation import pitcher_dist as pdist
+        from statsplusplus.evaluation.outcome_dist import residual_scale
+        if env.pitcher_model is None:
+            return None
+        space, tables = env.pitcher_model
+        x = pitcher_dist_inputs(inp, space.movement_tool, ctx.ratings_scale)
+        if x is None:
+            return None
+        gaps = [max(0.0, float(x["pot"][t]) - float(x["cur"][t])) for t in pdist.TOOLS]
+        return od.pitcher_detail(
+            space, pdist.table_for(tables, x["age"], gaps), sp=x["sp"], stamina=x["stamina"], cur=x["cur"], pot=x["pot"],
+            pbabip=x["pbabip"], residual_scale=residual_scale(inp.career_pa, inp.career_ip, "SP" if x["sp"] else "RP"),
+            now_comp=float(p.get("Ovr") or 0), pot_comp=float(p.get("Pot") or 0), age=x["age"], dist=dist)
+    except Exception:
+        logger.warning("outcome detail failed for player %s", inp.player_id, exc_info=True)
+        return None
 
 
 def chain_score_war(ctx: EvaluationContext, bucket: str) -> Optional[Callable[[float], float]]:
@@ -722,7 +762,8 @@ def _value_pass(
             years_control=years_ctrl, ctrl_type=ctrl_type,
             **_dist_cols(dist, bucket, war_floor, fv_from_peak_war, fv_continuous),
             outcome_points=_outcome_points(dist) if inp.is_pitcher and overrides is None else None,   # stored only
-            outcome_view=_outcome_view(dist, bucket, war_floor, fv_from_peak_war, fv_continuous)
+            outcome_view=_outcome_view(dist, bucket, war_floor, fv_from_peak_war, fv_continuous,
+                                       env.outcome_details.get(pid))
             if overrides is None else None,
             path=[YearValue(year_index=i, season=first_season + i, age=row["player_age"], war=row["war"],
                             salary=row["salary"], value=row["market_value"], surplus=row["surplus"],
@@ -735,7 +776,7 @@ def _value_pass(
 
 
 def _outcome_view(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any,
-                  fv_continuous: Optional[float]) -> Any:
+                  fv_continuous: Optional[float], detail: Optional[dict[str, Any]] = None) -> Any:
     """The stored FV-chart / chip / Career Outcome panel view of a distribution (``evaluation.outcome_view``), else None.
     Upside is the same value as the stored ``fv_if_works`` (``_dist_cols``)."""
     if dist is None:
@@ -744,7 +785,7 @@ def _outcome_view(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any,
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs
     upside = _dist_cols(dist, bucket, war_floor, fv_from_peak_war, fv_continuous)["fv_if_works"]
     assert upside is not None
-    return outcome_view(dist, upside, hitter_outcome_probs(dist, bucket))
+    return outcome_view(dist, upside, hitter_outcome_probs(dist, bucket), detail)
 
 
 def _outcome_points(dist: Any) -> Optional[tuple[float, float, tuple[float, ...]]]:

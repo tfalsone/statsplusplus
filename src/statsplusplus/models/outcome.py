@@ -274,3 +274,6 @@ class OutcomeView:
     p90_war: float
     upside: float
     panel: dict[str, Any]
+    # The projection views of the player page (``evaluation.outcome_detail``: per-age bands, peak composite, gap-closure
+    # shares and survival curves, per-tool progress for pitchers), or None (no replay, or a row stored before §6z).
+    detail: Optional[dict[str, Any]] = None

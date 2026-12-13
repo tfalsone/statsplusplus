@@ -418,6 +418,7 @@ CREATE TABLE IF NOT EXISTS player_outcome_view (
     p_bust REAL, p40 REAL, p45 REAL, p50 REAL, p55 REAL, p60 REAL, p65 REAL,
     run_first INTEGER, run_last INTEGER, run_share REAL, most_likely INTEGER,
     p25_war REAL, p75_war REAL, p90_war REAL, upside REAL, panel TEXT,
+    detail TEXT,  -- player-page projection views (evaluation.outcome_detail, JSON; finalization §6z); NULL = none
     PRIMARY KEY (player_id, eval_date));
 
 CREATE TABLE IF NOT EXISTS player_outcome_points (
@@ -718,6 +719,7 @@ def init_schema(league_dir: Optional[Path] = None) -> None:
     _migrate_misc(conn)
     _migrate_ratings(conn)
     _migrate_ratings_history(conn)
+    _migrate_outcome_view(conn)
     _migrate_ratings_components(conn)
     conn.commit()
     conn.close()
@@ -772,6 +774,13 @@ HISTORY_FIELDING_COLS: tuple[str, ...] = (
     "pot_c", "pot_ss", "pot_second_b", "pot_third_b", "pot_first_b", "pot_lf", "pot_cf", "pot_rf",
     "ofa", "ifa", "c_arm", "c_blk", "c_frm", "ifr", "ofr", "ife", "ofe", "tdp", "gb",
 )
+
+
+def _migrate_outcome_view(conn: sqlite3.Connection) -> None:
+    """Add the projection-view column (finalization §6z) to a ``player_outcome_view`` created before it."""
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(player_outcome_view)").fetchall()}
+    if existing and "detail" not in existing:
+        conn.execute("ALTER TABLE player_outcome_view ADD COLUMN detail TEXT")
 
 
 def _migrate_ratings_history(conn: sqlite3.Connection) -> None:
