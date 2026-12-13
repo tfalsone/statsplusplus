@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix round §7a)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -264,8 +264,9 @@ signed years start one later). The schedule length is the median games per team 
 the latest earlier season with games; a league with no earlier season is not
 pro-rated. The shared reader is `statsplusplus.data.season_clock`.
 
-A prospect (an outcome point, or any player with stat confidence below 0.5, signed or
-not) keeps the $0 floor, because he can be released at no cost. Trade scenarios
+A prospect (an outcome point, or a graded player under stat confidence 0.5 aged 25 or
+less, signed or not) keeps the $0 floor, because he can be released at no cost. Any
+other player with a signed contract owes it. Trade scenarios
 (0.85 / 1.00 / 1.15) scale only a positive surplus; a negative one is the same in
 every scenario. Not modelled: no-trade clauses, incentives, and whether declining an
 option cancels later years.

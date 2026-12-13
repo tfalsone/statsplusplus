@@ -1,7 +1,7 @@
 # Testing & Release Pipeline Design
 
 > **Status:** Living (partially implemented) · **Owns:** `.github/workflows/` (CI + release)
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix round §7a)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
 > **Progress:** Stage 1 (CI: pytest + mypy on the Python matrix, plus a
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)

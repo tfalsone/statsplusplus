@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix round §7a)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -710,10 +710,11 @@ Key rules:
     positive, else at worst minus the buyout (the team declines and pays it).
   - *Arbitration and pre-arb years* count the multiplier times max(0, value −
     salary) (non-tender or release).
-  - A player is established when he is not an outcome-distribution point and has
-    stat confidence of 0.5 or more (the `prospect_fv` cut). A signed contract alone
-    does not make a player established: a player below 0.5 keeps the $0 floor with or
-    without one, and his whole path nets before the floor (no per-year non-tender).
+  - A prospect keeps the $0 floor, signed or not: an outcome-distribution point, or
+    a player the app counts as a prospect (graded, stat confidence below 0.5, age 25
+    or less: the `prospect_fv` cut, `constants.PROSPECT_MAX_AGE`). Any other player is
+    established when he has stat confidence of 0.5 or more or known salaries (a
+    29-year-old minor leaguer on a signed deal owes it).
     The path rows come from `evaluation_run.contract_option_years`
     (option flags and buyouts of the `contracts` table). Not modelled: no-trade
     clauses, incentives, and whether declining an option cancels later years.
