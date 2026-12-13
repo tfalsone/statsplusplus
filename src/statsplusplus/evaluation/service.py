@@ -28,6 +28,14 @@ def build_env(conn: Any, ctx: EvaluationContext) -> Any:
     return _build_env(conn, ctx)
 
 
+def evaluated_by_the_batch(row: Any, mlb_team_ids: Any) -> bool:
+    """Whether the batch evaluates this player (``data.evaluation_run.in_league_organizations``; foreign and
+    independent leagues, levels 7 and 8, are skipped too). ``row`` maps ``team_id``, ``parent_team_id``,
+    ``organization_id`` and ``level``. The player page values an unstored player on the fly only when this holds."""
+    from statsplusplus.data.evaluation_run import in_league_organizations
+    return str(row["level"] or "") not in ("7", "8") and in_league_organizations(row, mlb_team_ids)
+
+
 def evaluate(
     conn: Any,
     player_ids: Optional[Iterable[int]],

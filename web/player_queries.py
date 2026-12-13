@@ -1578,7 +1578,10 @@ def get_player(pid):
                 **_comp_kw)
         # A minor leaguer with no stored evaluation (main 408bf2e): value him with the batch model on the fly
         # instead of leaving the surplus at $0. Not stored; the odds and the chart wait for the next refresh.
-        if not valuation and unified_row is None and level_str != 'MLB':
+        # Only a player the batch would evaluate: a foreign-league player or one outside the league's organizations
+        # gets the "not evaluated" note instead of an on-the-fly valuation.
+        if (not valuation and unified_row is None and level_str != 'MLB'
+                and _svc.evaluated_by_the_batch(p, get_cfg().mlb_team_ids)):
             _ev = _evaluate_unstored(conn, pid)
             _ps = _surplus_detail_of(_ev)
             if _ev is not None and _ps is not None:

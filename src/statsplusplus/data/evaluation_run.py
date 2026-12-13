@@ -153,11 +153,7 @@ def evaluate_players(
         # Filter to our league's organizations
         tids = env.cfg.mlb_team_ids
         if tids:
-            inputs = [i for i in inputs if i.row["team_id"] in tids
-                      or i.row["parent_team_id"] in tids
-                      or i.row["organization_id"] in tids
-                      or i.row["team_id"] == 0
-                      or (i.row["parent_team_id"] == 0 and str(i.row["level"] or "") != "1")]
+            inputs = [i for i in inputs if in_league_organizations(i.row, tids)]
     if ids is None:
         fallback = sum(1 for i in inputs if i.role_source in ("position", "default"))
         if fallback:
@@ -169,6 +165,16 @@ def evaluate_players(
     if market is not None and ids is None and overrides is None:
         ctx = _market_priced(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, market)
     return _value_pass(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, overrides)
+
+
+def in_league_organizations(row: Any, tids: Any) -> bool:
+    """Whether the batch evaluates this player: on one of the league's organizations (``tids``: the MLB team ids) as
+    his team, parent or organization, unsigned (team 0), or a minor leaguer with no parent club. ``row`` maps
+    ``team_id``, ``parent_team_id``, ``organization_id`` and ``level``. With no ``tids`` every player counts."""
+    if not tids:
+        return True
+    return bool(row["team_id"] in tids or row["parent_team_id"] in tids or row["organization_id"] in tids
+                or row["team_id"] == 0 or (row["parent_team_id"] == 0 and str(row["level"] or "") != "1"))
 
 
 def _market_priced(conn: Any, ctx: EvaluationContext, env: EvalEnv, inputs: list[PlayerInputs],

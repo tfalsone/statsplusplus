@@ -65,8 +65,24 @@ def test_player_page_shows_the_stored_value_path_for_a_minor_league_veteran(db_c
         db_conn.execute("DROP TABLE player_value_path"); db_conn.execute("DROP TABLE player_evaluation")
 
 
-def test_player_page_says_why_an_unevaluated_player_has_no_valuation(db_conn):
+def test_player_page_says_why_an_unevaluated_player_has_no_valuation(db_conn, tmp_path, monkeypatch):
+    """A foreign-league player and one outside the league's organizations get no valuation and the reason, also when
+    the model could value them: the page's evaluation context is pinned to a working league (a tmp copy of the fixture
+    league), so the test does not depend on which league the machine has or on evaluation setup failing."""
+    import shutil
     import player_queries
+    from _fixture_league import build_fixture, remove_fixture
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    from statsplusplus.evaluation.service import build_env
+    slug = "_unevaluated_page_fixture"
+    league = tmp_path / "lg"
+    try:
+        shutil.copytree(build_fixture(slug, True), league)
+    finally:
+        remove_fixture(slug)
+    ctx = load_evaluation_context(league)
+    monkeypatch.setattr(player_queries, "get_eval_ctx", lambda: ctx)
+    monkeypatch.setattr(player_queries, "get_eval_env", lambda conn=None: build_env(conn or db_conn, ctx))
     for pid, level, why in ((9401, "7", "foreign league"), (9402, "3", "outside the league's organizations")):
         _r(db_conn, "players", player_id=pid, name=f"Unevaluated {pid}", age=25, team_id=9999, parent_team_id=9999,
            level=level, pos=6, role=0)
