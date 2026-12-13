@@ -78,9 +78,12 @@ def player_years(conn: sqlite3.Connection, *, scale: str, cycles: Sequence[tuple
             if not MIN_AGE <= age <= MAX_AGE or pid not in s1 or pa.get(pid, 0.0) >= PA_ESTABLISHED:
                 continue
             cur1 = s1[pid][0]
-            rows = tuple((t, float(pot0[t]) - float(cur0[t]), float(cur1[t]) - float(cur0[t])) for t in range(5)
-                         if cur0[t] is not None and pot0[t] is not None and cur1[t] is not None
-                         and float(pot0[t]) - float(cur0[t]) >= MIN_GAP)
+            found: list[tuple[int, float, float]] = []
+            for t in range(5):
+                c0, p0, c1 = cur0[t], pot0[t], cur1[t]
+                if c0 is not None and p0 is not None and c1 is not None and p0 - c0 >= MIN_GAP:
+                    found.append((t, float(p0) - float(c0), float(c1) - float(c0)))
+            rows = tuple(found)
             if len(rows) < 3:
                 continue
             key, score = (pid, season), (-len(rows), d0)
