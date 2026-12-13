@@ -205,3 +205,66 @@ def test_pitcher_bell_without_war_pool_and_hitters_are_unchanged():
 def test_war_marks_reads_the_stored_view():
     d = {"w0": 0.1, "w1": 4.4, "peak_war": [0.2, 0.9, 1.5, 2.0, 3.1]}
     assert pv.war_marks(d) == (0.1, 0.9, 2.0, 3.1, 4.4)
+
+
+# ---- bell label layout (§6z4): equal shares merge, close labels stagger, no boxes overlap
+
+def _boxes(placed):
+    return [(d["row"], d["lx"] - d["w"] / 2, d["lx"] + d["w"] / 2) for d in placed]
+
+
+def _lab(x, txt):
+    return {"x": x, "txt": txt}
+
+
+def _assert_clear(placed, width=560.0):
+    b = _boxes(placed)
+    for i, (r, a, z) in enumerate(b):
+        assert 12 - 1e-6 <= a and z <= width - 12 + 1e-6
+        for r2, a2, z2 in b[i + 1:]:
+            if r == r2:
+                assert z <= a2 or z2 <= a                                 # same row: boxes never overlap
+    for i, p in enumerate(placed):
+        for q in placed[i + 1:]:
+            if p["row"] != q["row"]:
+                assert abs(p["lx"] - q["lx"]) >= (p["w"] + q["w"]) / 4 - 1e-6   # other row: staggered, not stacked
+
+
+@pytest.mark.parametrize("xs", [
+    [300, 301, 302, 303, 304],                                    # all five within a few points
+    [400, 400],                                                   # Now == middle low
+    [300, 300, 300],
+    [20, 30, 540, 545],                                           # edges
+])
+def test_place_never_overlaps(xs):
+    txts = ["83%", "83–89%", "92%", "92%", "100%"]
+    placed = pv._place([_lab(x, txts[i % 5]) for i, x in enumerate(xs)], 560.0)
+    assert len(placed) == len(xs)
+    _assert_clear(placed)
+
+
+def test_place_now_equal_middle_low_reads_as_two_labels():
+    placed = pv._place([_lab(400, "83%"), _lab(405, "83–89%")], 560.0)
+    _assert_clear(placed)
+    assert abs(placed[0]["lx"] - placed[1]["lx"]) > 15
+
+
+def _bell_with_marks(now, a, z, u, pot):
+    pool = [float(x) for x in range(30, 80)]
+    return pv.peer_bell(pool, now, bucket="RP", peak=[0, a, 0, z, u], potential=pot)
+
+
+def test_bell_equal_shares_merge_into_one_label_with_both_names():
+    b = _bell_with_marks(50, 55, 62, 79, 79)                     # 1 in 10 and potential at the top of the pool
+    assert b is not None
+    assert b["shares"]["u"] == b["shares"]["pot"]
+    labels = _labels(b["svg"])
+    assert labels.count(f"{b['shares']['u']:.0f}%") == 1
+    assert "1 in 10 and scouted potential: better than" in b["svg"]
+
+
+def test_bell_now_and_middle_low_keep_two_labels():
+    b = _bell_with_marks(50, 50, 62, 70, 75)
+    assert b is not None
+    labels = _labels(b["svg"])
+    assert len(labels) == 4 and f"{b['shares']['now']:.0f}%" in labels

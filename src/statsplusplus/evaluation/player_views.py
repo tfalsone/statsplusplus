@@ -77,20 +77,42 @@ def peer_share(pool: Sequence[float], x: float) -> float:
     return 100.0 * (lo + 0.5 * eq) / n
 
 
-def _place(labels: list[tuple[Any, ...]], width: float) -> list[tuple[Any, ...]]:
-    """Put each label on the first of its preferred rows where it does not overlap another (fallback: its last row)."""
-    rows: dict[str, list[tuple[float, float]]] = {}
+def label_width(txt: str) -> float:
+    return 6.6 * len(txt) + 6
+
+
+def _place(labels: list[dict[str, Any]], width: float, gap: float = 6.0) -> list[dict[str, Any]]:
+    """Lay the bell labels out on two rows (0 = lower, 1 = upper). Same row: boxes never overlap (``gap`` apart). Other
+    row: centres stay at least a quarter of the two widths apart, so close labels read as two staggered labels, not a
+    stack. Each label takes the valid spot nearest its anchor ``x`` (lower row preferred on a near tie). Adds ``lx``
+    (box centre), ``row`` and ``w`` to each label."""
+    placed: list[tuple[int, float, float]] = []                       # (row, centre, width)
+
+    def ok(r: int, c: float, w: float) -> bool:
+        for r2, c2, w2 in placed:
+            if r2 == r and abs(c - c2) < (w + w2) / 2 + gap:
+                return False
+            if r2 != r and abs(c - c2) < (w + w2) / 4:
+                return False
+        return True
     out = []
-    for x, txt, col, prefs, weight, op, tip in labels:
-        w = 6.6 * len(txt) + 6
-        lx = min(max(x, 12 + w / 2), width - 12 - w / 2)
-        for r in prefs:
-            if all(lx + w / 2 + 5 < a or lx - w / 2 - 5 > b for a, b in rows.get(r, [])):
-                break
-        else:
-            r = prefs[-1]
-        rows.setdefault(r, []).append((lx - w / 2, lx + w / 2))
-        out.append((x, lx, txt, col, r, weight, op, tip))
+    for lab in sorted(labels, key=lambda d: d["x"]):
+        w = label_width(lab["txt"])
+        lo, hi = 12 + w / 2, width - 12 - w / 2
+        cands = [lab["x"]]
+        for _, c2, w2 in placed:
+            d = (w + w2) / 2 + gap
+            cands += [c2 + d, c2 - d, c2 + (w + w2) / 4, c2 - (w + w2) / 4]
+        best = None
+        for r in (0, 1):
+            for c in cands:
+                c = min(max(c, lo), hi)
+                cost = abs(c - lab["x"]) + (8 if r else 0)
+                if ok(r, c, w) and (best is None or cost < best[0]):
+                    best = (cost, r, c)
+        _, r, c = best if best else (0, 1, min(max(lab["x"], lo), hi))
+        placed.append((r, c, w))
+        out.append({**lab, "lx": c, "row": r, "w": w})
     return out
 
 
@@ -170,10 +192,9 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
     who = pool_label(bucket)
     tops: dict[str, float] = {NOWC: Y(float(now))}
     shares = {"now": wsh[0] if by_war else peer_share(v, float(now))}
-    labels: list[tuple[Any, ...]] = []
-    rows = ["a1", "a2", "a3"]
-    labels.append((X(float(now)), f"{shares['now']:.0f}%", NOWC, rows, 700, 1,
-                   f"Now: better than {shares['now']:.0f}% of {who}"))
+    mk: list[tuple[str, float, float, str, str, int, float]] = [        # (name, x, share, colour, tag, weight, opacity)
+        ("Now", X(float(now)), shares["now"], NOWC, "now", 700, 1)]
+    bands: list[dict[str, Any]] = []
     if prospect:
         assert peak is not None and potential is not None
         a, z, u = float(peak[1]), float(peak[3]), float(peak[4])
@@ -190,22 +211,37 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
         tops.update({BANDC: Y((a + z) / 2), UPC: Y(u), POTC: Y(pot)})
         rng = (f"{shares['a']:.0f}–{shares['z']:.0f}%" if round(shares["a"]) != round(shares["z"])
                else f"{shares['a']:.0f}%")
-        labels += [(X((a + z) / 2), rng, BANDC, rows, 700, 1, f"Peak, middle half: better than {rng} of {who}"),
-                   (X(u), f"{shares['u']:.0f}%", UPC, rows, 700, 1,
-                    f"Peak, 1 in 10: better than {shares['u']:.0f}% of {who}"),
-                   (X(pot), f"{shares['pot']:.0f}%", POTC, rows, 600, 0.85,
-                    f"Scouted potential: better than {shares['pot']:.0f}% of {who}")]
+        bands.append({"x": X((a + z) / 2), "txt": rng, "col": BANDC, "wt": 700, "op": 1,
+                      "tip": f"Peak, middle half: better than {rng} of {who}",
+                      "marks": [(X((a + z) / 2), tops[BANDC] - 4, BANDC)]})
+        mk += [("1 in 10", X(u), shares["u"], UPC, "u", 700, 1), ("scouted potential", X(pot), shares["pot"], POTC, "pot", 600, 0.85)]
     s.append(f'<circle cx="{X(float(now)):.1f}" cy="{Y(float(now)):.1f}" r="5.5" fill="{NOWC}" stroke="#fff" stroke-width="1.2"/>')
-    row_y = {"a1": 46, "a2": 29, "a3": 12}
-    for x, lx, txt, col, r, wt, op, tip in _place(labels, W):
-        y = row_y[r]
-        ty = tops[col] - (8 if col in (NOWC, POTC) else 4)
-        if ty - y > 9 or abs(lx - x) > 4:
-            s.append(f'<line x1="{x:.1f}" y1="{y + 3}" x2="{x:.1f}" y2="{ty:.1f}" stroke="{col}" stroke-width="0.8" '
-                     f'stroke-dasharray="2 2" opacity="0.55"/>')
-        s.append(f'<text x="{lx:.1f}" y="{y}" fill="{col}" font-size="12" font-weight="{wt}" text-anchor="middle" '
-                 f'opacity="{op}" stroke="#16213e" stroke-width="4" paint-order="stroke" style="cursor:help">'
-                 f'<title>{_e(tip)}</title>{_e(txt)}</text>')
+    labels: list[dict[str, Any]] = list(bands)
+    done: set[int] = set()
+    for i, (nm, x, sh, col, tag, wt, op) in enumerate(mk):          # marks at the same rounded share share one label
+        if i in done:
+            continue
+        grp = [j for j in range(i, len(mk)) if j not in done and round(mk[j][2]) == round(sh)]
+        done.update(grp)
+        names = [mk[j][0] for j in grp]
+        who_txt = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        if names == ["1 in 10"]:
+            who_txt = "Peak, 1 in 10"
+        elif names == ["scouted potential"]:
+            who_txt = "Scouted potential"
+        mx = [(mk[j][1], tops[mk[j][3]] - (8 if mk[j][3] in (NOWC, POTC) else 4), mk[j][3]) for j in grp]
+        labels.append({"x": sum(m[0] for m in mx) / len(mx), "txt": f"{sh:.0f}%", "col": mk[grp[0]][3] if len(grp) == 1 else
+                       (UPC if UPC in [m[2] for m in mx] else col), "wt": wt, "op": op, "marks": mx,
+                       "tip": f"{who_txt}: better than {sh:.0f}% of {who}"})
+    row_y = {0: 46, 1: 26}
+    for lab in _place(labels, W):
+        y = row_y[lab["row"]]
+        for mx_, ty, mcol in lab["marks"]:
+            s.append(f'<line x1="{lab["lx"]:.1f}" y1="{y + 3}" x2="{mx_:.1f}" y2="{ty:.1f}" stroke="{mcol}" '
+                     f'stroke-width="0.8" stroke-dasharray="2 2" opacity="0.55"/>')
+        s.append(f'<text x="{lab["lx"]:.1f}" y="{y}" fill="{lab["col"]}" font-size="12" font-weight="{lab["wt"]}" '
+                 f'text-anchor="middle" opacity="{lab["op"]}" stroke="#16213e" stroke-width="4" paint-order="stroke" '
+                 f'style="cursor:help"><title>{_e(lab["tip"])}</title>{_e(lab["txt"])}</text>')
     s.append("</svg>")
     return {"svg": "".join(s), "pool": who, "n": n, "mean": mean, "shares": {k: round(x, 1) for k, x in shares.items()},
             "prospect": prospect}
