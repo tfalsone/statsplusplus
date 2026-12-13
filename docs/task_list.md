@@ -192,6 +192,11 @@ Reports under `data/baselines/` (`pitcher_6h/`, `dpw_6i/`, `proj_6j/`); decision
 
 ---
 
+### §6l-§6z
+
+- [ ] **Development momentum (§6m)** — Measured in §6m (`data/baselines/upside_6m/upside_6m.md`): year-1 and year-2 development gains correlate +0.16, against the model's +0.01, and the 2-year spread is 1.63x the 1-year spread, against the model's 1.44x. Widening the spread failed the PPL forward split, and the effect flips sign by age. Re-measure once a league has 3+ consecutive seasons with no engine switch, with the rule declared before measuring; it must pass the forward split in vMLB and PPL. No model change now. **LOE: Medium.**
+- [ ] **Development shape (§6x)** — §6x (`data/baselines/devshape_6x/devshape_6x.md`) found no within-gap slowdown (PPL has the opposite sign), and a level effect that does not hold as a share of the gap in vMLB and matches established-player drift in PPL. Re-test after two full seasons past the anchor and with more 60+ prospects. No model change now. **LOE: Medium.**
+
 ## Player Page Rework Follow-ups (§6z)
 
 - [ ] **Pitcher peak composite on the bell / fan chart is a display line, not a model chain** — Hitters convert outcome WAR to composite on the model's own chain (`outcome_dist.war_to_score`); pitchers have no WAR -> composite chain, so `outcome_detail.pitcher_detail` maps WAR to composite on the straight line through today's composite (current ratings' WAR) and the stored ceiling (potential's WAR), and an established pitcher's aging line uses 4 composite points per WAR. Replace with a pitcher chain if one is built. **LOE: Medium.**
