@@ -2451,7 +2451,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             WHERE player_id = ? AND snapshot_date = ?
         """, remapped)
         if cur.rowcount == 0 and history_updates:
-            logger.warning("ratings_history write matched no rows (%d updates built): the dev-history timeline is stale",
+            log.warning("ratings_history write matched no rows (%d updates built): the dev-history timeline is stale",
                            len(history_updates))
 
     conn.commit()
