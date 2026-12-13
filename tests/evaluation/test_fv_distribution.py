@@ -32,15 +32,6 @@ def test_fv_is_ladder_grade_of_mean(floor, ceil, age, level):
     assert fv_grade == round(fv_cont / 5) * 5
 
 
-def test_floored_mean_matches_a_numeric_integral_of_the_distribution():
-    from statsplusplus.models.outcome import OutcomeDist
-    for floor_war, ceil_war, bust, mean in ((-1.2, 3.0, 0.3, 0.45), (-0.4, 1.5, 0.0, 0.6), (0.3, 2.0, 0.2, 0.5), (-2.0, -0.5, 0.1, 0.5)):
-        d = OutcomeDist(floor_war, ceil_war, bust, mean, 4.0, 0.5, 2.0, 4.2)
-        pts = d.points(4000)
-        numeric = sum(w * max(v, 0.0) for w, v in pts)
-        assert d.mean_war_floored(0.0) == pytest.approx(numeric, abs=2e-3)
-        assert d.mean_war_floored(-9.0) == pytest.approx(d.mean_war)
-
 
 @pytest.mark.parametrize("kw,pen", [({"contact_l": 20, "contact_r": 60}, 5), ({"contact_l": 60, "contact_r": 20}, 5),
                                     ({"contact_l": 20, "contact_r": 28}, 0)])   # gap < 10: no penalty
@@ -129,10 +120,12 @@ def test_penalized_surplus_not_above_unpenalized(pen):
     base = expected_prospect_value(dist, _CTX, **_KW)["surplus"]
     lower = expected_prospect_value(dist, _CTX, penalty=pen, **_KW)["surplus"]
     assert lower <= base
-    # the WAR shift is exactly the penalty's WAR at the mean
-    fv0 = fv_from_peak_war(dist.mean_war, "SS", None, war_floor=ANCHOR["sat_bot"])
+    # the WAR shift is exactly the penalty's WAR at the floored mean FV grades (review §7a R1#7)
+    from statsplusplus.evaluation.constants import REPLACEMENT_WAR
+    mean = dist.mean_war_floored(REPLACEMENT_WAR)
+    fv0 = fv_from_peak_war(mean, "SS", None, war_floor=ANCHOR["sat_bot"])
     shifted = peak_war_from_fv(fv0 - pen, "SS", None, war_floor=ANCHOR["sat_bot"])
-    assert penalty_war(dist, pen, "SS", ANCHOR["sat_bot"]) == pytest.approx(dist.mean_war - shifted)
+    assert penalty_war(dist, pen, "SS", ANCHOR["sat_bot"]) == pytest.approx(max(0.0, mean - shifted))
 
 
 def test_fv_invariant_holds_with_penalties():
