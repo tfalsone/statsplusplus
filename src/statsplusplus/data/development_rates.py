@@ -56,8 +56,8 @@ from statsplusplus.models.development import (
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 9                # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals; 8: per-age marginals;
-                                 # 9: pitcher performance-modifier fits
+RATES_VERSION = 10               # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals; 8: per-age marginals;
+                                 # 9: pitcher performance-modifier fits; 10: hitters' per-tool split (hitter_tools; display only)
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start
@@ -854,7 +854,11 @@ def measure_league(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[S
     if hit is not None and hit.status == "learned":
         h_tools, h_joint = hitter_rows(conn, scale=scale, woba_fit=woba_fit, cycles=[(c.start, c.end) for c in hit.cycles],
                                        switch_pairs=pairs)
+        cyc = [(c.start, c.end) for c in hit.cycles]
+        from statsplusplus.data.hitter_tool_development import measure_hitter_tools
         hit = replace(hit, tools=h_tools, joint=h_joint)
+        hit = replace(hit, hitter_tools=measure_hitter_tools(
+            conn, scale=scale, cycles=cyc, seasons=[cycle_season(conn, *c) for c in cyc], rates_raw={"hitters": asdict(hit)}))
     pit = measure_type(conn, PITCHER, scale=scale, switch_pairs=pairs, n_boot=n_boot, min_start=regime.since)
     if pit.status == "learned":
         cycles = [(c.start, c.end) for c in pit.cycles]

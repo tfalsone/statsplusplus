@@ -964,3 +964,17 @@ GAP_CELL_TRIM: float = 0.01
 # Hitters' one development rating on the shared row machinery (finalization STATUS 3dd / 3yy): the bat unit, the wOBA of
 # the four hitting tools through the league's tool -> wOBA fit.
 HITTER_ROW_TOOL: str = "bat"
+
+# Per-tool hitter development (finalization §6z7; display only: the five tools' mean progress equals the bat unit's, so no
+# WAR, FV or surplus moves). The tools only partly move together (§6z6: latent rank correlation 0.62 vMLB, 0.41 PPL; contact
+# and avoid K 0.88-0.89) and power closes its gap slower (-0.020 vMLB, -0.025 PPL of the gap a year). Each tool's yearly
+# share is the unit's plus its own term: sigma (own spread), sigma_block (one term shared by contact and avoid K), and a
+# power shift (zero-sum over the five tools). A league's measured values are shrunk to this common prior by
+# n / (n + HITTER_TOOL_SPLIT_N0) player-years; a league with no usable cycle (eMLB) runs on the prior. The prior is the mean
+# of the vMLB and PPL fits made by ``data.hitter_tool_development`` (sigma 0.12 / 0.20, block 0.15 / 0.25, power D -0.020 /
+# -0.024 x HITTER_TOOL_SHIFT_SHARE).
+# N0 and the shift share are stated defaults, not fitted. Re-measure as seasons accumulate (§6z6 forward check passes in vMLB
+# and misses slightly in PPL).
+HITTER_TOOL_SPLIT_PRIOR: dict[str, float] = {"sigma": 0.16, "sigma_block": 0.20, "power_shift": -0.018}
+HITTER_TOOL_SPLIT_N0: float = 1500.0
+HITTER_TOOL_SHIFT_SHARE: float = 0.8
