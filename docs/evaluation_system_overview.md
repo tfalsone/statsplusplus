@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z: player-page rework, rc 82df012)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z: player-page rework, rc e2c0811)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -515,6 +515,8 @@ distribution, else no detail), giving peak-WAR quantiles and their composite per
 3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 with its survival curve (hitters one shared share; pitchers each tool's own
 progress) and the potential odds and grade. Pages read it; they never rebuild a distribution
 (`evaluation/player_views.py` turns it into the bell, tool rails, fan chart and Outlook panel).
+A pitcher has no WAR-to-composite chain, so the bell counts his peer shares in WAR (against the stored peak WAR of
+the pool) and draws each mark at the pool's composite of that share.
 
 The validation report compares the distribution with population flow, FanGraphs
 per-tier star odds and `ratings_history` transitions. It never fits a parameter.
