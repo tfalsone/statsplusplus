@@ -868,7 +868,9 @@ def measure_league(conn: sqlite3.Connection, *, scale: str, woba_fit: Optional[S
         if pitcher_space is not None and milb_levels:
             perf = measure_pitcher_performance(conn, scale=scale, cycles=cycles, obs=obs, space=pitcher_space,
                                                levels=milb_levels)
-        pit = replace(pit, tools=tools, joint=joint, performance=perf)
+        from statsplusplus.data.pitch_development import measure_pitches
+        pit = replace(pit, tools=tools, joint=joint, performance=perf,
+                      pitches=measure_pitches(conn, scale=scale, cycles=cycles, switch_pairs=pairs))
     raw = {"hitters": asdict(hit) if hit else None, "pitchers": asdict(pit)}
     blend = {kind: league_rates(raw, kind, DEVELOPMENT_PRIOR, s0=DEVELOPMENT_BLEND_S0,
                                 min_players=DEVELOPMENT_MIN_PLAYERS, break_sds=DEVELOPMENT_BREAK_SDS)
@@ -902,6 +904,9 @@ def is_current(conn: sqlite3.Connection, stored: Optional[Mapping[str, Any]], re
     if not stored or stored.get("rates_version") != RATES_VERSION:
         return False
     if (stored.get("regime") or {}) != asdict(regime):
+        return False
+    pit = stored.get("pitchers") or {}
+    if pit.get("status") == "learned" and "pitches" not in pit:      # the pitch rows (§6z5) were added to the file later
         return False
     blend = stored.get("blend") or {}
     if any(b.get("prior_version") != DEVELOPMENT_PRIOR["version"] for b in blend.values()):

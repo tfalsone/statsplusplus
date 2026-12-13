@@ -22,7 +22,7 @@ from statsplusplus.models.outcome import EmpiricalOutcomeDist
 QS: tuple[float, ...] = (0.1, 0.25, 0.5, 0.75, 0.9)       # peak-WAR quantiles stored per age
 CHANCES: tuple[float, ...] = (0.75, 0.5, 0.25, 0.1)       # chance of reaching: the tool view's four marks
 CURVE_STEP = 0.02                                          # share grid of the survival curves
-DETAIL_VERSION = 1
+DETAIL_VERSION = 2                                         # 2: pitcher detail carries ``pitches`` (finalization §6z5)
 _POT_SLACK_WAR = 0.25                                      # "all the way" = within a quarter WAR of the ceiling WAR
 
 
@@ -148,6 +148,34 @@ def hitter_detail(dist: Any, floor_score: float, ceiling_score: float, age: floa
             "w0": w0, "w1": w1, "now_comp": round(comp(w0), 3), "pot_comp": round(comp(w1), 3), "pot_odds": pot_odds,
             "qs": list(QS), "chances": list(CHANCES), "peak_war": peak_war, "peak_comp": years[-1]["comp"],
             "share_at": f_at, "share_curve": curve, "years": years}
+
+
+def pitch_detail(pitches: Mapping[str, tuple[float, float]], age: int, sets: Mapping[str, Any],
+                 cache: Optional[dict[Any, Any]] = None) -> dict[str, dict[str, Any]]:
+    """Each pitch's development marks (finalization §6z5; display only, no pitch feeds WAR, FV or surplus).
+
+    ``pitches`` maps a pitch column (``fst``, ``snk``, ...) to its (current, potential) on the 20-80 scale; ``sets`` are the
+    league's pitch row mixtures (``development_pitches.row_sets``). Each pitch is simulated from ``age`` to the end of age 25
+    on its own kind's rows (fastball, or all other pitches pooled; paths are shared by every pitch of a kind and age, so
+    ``cache`` keeps them). Stored per pitch: ``share`` and ``v``, the share of the gap closed and the rating reached at
+    ``development_pitches.CHANCES`` (3 in 4 and 1 in 4 bound the middle half, 1 in 10 the outer mark), non-decreasing and
+    never above potential. A pitch rated 25 or less (being learned), with potential under 40 or a gap under 3 has none."""
+    from statsplusplus.evaluation import development_pitches as dp
+    out: dict[str, dict[str, Any]] = {}
+    for col, (cur, pot) in pitches.items():
+        gap = pot - cur
+        if cur <= dp.PITCH_MIN_CUR or pot < dp.PITCH_MIN_POT or gap < 3.0:
+            continue
+        kind = "fastball" if col == "fst" else "other"
+        key = ("pitch", kind, int(age))
+        shares = cache.get(key) if cache is not None else None
+        if shares is None:
+            shares = dp.marks(dp.simulate_shares(sets[kind], int(age), 20261213 + 7 * int(age) + (kind == "other")))
+            if cache is not None:
+                cache[key] = shares
+        out[col] = {"cur": round(float(cur), 3), "pot": round(float(pot), 3), "share": [round(s, 4) for s in shares],
+                    "v": [round(cur + s * gap, 3) for s in shares]}
+    return out
 
 
 def pitcher_detail(space: Any, table: Any, *, sp: bool, stamina: Optional[float], cur: Mapping[str, float],

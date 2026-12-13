@@ -66,6 +66,8 @@ class EvalEnv:
     outcome_details: dict[int, dict[str, Any]] = field(default_factory=dict)
     # Per-year path progress of each path table, shared by the players on the table (``outcome_detail.year_progress``).
     progress_cache: dict[Any, Any] = field(default_factory=dict)
+    # The league's pitch row mixtures (``development_pitches.row_sets``), built on first use (display only).
+    pitch_sets: Optional[dict[str, Any]] = None
 
 
 def hitter_paths_for(ctx: EvaluationContext, env: EvalEnv) -> Any:
@@ -303,10 +305,36 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
             pbabip=x["pbabip"], residual_scale=residual_scale(inp.career_pa, inp.career_ip, "SP" if x["sp"] else "RP"),
             now_comp=float(p.get("Ovr") or 0), pot_comp=float(p.get("Pot") or 0), age=x["age"], dist=dist,
             cache=env.progress_cache)
-        return None if d is None else dict(d, movement_tool=space.movement_tool)
+        if d is None:
+            return None
+        return dict(d, movement_tool=space.movement_tool, pitches=_pitch_marks(ctx, env, inp))
     except Exception:
         logger.warning("outcome detail failed for player %s", inp.player_id, exc_info=True)
         return None
+
+
+_PITCH_ROW_KEYS = (("fst", "Fst", "PotFst"), ("snk", "Snk", "PotSnk"), ("sld", "Sld", "PotSld"), ("crv", "Crv", "PotCrv"),
+                   ("chg", "Chg", "PotChg"), ("splt", "Splt", "PotSplt"), ("cutt", "Cutt", "PotCutt"),
+                   ("cir_chg", "CirChg", "PotCirChg"), ("scr", "Scr", "PotScr"), ("frk", "Frk", "PotFrk"),
+                   ("kncrv", "Kncrv", "PotKncrv"), ("knbl", "Knbl", "PotKnbl"))
+
+
+def _pitch_marks(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs) -> dict[str, Any]:
+    """The pitcher's pitch development marks for the stored detail (``outcome_detail.pitch_detail``): display only."""
+    from statsplusplus.config.ratings import norm_continuous
+    from statsplusplus.evaluation import outcome_detail as od
+    from statsplusplus.evaluation.development_pitches import row_sets
+    if env.pitch_sets is None:
+        env.pitch_sets = row_sets(ctx.development_rates)
+    pitches: dict[str, tuple[float, float]] = {}
+    for col, ck, pk in _PITCH_ROW_KEYS:
+        c, p = inp.row.get(ck), inp.row.get(pk)
+        if c is None or p is None:
+            continue
+        nc, np_ = norm_continuous(c, ctx.ratings_scale), norm_continuous(p, ctx.ratings_scale)
+        if nc is not None and np_ is not None:
+            pitches[col] = (float(nc), float(np_))
+    return od.pitch_detail(pitches, int(inp.age), env.pitch_sets, env.progress_cache)
 
 
 def chain_score_war(ctx: EvaluationContext, bucket: str) -> Optional[Callable[[float], float]]:
