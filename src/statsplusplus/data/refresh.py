@@ -1649,11 +1649,18 @@ def _run_fv_calc():
         log.info("  fv_calc complete")
 
 
+def _run_development_rates(league_dir):
+    """Measure ``development_rates.json`` before ``fv_calc`` reads it (never fails a refresh; a failure is logged at ERROR)."""
+    log.info("── development rates")
+    from statsplusplus.data.outcome_validation import write_development_rates
+    write_development_rates(league_dir)
+
+
 def _run_outcome_validation(league_dir):
-    """Write the outcome-distribution validation report (never fails a refresh)."""
+    """Write the outcome-distribution validation report (never fails a refresh). The rates were measured before fv_calc."""
     log.info("── outcome validation report")
     from statsplusplus.data.outcome_validation import run as _run_report
-    _run_report(league_dir)
+    _run_report(league_dir, rates=False)
 
 
 def main():
@@ -1720,6 +1727,7 @@ def main():
                 # lag that silently delays any calibration/model change by a cycle.
                 _run_calibrate()
                 _run_evaluation_engine()
+                _run_development_rates(lock_dir)   # fv_calc reads it: measured first, not one refresh late
                 _run_fv_calc()
                 _run_outcome_validation(lock_dir)
                 log.info("=== Pipeline complete ===")

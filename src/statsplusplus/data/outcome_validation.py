@@ -301,14 +301,17 @@ def build_report(league_dir: Path) -> dict[str, Any]:
         conn.close()
 
 
-def run(league_dir: Path) -> Optional[Path]:
-    """Write ``config/outcome_validation.json`` and ``config/development_rates.json``; log and continue on any failure."""
+def run(league_dir: Path, rates: bool = True) -> Optional[Path]:
+    """Write ``config/outcome_validation.json`` (and, with ``rates``, ``config/development_rates.json``); log and continue
+    on any failure. The refresh measures the rates before ``fv_calc`` (``write_development_rates``) and calls this with
+    ``rates=False`` after it."""
     try:
         report = build_report(league_dir)
         path = league_dir / "config" / REPORT_NAME
         path.write_text(json.dumps(report, indent=2))
         logger.info("outcome validation report written: %s", path)
-        write_development_rates(league_dir)
+        if rates:
+            write_development_rates(league_dir)
         return path
     except Exception as e:  # noqa: BLE001 - a report failure must never fail a refresh
         logger.warning("outcome validation report failed (ignored): %s", e)
@@ -448,5 +451,5 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
         finally:
             conn.close()
     except Exception as e:  # noqa: BLE001 - never fail a refresh for a report-only file
-        logger.warning("development rates failed (ignored): %s", e)
+        logger.error("development rates failed (the grading reads the stored file or the prior): %s", e, exc_info=True)
         return None

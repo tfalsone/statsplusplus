@@ -96,12 +96,14 @@ def _run_pipeline(league_dir: Path, log_path: Path) -> None:
         with contextlib.redirect_stdout(buf):
             calibrate.calibrate()
             evaluation_engine.run(league_dir=league_dir)
-            fv_calc.run(league_dir)
-            try:   # validation report (refresh runs it after fv_calc); absent in older code
+            try:   # the refresh measures the development rates before fv_calc; absent in older code
                 from statsplusplus.data import outcome_validation
-                outcome_validation.run(league_dir)
+                outcome_validation.write_development_rates(league_dir)
             except ImportError:
-                pass
+                outcome_validation = None
+            fv_calc.run(league_dir)
+            if outcome_validation is not None:   # validation report (refresh runs it after fv_calc)
+                outcome_validation.run(league_dir, rates=False)
     log_path.write_text(buf.getvalue())
     live = (ROOT / "data").resolve()
     for line in buf.getvalue().splitlines():   # post-check: every write stayed in the copy

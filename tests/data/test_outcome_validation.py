@@ -88,3 +88,15 @@ def test_changing_filled_experimental_settings_restarts_the_learned_history():
         assert _rates(league_dir)["regime"] == {"settings": {"aging_speed": "Slow"}, "since": state["game_date"]}
     finally:
         remove_fixture(SLUG)
+
+
+def test_run_skips_the_rates_when_asked(tmp_path, monkeypatch):
+    """R3#6: the refresh measures the rates before fv_calc, so the report step after it must not measure again."""
+    (tmp_path / "config").mkdir()
+    calls = []
+    monkeypatch.setattr(ov, "build_report", lambda d: {})
+    monkeypatch.setattr(ov, "write_development_rates", lambda d: calls.append(d))
+    assert ov.run(tmp_path, rates=False) is not None
+    assert calls == []
+    ov.run(tmp_path)
+    assert calls == [tmp_path]
