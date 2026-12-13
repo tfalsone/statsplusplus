@@ -47,8 +47,12 @@ def player_years(conn: sqlite3.Connection, *, scale: str, cycles: Sequence[tuple
     cols = ", ".join(f"h.{c}, h.pot_{c}" for c in hts.RATING_COLUMNS.values())
     marks = ",".join("?" * len(dates))
     snaps: dict[str, dict[int, tuple[list[Optional[float]], list[Optional[float]]]]] = {}
-    for row in conn.execute(f"SELECT h.snapshot_date, h.player_id, {cols} FROM ratings_history h "
-                            f"WHERE h.snapshot_date IN ({marks})", dates):
+    try:
+        rows_db = conn.execute(f"SELECT h.snapshot_date, h.player_id, {cols} FROM ratings_history h "
+                               f"WHERE h.snapshot_date IN ({marks})", dates).fetchall()
+    except sqlite3.OperationalError:       # a history table without the five bat tools: nothing to measure
+        return []
+    for row in rows_db:
         pid = int(row[1])
         if pid not in dob:
             continue
