@@ -269,7 +269,7 @@ class TypeRates:
     joint: tuple[JointBand, ...] = field(default_factory=tuple)       # pitchers only: joint player-year samples
     performance: tuple["PerfSeason", ...] = field(default_factory=tuple)  # pitchers only: modifier fits (rates version 9)
     pitches: dict[str, Any] = field(default_factory=dict)             # pitchers only: pitch rows (``data.pitch_development``; display only)
-    hitter_tools: dict[str, Any] = field(default_factory=dict)        # hitters only: per-tool split (rates version 10; display only)
+    hitter_tools: dict[str, Any] = field(default_factory=dict)        # hitters only: bat-tool split (§6z7; display only)
 
 
 @dataclass(frozen=True)

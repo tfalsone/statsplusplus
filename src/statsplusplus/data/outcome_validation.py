@@ -356,9 +356,28 @@ def _ensure_hitter_rows(league_dir: Path, ctx: Any, conn: sqlite3.Connection, ra
     return path
 
 
+def _ensure_hitter_tools(league_dir: Path, ctx: Any, conn: sqlite3.Connection, raw: dict[str, Any]) -> Path:
+    """Store the hitters' bat-tool split (``hitters.hitter_tools``, finalization §6z7; display only) when the learned
+    hitter node has none (a file measured before the split existed). Only that key is added, so the measured rates and
+    the caches the grading reads (``pitcher_rows``, ``gap_revision``) keep their fingerprints. ``raw`` is the stored file."""
+    from statsplusplus.data.hitter_tool_development import measure_hitter_tools
+    path = league_dir / "config" / DEVELOPMENT_RATES_NAME
+    node = raw.get("hitters") or {}
+    if node.get("status") != "learned" or "hitter_tools" in node:
+        return path
+    cycles = [(c["start"], c["end"]) for c in node.get("cycles") or []]
+    node["hitter_tools"] = measure_hitter_tools(
+        conn, scale=ctx.ratings_scale, cycles=cycles,
+        seasons=[development_rates.cycle_season(conn, *c) for c in cycles], rates_raw={"hitters": node})
+    raw["hitters"] = node
+    path = save_development_rates(league_dir, raw)
+    logger.info("hitter tool split stored: %s", path)
+    return path
+
+
 def ensure_development_caches(league_dir: Path) -> None:
     """The stored development caches the grading reads (pitcher rows, hitter rows, gap cells), brought up to date before
-    the evaluation runs. Called by calibrate, so the first refresh after an upgrade grades on them; the validation step
+    the evaluation runs (and the hitters' bat-tool split, display only). Called by calibrate, so the first refresh after an upgrade grades on them; the validation step
     refreshes them again after it re-measures. Logs and ignores any failure (the grading then reads what is stored)."""
     try:
         ctx = load_evaluation_context(league_dir)
@@ -368,6 +387,7 @@ def ensure_development_caches(league_dir: Path) -> None:
         try:
             path = _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates))
             path = _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+            path = _ensure_hitter_tools(league_dir, ctx, conn, json.loads(path.read_text()))
             _ensure_gap_cells(league_dir, ctx, conn, json.loads(path.read_text()))
         finally:
             conn.close()
@@ -410,6 +430,7 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
                 logger.info("development rates current (no new whole cycle): kept")
                 path = _ensure_pitcher_rows(league_dir, ctx, dict(ctx.development_rates or {}))
                 path = _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+                path = _ensure_hitter_tools(league_dir, ctx, conn, json.loads(path.read_text()))
                 return _ensure_gap_cells(league_dir, ctx, conn, json.loads(path.read_text()))
             from statsplusplus.data.pitcher_perf_data import levels_of
             from statsplusplus.evaluation.service import pitcher_run_space

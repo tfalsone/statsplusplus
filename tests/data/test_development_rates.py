@@ -480,7 +480,7 @@ def _tool_league(n_dev: int = 60) -> sqlite3.Connection:
 def test_pitcher_tools_are_measured_on_their_own_gap_with_the_unit_cycles() -> None:
     c = _tool_league()
     r = dr.measure_league(c, scale="20-80", woba_fit=None, game_date="2031-03-05", n_boot=0)
-    assert r.rates_version == dr.RATES_VERSION == 10 and r.pitchers is not None and r.pitchers.status == "learned"
+    assert r.rates_version == dr.RATES_VERSION == 9 and r.pitchers is not None and r.pitchers.status == "learned"
     assert r.pitchers.performance == ()          # rates version 9: no spine given, so no performance-modifier fits
     t = r.pitchers.tools
     assert set(t) == {"stuff", "movement", "hra", "control"}

@@ -56,8 +56,10 @@ from statsplusplus.models.development import (
 
 logger = logging.getLogger(__name__)
 
-RATES_VERSION = 10               # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals; 8: per-age marginals;
-                                 # 9: pitcher performance-modifier fits; 10: hitters' per-tool split (hitter_tools; display only)
+RATES_VERSION = 9                # 6: pitcher rates by tool and joint player-year samples; 7: per-tool empirical marginals; 8: per-age marginals;
+                                 # 9: pitcher performance-modifier fits. The hitters' bat-tool split (hitter_tools, §6z7; display only)
+                                 # is added to a current file by outcome_validation._ensure_hitter_tools, so no version bump
+                                 # (a bump re-measures the file and rebuilds the caches the grading reads)
 
 MAX_CYCLE_YEARS = 1.25           # fallback rule: a cycle longer than this is not a whole annual cycle
 QUIET_TOLERANCE_DAYS = 60        # quiet-period rule: end snapshot at most this far from one year after the start

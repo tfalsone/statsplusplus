@@ -540,7 +540,7 @@ shares equals the unit's, so the unit distribution, FV, Bust, Upside and surplus
 rating shown on the league's rating grid (5 points on the 20-80 scale) ends within one point of potential: a tool with a
 small gap needs one step and reaches it more often than a tool with a large gap. The Outlook panel's overall
 "scouted potential" odds stay the unit's. The values come from the league's own history
-(`data/hitter_tool_development.py`, stored in `development_rates.json` under `hitters.hitter_tools`, rates version 10):
+(`data/hitter_tool_development.py`, stored in `development_rates.json` under `hitters.hitter_tools`; added to a current file without a re-measure, so the cached rows and gap cells keep their fingerprints):
 player-years of the five tools' one-year changes over the usable cycles (PPL seasons pooled), sigma and sigma_block fitted
 so the rounded simulation shows the observed cross-tool correlation, the power shift measured against the other four
 tools (x `HITTER_TOOL_SHIFT_SHARE`), then pulled toward the common prior (`HITTER_TOOL_SPLIT_PRIOR`) by

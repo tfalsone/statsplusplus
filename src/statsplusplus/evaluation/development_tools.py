@@ -614,7 +614,8 @@ def rows_fingerprint(pitchers_node: Optional[Mapping[str, Any]], prior: Mapping[
     the reader settings and the mapping constants. A cached copy of the rows is valid only under the same fingerprint."""
     import hashlib
     h = hashlib.sha1()
-    for part in (pitchers_node or {}, prior, movement_tool, sorted(params.items()), (MARGINAL_N, REPAIR_MISS, ROUND)):
+    node = {k: v for k, v in (pitchers_node or {}).items() if k != "hitter_tools"}   # a hitters-only field (§6z7)
+    for part in (node, prior, movement_tool, sorted(params.items()), (MARGINAL_N, REPAIR_MISS, ROUND)):
         h.update(repr(part).encode())
         h.update(b"|")
     return h.hexdigest()
