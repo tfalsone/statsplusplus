@@ -520,7 +520,7 @@ the pool) and draws each mark at the pool's composite of that share.
 
 **Pitch marks (finalization §6z5, display only).** A pitcher's stored detail also holds `pitches`: for each pitch rated
 above 25 with a scouted potential of 40 or more and a gap of 3 or more, the rating he reaches at 3 in 4, 1 in 4 and
-1 in 10 (`outcome_detail.pitch_detail`). Pitches are not model inputs: no pitch changes WAR, FV or surplus. The rows
+1 in 10, and (§6z8) at 1 in 2, the median path, as `share50` / `v50` (`outcome_detail.pitch_detail`). Pitches are not model inputs: no pitch changes WAR, FV or surplus. The rows
 come from the league's own history (`data/pitch_development.py`, stored in `development_rates.json` under
 `pitchers.pitches`, measured with the tool rows' cycles, noise correction and exclusions): one growth share and one
 revision share per pitch-year, by age band (17-19, 20-22, 23-25), in two sets, the fastball and all other pitches pooled
