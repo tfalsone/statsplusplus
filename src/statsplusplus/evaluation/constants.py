@@ -982,3 +982,15 @@ HITTER_ROW_TOOL: str = "bat"
 HITTER_TOOL_SPLIT_PRIOR: dict[str, float] = {"sigma": 0.16, "sigma_block": 0.20, "power_shift": -0.018}
 HITTER_TOOL_SPLIT_N0: float = 1500.0
 HITTER_TOOL_SHIFT_SHARE: float = 0.8
+
+# Per-tool pitcher development (finalization §7f; display only, the pitcher analogue of the hitter split above: the three
+# tools' mean share equals the drawn row's, so no WAR, FV or surplus moves). Each tool's displayed share is its row's plus
+# a zero-sum shift, an own spread ``sigma`` and one shared block on one pair of tools. A league's measured values are shrunk
+# to this common prior by n / (n + PITCHER_TOOL_SPLIT_N0) player-years; a league with no usable cycle (eMLB) runs on the prior.
+# The prior is the mean of the vMLB and PPL training-side measurements (vMLB even player ids; PPL 1954 cycles) made by
+# ``data.pitcher_tool_development``; generator: ``scripts/research/make_pitcher_tool_prior.py``. N0 is the hitter split's
+# stated default, not fitted. Re-measure as seasons accumulate.
+PITCHER_TOOL_SPLIT_PRIOR: dict[str, float] = {
+    "sigma": 0.04, "block_sm": 0.0, "block_sc": 0.1, "block_mc": 0.0,
+    "shift_stuff": -0.00101, "shift_movement": -0.00723, "shift_control": 0.00824}
+PITCHER_TOOL_SPLIT_N0: float = HITTER_TOOL_SPLIT_N0
