@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z4: bell label layout, rc d457a71)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z4: bell label layout, rc 53b29f8)
 > **Scope note:** The **Model Accuracy** tables are the Session 122 release-gate measurement (old `f38bd0c` vs
 > new `6cf46b1`, finalization STATUS §5n / §5o). The empirical WAR-driver findings, defense/aging insights and
 > calibration architecture below date from Session 79 and remain broadly valid. For current pipeline

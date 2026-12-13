@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z4: bell label layout, rc d457a71)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z4: bell label layout, rc 53b29f8)
 
 ## Purpose
 

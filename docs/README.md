@@ -90,10 +90,10 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6z4: bell label layout, rc d457a71) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6z4: bell label layout, rc d457a71) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6z4: bell label layout, rc 53b29f8) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6z4: bell label layout, rc 53b29f8) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6z: player-page rework, rc 4dab653) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6z4: bell label layout, rc d457a71) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6z4: bell label layout, rc 53b29f8) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
