@@ -68,6 +68,9 @@ class EvalEnv:
     progress_cache: dict[Any, Any] = field(default_factory=dict)
     # The league's pitch row mixtures (``development_pitches.row_sets``), built on first use (display only).
     pitch_sets: Optional[dict[str, Any]] = None
+    # Players who are not prospects but still develop (``_display_pass``): their projection view is stored for the page's
+    # tool rails, fan chart and bell; no FV, no distribution columns, no value-path input. pid -> outcome distribution.
+    display_dists: dict[int, Any] = field(default_factory=dict)
 
 
 def hitter_paths_for(ctx: EvaluationContext, env: EvalEnv) -> Any:
@@ -159,6 +162,8 @@ def evaluate_players(
             logger.warning("pitcher role: %d pitchers without MLB usage or a role label took the listed-position "
                            "fallback", fallback)
     fv_lookup, dists, adjusted_ceilings = _fv_pass(conn, ctx, env, inputs)
+    if ids is None and overrides is None:
+        _display_pass(ctx, env, inputs, fv_lookup)
     if market is not None and ids is None and overrides is None:
         ctx = _market_priced(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, market)
     return _value_pass(conn, ctx, env, inputs, fv_lookup, dists, adjusted_ceilings, overrides)
@@ -273,6 +278,54 @@ def _fv_pass(
         fv_continuous = p.get("_fv_continuous", fv_base)
         fv_lookup[pid] = (pid, fv_base, str(fv_base), fv_continuous, level_label, bucket, fv_risk)
     return fv_lookup, dists, adjusted_ceilings
+
+
+def _display_pass(ctx: EvaluationContext, env: EvalEnv, inputs: list[PlayerInputs],
+                  fv_lookup: dict[int, tuple[Any, ...]]) -> None:
+    """Projection views for players who are not prospects but still have tools to develop (finalization §6z5, display only).
+
+    Any player who got no FV in the pass above (a rookie-ineligible player in a development age with a scouted potential
+    above today's tools) gets the distribution his tools and age imply, and the stored detail the page's tool rails, fan
+    chart and bell read. He gets no FV, no distribution columns and no value-path input: ``env.display_dists`` only feeds
+    his stored outcome view."""
+    from statsplusplus.evaluation.outcome_dist import hitter_outcome, residual_scale
+    rs = ctx.run_space or {}
+    mapping, anchor = rs.get("comp_mapping"), rs.get("anchor")
+    hitter_ok = bool(mapping and anchor and ("slope" in mapping or mapping.get("comp_sd", 0) > 0))
+    for inp in inputs:
+        pid = inp.player_id
+        if pid in fv_lookup or pid in env.outcome_details:
+            continue
+        p = inp.to_dict()
+        if str(p["level"]) in ("7", "8") or (p.get("free_agent") and (p.get("team_id") or 0) == 0):
+            continue
+        try:
+            if inp.is_pitcher:
+                dist = _pitcher_prospect_dist(ctx, env, inp)
+                if dist is None or env.pitcher_model is None or int(inp.age) > max(env.pitcher_model[1]):
+                    continue
+            else:
+                if not hitter_ok or mapping is None or anchor is None:
+                    continue
+                paths = hitter_paths_for(ctx, env)
+                if int(inp.age) > max(paths):
+                    continue
+                tool = p.get("ToolOnly")
+                floor = float(tool if tool is not None else (p.get("Ovr") or 0))
+                pot = float(p.get("Pot") or 0)
+                if pot <= floor:
+                    continue
+                rscale = residual_scale(inp.career_pa, inp.career_ip, inp.bucket)
+                params = ctx.weights.outcome_prior if ctx.weights is not None else None
+                dist = hitter_outcome(floor, pot, float(inp.age), inp.bucket, paths, params, mapping, anchor, rscale)
+                p["_hitter_paths"], p["_residual_scale"] = paths, rscale
+            detail = _outcome_detail(ctx, env, inp, p, dist)
+        except Exception:
+            logger.warning("display projection failed for player %s", pid, exc_info=True)
+            continue
+        if detail is not None:
+            env.display_dists[pid] = dist
+            env.outcome_details[pid] = detail
 
 
 def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: dict[str, Any], dist: Any) -> Any:
@@ -794,7 +847,8 @@ def _value_pass(
             years_control=years_ctrl, ctrl_type=ctrl_type,
             **_dist_cols(dist, bucket, war_floor, fv_from_peak_war, fv_continuous),
             outcome_points=_outcome_points(dist) if inp.is_pitcher and overrides is None else None,   # stored only
-            outcome_view=_outcome_view(dist, bucket, war_floor, fv_from_peak_war, fv_continuous,
+            outcome_view=_outcome_view(dist if dist is not None else env.display_dists.get(pid), bucket, war_floor,
+                                       fv_from_peak_war, fv_continuous if dist is not None else None,
                                        env.outcome_details.get(pid))
             if overrides is None else None,
             path=[YearValue(year_index=i, season=first_season + i, age=row["player_age"], war=row["war"],

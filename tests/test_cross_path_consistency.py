@@ -148,7 +148,7 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
             check("player page", pid, "surplus", detail["total"]["base"], ev.surplus)
         # finalization §5m: the FV outcome chart and the Career Outcome panel read the stored view; the rendered page
         # shows the same values.
-        view = views.get(pid)
+        view = views.get(pid) if ev.fv is not None else None      # a developing player without an FV has a view for his rails only (§6z5)
         chart = page.get("outcome_chart")
         if view is not None:
             from statsplusplus.evaluation.outcome_view import run_label
@@ -253,6 +253,11 @@ def _add_sample_players(league_dir: Path) -> None:
     add(304, "Relief Prospect", 21, "3", 1, 13, *own, 44, 58, pitcher=True)
     add(302, "Young Regular", 24, "1", 6, 0, *own, 52, 60, stats=(350, 320, 90, 12, 30, 70, 90, .281, .340, .450, 1.8))
     add(303, "Minor Veteran", 29, "2", 7, 0, *own, 44, 46)
+    add(305, "Developing Arm", 25, "1", 1, 11, *own, 45, 62, pitcher=True)     # 68 MLB innings: not a prospect, tools left to develop
+    conn.execute("INSERT OR REPLACE INTO pitching_stats (player_id, year, team_id, split_id, ip, g, gs, era, k, bb, war, outs) "
+                 "VALUES (305, 2033, 1, 1, 68.0, 14, 12, 4.4, 61, 28, 0.4, 204)")
+    for pid in (301, 305):                                                      # fastball and slider, current / potential
+        conn.execute("UPDATE ratings SET fst=?, pot_fst=?, sld=?, pot_sld=? WHERE player_id=?", (45, 65, 40, 70, pid))
     for i, (age, comp, ceil) in enumerate([(18, 40, 66), (19, 42, 60), (21, 46, 58)]):
         add(310 + i, f"Draft Bat {i}", age, "10", 6, 0, 0, 0, comp, ceil, amateur=True)
     add(313, "Draft Arm", 20, "10", 1, 11, 0, 0, 40, 62, amateur=True, pitcher=True)
@@ -448,6 +453,48 @@ def test_projection_views_read_the_stored_detail_and_degrade_without_it(syntheti
         fv_calc.run(synthetic_league)
 
 
+def _snapshot(conn) -> dict:
+    return {t: conn.execute(f"SELECT * FROM {t} ORDER BY 1, 2, 3").fetchall()
+            for t in ("player_evaluation", "player_value_path", "player_outcome_points")}
+
+
+def _developing_checks(synthetic_league, store, get_connection, flask_app, player_queries, ppage):
+    """finalization §6z5: a player with no FV (more than 130 AB or 50 IP) who still has tools to develop gets the stored
+    projection view; he gets no FV, and no stored evaluation, value-path or outcome-point value moves."""
+    from unittest import mock
+    from statsplusplus.data import evaluation_run, fv_calc
+    conn = get_connection(synthetic_league)
+    with_view = _snapshot(conn)
+    views = {pid: store.get_outcome_view(conn, pid) for pid in (302, 305)}
+    fv = {pid: conn.execute("SELECT fv, fv_continuous, bust_pct FROM player_evaluation WHERE player_id=?", (pid,)).fetchone()
+          for pid in (302, 305)}
+    in_prospect_view = conn.execute("SELECT COUNT(*) FROM prospect_fv WHERE player_id IN (302, 305)").fetchone()[0]
+    conn.close()
+    assert in_prospect_view == 0 and all(f[0] is None and not f[1] and f[2] is None for f in fv.values())
+    assert views[302].detail["kind"] == "hitter" and views[305].detail["kind"] == "pitcher"
+    assert set(views[305].detail["pitches"]) == {"fst", "sld"}
+    for row in views[305].detail["pitches"].values():                              # monotone, never above potential
+        v75, v25, v10 = row["v"]
+        assert row["cur"] <= v75 <= v25 <= v10 <= row["pot"] + 1e-9
+    with flask_app.test_request_context("/player/305"):
+        flask_app.preprocess_request()
+        page = player_queries.get_player(305)
+    assert not page["projected"] and page["outlook"] is None and page["outlook_line"]
+    assert page["tool_proj"] and {"pitch:fst", "pitch:sld"} <= set(page["tool_proj"])
+    assert page["fan"] and page["fan"]["prospect"] and page["outcome_chart"] and page["outcome_chart"]["current"]
+    assert ppage["tool_proj"]
+    # the same batch without the display pass: every stored evaluation value is the same
+    with mock.patch.object(evaluation_run, "_display_pass", lambda *a, **k: None):
+        fv_calc.run(synthetic_league)
+    conn = get_connection(synthetic_league)
+    without = _snapshot(conn)
+    gone = [pid for pid in (302, 305) if store.get_outcome_view(conn, pid) is None]
+    conn.close()
+    assert gone == [302, 305]
+    assert without == with_view
+    fv_calc.run(synthetic_league)
+
+
 def _projection_checks(synthetic_league, store, get_connection, load_evaluation_context, _pitcher_prospect_dist,
                        build_env, load_player_inputs, pit, est):
     conn = get_connection(synthetic_league)
@@ -486,16 +533,19 @@ def _projection_checks(synthetic_league, store, get_connection, load_evaluation_
     if comps:
         for pick, q in zip(comps["picks"], (0.9, 0.5, 0.25)):
             assert pick["war"] == pytest.approx(round(hv.detail["peak_war"][hv.detail["qs"].index(q)], 2))
-    assert ppage["projected"] and set(ppage["tool_proj"]) <= {"stuff", "movement", "control"} and ppage["tool_proj"]
-    assert not epage["projected"] and not epage["tool_proj"] and epage["outlook"] is None
+    assert ppage["projected"] and set(ppage["tool_proj"]) <= {"stuff", "movement", "control", "pitch:fst", "pitch:sld"} and ppage["tool_proj"]
+    assert not epage["projected"] and epage["outlook"] is None            # no FV: the Outlook panel stays one line
+    assert bool(epage["tool_proj"]) == bool(store.get_outcome_view(get_connection(synthetic_league), est).detail)
     assert epage["outlook_line"] and epage["outlook_line"].startswith("Projects about ")
+    _developing_checks(synthetic_league, store, get_connection, flask_app, player_queries, ppage)
     html = client.get(f"/player/{hit}").get_data(as_text=True)
     for want in ("grade tp-row\"", "fan-chart", "ol-panel", 'class="label">Comp</span>', "What he could become"):
         assert want in html, want
     for gone in ("Career Outcome Probabilities", "FV Outcomes", "Ceiling Profile", "Comp / Ceil", "Ceil vs POT"):
         assert gone not in html, gone
     ehtml = client.get(f"/player/{est}").get_data(as_text=True)
-    assert "grade tp-row\"" not in ehtml and "Projects about " in ehtml and "Seasons ahead" in ehtml
+    # a developing player without an FV (§6z5) has rails when the batch stored a detail for him; his Outlook stays one line
+    assert ("grade tp-row\"" in ehtml) == bool(epage["tool_proj"]) and "Projects about " in ehtml and "Seasons ahead" in ehtml
 
     # Without a stored projection view (a league evaluated before §6z): today's values only, nothing breaks.
     conn = get_connection(synthetic_league)

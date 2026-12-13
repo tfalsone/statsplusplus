@@ -499,13 +499,16 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
     ``outlook`` (the prospect's one Outlook panel) and ``outlook_line`` (an established player's one line)."""
     detail = view.detail if view is not None else None
     prospect = bool(detail) and unified_row is not None and bool(unified_row.fv_continuous)
+    # A developing player without an FV (§6z5) has a stored detail too: his tool rails, fan chart and bell read it, while
+    # the Outlook panel stays the established player's one line.
+    developing = bool(detail) and unified_row is not None
     out = {"bell": None, "tool_proj": {}, "fan": None, "outlook": None, "outlook_line": None, "projected": prospect}
     potential = float(unified_row.ceiling) if unified_row is not None and unified_row.ceiling is not None else None
     if mlb_ctx and composite is not None and bucket:
         out["bell"] = _svc.peer_bell(mlb_ctx["vals"], float(composite), bucket=bucket,
-                                     detail=detail if prospect else None, potential=potential,
+                                     detail=detail if developing else None, potential=potential,
                                      war_pool=mlb_ctx.get("war_vals") if is_pitcher else None)
-    if prospect and ratings:
+    if developing and ratings:
         keys = _TOOL_KEYS_PIT if is_pitcher else _TOOL_KEYS_HIT
         tools = {k: ratings[k] for k in keys if isinstance(ratings.get(k), (tuple, list)) and len(ratings[k]) == 2}
         if is_pitcher:
@@ -526,11 +529,11 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
                  "cur": not s["prior_model"]} for s in snaps if s.get("composite")]
     if composite is not None and age is not None and bucket:
         aging = None
-        if not prospect and path:
+        if not developing and path:
             aging = _svc.aging_composites(get_eval_ctx(), path, unified_row.bucket or bucket) or None
         out["fan"] = _svc.fan_chart(hist, age=float(age), now=float(composite), bucket=bucket,
                                     pos_avg=mlb_ctx["mean"] if mlb_ctx else None,
-                                    detail=detail if prospect else None, potential=potential if prospect else None,
+                                    detail=detail if developing else None, potential=potential if developing else None,
                                     aging=aging)
     return out
 
@@ -1590,7 +1593,7 @@ def get_player(pid):
     _view = store.get_outcome_view(conn, pid)
     if _view is not None and unified_row is not None and unified_row.fv_continuous:
         outcome_chart = _svc.outcome_chart(_view, unified_row.fv_continuous)
-    elif _view is None and unified_row is not None and unified_row.fv is None and unified_row.peak_war is not None:
+    elif unified_row is not None and not unified_row.fv_continuous and unified_row.fv is None and unified_row.peak_war is not None:
         outcome_chart = _svc.current_grade_chart(unified_row.peak_war)
 
     # Scouting summary
