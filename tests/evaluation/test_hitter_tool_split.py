@@ -69,3 +69,17 @@ def test_smaller_gap_reaches_potential_more_often_on_the_grid():
     shares = [0.5] * 10 + [0.9] * 10
     assert hts.reach_chance(shares, 5.0, 5.0) > hts.reach_chance(shares, 10.0, 5.0) > hts.reach_chance(shares, 25.0, 5.0)
     assert hts.reach_chance([1.0], 25.0, 5.0) == 1.0
+
+
+def test_contact_and_avoid_k_paths_move_together_more_than_other_pairs():
+    table = default_hitter_path_tables()[19]
+    raw = hts.tool_paths(table, HITTER_TOOL_SPLIT_PRIOR, reps=2)
+    mean = [sum(c) / 5 for c in zip(*raw)]
+    f = [[x - m for x, m in zip(col, mean)] for col in raw]          # what is left of each tool beside the unit
+
+    def corr(a, b):
+        n = len(a)
+        ma, mb = sum(a) / n, sum(b) / n
+        cov = sum((x - ma) * (y - mb) for x, y in zip(a, b))
+        return cov / (sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b)) ** 0.5
+    assert corr(f[hts.CONTACT], f[hts.AVOIDK]) > corr(f[hts.GAP], f[hts.EYE]) + 0.1

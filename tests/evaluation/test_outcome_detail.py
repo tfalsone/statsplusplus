@@ -106,3 +106,39 @@ def test_pitcher_detail_per_tool_progress_and_replay():
         assert tl["share_at"] == [col[min(n - 1, int(n * (1 - c)))] for c in od.CHANCES]
         assert tl["p_reach"] == pytest.approx(sum(1 for v in col if v >= 1 - 1e-9) / n)
         assert tl["share_curve"][-1][1] == pytest.approx(tl["p_reach"], abs=1e-5)
+
+
+# ---------------------------------------------------------------- per-tool hitter development (§6z7)
+
+TOOLS_6Z7 = {"contact": (45.0, 70.0), "gap": (50.0, 55.0), "power": (40.0, 65.0), "eye": (45.0, 55.0), "avoidk": (45.0, 70.0)}
+
+
+def _hitter_tools(**kw):
+    paths = default_hitter_path_tables()
+    sd = OUTCOME_RESIDUAL_SD["hitter"]
+    dist = hitter_outcome(45.0, 68.0, 19, "SS", paths, None, MAPPING, ANCHOR, 1.0)
+    plain = od.hitter_detail(dist, 45.0, 68.0, 19, "SS", paths, MAPPING, ANCHOR, sd)
+    return plain, od.hitter_detail(dist, 45.0, 68.0, 19, "SS", paths, MAPPING, ANCHOR, sd, tools=TOOLS_6Z7, **kw)
+
+
+def test_tool_detail_leaves_the_unit_view_unchanged():
+    plain, with_tools = _hitter_tools()
+    assert {k: v for k, v in with_tools.items() if k != "tools"} == plain
+    assert set(with_tools["tools"]) == set(TOOLS_6Z7)
+
+
+def test_tool_marks_differ_by_gap_and_power_is_slower():
+    _, d = _hitter_tools()
+    t = d["tools"]
+    for row in t.values():
+        assert row["share_at"] == sorted(row["share_at"])
+        assert row["v"] == [pytest.approx(row["cur"] + s * (row["pot"] - row["cur"]), abs=0.01) for s in row["share_at"]]
+        assert row["share_curve"][-1] == [1.0, pytest.approx(row["p_reach"], abs=1e-5)]
+    assert t["power"]["share_at"][1] < t["gap"]["share_at"][1]            # power closes its gap slower
+    assert t["contact"]["share_at"] != t["gap"]["share_at"]
+
+
+def test_smaller_gap_tool_reaches_potential_more_often():
+    _, d = _hitter_tools()
+    t = d["tools"]
+    assert t["gap"]["p_reach"] > t["eye"]["p_reach"] > t["contact"]["p_reach"]   # gaps 5, 10, 25 on the 5-point grid

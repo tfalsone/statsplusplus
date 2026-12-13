@@ -331,6 +331,7 @@ def _display_pass(ctx: EvaluationContext, env: EvalEnv, inputs: list[PlayerInput
 def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: dict[str, Any], dist: Any) -> Any:
     """The projection views of a graded prospect's distribution (``evaluation.outcome_detail``), built from the inputs
     its FV grade used; None when the league has no calibration for it or the replay does not reproduce the distribution."""
+    from statsplusplus.evaluation import hitter_tool_split as hts
     from statsplusplus.evaluation import outcome_detail as od
     from statsplusplus.evaluation.constants import OUTCOME_RESIDUAL_SD
     try:
@@ -343,7 +344,9 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
             floor = float(tool if tool is not None else (p.get("Ovr") or 0))
             sd = float(OUTCOME_RESIDUAL_SD["hitter"]) * float(p.get("_residual_scale", 1.0))
             return od.hitter_detail(dist, floor, float(p.get("Pot") or 0), float(p["Age"]), inp.bucket,
-                                    p["_hitter_paths"], mapping, anchor, sd, cache=env.progress_cache)
+                                    p["_hitter_paths"], mapping, anchor, sd, cache=env.progress_cache,
+                                    tools=_hitter_tools(ctx, inp), split=hts.split_of(ctx.development_rates),
+                                    step=hts.rating_step(ctx.ratings_scale))
         from statsplusplus.evaluation import pitcher_dist as pdist
         from statsplusplus.evaluation.outcome_dist import residual_scale
         if env.pitcher_model is None:
@@ -364,6 +367,24 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
     except Exception:
         logger.warning("outcome detail failed for player %s", inp.player_id, exc_info=True)
         return None
+
+
+_HITTER_ROW_KEYS = (("contact", "Cntct", "PotCntct"), ("gap", "Gap", "PotGap"), ("power", "Pow", "PotPow"),
+                    ("eye", "Eye", "PotEye"), ("avoidk", "Ks", "PotKs"))
+
+
+def _hitter_tools(ctx: EvaluationContext, inp: PlayerInputs) -> dict[str, tuple[float, float]]:
+    """A hitter's five bat tools (today, scouted potential) on the 20-80 scale, for the per-tool development view."""
+    from statsplusplus.config.ratings import norm_continuous
+    out: dict[str, tuple[float, float]] = {}
+    for name, ck, pk in _HITTER_ROW_KEYS:
+        c, p = inp.row.get(ck), inp.row.get(pk)
+        if c is None or p is None:
+            continue
+        nc, np_ = norm_continuous(c, ctx.ratings_scale), norm_continuous(p, ctx.ratings_scale)
+        if nc is not None and np_ is not None:
+            out[name] = (float(nc), float(max(nc, np_)))
+    return out
 
 
 _PITCH_ROW_KEYS = (("fst", "Fst", "PotFst"), ("snk", "Snk", "PotSnk"), ("sld", "Sld", "PotSld"), ("crv", "Crv", "PotCrv"),

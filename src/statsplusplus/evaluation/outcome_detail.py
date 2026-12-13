@@ -22,7 +22,7 @@ from statsplusplus.models.outcome import EmpiricalOutcomeDist
 QS: tuple[float, ...] = (0.1, 0.25, 0.5, 0.75, 0.9)       # peak-WAR quantiles stored per age
 CHANCES: tuple[float, ...] = (0.75, 0.5, 0.25, 0.1)       # chance of reaching: the tool view's four marks
 CURVE_STEP = 0.02                                          # share grid of the survival curves
-DETAIL_VERSION = 2                                         # 2: pitcher detail carries ``pitches`` (finalization §6z5)
+DETAIL_VERSION = 3                                         # 2: pitcher detail carries ``pitches`` (§6z5); 3: hitter detail carries ``tools`` (§6z7)
 _POT_SLACK_WAR = 0.25                                      # "all the way" = within a quarter WAR of the ceiling WAR
 
 
@@ -101,12 +101,17 @@ def _same_progress(a: Sequence[Sequence[float]], b: Sequence[Sequence[float]]) -
 
 def hitter_detail(dist: Any, floor_score: float, ceiling_score: float, age: float, bucket: str, paths: Mapping[int, Any],
                   comp_mapping: Mapping[str, Any], run_anchor: Mapping[str, float],
-                  residual_sd: float, cache: Optional[dict[Any, Any]] = None) -> Optional[dict[str, Any]]:
+                  residual_sd: float, cache: Optional[dict[Any, Any]] = None,
+                  tools: Optional[Mapping[str, tuple[float, float]]] = None, split: Optional[Mapping[str, float]] = None,
+                  step: float = 5.0) -> Optional[dict[str, Any]]:
     """The projection view of a hitter prospect's distribution ``dist`` (built from ``paths`` at the player's age and gap
     with talent residual ``residual_sd``), or None for a point mass or when the replay does not end on ``dist``'s paths.
 
     Each year before the last is the paths' progress to that year through the same chain and residual as ``dist``; the
-    last year is ``dist`` itself (its paths' progress is checked to equal the replay's)."""
+    last year is ``dist`` itself (its paths' progress is checked to equal the replay's).
+
+    ``tools`` (bat tool -> (today, potential) on the 20-80 scale, keys ``evaluation.hitter_tool_split.TOOLS``) adds each tool's
+    own progress (``hitter_tool_detail``; display only, the unit and ``dist`` are unchanged)."""
     from statsplusplus.evaluation.pitcher_dist import table_for
     w0 = score_to_war(floor_score, bucket, comp_mapping, run_anchor)
     w1 = score_to_war(ceiling_score, bucket, comp_mapping, run_anchor)
@@ -144,10 +149,53 @@ def hitter_detail(dist: Any, floor_score: float, ceiling_score: float, age: floa
         for pt in curve:
             if pt[0] > f10:
                 pt[1] = round(max(0.0, min(1.0, pt[1] + delta * (pt[0] - f10) / (1.0 - f10))), 5)
-    return {"v": DETAIL_VERSION, "kind": "hitter", "age": int(age), "peak_age": years[-1]["age"],
-            "w0": w0, "w1": w1, "now_comp": round(comp(w0), 3), "pot_comp": round(comp(w1), 3), "pot_odds": pot_odds,
-            "qs": list(QS), "chances": list(CHANCES), "peak_war": peak_war, "peak_comp": years[-1]["comp"],
-            "share_at": f_at, "share_curve": curve, "years": years}
+    out: dict[str, Any] = {
+        "v": DETAIL_VERSION, "kind": "hitter", "age": int(age), "peak_age": years[-1]["age"],
+        "w0": w0, "w1": w1, "now_comp": round(comp(w0), 3), "pot_comp": round(comp(w1), 3), "pot_odds": pot_odds,
+        "qs": list(QS), "chances": list(CHANCES), "peak_war": peak_war, "peak_comp": years[-1]["comp"],
+        "share_at": f_at, "share_curve": curve, "years": years}
+    if tools:
+        out["tools"] = hitter_tool_detail(table, tools, split, step, cache)
+    return out
+
+
+def hitter_tool_detail(table: Any, tools: Mapping[str, tuple[float, float]], split: Optional[Mapping[str, float]],
+                       step: float, cache: Optional[dict[Any, Any]] = None) -> dict[str, dict[str, Any]]:
+    """Each bat tool's own development (finalization §6z7; display only). The tool takes the unit's drawn row plus its own
+    term (``hitter_tool_split.tool_paths``; the common prior without a league ``split``), so its marks differ from the
+    unit's: stored per tool with a gap are ``share_at`` and ``v`` (the share of the gap and the rating at the chances the tool
+    view marks), ``share_curve`` (survival of the share, bridged from the 1-in-10 point to the chance of reaching
+    potential), and ``p_reach``, the chance the rating shown on the league's grid ends within a point of potential (a small
+    gap needs one step, so it is likelier than a large one). The mean of the five tools' shares is the unit's."""
+    from statsplusplus.evaluation import hitter_tool_split as hts
+    sp = dict(split) if split else hts.prior_split()
+    key = ("hitter_tools", id(table), tuple(sorted(sp.items())))
+    hit = cache.get(key) if cache is not None else None
+    if hit is not None and hit[0] is table:
+        paths = hit[1]
+    else:
+        paths = hts.tool_paths(table, sp)
+        if cache is not None:
+            cache[key] = (table, paths)
+    out: dict[str, dict[str, Any]] = {}
+    for name, (cur, pot) in tools.items():
+        gap = float(pot) - float(cur)
+        if gap < 1e-9 or name not in hts.TOOLS:
+            continue
+        col = sorted(max(0.0, v) for v in paths[hts.TOOLS.index(name)])
+        n = len(col)
+        at = [col[min(n - 1, int(n * (1.0 - c)))] for c in CHANCES]
+        reach = hts.reach_chance(col, gap, step)
+        curve = survival_curve(col)
+        f10 = at[-1]
+        delta = reach - curve[-1][1]
+        if f10 < 1.0:
+            for pt in curve:
+                if pt[0] > f10:
+                    pt[1] = round(max(0.0, min(1.0, pt[1] + delta * (pt[0] - f10) / (1.0 - f10))), 5)
+        out[name] = {"cur": round(float(cur), 3), "pot": round(float(pot), 3), "share_at": [round(x, 4) for x in at],
+                     "v": [round(cur + x * gap, 3) for x in at], "share_curve": curve, "p_reach": round(reach, 6)}
+    return out
 
 
 def pitch_detail(pitches: Mapping[str, tuple[float, float]], age: int, sets: Mapping[str, Any],
