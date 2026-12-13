@@ -86,7 +86,7 @@ def _mlb_context(conn, bucket, composite, ceiling):
                 FROM latest_ratings r
                 JOIN players p ON r.player_id = p.player_id
                 JOIN mlb_pitching_stats ps ON ps.player_id = p.player_id AND ps.split_id = 1
-                    WHERE p.level = 1 AND r.composite_score IS NOT NULL
+                WHERE p.level = 1 AND r.composite_score IS NOT NULL
                   AND ps.year = ? AND ps.g > 0
             """, (_year - 1,)).fetchall()
         vals = []
