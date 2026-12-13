@@ -1284,7 +1284,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   {% if p.fan %}
   <div class="panel" style="margin-bottom:16px">
     <h2>Development Path</h2>
-    {{ p.fan.svg|safe }}
+    <div style="max-width:780px">{{ p.fan.svg|safe }}</div>
     {% if p.fan.dimmed %}<div style="font-size:11px; color:var(--text-dim); margin-top:4px">Dimmed points come from the earlier model.</div>{% endif %}
   </div>
   {% endif %}

@@ -167,7 +167,7 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
             check("player outlook", pid, "sentence numbers", ol.get("nums"),
                   (round(100 * sum(probs[3:])), round(100 * (probs[5] + probs[6])), round(100 * probs[0])))
             for want in (ol.get("sentence", "<no sentence>"),
-                         f"FV {round(ev.fv_continuous)}</span>", f"Upside {round(view.upside)}</span>",
+                         f"FV {ev.fv}</span>", f"Upside {int(round(view.upside / 5) * 5)}</span>",
                          f"Middle half: <strong>{oc.get('likely_range', ('', ''))[0]}–{oc.get('likely_range', ('', ''))[1]} WAR a season",
                          "Brighter bars hold half or more of his outcomes;"):
                 check("rendered page", pid, want, want in html, True)

@@ -504,7 +504,7 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
         out["tool_proj"] = _svc.tool_projections(detail, tools)
     path = store.get_path(conn, pid) if unified_row is not None and not prospect else []
     if view is not None and unified_row is not None and unified_row.fv_continuous:
-        out["outlook"] = _svc.outlook_panel(view, unified_row.fv_continuous)   # the potential marker needs the detail
+        out["outlook"] = _svc.outlook_panel(view, unified_row.fv_continuous, unified_row.fv)   # potential marker: detail
     elif unified_row is not None and unified_row.fv is None and path:
         out["outlook_line"] = _svc.established_outlook(path)
     # Fan chart: composite history (dated snapshots -> age), then the stored bands or the aging line.

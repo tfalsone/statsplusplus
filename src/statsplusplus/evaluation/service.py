@@ -659,13 +659,17 @@ def fan_chart(history: Any, *, age: float, now: float, bucket: str, pos_avg: Opt
     return _f(history, age=age, now=now, bucket=bucket, pos_avg=pos_avg, detail=detail, potential=potential, aging=aging)
 
 
-def outlook_panel(view: Any, fv_continuous: float) -> dict[str, Any]:
-    """The Outlook tab's one panel of a prospect from his stored view (``player_views.outlook_panel``)."""
-    from statsplusplus.evaluation.outcome_view import chart, grade_position
+def outlook_panel(view: Any, fv_continuous: float, fv_grade: Optional[int] = None) -> dict[str, Any]:
+    """The Outlook tab's one panel of a prospect from his stored view (``player_views.outlook_panel``). The key reads
+    the stored FV grade and Upside on FV's 5-point rounding, as the header does; the marks sit at the continuous values."""
+    from statsplusplus.evaluation.outcome_view import chart, grade5, grade_position
     from statsplusplus.evaluation.player_views import outlook_panel as _o
     detail = view.detail
     pot_x = grade_position(float(detail["pot_grade"])) if detail and detail.get("pot_grade") is not None else None
-    return _o(chart(view, fv_continuous), view.probs, (view.panel or {}).get("likely_range") or [], detail, pot_x)
+    ch = dict(chart(view, fv_continuous), upside=grade5(view.upside))
+    if fv_grade is not None:
+        ch["fv"] = int(fv_grade)
+    return _o(ch, view.probs, (view.panel or {}).get("likely_range") or [], detail, pot_x)
 
 
 def established_outlook(path: Any) -> Optional[str]:
