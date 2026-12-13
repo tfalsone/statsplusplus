@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z: player-page rework, rc e2c0811)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z: player-page rework, rc 4dab653)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -985,7 +985,7 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 - Model epoch: `stored_model_epoch(conn) -> int` (`player_evaluation.model_epoch`; 0 when unstamped or the column is missing). `evaluation.service`: `model_epoch()`, `history_entry_epoch(entry)`, `history_same_epoch(entries, epoch)`, `model_change_note(a, b)`.
 - Single and batch: `get_evaluation(conn, pid, eval_date=None) -> PlayerEvaluation | None`, `get_evaluations(conn, ids, eval_date=None) -> dict`,
   `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `season_war_rates(conn, season, eval_date=None) -> {pid: war_rate}` (nearest path season), `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
-  `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`, `evaluation_buckets(conn) -> {pid: bucket}` (latest date; the anchor sample's bucket),
+  `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`, `evaluation_buckets(conn) -> {pid: bucket}` (latest date; the anchor sample's bucket), `peak_wars(conn, ids) -> {pid: peak_war}` (latest date; the pitcher bell's peer pool),
   `get_outcome_view(conn, pid) -> OutcomeView | None` / `get_outcome_views(conn, ids) -> {pid: OutcomeView}` (the stored FV chart / chip / Career Outcome panel view, `player_outcome_view`; `models.outcome.OutcomeView`; the single-player reader also returns the §6z projection views in `OutcomeView.detail`, the list reader leaves them out),
   `get_outcome_points(conn, pid) -> (floor, ceiling, [mid-quantiles]) | None` (a pitcher prospect's stored distribution, `player_outcome_points`),
   `get_arb_fit(conn, kind) -> ArbFit | None` (`kind` `pitcher` or `hitter`; the stored arbitration fit, `arb_fit`).
