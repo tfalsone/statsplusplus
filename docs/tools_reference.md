@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix round §7a)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -329,7 +329,15 @@ Flags (any order, before the optional year): `--force` bypasses the `/date` gate
 (re-pull even if the game date is unchanged); `--full` forces a full player pull
 including retired players (the first refresh of a league is full automatically;
 steady-state refreshes pull `?retired=0` for speed, and `--full` also implies
-`--force`); `--no-fv` skips the FV/surplus computation.
+`--force`); `--no-fv` skips the FV/surplus computation. The gate compares against
+`state.json` `refreshed_game_date`, which is set only when the whole pipeline finished
+(pull, calibrate, engine, development rates, `fv_calc`; or the pull alone with
+`--no-fv`), so a refresh whose model stages failed runs again without `--force`. Stage
+order: pull, calibrate, evaluation engine, development rates
+(`outcome_validation.write_development_rates`), `fv_calc`, the validation report.
+The `/lgdata` affiliates are the level 2-6 leagues whose parent is the primary league
+(found first, so the list order does not matter); a primary league with none logs a
+warning.
 
 **Do not run during article writing.** Only run when the game date has advanced.
 
@@ -592,7 +600,7 @@ empty. The prototype for the conditioning (archetype grid, `archetype_grid.py`) 
 ### `scripts/research/defense_longitudinal.py`
 
 Defensive development measured on the same players (finalization STATUS 3mm Step 2; report only). Pairs the frozen baseline-s112
-latest ratings with read-only snapshot copies of the live leagues (`data/baselines/live-2035-07/vmlb`, `live-1956-05/ppl`), whose
+latest ratings with read-only snapshot copies of the live leagues at a later date (frozen copies under `data/baselines/`, tags set in the script), whose
 ratings carry fielding. Writes `switch.md` (the D3 switch rule on the later copy's history and the median rule on the pair for every
 fielding and hitting tool, all players and 28-33) and `long.md` (annualised change per fielding tool and starting-age band for
 all hitters with and without released players, the same-position group and one position, the dependence on the starting rating,
@@ -863,7 +871,6 @@ python3 scripts/research/usage_basis_gate.py --before new14 --after new15 --gold
 python3 scripts/research/dev_coverage.py [--golden golden-pos-Sc]   # PIT coverage of realized one-year development against the model's own prediction (hitters: outcome distribution read through the one-year closure; pitchers: the joint rows), held out by league (leave-one-out prior) and as run, splits by age / level / Acc, realized vs implied one-year closure (report only)
 python3 scripts/research/display_chain_moves.py [--golden golden-pos-H2] [--out F]   # display readers before (composite -> WAR table) and after (chain WAR): the outcome panel's position-average marker per bucket, prospect comps' WAR for named and sample players (report only)
 python3 scripts/research/fv_age_bands.py --head golden-pos-H2 --new golden-hp5 --out F   # hitter prospect FV effect by age band (n, mean fv_continuous change, rounded FV up / down, 10 largest moves per band) and the age histogram of the 20 largest risers / fallers (report only)
-python3 scripts/research/griffin_top_end.py --head golden-pos-H2 --rows golden-hp5 --out-dir F [--sections decomp bands station fvdef]   # the top end of hitter development on both engines (closure-Beta and the wip row engine; lives on wip/hitter-dev-paths): per-prospect decomposition of the gap not closed by 27 (net potential revision / growth shortfall / cap, outcomes below composite 50, release-as-stall), one-year growth and revision shares by starting-potential band and Acc, talent stationarity (projected counts of tool composite >= 60 / 65 / 70 at 27 for cohorts 18-21 vs today's 25-30, with the full-realization bound), FV under alternative definitions (report only)
 python3 scripts/research/arm_compare.py --head golden-pos-H2 --base golden-hp5 --arm golden-hp5g --out F   # base configuration vs a research arm: pitcher prospects whose rounded FV moves a full tier (listed), hitter moves by age band, FV 50+ full-tier drops vs HEAD for hitters and pitchers (report only; the mean floor, gap-revision arm and its coverage scripts mean_floor_check.py, gap_revision_prepare.py, potential_coverage.py live on wip/hitter-dev-paths)
 python3 scripts/research/eye_test.py --old golden-pos-H2 --new golden-hp3 [--arm golden-hp5g] [--out F] [--my-org-all] [--ceilings 70]   # eye-test file (--arm adds an arm fv_continuous / FV / Star % column block) for a hitter model change (default <new>/eye_test.md): old -> new per player (age, level, position, current / potential, FV, fv_continuous, If it works, Star %, Bust %, peak_war, surplus) for my organization's top 10 hitter prospects + named players, the top 20 per league with old / new rank, every FV 50+ full-tier drop, the 10 largest risers, optionally every prospect with potential >= --ceilings, and the count of prospects whose If it works is below fv_continuous (report only)
 python3 scripts/research/gap_scaling.py [--golden golden-pos-H2] --out F   # does one-year development scale with the remaining gap: per league, player type (hitters' bat unit; pitchers' stuff / movement tool / control) and age band, OLS with age fixed effects of the absolute and the share-of-gap annual change in current and potential on the starting gap, bootstrap CIs over players, absolute slope / mean share ratio (1 = proportional, 0 = constant absolute), noise models (report only)
@@ -911,7 +918,7 @@ removed). Hitter-prospect FV is the ladder grade of its floored mean; `fv_calc` 
   (`evaluation/development_prior_cells.py`, generated by `python3 scripts/research/gap_cell_prior.py [--from golden-hp5]
   --write`); `pitcher_dist.gap_revision_tables(rows_by_age, arm, path_floor=, shifts=)` -> `GapTables` and
   `table_for(tables, age, gaps)`.
-- Beta math (`statsplusplus.utils.beta`): `beta_cdf`, `beta_ppf` (the `OutcomeDist` model). No scipy.
+- The earlier Beta form of the distribution (`OutcomeDist`) and its math (`beta_cdf`, `beta_ppf`) are research-only since §7a: `scripts/research/beta_outcome.py`, `scripts/research/beta_math.py`. The product reads `models.outcome.EmpiricalOutcomeDist`.
 
 ### `statsplusplus.config.evaluation_context`
 
@@ -955,7 +962,7 @@ each function below delegates to the module named, so a model change swaps in on
 |---|---|
 | Batch | `run_batch(league_dir)` (`fv_calc.run`; the settings page's re-evaluation after a ratings-scale change) |
 | Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)` (the one arbitration salary reader: the stored league fit on stored peak WAR, never below the prior salary; the composite curve without a stored fit; the perpetual model in perpetual leagues), `payroll_adjusted_performance(ctx, war, salary, team_games)` |
-| Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (the Career Outcome panel payload stored with the outcome view, `player_outcome_view`, plus the position-average marker; None without one; the other arguments are ignored), `outcome_chart(view, fv_continuous)` / `current_grade_chart(peak_war)` (the player page's FV outcome chart), `outcome_chip(view, fv_continuous, fv_grade)` (the list chip), `grade5(value)` (FV's 5-point rounding), `hitter_outcome_probs(dist, bucket, ctx=None)` / `pitcher_outcome_probs(dist, bucket, ctx=None)` (the odds payload of a distribution; same definitions; with `ctx` the position-average marker), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `chain_war_of_score(ctx, score, bucket)` (a hitter's chain WAR at a composite score; None for pitchers or without run-space calibration), `position_average_war(ctx, bucket)` (the panel's marker: the chain at 52, pitchers the spine at 52 tools), `comp_war(ctx, ev)` (a prospect comp's ratings WAR: hitters the chain, pitchers the stored spine tool WAR) |
+| Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (the Career Outcome panel payload stored with the outcome view, `player_outcome_view`, plus the position-average marker; None without one; the other arguments are ignored), `outcome_chart(view, fv_continuous)` / `current_grade_chart(peak_war)` (the player page's FV outcome chart), `outcome_chip(view, fv_continuous, fv_grade)` (the list chip), `grade5(value)` (the app's 5-point grade, half up: one copy in `outcome_view.grade5`, also behind `presentation.grade5` and the hover's `player_views.g5`), `hitter_outcome_probs(dist, bucket, ctx=None)` / `pitcher_outcome_probs(dist, bucket, ctx=None)` (the odds payload of a distribution; same definitions; with `ctx` the position-average marker), `price_fv_point(ctx, fv, ..., conn=None)` (the draft board's upside value; with `conn` it prices arbitration on the stored `arb_fit`, as the batch, plus the perpetual model and the hitters' anchor chain), `aging_multiplier(ctx, age, bucket)`, `chain_war_of_score(ctx, score, bucket)` (a hitter's chain WAR at a composite score; None for pitchers or without run-space calibration), `position_average_war(ctx, bucket)` (the panel's marker: the chain at 52, pitchers the spine at 52 tools), `comp_war(ctx, ev)` (a prospect comp's ratings WAR: hitters the chain, pitchers the stored spine tool WAR) |
 | Player-page projection displays (§6z) | `peer_bell(pool, now, *, bucket, detail, potential, war_pool=None)` (pitchers pass the pool's peak WAR), `tool_projections(detail, tools)` (keys `stuff` / `movement` / `hra` / `control` for the tools, `pitch:<column>` for the pitch rails of §6z5), `fan_chart(history, *, age, now, bucket, pos_avg, detail, potential, aging)`, `outlook_panel(view, fv_continuous, fv_grade=None)`, `established_outlook(path)`, `aging_composites(ctx, path, bucket)`, `comp_markers(picks)`, `one_in(p)` (all from the stored outcome view's `detail` or value path, `evaluation/player_views.py`), `display_defensive_value(row, bucket, scale)` (the display Defense grade of a listed first baseman) |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
 | Ratings analysis | `player_inputs(conn, role_map, ids, **kw)` (pitchers: bucket from `pitcher_role`: usage, else label, else listed position; plus `usage_role`, `role_source`, `stamina`, `pbabip`, `hra`, `pot_hra`), `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, *, is_pitcher)` (the player page's MiLB panel: prior-season line at the level played most vs what the ratings predict, `{metric FIP|OPS, resid, sample, sample_unit, level, level_name, season}`; no level discount table; None without a qualifying line), `pitcher_performance(conn, ctx, pid)` (prior-season `PerfObs`: FIP vs his level and the residual on the spine's prediction from his ratings), `hitter_performance(conn, ctx, pid)` (prior-season `HitterPerfObs`: OPS above his level, residualized on the ratings' projected wOBA), `odds_refresh_note(conn, pid)` ("Run a refresh to compute odds" for a graded pitcher prospect without a stored distribution, else None) |

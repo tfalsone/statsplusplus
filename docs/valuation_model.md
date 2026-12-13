@@ -1,11 +1,11 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z7 + 6z8: per-tool hitter development and one rail style, display only; no valuation constant changed, rc cdd0279)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix round §7a)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
-details, see `system_overview.md`. For constant tables, see `scripts/constants.py`.
+details, see `system_overview.md`. For constant tables, see `src/statsplusplus/evaluation/constants.py`.
 
 ---
 
@@ -264,10 +264,16 @@ signed years start one later). The schedule length is the median games per team 
 the latest earlier season with games; a league with no earlier season is not
 pro-rated. The shared reader is `statsplusplus.data.season_clock`.
 
-A prospect (an outcome point) keeps the $0 floor, because he can be released at no
-cost. Trade scenarios (0.85 / 1.00 / 1.15) scale only a positive surplus; a negative
-one is the same in every scenario. Not modelled: no-trade clauses, incentives, and
-whether declining an option cancels later years.
+A prospect (an outcome point, or any player with stat confidence below 0.5, signed or
+not) keeps the $0 floor, because he can be released at no cost. Trade scenarios
+(0.85 / 1.00 / 1.15) scale only a positive surplus; a negative one is the same in
+every scenario. Not modelled: no-trade clauses, incentives, and whether declining an
+option cancels later years.
+
+Known limit: the multiplier on a positive guaranteed block includes the scarcity
+multiplier, which is 0 at an effective ceiling of 42 or less, so a low-ceiling veteran
+gets $0 for a positive guaranteed block and the full amount for a negative one. It is
+to be measured after the release, then kept or changed.
 
 **WAR projection** uses a blend of two approaches:
 
@@ -356,7 +362,7 @@ are the best prospects). Where they diverge is informative:
 
 ## Key Constants
 
-All valuation constants live in `scripts/constants.py`, with calibrated overrides
+All valuation constants live in `src/statsplusplus/evaluation/constants.py`, with calibrated overrides
 loaded from `config/model_weights.json` when present:
 
 - `FV_TO_PEAK_WAR_DEFAULT` — the documented FV→peak WAR ladder, used for every hitter

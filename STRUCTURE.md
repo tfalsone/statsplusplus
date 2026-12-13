@@ -9,7 +9,7 @@ statsplusplus/
 ├── RULES.md                    # Data pull and storage rules
 ├── start.sh / start.bat        # Launchers (venv setup, deps, stale-file prune, run app)
 ├── prune_stale.py              # Manifest-based cleanup of stale files on upgrade (zip installs)
-├── .github/workflows/          # CI (ci.yml — pytest+mypy matrix, check_docs --strict) + release (release.yml — tag→zip)
+├── .github/                    # workflows/: CI (ci.yml — pytest+mypy matrix, check_docs --strict; push to main + PRs) + release (release.yml — tag→zip); pull_request_template.md
 │
 ├── src/statsplusplus/          # Core package (all logic lives here)
 │   ├── version.py                  # Single version source (reads pyproject/metadata) + semver compare
@@ -26,7 +26,7 @@ statsplusplus/
 │   │   ├── fv.py                       # FV grades, risk labels, PAC, positional access
 │   │   ├── player_value.py            # Player surplus model (stat_confidence gradient)
 │   │   ├── outcomes.py                # Career outcome probability distributions
-│   │   ├── outcome_dist.py            # Hitter peak-WAR outcome distribution (built, not yet wired into FV/surplus)
+│   │   ├── outcome_dist.py            # Hitter peak-WAR outcome distribution (FV, surplus and the outcome displays read it)
 │   │   ├── dev_speed.py               # Development-speed metric (pure; longitudinal z)
 │   │   ├── war.py                      # WAR projection, aging curves, stat history
 │   │   ├── surplus.py                  # Prospect/contract surplus helpers, scarcity
@@ -84,7 +84,7 @@ statsplusplus/
 │   └── utils/                      # Shared utilities
 │       ├── formatting.py               # fmt_money, fmt_ip, height_str, fmt_table
 │       ├── positions.py                # assign_bucket, display_pos, level maps, pitch fields
-│       ├── beta.py                     # Beta CDF / quantile (no scipy)
+│       ├── fileio.py                   # atomic_write_text (temp file + os.replace) for config writers
 │       └── logging.py                  # Centralized log config
 │
 ├── scripts/                    # CLI tools (import from package)
@@ -104,7 +104,11 @@ statsplusplus/
 │   ├── check_docs.py               # Documentation staleness checker (ownership map in docs/README.md)
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed
 │   └── research/                   # Research tier: model research, calibration, validation (may use model internals;
-│       │                           #   nothing outside this directory imports it — tests/test_architecture.py)
+│       │                           #   nothing outside this directory imports it — tests/test_architecture.py; not shipped
+│       │                           #   in the release zip; README.md: named-league studies, --write modes regenerate src/ priors)
+│       ├── README.md                   # What the research tier is and is not
+│       ├── make_pitch_prior.py         # Generator of evaluation/development_prior_pitches.py (--write)
+│       ├── beta_outcome.py, beta_math.py # The earlier Beta-model outcome distribution and its math (research scripts only)
 │       ├── benchmark.py                # Evaluation accuracy benchmark
 │       ├── model_regression.py         # Model accuracy testing + parameter calibration
 │       ├── analyze_grade_divergence.py # Composite/ceiling vs WAR-anchored value grade (read-only)

@@ -90,15 +90,15 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc cdd0279) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc cdd0279) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6z7 + 6z8: per-tool hitter development and one rail style, display only; no valuation constant changed, rc cdd0279) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc cdd0279) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
-| `client_reference.md` | StatsPlus API client and fields | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
-| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc cdd0279) |
-| `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 123 (review fix round §7a) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 123 (review fix round §7a) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 123 (review fix round §7a) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 123 (review fix round §7a) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 123 (review fix round §7a) |
+| `client_reference.md` | StatsPlus API client and fields | Session 123 (review fix round §7a) |
+| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 123 (review fix round §7a) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 123 (review fix round §7a) |
+| `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix round §7a) |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)
 

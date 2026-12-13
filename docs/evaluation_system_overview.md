@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc cdd0279)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix round §7a)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -51,8 +51,9 @@ This change is the foundation of the hitter model. It makes a weak bat show its
 true cost. A glove-first player with a very poor bat now scores low, because a
 bad bat produces negative runs that good defense cannot cover.
 
-**Note on scope:** The run-space model applies to hitters only. Pitchers still use
-the older grade-space composite. This is a known limit (see Section 9).
+**Note on scope:** This facet spine is the hitters' run space. Pitchers have their own
+run spine (`evaluation/pitcher_runs.py`: the ratings predict K, BB, HR and BABIP rates,
+which become runs and then WAR; see Section 5.2). The grade-space pitcher composite is kept for the ranking, the display columns and the WAR fallback of a league without a spine.
 
 ---
 
@@ -210,7 +211,8 @@ line is a lagging hint about where the ratings are headed (an upside question), 
 evidence of present MLB-level ability. The prospect's minor-league performance
 changes no grade today (Section 4.3) and never the current-ability composite.
 
-**Pitcher composite.** The pitcher composite uses the older grade-space method. It
+**Pitcher composite.** The pitcher composite (the ranking and display score; pitcher
+FV, surplus and WAR come from the pitcher run spine, Section 5.2) uses the older grade-space method. It
 takes a weighted average of stuff, movement, and control (plus HRA and PBABIP when
 the league supplies them). It adds a bonus for arsenal depth and starter stamina.
 It subtracts penalties for a weak tool floor, tool imbalance, and poor platoon
@@ -709,10 +711,17 @@ Key rules:
   - *Arbitration and pre-arb years* count the multiplier times max(0, value −
     salary) (non-tender or release).
   - A player is established when he is not an outcome-distribution point and has
-    stat confidence of 0.5 or more or a signed contract. Other players keep the
-    old floor. The path rows come from `evaluation_run.contract_option_years`
+    stat confidence of 0.5 or more (the `prospect_fv` cut). A signed contract alone
+    does not make a player established: a player below 0.5 keeps the $0 floor with or
+    without one, and his whole path nets before the floor (no per-year non-tender).
+    The path rows come from `evaluation_run.contract_option_years`
     (option flags and buyouts of the `contracts` table). Not modelled: no-trade
     clauses, incentives, and whether declining an option cancels later years.
+  - *Known limit:* the multiplier on a positive guaranteed block includes the
+    scarcity multiplier, which is 0 for an effective ceiling of 42 or less. A
+    low-ceiling veteran on a guaranteed deal therefore gets $0 for a positive block
+    and the full amount for a negative one. To be measured after the release
+    (task list), then decided: keep the rule or leave scarcity out of guaranteed years.
 - **A season in progress counts only its unplayed share (finalization §6i).**
   `data.season_clock.SeasonClock` reads the league's phase and each team's games
   played from the `games` table. For a player at the MLB level whose path starts now,
@@ -796,11 +805,18 @@ because later stages read the output of earlier stages.
        Compute the dev_speed metric.
        │
        ▼
-   outcome_validation.run()   (report only, never changes a value)
-       Write config/outcome_validation.json.
-       Update config/development_rates.json once per completed season (per-season rates, blend with the common prior, regime; nothing in the FV / surplus path reads it yet).
-       A failure in either is logged and ignored.
+   outcome_validation.run(rates=False)   (report only, never changes a value)
+       Write config/outcome_validation.json. A failure is logged and ignored.
 ```
+
+The development rates are measured between the engine and `fv_calc`
+(`outcome_validation.write_development_rates`): `config/development_rates.json` is
+updated once per completed season (per-season rates, the blend with the common prior,
+the regime, the cached pitcher and hitter rows), and `fv_calc` reads it in the same
+refresh. A failed measurement is logged at ERROR and the refresh goes on with the
+stored file (or the prior). The refresh records the game date as complete
+(`state.json` `refreshed_game_date`) only after the model stages finish, so a refresh
+whose `fv_calc` failed runs again on the next plain refresh.
 
 **Rule:** `fv_calc` is the only writer of the final value tables. Every other
 script and the whole web layer read these tables. They never recompute value.
@@ -822,13 +838,13 @@ never read a composite move across a model change (tool moves are game ratings a
 | Composite and ceiling math | `evaluation/composite.py`, `evaluation/ceiling.py` |
 | FV grade and risk | `evaluation/fv.py` |
 | Surplus, FV↔WAR ladder | `evaluation/surplus.py` |
-| Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py`, `utils/beta.py` |
+| Peak-WAR outcome distribution (hitters: FV, surplus, displays) | `evaluation/outcome_dist.py`, `models/outcome.py` (`EmpiricalOutcomeDist`; the earlier Beta form is in `scripts/research/beta_outcome.py`) |
 | Hitter outcome display adapter, single pricing entry point | `evaluation/outcomes.py`, `data/prospect_valuation.py` |
 | Outcome validation report | `data/outcome_validation.py` |
 | Development paths (generic engine, shared by both player types since finalization STATUS 3yy: the row reader `development_tools.rating_rates`, the table builder `pitcher_dist.tables_from_rows`) and the pitcher outcome distribution (pitcher FV and odds since step 4) | `evaluation/development_paths.py`, `evaluation/pitcher_dist.py`, `EmpiricalOutcomeDist` in `models/outcome.py`, `evaluation.service.pitcher_outcome` / `pitcher_outcome_probs`; graded in `data/evaluation_run._fv_pass` |
 | Pitcher evaluation role (usage, else label, else listed position) | `evaluation/pitcher_role.py`; usage loaded by `data.player_inputs.load_pitcher_usage` |
 | Pitcher development by tool: joint (stuff, movement, control) player-year samples, the prior by tool with both movement definitions, the per-league reader (step 2 of the pitcher-evaluation spec; the pitcher distribution reads it) | `evaluation/development_tools.py`, `evaluation/development_prior_tools.py` (generated), `PitcherToolRates` in `models/development.py`, `evaluation.service.pitcher_tool_rates`; measurement in `data/development_rates.py` |
-| Development-rate measurement, common prior and per-league blend (Phases 1-2 of the model finalization; the FV / surplus path does not read them yet) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py`, `DEVELOPMENT_PRIOR` in `evaluation/constants.py`. Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the prior). Rates are per season; the prior pools vMLB and PPL seasons with equal weight per season; a league blends with it at `w = S / (S + 2)`; read through `evaluation.service.development_rates`. See `tools_reference.md`. |
+| Development-rate measurement, common prior and per-league blend (the hitter and pitcher outcome distributions read them) | `data/development_rates.py`, `evaluation/development.py`, `models/development.py`, `DEVELOPMENT_PRIOR` in `evaluation/constants.py`. Cycles are quiet-period (one spring update each); cycles with an engine switch or a snapshot gap over 180 days are excluded (a league with none runs on the prior). Rates are per season; the prior pools vMLB and PPL seasons with equal weight per season; a league blends with it at `w = S / (S + 2)`; read through `evaluation.service.development_rates`. See `tools_reference.md`. |
 | WAR projection and blend | `evaluation/player_value.py`, `evaluation/war.py` |
 | All model constants | `evaluation/constants.py` |
 | Model-epoch rules for stored history (`MODEL_EPOCH` in `constants.py`) | `evaluation/history.py`, `evaluation.service.history_same_epoch` |
@@ -883,8 +899,10 @@ the model is the single point of truth, and also the single point of risk.
 These are the main areas that are not yet clean. The project backlog has the full
 detail.
 
-1. **Pitchers do not use the run-space model.** They still use the grade-space
-   composite and the composite-anchored FV. A pitcher run-spine is a later project.
+1. **The pitcher composite is still grade-space.** Pitcher FV, surplus and WAR come
+   from the pitcher run spine (Section 5.2); the grade-space composite remains for
+   the ranking and display columns. The facet spine and the pitcher spine are two
+   separate run models.
 
 2. **The composite-WAR fit differs by league.** The hitter composite tracks real
    WAR well in one league (correlation 0.62) but less well in two others (~0.47).
@@ -936,9 +954,9 @@ simplification, in order of likely value. All of these are tracked in
 
 1. **Retire or merge the stale documents** (Section 11). This alone removes most of
    the confusion. (Done Session 95 — docs classified and archived.)
-2. **Decide the pitcher path.** The two FV paths (run-space for hitters,
-   grade-space for pitchers) are a split that adds complexity. Decide whether to
-   build the pitcher run-spine or to accept the split and document it clearly.
+2. **The pitcher path.** Decided: the pitcher run spine was built (pitcher evaluation
+   steps 1-9). What is left is the grade-space pitcher composite used for ranking and
+   display.
 3. **Review the surplus multipliers.** Stage 4 applies several multipliers
    (development discount, certainty, scarcity, option value). Since Session 115
    hitter prospects, and since pitcher evaluation step 5 pitcher prospects, price risk

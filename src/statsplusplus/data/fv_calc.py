@@ -9,7 +9,6 @@ and writes results back.
 
 Usage:
     python3 -m statsplusplus.data.fv_calc
-    python3 scripts/fv_calc.py
 """
 
 from __future__ import annotations

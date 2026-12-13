@@ -284,7 +284,7 @@ def compute_player_value(
         then arb escalation based on projected WAR.
 
     Args:
-        fv_continuous: Continuous FV grade (pre-rounding). Drives tool-based WAR.
+        fv_continuous: Continuous FV grade (pre-rounding), read on the one FV -> WAR ladder (``peak_war_from_fv``). Drives tool-based WAR.
         bucket: Positional bucket ("SS", "SP", "RP", etc.).
         age: Player's current age.
         level: Current level string ("MLB", "AAA", "AA", etc.).

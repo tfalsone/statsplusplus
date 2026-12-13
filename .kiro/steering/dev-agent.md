@@ -42,7 +42,7 @@ Only load when the task directly involves that area. Use the gate table below.
 | Roster analysis | `docs/roster_analysis_guide.md`, `docs/org_overview_guide.md` |
 | Depth chart | `docs/archive/depth_chart_spec.md` (design spec), `web/team_queries.py` |
 | StatsPlus API / client changes | `docs/client_reference.md` |
-| DB schema / migrations | `docs/system_overview.md` §DB Tables, `scripts/db.py` |
+| DB schema / migrations | `docs/system_overview.md` §DB Tables, `src/statsplusplus/data/db.py` |
 | Multi-league support | `docs/system_overview.md` (§ "Active league" design decision), `src/statsplusplus/config/league_context.py`; `docs/archive/multi_league_spec.md` (original planning spec) |
 | OOTP domain knowledge | `docs/ootp/ratings_and_attributes.md`, `docs/ootp/financial_model.md`, `docs/ootp/aging_and_development.md` |
 | Code architecture / refactoring | `.kiro/steering/dev-agent.md` (Code Style), `../STRUCTURE.md`; `docs/archive/{code_cleanup,refactoring_plan,code_audit}.md` (historical) |
