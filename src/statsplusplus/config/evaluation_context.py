@@ -9,6 +9,7 @@ No other module opens those weight files (enforced by ``tests/test_architecture.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any, Optional
 
@@ -16,6 +17,9 @@ from statsplusplus.config import finance_settings
 from statsplusplus.config.league_config import LeagueConfig, dollars_per_war, league_minimum
 from statsplusplus.evaluation.constants import ModelWeights
 from statsplusplus.models.evaluation import EvaluationContext
+from statsplusplus.utils.fileio import atomic_write_text
+
+logger = logging.getLogger(__name__)
 
 MODEL_WEIGHTS = "model_weights.json"
 TOOL_WEIGHTS = "tool_weights.json"
@@ -26,9 +30,15 @@ def _read_json(path: Path) -> Optional[dict[str, Any]]:
     """Parsed JSON object, or None when the file is missing, unreadable or not an object."""
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
         return None
-    return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning("%s exists but cannot be read (%s): the evaluation falls back to its defaults", path, e)
+        return None
+    if not isinstance(data, dict):
+        logger.warning("%s is not a JSON object: the evaluation falls back to its defaults", path)
+        return None
+    return data
 
 
 def load_evaluation_context(league_dir: Path) -> EvaluationContext:
@@ -57,21 +67,19 @@ def load_evaluation_context(league_dir: Path) -> EvaluationContext:
 def save_model_weights(league_dir: Path, weights: dict[str, Any]) -> Path:
     """Write ``config/model_weights.json`` (calibration output)."""
     path = Path(league_dir) / "config" / MODEL_WEIGHTS
-    with open(path, "w") as f:
-        json.dump(weights, f, indent=2)
+    atomic_write_text(path, json.dumps(weights, indent=2))
     return path
 
 
 def save_tool_weights(league_dir: Path, tool_weights: dict[str, Any]) -> Path:
     """Write ``config/tool_weights.json`` (calibration output)."""
     path = Path(league_dir) / "config" / TOOL_WEIGHTS
-    with open(path, "w") as f:
-        json.dump(tool_weights, f, indent=2)
+    atomic_write_text(path, json.dumps(tool_weights, indent=2))
     return path
 
 
 def save_development_rates(league_dir: Path, rates: dict[str, Any]) -> Path:
     """Write ``config/development_rates.json`` (measured by ``data.development_rates``)."""
     path = Path(league_dir) / "config" / DEVELOPMENT_RATES
-    path.write_text(json.dumps(rates, indent=1))
+    atomic_write_text(path, json.dumps(rates, indent=1))
     return path

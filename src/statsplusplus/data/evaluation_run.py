@@ -32,6 +32,7 @@ from statsplusplus.models.player_evaluation import Overrides, PlayerEvaluation, 
 from statsplusplus.models.player_inputs import PlayerInputs
 
 logger = logging.getLogger(__name__)
+_ERROR_LOG_LIMIT = 10   # per-player value-pass failures logged with a traceback (the rest are counted)
 
 
 @dataclass
@@ -95,8 +96,8 @@ def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
         try:
             with open(settings_path) as f:
                 use_custom_scores = json.load(f).get("use_custom_scores", True)
-        except (json.JSONDecodeError, OSError):
-            pass
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning("league_settings.json unreadable (use_custom_scores stays on): %s", e)
     bat_hist, pit_hist, two_way = load_stat_history(
         conn, game_date, dh_rule=cfg.settings.get("dh_rule", "Universal DH"))
 
@@ -107,7 +108,8 @@ def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
         for r in conn.execute("SELECT player_id, z, confidence FROM dev_speed WHERE available=1"):
             if r[1] is not None:
                 dev_pace_map[r[0]] = (r[1], conf_w.get(r[2], 0.3))
-    except Exception:
+    except Exception as e:
+        logger.warning("dev_speed unreadable (development pace stays neutral): %s", e)
         dev_pace_map = {}
 
     # The uploaded draft pool names the amateurs even where the game's draft_eligible flag is unset.
@@ -116,8 +118,8 @@ def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
     if pool_path.exists():
         try:
             draft_pool = frozenset(int(i) for i in json.loads(pool_path.read_text()).get("player_ids", []))
-        except (json.JSONDecodeError, OSError, ValueError, TypeError, AttributeError):
-            pass
+        except (json.JSONDecodeError, OSError, ValueError, TypeError, AttributeError) as e:
+            logger.warning("draft_pool.json unreadable (the draft pool is ignored): %s", e)
 
     return EvalEnv(
         clock=load_clock(conn, game_date, cfg.year),
@@ -852,6 +854,8 @@ def _value_pass(
                 result = compute_player_value(pitcher_war=pitcher_war, war_floor=war_floor, **cpv_kw)
         except Exception:
             errors += 1
+            if errors <= _ERROR_LOG_LIMIT:
+                logger.warning("value pass failed for player %s (no evaluation stored)", pid, exc_info=True)
             continue
 
         if year0_out is not None and result.get("year0_full_war") is not None:
@@ -878,6 +882,9 @@ def _value_pass(
                   for i, row in enumerate(result.get("path", []))],
         )
 
+    if errors:
+        logger.warning("unified eval: %d players got no evaluation (value pass raised); first %d logged above",
+                       errors, min(errors, _ERROR_LOG_LIMIT))
     logger.info(f"unified eval: {len(results)} players evaluated, {errors} errors")
     return results
 

@@ -17,6 +17,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from statsplusplus.utils.fileio import atomic_write_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -66,7 +68,7 @@ def _store_market_rate(league_dir, market: dict) -> None:
     averages = json.loads(path.read_text()) if path.exists() else {}
     averages["dollar_per_war"] = int(market["dollar_per_war"])
     averages["dollar_per_war_note"] = market["dollar_per_war_note"]
-    path.write_text(json.dumps(averages, indent=2))
+    atomic_write_text(path, json.dumps(averages, indent=2))
 
 
 def _store_arb_fits(conn, ctx, env) -> None:
@@ -116,6 +118,9 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
     conn.execute("""CREATE TABLE IF NOT EXISTS player_outcome_points (
         player_id INTEGER, eval_date TEXT, floor_war REAL, ceiling_war REAL, points TEXT,
         PRIMARY KEY (player_id, eval_date))""")
+    if not evaluations and conn.execute("SELECT COUNT(*) FROM player_evaluation").fetchone()[0]:
+        logger.error("fv_calc produced no evaluations for a league that has stored ones: the stored rows are kept")
+        return
     conn.execute("DELETE FROM player_evaluation")
     conn.execute("DELETE FROM player_value_path")
     conn.execute("""CREATE TABLE IF NOT EXISTS player_outcome_view (
@@ -141,10 +146,16 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
         ):
             conn.executemany(_insert_sql(table, cols), rows)
 
+    # A SAVEPOINT: a failure part-way through the pass (after it cleared dev_speed) rolls the table back instead of
+    # committing it empty.
+    conn.execute("SAVEPOINT dev_speed_pass")
     try:
         _compute_dev_speed_pass(conn, game_date, {pid: (e.bucket, e.age) for pid, e in evaluations.items()})
     except Exception as e:
-        logger.warning(f"dev-speed pass failed (non-fatal): {e}")
+        conn.execute("ROLLBACK TO dev_speed_pass")
+        logger.warning(f"dev-speed pass failed (non-fatal, dev_speed left as it was): {e}")
+    finally:
+        conn.execute("RELEASE dev_speed_pass")
 
     conn.commit()
 

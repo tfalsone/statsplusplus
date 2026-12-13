@@ -641,8 +641,9 @@ def is_two_way_player(
     pitching_stats: list | None = None,
     stat_two_way_set: set | None = None,
     player_id: int | None = None,
+    dh_rule: str | None = None,
 ) -> bool:
-    """Determine whether a player qualifies as a two-way player.
+    """Determine whether a player qualifies as a two-way player (``dh_rule``: the league's, from its settings).
 
     Uses a tiered approach:
 
@@ -699,8 +700,7 @@ def is_two_way_player(
         # In no-DH leagues, all pitchers accumulate AB from batting in their
         # lineup spot. Require much higher AB threshold to distinguish true
         # two-way players from pitchers who simply bat because there's no DH.
-        from statsplusplus.config.league_config import LeagueConfig; _cfg = LeagueConfig()
-        ab_threshold = 250 if _cfg.settings.get("dh_rule") == "No DH" and is_pitcher else 130
+        ab_threshold = 250 if dh_rule == "No DH" and is_pitcher else 130
         batting_years = {s.get("year") for s in batting_stats if s.get("ab", 0) >= ab_threshold}
         pitching_years = {s.get("year") for s in pitching_stats if s.get("ip", 0) >= 40}
         if batting_years & pitching_years:
@@ -1834,8 +1834,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     # batting and pitching. Falls back to empty set if unavailable.
     stat_two_way: set = set()
     try:
-        from statsplusplus.config.league_config import LeagueConfig; _lc = LeagueConfig()
-        game_date = _lc.game_date
+        game_date = _lc.game_date    # _lc is this league's config (built with base_dir=league_dir above)
         if game_date:
             from statsplusplus.evaluation.war import load_stat_history as _load_stat_history
             _, _, stat_two_way = _load_stat_history(conn, game_date)
@@ -1950,6 +1949,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             is_pitcher=is_pitcher,
             stat_two_way_set=stat_two_way,
             player_id=player_id,
+            dh_rule=_lc.settings.get("dh_rule"),
         )
 
         # -- Compute scores --
@@ -2425,31 +2425,33 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     # the development chart is always recomputed on the current model and equals
     # the header value. (Within-month tool drift is ~4% of players; writing the
     # current composite onto the month's row reflects their most-current grade.)
-    try:
-        hist_cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings_history)").fetchall()}
-        if "composite_score" in hist_cols:
-            latest_hist_date = dict(conn.execute(
-                "SELECT player_id, MAX(snapshot_date) FROM ratings_history GROUP BY player_id"
-            ).fetchall())
-            remapped = [
-                hu[:-1] + (latest_hist_date[hu[-2]],)
-                for hu in history_updates
-                if hu[-2] in latest_hist_date
-            ]
-            # The row is stamped with the model epoch its scores were computed under, so the dev-history timeline
-            # never compares composites across a model change (older rows keep theirs; unstamped = epoch 0).
-            from statsplusplus.evaluation.constants import MODEL_EPOCH
-            epoch_sql = ", model_epoch = ?" if "model_epoch" in hist_cols else ""
-            if epoch_sql:
-                remapped = [hu[:-2] + (MODEL_EPOCH,) + hu[-2:] for hu in remapped]
-            conn.executemany(f"""
-                UPDATE ratings_history
-                SET composite_score = ?, ceiling_score = ?,
-                    offensive_grade = ?, baserunning_value = ?, defensive_value = ?,
-                    durability_score = ?, offensive_ceiling = ?{epoch_sql}
-                WHERE player_id = ? AND snapshot_date = ?
-            """, remapped)
-    except Exception:
-        pass  # ratings_history may not exist or may not have the columns yet
+    # Only the column guard stays: a missing table or column (an old DB before its migration) skips the write; any other
+    # failure raises (a swallowed error here once hid a dead write for a whole model generation).
+    hist_cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings_history)").fetchall()}
+    if "composite_score" in hist_cols:
+        latest_hist_date = dict(conn.execute(
+            "SELECT player_id, MAX(snapshot_date) FROM ratings_history GROUP BY player_id"
+        ).fetchall())
+        remapped = [
+            hu[:-1] + (latest_hist_date[hu[-2]],)
+            for hu in history_updates
+            if hu[-2] in latest_hist_date
+        ]
+        # The row is stamped with the model epoch its scores were computed under, so the dev-history timeline
+        # never compares composites across a model change (older rows keep theirs; unstamped = epoch 0).
+        from statsplusplus.evaluation.constants import MODEL_EPOCH
+        epoch_sql = ", model_epoch = ?" if "model_epoch" in hist_cols else ""
+        if epoch_sql:
+            remapped = [hu[:-2] + (MODEL_EPOCH,) + hu[-2:] for hu in remapped]
+        cur = conn.executemany(f"""
+            UPDATE ratings_history
+            SET composite_score = ?, ceiling_score = ?,
+                offensive_grade = ?, baserunning_value = ?, defensive_value = ?,
+                durability_score = ?, offensive_ceiling = ?{epoch_sql}
+            WHERE player_id = ? AND snapshot_date = ?
+        """, remapped)
+        if cur.rowcount == 0 and history_updates:
+            logger.warning("ratings_history write matched no rows (%d updates built): the dev-history timeline is stale",
+                           len(history_updates))
 
     conn.commit()

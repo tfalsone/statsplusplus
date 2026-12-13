@@ -2316,7 +2316,7 @@ def calibrate(dry_run=False):
 
     # Usage factor of the value path (data/usage_factor.py): expected usage of a regular over the priced basis, per role
     from statsplusplus.data.usage_factor import usage_factor as _usage_factor
-    _uconn = _get_connection(get_league_dir())          # ``conn`` is closed by this point
+    _uconn = _get_connection(league_dir)                # ``conn`` is closed by this point
     try:
         weights["USAGE_FACTOR"] = _usage_factor(_uconn, game_year)
     finally:
