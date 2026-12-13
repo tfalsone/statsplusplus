@@ -57,3 +57,13 @@ def test_a_build_error_in_a_gap_table_surfaces_instead_of_reading_as_absent():
 
 def test_slot_bat_runs_without_a_woba_scale_is_none():
     assert slot_bat_runs({"proj_woba": 0.33}, None, {}, 0.320, 600.0) is None
+
+
+def test_one_half_up_grade5_for_every_surface():
+    """R1#9 / R4#6: 42.5 reads 45 and 52.5 reads 55 in the lists, the chip and the hover, as the page script rounds."""
+    from statsplusplus.evaluation.outcome_view import grade5
+    from statsplusplus.evaluation.player_views import g5
+    from statsplusplus.evaluation.service import grade5 as service_grade5
+    from statsplusplus.presentation import grade5 as presentation_grade5
+    for x, want in ((42.5, 45), (52.5, 55), (57.4, 55), (47.4, 45), (60.0, 60)):
+        assert grade5(x) == service_grade5(x) == presentation_grade5(x) == g5(x) == want

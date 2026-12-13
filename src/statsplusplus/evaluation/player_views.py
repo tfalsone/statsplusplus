@@ -265,7 +265,8 @@ MARK_ZONE = 0.75                   # rating points either side of the notch / 1-
 
 def g5(x: float) -> int:
     """A rating shown on the app's 5-point scale (half up, 20 to 80): the hover's values, as the chip."""
-    return int(max(20, min(80, math.floor(float(x) / 5.0 + 0.5) * 5)))
+    from statsplusplus.evaluation.outcome_view import grade5
+    return int(max(20, min(80, grade5(x))))
 
 
 def _pct(p: float) -> str:

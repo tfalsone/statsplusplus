@@ -8,6 +8,7 @@ league's WAR floor). Probabilities come from the full distribution (``p_at_least
 
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 from statsplusplus.evaluation.constants import FV_IF_WORKS_QUANTILE, FV_TO_PEAK_WAR_DEFAULT as L
@@ -118,8 +119,9 @@ def current_grade_chart(peak_war: float) -> dict[str, Any]:
 
 
 def grade5(value: float) -> int:
-    """A continuous grade on the 5-point scale, rounded as the FV grade is (``fv.calc_fv_with_dist``)."""
-    return int(round(float(value) / 5) * 5)
+    """A continuous grade on the app's 5-point scale, half up (52.5 reads 55, as the page script's ``Math.round``). The one
+    copy: ``presentation.grade5``, ``service.grade5`` and ``player_views.g5`` use it."""
+    return int(math.floor(float(value) / 5.0 + 0.5) * 5)
 
 
 def chip(view: OutcomeView, fv_continuous: float, fv_grade: int) -> dict[str, Any]:

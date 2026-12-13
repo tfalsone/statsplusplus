@@ -61,8 +61,10 @@ def risk_color(risk: Optional[str]) -> str:
 
 def grade5(value: float) -> int:
     """A continuous grade (FV, Upside) on the 5-point scale, rounded as the FV grade is: the lists, chips and CLI tools
-    show Upside this way wherever FV shows as a grade (finalization §5m)."""
-    return int(round(float(value) / 5) * 5)
+    show Upside this way wherever FV shows as a grade (finalization §5m). Half up, the one copy in
+    ``evaluation.outcome_view.grade5``."""
+    from statsplusplus.evaluation.outcome_view import grade5 as _grade5
+    return _grade5(value)
 
 
 def upside_risk(upper_tail: Optional[float], fv_continuous: Optional[float]) -> Optional[str]:
