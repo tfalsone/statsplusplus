@@ -23,6 +23,7 @@ from statsplusplus.client import statsplus as client
 from statsplusplus.data.db import get_connection as _get_connection, init_schema as _init_schema
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.league_context import get_league_dir
+from statsplusplus.utils.fileio import atomic_write_text
 from statsplusplus.utils.logging import get_logger
 
 log = get_logger("refresh")
@@ -1337,7 +1338,7 @@ def _avg(rows, field):
 
 def _write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2))
+    atomic_write_text(path, json.dumps(data, indent=2))
     log.info(f"  → {path.relative_to(BASE)}")
 
 
@@ -1568,20 +1569,35 @@ def _refresh_stat_percentiles(year):
 
 
 def _stored_game_date() -> str:
-    """Return the game date recorded in the active league's state.json, or ''."""
+    """Return the game date of the last COMPLETED refresh of the active league (state.json ``refreshed_game_date``; a
+    state written before the marker existed falls back to ``game_date``), or ''. A state whose pipeline did not finish
+    has no marker and no match."""
     try:
         state_path = get_league_dir() / "config" / "state.json"
         if state_path.exists():
-            return str(json.loads(state_path.read_text()).get("game_date", "") or "")
+            state = json.loads(state_path.read_text())
+            return str(state.get("refreshed_game_date", state.get("game_date", "")) or "")
     except (json.JSONDecodeError, OSError):
         pass
     return ""
+
+
+def mark_refresh_complete(game_date):
+    """Record that the whole pipeline (pull, calibrate, engine, fv_calc) finished for ``game_date``. The date gate reads
+    this marker, so a run whose model stages failed is retried by the next plain refresh instead of refused."""
+    state_path = get_league_dir() / "config" / "state.json"
+    existing = json.loads(state_path.read_text()) if state_path.exists() else {}
+    existing["refreshed_game_date"] = game_date
+    _write_json(state_path, existing)
 
 
 def update_state(game_date, year):
     league_dir = get_league_dir()
     state_path = league_dir / "config" / "state.json"
     existing = json.loads(state_path.read_text()) if state_path.exists() else {}
+    # The model stages read game_date from here, so it advances first; the date gate trusts ``refreshed_game_date``
+    # (``mark_refresh_complete``), cleared now and set again when the pipeline finishes.
+    existing["refreshed_game_date"] = ""
     # Merge onto existing state rather than rebuilding from scratch — this
     # file also holds per-league values this function doesn't own (e.g.
     # statsplus_token), which a full overwrite would silently discard.
@@ -1730,8 +1746,10 @@ def main():
                 _run_development_rates(lock_dir)   # fv_calc reads it: measured first, not one refresh late
                 _run_fv_calc()
                 _run_outcome_validation(lock_dir)
+                mark_refresh_complete(game_date)
                 log.info("=== Pipeline complete ===")
             else:
+                mark_refresh_complete(game_date)
                 log.info("=== Pipeline complete (--no-fv: skipped eval/calibrate/fv) ===")
         finally:
             release_refresh_lock(lock_dir)

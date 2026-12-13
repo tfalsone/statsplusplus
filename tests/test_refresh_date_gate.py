@@ -175,3 +175,19 @@ def test_lock_corrupt_file_is_reclaimable(tmp_path):
     (lg / ".refresh.lock").write_text("{not valid json")
     ok, _ = refresh.acquire_refresh_lock(lg)
     assert ok
+
+
+def test_gate_trusts_the_completion_marker_not_the_pulled_date(tmp_path, monkeypatch):
+    """R3#5: update_state advances game_date before the model stages; only mark_refresh_complete lets the gate match."""
+    from types import SimpleNamespace
+    league_dir = tmp_path / "lg"
+    (league_dir / "config").mkdir(parents=True)
+    monkeypatch.setattr(refresh, "get_league_dir", lambda: league_dir)
+    monkeypatch.setattr(refresh, "BASE", tmp_path)
+    monkeypatch.setattr(refresh, "_cfg", SimpleNamespace(my_team_id=1))
+    refresh.update_state("2034-04-10", 2034)
+    assert refresh._stored_game_date() == ""          # a failed fv_calc leaves this: the next plain refresh runs
+    refresh.mark_refresh_complete("2034-04-10")
+    assert refresh._stored_game_date() == "2034-04-10"
+    refresh.update_state("2034-04-11", 2034)
+    assert refresh._stored_game_date() == ""
