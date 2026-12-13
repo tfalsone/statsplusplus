@@ -1112,7 +1112,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   <button class="tab active" data-tab="overview">Overview</button>
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}<button class="tab" data-tab="stats">Stats</button>{% endif %}
   {% if p.pctile_history_all %}<button class="tab" data-tab="advanced">Advanced</button>{% endif %}
-  {% if p.dev_history and p.dev_history.snapshots|length >= 2 %}<button class="tab" data-tab="development">Development</button>{% endif %}
+  {% if p.fan or (p.dev_history and p.dev_history.snapshots|length >= 2) %}<button class="tab" data-tab="development">Development</button>{% endif %}
   {% if p.prospect_comps or p.outcome_probs or p.odds_note or p.outcome_chart %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}<button class="tab" data-tab="valuation">Valuation</button>{% endif %}
 </div>
@@ -1300,9 +1300,16 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.dev_history and p.dev_history.snapshots|length >= 2 %}
-{# ══ Development tab (MLB) ══ #}
+{% if p.fan or (p.dev_history and p.dev_history.snapshots|length >= 2) %}
+{# ══ Development tab ══ #}
 <div class="tab-content" id="tab-development">
+  {% if p.fan %}
+  <div class="panel" style="margin-bottom:16px">
+    <h2>Development Path</h2>
+    {{ p.fan.svg|safe }}
+    {% if p.fan.dimmed %}<div style="font-size:11px; color:var(--text-dim); margin-top:4px">Dimmed points come from the earlier model.</div>{% endif %}
+  </div>
+  {% endif %}
   {% if p.dev_speed %}
   {% set d = p.dev_speed %}
   {% set _dc = {'rising':'#4caf50','onpace':'var(--text-dim)','watch':'#ffc107','stalled':'#f44336','regressing':'#ff9800','none':'var(--text-dim)'} %}

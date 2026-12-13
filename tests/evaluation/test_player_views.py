@@ -94,3 +94,33 @@ def test_tool_projections_hitters_share_one_closure_pitchers_their_own():
     assert set(out) == {"stuff", "hra", "control"}                  # the league's movement tool is HRA
     assert out["stuff"]["pot_txt"] == "about 1 in 7" and out["control"]["pot_txt"] == "about 1 in 16"
     assert pv.tool_projections(None, {"eye": (40, 75)}) == {}
+
+
+# --------------------------------------------------------------------------- the fan chart
+def _detail(age=20, peak_age=25):
+    years = [{"age": a, "comp": [40 + (a - age) * k for k in (0.5, 1.0, 1.6, 2.2, 2.8)]} for a in range(age + 1, peak_age + 1)]
+    return {"years": years, "pot_odds": 0.0069}
+
+
+def test_fan_chart_prospect_bands_labels_and_every_age():
+    hist = [{"age": 19.2, "comp": 38, "cur": False}, {"age": 19.7, "comp": 39, "cur": True}, {"age": 20.0, "comp": 40, "cur": True}]
+    f = pv.fan_chart(hist, age=20, now=40, bucket="COF", pos_avg=48.0, detail=_detail(), potential=69)
+    assert f is not None and f["prospect"] and f["dimmed"]
+    svg = f["svg"]
+    assert svg.count("<polygon") == 2                        # middle half and out to 1 in 10
+    assert "Scouted potential 69 · 1 in 140" in svg and "MLB COFs average 48" in svg
+    for a in range(20, 26):                                   # history starts at 19.2: the first whole age is 20
+        assert f">{a}</text>" in svg                          # every age on the x axis
+    assert ">50</text>" in svg                               # the 50 tick
+    assert "Middle half" in svg and "legend" not in svg.lower()
+
+
+def test_fan_chart_established_aging_line_no_bands():
+    f = pv.fan_chart([{"age": 29.5, "comp": 61, "cur": True}], age=30, now=62, bucket="SS", pos_avg=50.0,
+                     aging=[(31, 60.0), (32, 58.5), (33, 57.0)])
+    assert f is not None and not f["prospect"]
+    assert "<polygon" not in f["svg"] and "Projected 59 at 33" in f["svg"]      # shifted to start at Now (62 - 60)
+
+
+def test_fan_chart_without_anything_to_draw_is_none():
+    assert pv.fan_chart([], age=24, now=50, bucket="SS", pos_avg=None) is None
