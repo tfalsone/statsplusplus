@@ -1,6 +1,6 @@
 # Handoff — Outcome distribution Phase 4 (FV + surplus switch-over, hitters)
 
-Project: `/home/thomas/projects/statsplusplus`. Work in this checkout (league data and
+Project: `<repo>`. Work in this checkout (league data and
 baselines live in gitignored `data/`; a git worktree will not have them).
 
 Read first: `design.md` §0 (decisions 1–7), §5 / §5.1, §11, §12, §13; `tasks.md`

@@ -1,6 +1,6 @@
 # Handoff — Outcome distribution Phase 6 (docs and release)
 
-Project: `/home/thomas/projects/statsplusplus`. Work on `main` in this checkout (league data and
+Project: `<repo>`. Work on `main` in this checkout (league data and
 baselines live in gitignored `data/`). Read first: `design.md` §0, `tasks.md` Phase 6, the
 dev-agent steering (end-of-session checklist, steps 11-12), `handoff-phase5.md`.
 

@@ -9,13 +9,13 @@ Last updated: Session 122 (star chain diagnostic done, §3u; item 5 built `00023
 | What | Where |
 |---|---|
 | Branch | `model/outcome-distribution` (local only, never pushed), rebased on `main` after v1.25.1 |
-| Worktree used by every dev session | `/home/thomas/projects/statsplusplus-wt-finalize` |
-| Main checkout | `/home/thomas/projects/statsplusplus` on `main`. Thomas runs the web app from it with auto-reload: **never switch branches there** (a branch switch reloads the app, which migrates live league DBs). Edits to `.py` on `main` also reload it |
+| Worktree used by every dev session | `<worktree>` |
+| Main checkout | `<repo>` on `main`. Thomas runs the web app from it with auto-reload: **never switch branches there** (a branch switch reloads the app, which migrates live league DBs). Edits to `.py` on `main` also reload it |
 | Frozen data for all gates | `data/baselines/` (gitignored). Primary frozen copies: `baseline-s112/frozen/{emlb,vmlb,ppl}`. Phase snapshots: `p2-after`, `p3-after`, `r8-after`, … Only `data/baselines` is symlinked into the worktree; never open `data/<league>/` live DBs for writing |
 | Gate tools (research tier) | `scripts/research/eval_baseline.py` (snapshot / compare), `scripts/research/page_golden.py` (page / API harness on frozen copies), `scripts/research/phase_compare.py` |
 | Planning-session scratch research (gitignored) | `data/emlb/tmp/acc/`: `clean_leagues.py`, `closure_young.py`, `closure_by_tool.py`, `pertool_proto.py`, `crossing_check.py`, `perf_dev.py`, `perf_dev2.py`, `fv_options.py`; results in `data/baselines/*.json` |
-| Dev session transcripts | Phase 1: `dashboard_chat-31-1796310180`; Phase R: `dashboard_chat-32-1796322952`; Phase 2–3: `dashboard_chat-34-1796351185`; Pitcher: `dashboard_chat-35-1796358949`; Phase 4: `dashboard_chat-40-1796539096` |
-| Live-data preview copies (gitignored, read-only copies of live leagues, tokens stripped) | `/home/thomas/projects/spp-preview/{before,after,now}` (`main` code / branch at `0732086` / branch at `8ab1fe1`, vMLB only for `now`); runner `run_preview.py <root> <port>` (5059 / 5058); before/after reports `data/<lg>/tmp/eval_before_after.md` in the main checkout; development-driver screen `data/vmlb/tmp/dev_drivers.py` |
+| Dev session transcripts | Phase 1: `<session>`; Phase R: `<session>`; Phase 2–3: `<session>`; Pitcher: `<session>`; Phase 4: `<session>` |
+| Live-data preview copies (gitignored, read-only copies of live leagues, tokens stripped) | `<preview-root>/{before,after,now}` (`main` code / branch at `0732086` / branch at `8ab1fe1`, vMLB only for `now`); runner `run_preview.py <root> <port>` (5059 / 5058); before/after reports `data/<lg>/tmp/eval_before_after.md` in the main checkout; development-driver screen `data/vmlb/tmp/dev_drivers.py` |
 
 ## 2. Phase status
 
@@ -3343,7 +3343,7 @@ Hitters MLB-level at the as-of date with ≥ 130 PA in the scored season; projec
 ## 3rr. Real-life archetypes: advancement and elite tools as conditioning signals for development rows (Session 122; report only: no advancement or elite-tool signal holds, the gap holds; scripts `scripts/research/archetype_signals.py` (model branch), `archetype_grid.py` (wip/archetype-rows `d3f8606`); reports `data/baselines/archetypes/{step1,step2}.md`)
 
 Setup (this section is edited only by the archetype session):
-- Prototype worktree `/home/thomas/projects/statsplusplus-wt-archetype`, branch `wip/archetype-rows`, created from `0fcf314` (the row engine). The shared worktrees are never switched.
+- Prototype worktree `<worktree>`, branch `wip/archetype-rows`, created from `0fcf314` (the row engine). The shared worktrees are never switched.
 - Outputs `data/baselines/archetypes/`; build copies and helpers `data/baselines/scorecard/jobs/archetypes/` (tags `golden-ar*`).
 - Frozen copies only; eMLB in its own column, excluded from readings; real-life grades are structure to test as hypotheses, never targets.
 
@@ -3662,7 +3662,7 @@ Same sections as arG, with the spread-based risk label (Upper tail (P90) - fv_co
 - **Upper tail** = ladder grade of the P90 peak WAR, floored at fv_continuous (R-C3, §3uu).
 
 ### Step 0
-`/home/thomas/projects/statsplusplus-wt-ww-pre` removed (no uncommitted work). The `golden-ww-pre` data copy is kept.
+`<worktree>` removed (no uncommitted work). The `golden-ww-pre` data copy is kept.
 
 ### Step 1: reference build (`wip/dev-package` from `1d09cfd`, tag `golden-pkg`)
 Ported the row engine (`0fcf314`), arm G (`7b8da11`, not `cefde28`'s G2) and `fv_if_works` -> P90. Against `golden-arG`:

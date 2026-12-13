@@ -1,6 +1,6 @@
 # Handoff — Outcome distribution Phases 2 + 3
 
-Project: `/home/thomas/projects/statsplusplus`. Work in this checkout (league data and
+Project: `<repo>`. Work in this checkout (league data and
 baselines live in gitignored `data/`; a git worktree will not have them).
 
 Read first: `design.md` §0 (decisions 1–7) and §12; `tasks.md` Phases 2–3 and the

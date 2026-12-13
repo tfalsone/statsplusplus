@@ -1,6 +1,6 @@
 # Handoff — Outcome distribution Phase 5 (consumers / displays)
 
-Project: `/home/thomas/projects/statsplusplus`. Work in this checkout on `main` (league data and
+Project: `<repo>`. Work in this checkout on `main` (league data and
 baselines live in gitignored `data/`; a worktree will not have them). Read first:
 `design.md` §0 (decisions 1-7, especially 7: one outcome vocabulary on the FV ladder),
 §12 (FanGraphs reference); `tasks.md` Phase 4a/4b (done) and Phase 5; Tier 1 docs per the
