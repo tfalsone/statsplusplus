@@ -616,7 +616,7 @@ def rows_fingerprint(pitchers_node: Optional[Mapping[str, Any]], prior: Mapping[
     the reader settings and the mapping constants. A cached copy of the rows is valid only under the same fingerprint."""
     import hashlib
     h = hashlib.sha1()
-    node = {k: v for k, v in (pitchers_node or {}).items() if k != "hitter_tools"}   # a hitters-only field (§6z7)
+    node = {k: v for k, v in (pitchers_node or {}).items() if k not in ("hitter_tools", "pitcher_tools")}   # display-only splits (§6z7, §7f)
     # The row-selection and re-pairing settings are part of the identity: changing one must rebuild the cached rows.
     algo = (SWAP_PASSES, SWAP_CANDIDATES, STRATUM_WINDOW, REPAIR_PASSES, REPAIR_TRIES, _OFFSETS)
     for part in (node, prior, movement_tool, sorted(params.items()), (MARGINAL_N, REPAIR_MISS, ROUND), algo):
