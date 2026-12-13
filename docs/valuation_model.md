@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z7: per-tool hitter development, display only; no valuation constant changed, rc a819fb8)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z7: per-tool hitter development, display only; no valuation constant changed, rc 1e1cd49)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
