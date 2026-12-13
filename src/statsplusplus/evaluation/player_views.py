@@ -229,9 +229,9 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
             who_txt = "Peak, 1 in 10"
         elif names == ["scouted potential"]:
             who_txt = "Scouted potential"
-        mx = [(mk[j][1], tops[mk[j][3]] - (8 if mk[j][3] in (NOWC, POTC) else 4), mk[j][3]) for j in grp]
-        labels.append({"x": sum(m[0] for m in mx) / len(mx), "txt": f"{sh:.0f}%", "col": mk[grp[0]][3] if len(grp) == 1 else
-                       (UPC if UPC in [m[2] for m in mx] else col), "wt": wt, "op": op, "marks": mx,
+        mks = [(mk[j][1], tops[mk[j][3]] - (8 if mk[j][3] in (NOWC, POTC) else 4), mk[j][3]) for j in grp]
+        labels.append({"x": sum(m[0] for m in mks) / len(mks), "txt": f"{sh:.0f}%", "col": mk[grp[0]][3] if len(grp) == 1 else
+                       (UPC if UPC in [m[2] for m in mks] else col), "wt": wt, "op": op, "marks": mks,
                        "tip": f"{who_txt}: better than {sh:.0f}% of {who}"})
     row_y = {0: 46, 1: 26}
     for lab in _place(labels, W):
