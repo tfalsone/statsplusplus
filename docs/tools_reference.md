@@ -747,6 +747,8 @@ without two seasons of any league has `dof = 0` and no estimate.
 
 **One development source (Phase 3).** `evaluation/development.py`: `closure_by_age`, `closure_at`, `closure_between(ages, from, to)` (share of the gap at `from` closed before `to`), `development_end_age` (first age from which growth stays below `DEVELOPMENT_END_GROWTH`, hitters 25) and `development_ages(raw, kind)` / `development_closure(raw, kind)`; `evaluation.service.development_ages(ctx, kind)`. Readers: the hitter outcome distribution and the pitcher legacy FV (closure), the risk label (closure × `RISK_CLOSURE_SCALE`), `player_value.compute_player_value(development_rates=)` (growth of young established players until the end of development), and `projections.project_ratings(..., development=)` (depth chart).
 
+**Hitter tool split (§6z7, rates version 10).** `data/hitter_tool_development.measure_hitter_tools(conn, scale=, cycles=, seasons=, rates_raw=)` builds one player-year per hitter and season (prospects aged 17-27, tools with a gap of 3 or more, the cycle with most tools) and passes it to `evaluation.hitter_tool_split.measure`; `measure_league` stores the result as `hitters.hitter_tools` (`{}` without a sample). Readers: `hitter_tool_split.split_of(raw)` (stored split or the common prior), `outcome_detail.hitter_tool_detail`. Display only.
+
 **Update cadence and regime.** `outcome_validation.write_development_rates` rewrites
 `config/development_rates.json` once per completed season, not on every refresh: `is_current(conn, stored, regime)`
 holds while the file has the current rates version and prior version, was measured under the same regime, and

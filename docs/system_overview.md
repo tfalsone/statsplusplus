@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z7: per-tool hitter development, rc a819fb8)
 
 ## Purpose
 
@@ -49,7 +49,7 @@ fv_calc.py ───────────────────────
   Writes: prospect_fv, player_surplus                                           │
      │                                                                          │
      ├──► outcome_validation.py    (report only: writes config/outcome_validation.json
-     │                              and, once per completed season, config/development_rates.json: per-season rates, blend with the common prior)              │
+     │                              and, once per completed season, config/development_rates.json: per-season rates, blend with the common prior, pitch rows, hitters' bat-tool split)              │
      ├──► farm_analysis.py         (prospect_fv → tmp/farm_scaffold)            │
      ├──► roster_analysis.py       (ratings, stats, contracts → tmp/roster_scaffold)
      ├──► prospect_query.py        (prospect_fv, players, teams — read-only)    │

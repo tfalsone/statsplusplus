@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z7: per-tool hitter development, rc a819fb8)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -512,8 +512,8 @@ the most likely bucket, P25 / P75 (the Career Outcome panel's middle half), P90 
 panel payload, and (finalization §6z) the player page's projection views (`detail`, `evaluation/outcome_detail.py`):
 the distribution replayed year by year on the player's own path table (the last year must equal the stored
 distribution, else no detail), giving peak-WAR quantiles and their composite per age, the gap-closure share at
-3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 with its survival curve (hitters one shared share; pitchers each tool's own
-progress) and the potential odds and grade. Pages read it; they never rebuild a distribution
+3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 with its survival curve (hitters the unit's share, and since §6z7 each bat tool's
+own progress; pitchers each tool's own progress) and the potential odds and grade. Pages read it; they never rebuild a distribution
 (`evaluation/player_views.py` turns it into the bell, tool rails, fan chart and Outlook panel).
 A pitcher has no WAR-to-composite chain, so the bell counts his peer shares in WAR (against the stored peak WAR of
 the pool) and draws each mark at the pool's composite of that share.
@@ -529,6 +529,24 @@ where the league has fewer than 60 pitch-years reads the common prior (`developm
 Each pitch is simulated from today's age to the end of age 25 with the engine rule (`F += g * keep`,
 `keep *= 1 + r - g`); every pitch of one kind and age shares the simulation. A file measured before the pitch rows
 counts as out of date (`development_rates.is_current`) and is measured again at the next calibrate.
+
+**Hitter tool split (finalization §6z7, display only).** The path engine moves the bat unit with one share of the gap
+per year. A hitter's stored detail also holds `tools`: for each of the five bat tools with a gap (contact, gap, power,
+eye, avoid K) its own marks (3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 as a share of the gap and as a rating), its survival
+curve and `p_reach` (`outcome_detail.hitter_tool_detail`). Each tool takes the unit's drawn row plus a term of its own
+(`evaluation/hitter_tool_split.py`): `g_t = g + shift_t + e_t - mean(e)`, with `e_t` normal (sigma), one more term shared
+by contact and avoid K (sigma_block) and a zero-sum shift that makes power slower. The mean of the five tools' yearly
+shares equals the unit's, so the unit distribution, FV, Bust, Upside and surplus do not move. `p_reach` is the chance the
+rating shown on the league's rating grid (5 points on the 20-80 scale) ends within one point of potential: a tool with a
+small gap needs one step and reaches it more often than a tool with a large gap. The Outlook panel's overall
+"scouted potential" odds stay the unit's. The values come from the league's own history
+(`data/hitter_tool_development.py`, stored in `development_rates.json` under `hitters.hitter_tools`, rates version 10):
+player-years of the five tools' one-year changes over the usable cycles (PPL seasons pooled), sigma and sigma_block fitted
+so the rounded simulation shows the observed cross-tool correlation, the power shift measured against the other four
+tools (x `HITTER_TOOL_SHIFT_SHARE`), then pulled toward the common prior (`HITTER_TOOL_SPLIT_PRIOR`) by
+n / (n + `HITTER_TOOL_SPLIT_N0`). A league with no usable cycle uses the prior. A detail stored before §6z7 or a rating with
+no own development (BABIP) reads the unit's shared share. Known limit: the split passes its calibration check in vMLB and
+misses slightly in the PPL forward check; re-measure as seasons accumulate.
 
 **Developing players without an FV (finalization §6z5, display only).** A player who is not a prospect (no FV: more than
 130 AB or 50 IP, or a major leaguer) but has tools left to develop at an age the path tables cover gets the distribution

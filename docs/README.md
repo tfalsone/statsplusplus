@@ -90,14 +90,14 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6z: player-page rework, rc 4dab653) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 122 (6z7: per-tool hitter development, rc a819fb8) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 122 (6z7: per-tool hitter development, rc a819fb8) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 122 (6z7: per-tool hitter development, display only; no valuation constant changed, rc a819fb8) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 122 (6z7: per-tool hitter development, rc a819fb8) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (6z7: per-tool hitter development, rc a819fb8) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)
