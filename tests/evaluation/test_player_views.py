@@ -52,3 +52,45 @@ def test_one_in_plain_odds():
     assert pv.one_in(0.0069) == "about 1 in 140"
     assert pv.one_in(0.1367) == "about 1 in 7"
     assert pv.one_in(0.0) == "essentially never"
+
+
+# --------------------------------------------------------------------------- the tool rail
+SHARE = [0.1696, 0.3317, 0.5056, 0.6647]          # Del Vecchio's stored shared share (§6w boundaries)
+CURVE = [[0.0, 1.0], [0.5, 0.25], [0.6647, 0.10], [1.0, 0.0069]]
+
+
+def test_tool_rail_ends_are_today_plus_share_times_gap_and_potential():
+    t = pv.tool_projection(39, 77, SHARE, CURVE, 0.0069)
+    assert t is not None
+    assert t["ends"] == [round(39 + f * 38, 2) for f in SHARE] + [77.0]
+    assert [round(x, 2) for x in t["ends"][:4]] == [45.44, 51.6, 58.21, 64.26]      # §6w Eye 45.45 / 51.60 / 58.21 / 64.26
+    assert len(t["segments"]) == 5
+    assert [s["bg"].rsplit(",", 1)[1] for s in t["segments"]] == ["0.95)", "0.78)", "0.6)", "0.42)", "0.26)"]
+    # colour at each segment's end value, 5-point rounding
+    assert t["segments"][0]["border"] == pv.GRADE_HEX[45] and t["segments"][-1]["border"] == pv.GRADE_HEX[75]
+    assert t["pot_txt"] == "about 1 in 140"
+    import json
+    pts = json.loads(t["pts"])
+    assert pts[0][1] == pytest.approx(1.0, abs=1e-3) and pts[-1] == [77.0, 0.0069]
+    # the segment starts where today's fill ends (one value for fill and chip)
+    assert t["segments"][0]["left"] == pytest.approx(pv.bar_pct(39), abs=0.01)
+
+
+def test_tool_rail_collapses_thin_segments_and_no_gap_has_none():
+    t = pv.tool_projection(50, 52, [0.0, 0.05, 0.5, 0.9], CURVE, 0.05)
+    assert t is not None and len(t["segments"]) == 2              # widths 0 / 0.1 / 0.9 / 0.8 / 0.2: under 0.3 collapse
+    assert pv.tool_projection(60, 60, SHARE, CURVE, 0.1) is None
+
+
+def test_tool_projections_hitters_share_one_closure_pitchers_their_own():
+    hit = {"kind": "hitter", "share_at": SHARE, "share_curve": CURVE, "pot_odds": 0.0069}
+    out = pv.tool_projections(hit, {"eye": (40, 75), "gap": (40, 70), "power": (60, 60)})
+    assert set(out) == {"eye", "gap"}
+    pit = {"kind": "pitcher", "movement_tool": "hra",
+           "tools": {"stuff": {"share_at": [0.25, 0.48, 0.77, 1.0], "share_curve": CURVE, "p_reach": 0.1367},
+                     "movement": {"share_at": [0.0, 0.48, 0.81, 1.0], "share_curve": CURVE, "p_reach": 0.1445},
+                     "control": {"share_at": [0.0, 0.33, 0.65, 0.92], "share_curve": CURVE, "p_reach": 0.0645}}}
+    out = pv.tool_projections(pit, {"stuff": (40, 80), "movement": (45, 60), "hra": (45, 60), "control": (35, 65)})
+    assert set(out) == {"stuff", "hra", "control"}                  # the league's movement tool is HRA
+    assert out["stuff"]["pot_txt"] == "about 1 in 7" and out["control"]["pot_txt"] == "about 1 in 16"
+    assert pv.tool_projections(None, {"eye": (40, 75)}) == {}
