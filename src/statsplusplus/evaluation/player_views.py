@@ -270,7 +270,7 @@ def g5(x: float) -> int:
 
 def _pct(p: float) -> str:
     r = int(round(p * 100))
-    return "under 1%" if p > 0 and r < 1 else f"{r}%"
+    return "under 1%" if r < 1 else f"{r}%"
 
 
 def rail_hover(cur: float, pot: float, v75: float, v50: Optional[float], v25: float, v10: float,
@@ -354,9 +354,11 @@ def two_segment_rail(cur: float, pot: float, v75: float, v50: Optional[float], v
     if not segs:
         return None
     notch = None
-    if v50 is not None:
+    if v50 is not None and v25 - v75 >= MIN_SEGMENT:                          # the notch sits inside a drawn middle half
         v50 = max(v75, min(v25, float(v50)))
         notch = round(bar_pct(v50), 2)
+    else:
+        v50 = None
     hover = rail_hover(cur, pot, v75, v50, v25, v10, chance, pot_txt)
     return {"cur": cur, "pot": pot, "segments": segs, "notch": notch, "v75": round(v75, 2),
             "v50": round(v50, 2) if v50 is not None else None, "v25": round(v25, 2), "v10": round(v10, 2),

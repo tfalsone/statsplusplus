@@ -102,6 +102,9 @@ def test_tool_hover_wording_values_on_the_5_point_scale_and_odds():
 def test_tool_rail_no_gap_or_no_movement_has_none():
     assert pv.tool_projection(60, 60, SHARE, CURVE, 0.1) is None
     assert pv.tool_projection(40, 70, [0.0, 0.0, 0.0, 0.0], CURVE, 0.1) is None
+    flat = pv.tool_projection(40, 70, [0.0, 0.0, 0.0, 0.5], CURVE, 0.1)           # no middle half: no notch, no landing text
+    assert flat is not None and flat["notch"] is None and not any("most likely" in z[2] for z in _zones(flat))
+    assert not any(" 0% of" in z[2] for z in _zones(pv.tool_projection(40, 70, SHARE, [[0.0, 1.0], [0.9, 0.0], [1.0, 0.0]], 0.0)))
 
 
 def test_tool_projections_hitters_share_one_closure_pitchers_their_own():
