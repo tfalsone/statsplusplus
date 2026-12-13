@@ -160,25 +160,6 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
     conn.commit()
 
 
-def _check_fv_tier_discrepancy(p: dict, fv_base: int, fv_risk: str) -> None:
-    """Log a warning when the component-based defensive bonus produces an FV
-    grade differing from the old defensive_score() path by more than one FV
-    tier (5 FV points). Only runs when ``_defensive_value`` was used."""
-    if p.get("_defensive_value") is None:
-        return
-    from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-    p_old = dict(p)
-    del p_old["_defensive_value"]
-    fv_old, _ = calc_fv(p_old)
-
-    if abs(fv_base - fv_old) > 5:
-        logger.warning(
-            "FV tier discrepancy for player %s: component-based=%d, "
-            "raw-tool-based=%d (defensive_value=%s)",
-            p.get("ID", "?"), fv_base, fv_old, p["_defensive_value"],
-        )
-
-
 def _create_legacy_views(conn, game_date: str) -> None:
     """Create prospect_fv and player_surplus as views on player_evaluation.
 

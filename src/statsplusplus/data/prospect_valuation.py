@@ -22,7 +22,7 @@ from statsplusplus.evaluation.outcome_dist import hitter_outcome
 from statsplusplus.evaluation.player_value import compute_prospect_expected_value
 from statsplusplus.evaluation.surplus import fv_from_peak_war, peak_war_from_fv
 from statsplusplus.models.evaluation import EvaluationContext
-from statsplusplus.models.outcome import EmpiricalOutcomeDist, OutcomeContext, OutcomeDist
+from statsplusplus.models.outcome import EmpiricalOutcomeDist, OutcomeContext
 
 # player_evaluation.level label -> outcome-prior level key (fv_calc grades
 # rookie-eligible MLB players at the AAA norm).
@@ -86,7 +86,7 @@ def dev_pace_for(z: Optional[float], confidence_label: Optional[str]) -> float:
     return dev_pace_from_z(z, _DEV_CONF_W.get(confidence_label or "", 0.3))
 
 
-def penalty_war(dist: OutcomeDist, penalty: float, bucket: str, war_floor: Optional[float]) -> float:
+def penalty_war(dist: EmpiricalOutcomeDist, penalty: float, bucket: str, war_floor: Optional[float]) -> float:
     """WAR equivalent of an FV penalty at the distribution mean.
 
     Taken at the floored mean the FV grades (``mean_war_floored(REPLACEMENT_WAR)``), so FV and surplus read the same ladder
@@ -100,7 +100,7 @@ def penalty_war(dist: OutcomeDist, penalty: float, bucket: str, war_floor: Optio
     return max(0.0, mean - peak_war_from_fv(base - penalty, bucket, None, war_floor=war_floor))
 
 
-def expected_prospect_value(dist: OutcomeDist, ctx: Optional[OutcomeContext], penalty: float = 0.0,
+def expected_prospect_value(dist: EmpiricalOutcomeDist, ctx: Optional[OutcomeContext], penalty: float = 0.0,
                             **kwargs: Any) -> dict[str, Any]:
     """``compute_prospect_expected_value`` with the league's WAR floor.
 

@@ -50,6 +50,7 @@ from typing import Any, Callable, Optional, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from statsplusplus.config.evaluation_context import load_evaluation_context  # noqa: E402
 from statsplusplus.data import development_rates as dr  # noqa: E402
 from statsplusplus.data.pitcher_perf_data import levels_of  # noqa: E402
@@ -60,7 +61,7 @@ from statsplusplus.evaluation.development_tools import pitcher_tool_rates  # noq
 from statsplusplus.evaluation.outcome_dist import bust_probability  # noqa: E402
 from statsplusplus.evaluation.pitcher_dist import rows_for_age  # noqa: E402
 from statsplusplus.models.development import DevObs, MeasureSpec  # noqa: E402
-from statsplusplus.utils.beta import beta_cdf  # noqa: E402
+from beta_math import beta_cdf  # noqa: E402  (scripts/research/beta_math.py)
 from statsplusplus.utils.positions import LEVEL_KEY_MAP  # noqa: E402
 
 BASE = ROOT / "data" / "baselines"

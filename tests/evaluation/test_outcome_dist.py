@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from statsplusplus.evaluation.constants import (
@@ -15,7 +13,6 @@ from statsplusplus.evaluation.outcome_dist import hitter_outcome, hitter_path_ou
 from statsplusplus.evaluation.service import default_hitter_path_tables
 from statsplusplus.evaluation.surplus import fv_from_peak_war
 from statsplusplus.models.outcome import EmpiricalOutcomeDist
-from statsplusplus.utils.beta import beta_cdf, beta_ppf
 
 # eMLB-shaped hybrid run-space calibration (values from a real league).
 MAPPING = {
@@ -32,22 +29,6 @@ def dist(floor=35.0, ceil=60.0, age=20, **kw) -> EmpiricalOutcomeDist:
     kw.setdefault("residual_scale", 0.0)
     return hitter_outcome(floor, ceil, age, "SS", default_hitter_path_tables(), None, MAPPING, ANCHOR, **kw)
 
-
-# --- incomplete beta (utils.beta, still used by the OutcomeDist model) ----------
-
-def test_beta_cdf_known_values():
-    assert beta_cdf(0.3, 1, 1) == pytest.approx(0.3)
-    assert beta_cdf(0.5, 2, 2) == pytest.approx(0.5)
-    assert beta_cdf(0.25, 2, 2) == pytest.approx(0.15625)      # 3x^2 - 2x^3
-    assert beta_cdf(0.5, 0.5, 0.5) == pytest.approx(0.5)
-    assert beta_cdf(0.7, 3.5, 1) == pytest.approx(0.7 ** 3.5)
-    assert beta_cdf(0.2, 0.5, 0.5) == pytest.approx(2 / math.pi * math.asin(math.sqrt(0.2)))
-
-
-def test_beta_ppf_inverts_cdf():
-    for a, b in ((1.5, 2.5), (0.2, 3.8)):
-        for q in (0.05, 0.3, 0.5, 0.9):
-            assert beta_cdf(beta_ppf(q, a, b), a, b) == pytest.approx(q, abs=1e-9)
 
 
 # --- distribution --------------------------------------------------------------

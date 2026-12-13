@@ -33,7 +33,7 @@ from statsplusplus.evaluation import service  # noqa: E402
 from statsplusplus.evaluation.facet_runs import composite_to_runs, runs_to_war, saturate_war  # noqa: E402
 from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET, fv_penalty  # noqa: E402
 from statsplusplus.evaluation.surplus import fv_from_peak_war  # noqa: E402
-from statsplusplus.models.outcome import OutcomeDist  # noqa: E402
+from beta_outcome import OutcomeDist  # noqa: E402  (scripts/research/beta_outcome.py)
 from statsplusplus.models.player_evaluation import Overrides  # noqa: E402
 
 LEAGUES = ("vmlb", "ppl", "emlb")

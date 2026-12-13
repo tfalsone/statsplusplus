@@ -216,7 +216,7 @@ def _fv_pass(
 
     scale = ctx.ratings_scale
     fv_lookup: dict[int, tuple[Any, ...]] = {}
-    dists: dict[int, tuple[Any, ...]] = {}              # pid -> (hitter OutcomeDist, FV penalty points)
+    dists: dict[int, tuple[Any, ...]] = {}              # pid -> (hitter EmpiricalOutcomeDist, FV penalty points)
     adjusted_ceilings: dict[int, int] = {}    # pid -> the ceiling the FV was graded with (``Pot``)
 
     for inp in inputs:

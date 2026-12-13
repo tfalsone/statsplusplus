@@ -182,61 +182,6 @@ class TestFvCalcHelpers:
                 return  # correctly skipped
         pytest.fail("Should have been skipped")
 
-    def test_fv_tier_discrepancy_no_warning_when_no_defensive_value(self, caplog):
-        """No warning when _defensive_value is not set."""
-        import logging
-        from statsplusplus.data.fv_calc import _check_fv_tier_discrepancy
-        p = {"ID": 100, "Ovr": 55, "Pot": 65, "Age": 21,
-             "_is_pitcher": False, "_bucket": "SS", "_norm_age": 24, "_level": "aa"}
-        with caplog.at_level(logging.WARNING, logger="fv_calc"):
-            _check_fv_tier_discrepancy(p, 45, "Medium")
-        assert "FV tier discrepancy" not in caplog.text
-
-    def test_fv_tier_discrepancy_no_warning_within_one_tier(self, caplog):
-        """No warning when component-based and raw-tool-based FV are within one tier."""
-        import logging
-        from statsplusplus.data.fv_calc import _check_fv_tier_discrepancy
-        p = {"ID": 101, "Ovr": 55, "Pot": 65, "Age": 21,
-             "_is_pitcher": False, "_bucket": "SS", "_norm_age": 24, "_level": "aa",
-             "_defensive_value": 60, "_mlb_median": 48,
-             "IFR": 130, "IFE": 120, "IFA": 120, "TDP": 120,
-             "PotSS": 160, "SS": 160, "WrkEthic": "N", "Acc": "N",
-             "PotCntct": 130, "Cntct_L": 0, "Cntct_R": 0}
-        from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-        fv_base, fv_risk = calc_fv(p)
-        with caplog.at_level(logging.WARNING, logger="fv_calc"):
-            _check_fv_tier_discrepancy(p, fv_base, fv_risk)
-        assert "FV tier discrepancy" not in caplog.text
-
-    def test_fv_tier_discrepancy_warning_when_exceeds_one_tier(self, caplog):
-        """Warning logged when component-based FV differs from raw-tool by >5 points."""
-        import logging
-        from statsplusplus.data.fv_calc import _check_fv_tier_discrepancy
-        # Set _defensive_value very high (80) but raw defensive tools very low
-        # This should create a large discrepancy in the defensive bonus
-        p = {"ID": 102, "Ovr": 50, "Pot": 65, "Age": 20,
-             "_is_pitcher": False, "_bucket": "SS", "_norm_age": 24, "_level": "aa",
-             "_defensive_value": 80,
-             "IFR": 20, "IFE": 20, "IFA": 20, "TDP": 20,
-             "PotSS": 160, "SS": 160, "WrkEthic": "N", "Acc": "N",
-             "PotCntct": 130, "Cntct_L": 0, "Cntct_R": 0}
-        from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-        # Compute FV with _defensive_value (component-based path)
-        fv_new, plus_new = calc_fv(p)
-        # Compute FV without _defensive_value (old path)
-        p_old = dict(p)
-        del p_old["_defensive_value"]
-        fv_old, plus_old = calc_fv(p_old)
-        # Verify there IS a discrepancy > 5 for this test to be meaningful
-        new_eff = fv_new + (2.5 if plus_new else 0)
-        old_eff = fv_old + (2.5 if plus_old else 0)
-        if abs(new_eff - old_eff) <= 5:
-            pytest.skip("Test data doesn't produce sufficient discrepancy")
-        with caplog.at_level(logging.WARNING, logger="fv_calc"):
-            _check_fv_tier_discrepancy(p, fv_new, plus_new)
-        assert "FV tier discrepancy" in caplog.text
-        assert "102" in caplog.text
-
 
 # ---------------------------------------------------------------------------
 # FV integration — defensive_value component usage (Task 7.5)

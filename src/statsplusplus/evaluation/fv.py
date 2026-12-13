@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 if TYPE_CHECKING:
     from statsplusplus.models.evaluation import EvaluationContext
-    from statsplusplus.models.outcome import OutcomeDist
+    from statsplusplus.models.outcome import EmpiricalOutcomeDist
 
 from statsplusplus.evaluation.constants import REPLACEMENT_WAR, RISK_CLOSURE_SCALE
 from statsplusplus.evaluation.development import closure_at, development_closure
@@ -84,7 +84,7 @@ def calc_fv_with_dist(
     pitcher_dist: Any = None,
     hitter_paths: Optional[Mapping[int, Any]] = None,
     residual_scale: float = 1.0,
-) -> tuple[int, str, float, Optional["OutcomeDist"]]:
+) -> tuple[int, str, float, Optional["EmpiricalOutcomeDist"]]:
     """Compute FV grade, risk label and (hitters) the outcome distribution.
 
     WAR-based FV with risk label. FV reflects ceiling quality relative to
@@ -273,47 +273,6 @@ def calc_fv(*args: Any, **kwargs: Any) -> tuple[int, str, float]:
     """``calc_fv_with_dist`` without the distribution: (fv_grade, risk, fv_continuous)."""
     fv_grade, risk, fv_continuous, _ = calc_fv_with_dist(*args, **kwargs)
     return fv_grade, risk, fv_continuous
-
-
-# ---------------------------------------------------------------------------
-# Positional access premium
-# ---------------------------------------------------------------------------
-
-POSITIONAL_ACCESS: dict[str, dict[str, float]] = {
-    "SS": {"access_threshold": 50, "base_premium": 2.0, "offense_scale": 0.06},
-    "C":  {"access_threshold": 50, "base_premium": 1.5, "offense_scale": 0.05},
-    "CF": {"access_threshold": 50, "base_premium": 1.5, "offense_scale": 0.05},
-}
-
-
-def positional_access_premium(
-    bucket: str,
-    offensive_grade: float,
-    defensive_value: float,
-    access_threshold: float = 50,
-) -> float:
-    """Compute positional value premium for premium defensive positions.
-
-    Premium positions (SS, C, CF) get a bonus when the player has sufficient
-    defensive ability to stick at the position AND elite offensive production.
-
-    Args:
-        bucket: Positional bucket.
-        offensive_grade: Offensive composite grade (20-80 scale).
-        defensive_value: Defensive rating at the position.
-        access_threshold: Minimum defensive value to qualify for premium.
-
-    Returns:
-        Premium value (0-5 range, typically 1-3 for qualifying players).
-    """
-    params = POSITIONAL_ACCESS.get(bucket)
-    if params is None:
-        return 0.0
-    if defensive_value < access_threshold:
-        return 0.0
-    base_premium = params["base_premium"]
-    offense_scale = params["offense_scale"]
-    return base_premium + (offensive_grade - 40) * offense_scale
 
 
 # ---------------------------------------------------------------------------

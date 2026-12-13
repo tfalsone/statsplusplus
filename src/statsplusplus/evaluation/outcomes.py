@@ -5,7 +5,7 @@ displays to show probability of reaching various WAR/season tiers.
 
 Public API:
     hitter_outcome_probs(dist, bucket) -> dict   (hitters: adapter over the shared
-        OutcomeDist, thresholds on the FV ladder: Contributor / Regular / Star, Bust)
+        EmpiricalOutcomeDist, thresholds on the FV ladder: Contributor / Regular / Star, Bust)
     pitcher_outcome_probs(dist, bucket) -> dict  (pitchers: the same adapter over the stored
         development-path distribution)
 
@@ -17,7 +17,7 @@ from __future__ import annotations
 from math import ceil
 from typing import Any, Optional
 
-from statsplusplus.models.outcome import OutcomeDist
+from statsplusplus.models.outcome import EmpiricalOutcomeDist
 
 
 
@@ -31,7 +31,7 @@ def pitcher_outcome_probs(dist: Any, bucket: str, pos_avg_war: Optional[float] =
     return hitter_outcome_probs(dist, bucket, pos_avg_war)
 
 
-def hitter_outcome_probs(dist: OutcomeDist, bucket: str, pos_avg_war: Optional[float] = None) -> dict[str, Any]:
+def hitter_outcome_probs(dist: EmpiricalOutcomeDist, bucket: str, pos_avg_war: Optional[float] = None) -> dict[str, Any]:
     """Display payload for a hitter prospect from the shared outcome distribution.
 
     Templates read:

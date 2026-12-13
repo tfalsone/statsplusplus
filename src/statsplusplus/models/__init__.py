@@ -27,7 +27,7 @@ from statsplusplus.models.prospect import (
     RiskLabel,
     FVGrade,
 )
-from statsplusplus.models.outcome import OutcomeContext, OutcomeDist
+from statsplusplus.models.outcome import EmpiricalOutcomeDist, OutcomeContext
 from statsplusplus.models.contract import (
     ContractInfo,
     SurplusBreakdown,
@@ -69,7 +69,7 @@ __all__ = [
     "FVGrade",
     # outcome
     "OutcomeContext",
-    "OutcomeDist",
+    "EmpiricalOutcomeDist",
     # contract
     "ContractInfo",
     "SurplusBreakdown",

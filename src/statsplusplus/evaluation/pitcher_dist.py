@@ -4,7 +4,8 @@ Step 3 of ``.kiro/specs/pitcher-evaluation/``. A pitcher prospect's ratings (stu
 are carried to age 27 along the league's development paths (``development_paths``), each path's peak ratings go through
 the run spine (``pitcher_runs``: linear WAR, then the hitters' ``saturate_war`` with the role's anchors, shrunk bottom by
 default), and the paths are the points of an ``EmpiricalOutcomeDist``: the interface surplus pricing and the odds adapters
-already read. Nothing here reads a database, a file or the stored evaluations; nothing calls it yet.
+already read. Nothing here reads a database, a file or the stored evaluations. The batch (``data.evaluation_run``) builds it
+for every pitcher prospect: pitcher FV, surplus and the outcome display read this one object.
 """
 
 from __future__ import annotations

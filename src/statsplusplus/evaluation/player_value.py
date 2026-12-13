@@ -54,7 +54,7 @@ from statsplusplus.evaluation.surplus import (
     peak_war_from_fv,
     scarcity_multiplier,
 )
-from statsplusplus.models.outcome import OutcomeDist
+from statsplusplus.models.outcome import EmpiricalOutcomeDist
 from statsplusplus.models.arb import ArbFit
 from statsplusplus.models.pitcher_runs import PitcherWarPath
 from statsplusplus.evaluation.war import aging_mult, peak_war_from_score
@@ -718,7 +718,7 @@ EXPECTATION_POINTS: int = 9   # equal-weight non-bust Beta quantiles (plus the b
 
 
 def compute_prospect_expected_value(
-    dist: OutcomeDist,
+    dist: EmpiricalOutcomeDist,
     war_floor: Optional[float] = None,
     n_points: int = EXPECTATION_POINTS,
     war_shift: float = 0.0,
