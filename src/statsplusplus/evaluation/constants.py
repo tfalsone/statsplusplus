@@ -658,6 +658,10 @@ STAT_CONFIDENCE_IP_FULL: float = 120.0
 STAT_CONFIDENCE_PA_MIN: int = 50
 STAT_CONFIDENCE_IP_MIN: float = 15.0
 STAT_CONFIDENCE_EXPONENT: float = 1.4
+# The app's prospect: graded (an FV), stat confidence below 0.5 and at most this age. The ``prospect_fv`` view
+# (``data/db.py``) and ``evaluation_store.get_prospect_row`` use the same cut in SQL.
+PROSPECT_STAT_CONFIDENCE: float = 0.5
+PROSPECT_MAX_AGE: int = 25
 
 # Development projection hand-off (``compute_player_value`` Step 5): the year path grows a player toward his ceiling
 # only with some MLB stat evidence. The switch sits at stat confidence 0.1 (~77 PA / ~23 IP) and is a linear ramp over

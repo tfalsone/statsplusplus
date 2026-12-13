@@ -7,10 +7,25 @@ PROSPECT = dict(fv_continuous=40.0, bucket="SS", age=19, level="A", composite=35
 
 
 def test_prospect_with_a_known_expensive_contract_is_floored_at_zero():
-    """R1#3: a prospect (stat confidence < 0.5) with a signed contract and no distribution keeps the $0 floor."""
+    """R1#3: a prospect (graded, stat confidence < 0.5, age <= 25) with a signed contract and no distribution keeps the
+    $0 floor."""
     out = pv.compute_player_value(career_pa=0, years_control=6, salaries=[8_000_000] * 6, **PROSPECT)
     assert out["stat_confidence"] < 0.5
     assert out["surplus"] == 0
+
+
+def test_a_non_prospect_below_half_stat_confidence_owes_his_contract():
+    """§7a follow-up: only the app's prospects (graded, sc < 0.5, age <= 25) keep the floor; an ungraded 29-year-old
+    minor leaguer on a signed deal takes the established-contract branch and can go negative."""
+    kw = dict(bucket="2B", level="AAA", composite=42, ceiling=44, career_pa=150, years_control=3,
+              salaries=[9_000_000] * 3)
+    vet = pv.compute_player_value(fv_continuous=0.0, age=29, **kw)
+    assert vet["stat_confidence"] < 0.5
+    assert vet["surplus"] < 0
+    old = pv.compute_player_value(fv_continuous=40.0, age=26, **kw)       # graded but over the prospect age
+    assert old["surplus"] < 0
+    young = pv.compute_player_value(fv_continuous=40.0, age=22, **kw)     # a prospect: floored
+    assert young["surplus"] == 0
 
 
 def test_established_player_with_a_bad_contract_goes_negative():

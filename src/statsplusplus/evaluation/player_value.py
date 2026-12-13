@@ -27,6 +27,8 @@ from statsplusplus.evaluation.constants import (
     STAT_CONFIDENCE_PA_MIN,
     STAT_CONFIDENCE_IP_MIN,
     STAT_CONFIDENCE_EXPONENT,
+    PROSPECT_MAX_AGE,
+    PROSPECT_STAT_CONFIDENCE,
     DEVELOPMENT_ROOM_SC_LO,
     DEVELOPMENT_ROOM_SC_HI,
     STAT_WAR_WEIGHT_PA_FULL,
@@ -514,10 +516,13 @@ def compute_player_value(
     )
 
     usage_u = usage_factor(weights, bucket)
-    # Established players owe their guaranteed money (§6f): stat confidence >= 0.5 (the ``prospect_fv`` cut). A prospect
-    # keeps the $0 floor whether or not he has a signed contract: an outcome-distribution point, or (without a
-    # distribution) a player with stat confidence < 0.5.
-    established_contracts = (not neutralize_prospect_risk and point_war is None and sc >= 0.5)
+    # Established players owe their guaranteed money (§6f). A prospect keeps the $0 floor whether or not he has a signed
+    # contract: an outcome-distribution point, or (without a distribution) a player the app counts as a prospect (graded,
+    # stat confidence < 0.5, age <= 25: the ``prospect_fv`` cut). Anyone else is established with stat confidence >= 0.5,
+    # or with known salaries (a 29-year-old minor leaguer on a signed deal is owed it).
+    is_prospect = fv_continuous > 0 and sc < PROSPECT_STAT_CONFIDENCE and age <= PROSPECT_MAX_AGE
+    established_contracts = (not neutralize_prospect_risk and point_war is None and not is_prospect
+                             and (sc >= PROSPECT_STAT_CONFIDENCE or use_known_salaries))
     year_kind: list[str] = []           # per path year: "G" guaranteed, "T" team option, "A" arbitration / pre-arb
     year_buyout_pv: list[float] = []    # present value of a team option year's buyout
     for yr in range(years_control):
