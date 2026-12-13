@@ -46,6 +46,7 @@ def contract_breakdown(query, retention=0.0):
     found = _resolve(conn, query)
     if not found:
         print(f"Player not found: {query}")
+        conn.close()
         return
     pid, name = found
     ctx = load_evaluation_context(league_dir)
@@ -56,6 +57,7 @@ def contract_breakdown(query, retention=0.0):
         ev = store.get_evaluation(conn, pid)
     if ev is None:
         print(f"{name} has no stored evaluation (foreign league or outside the league's organizations).")
+        conn.close()
         return
     path = ev.path if retention else store.get_path(conn, pid)
 

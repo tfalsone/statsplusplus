@@ -14,6 +14,7 @@ reliever's FV already carries the role. A stored settings file that still has th
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -117,7 +118,8 @@ def load_settings(league_dir: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text())
         return _validate_and_normalize(data)
-    except (json.JSONDecodeError, ValueError):
+    except (json.JSONDecodeError, ValueError) as e:
+        logging.getLogger(__name__).warning("draft settings file %s is invalid (%s): using the defaults", path, e)
         return _deep_copy(DEFAULT_SETTINGS)
 
 
