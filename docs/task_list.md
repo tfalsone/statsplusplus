@@ -212,6 +212,7 @@ Found by the seven-area code review of the outcome-distribution release; not fix
 - [ ] **Settings validation and the scale-change thread (R4#9, #10)** — Validate / cap `experimental_development`; the ratings-scale change still runs the evaluation batch in a web thread (a DB write from the web process, no refresh-lock guard). **LOE: Medium.**
 - [ ] **Thin the remaining scripts (R5#11)** — `farm_analysis`, `roster_analysis`, `trade_targets`, `draft_board` (`_get_taken_pids`, `cmd_*`), `trade_calculator` (`value_player`, `evaluate_trade`), `team_needs`, `standings` still hold logic. **LOE: Medium-High.**
 - [ ] **CLI shims under a wheel install (R5#14)** — `statsplusplus.cli.*` locate `scripts/` from the source tree, so the `spp-*` entry points work only in an editable or zip install. **LOE: Medium.**
+- [ ] **Cross-path consistency on real copies runs only locally (R6#1)** — `tests/test_cross_path_consistency.py` has a synthetic-league variant that runs everywhere (`test_every_path_agrees_on_the_synthetic_league`); the frozen-copy variant skips in CI and copies leagues to `data/_xp_*` because league resolution only looks under `data/`. A tmp-dir variant needs league resolution that accepts a data root. **LOE: Medium.**
 - [ ] **Refresh timing** — `fv_calc` is about 46 s slower per league since it stores the outcome detail. Time each refresh stage per league and log the stage durations, then decide what to cut. **LOE: Low (measurement).**
 
 ## Player Page Rework Follow-ups (§6z)
