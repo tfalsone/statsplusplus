@@ -11,10 +11,11 @@
 {% else %}-{% endif %}
 {% endmacro %}
 
-{# Rated row (finalization §6z8; §6z5 for pitches): today's value as the full-height grade bar and the faint bar to scouted
-   potential; beyond today an inset rail of two segments: his middle half (3 in 4 to 1 in 4, brighter) and from there to
-   the 1-in-10 value (fainter), with a white notch at the 1-in-2 value. No numbers beside the bar: the hover reads the
-   stored zones (5-point values; tools with odds, pitches values only). Without a stored projection: the plain bar. #}
+{# Rated row (§7b, variant D; §6z8 one style for every row): today's level as the full-height grade bar and the faint bar to
+   potential's level; beyond today an inset rail of two segments: his middle half (brighter) and from there to the 1-in-10
+   level (fainter), with a white notch on his middle outcome. Every edge sits on a 5-point level. No numbers beside the
+   bar: the hover reads the stored zones, one text per level (tools: the chance of ending there; pitches values only).
+   Without a stored projection: the plain bar. #}
 {% macro rail_row(label, cur, fut, key, kind) %}
 {% if cur %}
 {% set pot = fut if fut and fut > cur else cur %}
@@ -2092,7 +2093,7 @@ document.querySelectorAll('.tab-bar .tab').forEach(function(btn) {
     row.addEventListener('mouseleave', function(){ hide(row); });
     row.addEventListener('keydown', function(ev){
       if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return; ev.preventDefault();
-      var cur = +row.dataset.cur, pot = +row.dataset.pot, v = (row._v === undefined ? cur : row._v) + (ev.key === 'ArrowRight' ? 1 : -1);
+      var cur = +row.dataset.cur, pot = +row.dataset.pot, v = (row._v === undefined ? cur : row._v) + (ev.key === 'ArrowRight' ? 5 : -5);   // one 5-point level per key
       v = Math.max(cur, Math.min(pot, v)); row._v = v;
       var r = tr.getBoundingClientRect(); show(row, v, r.left + r.width * pc(v) / 100, r.top);
     });

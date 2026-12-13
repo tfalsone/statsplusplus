@@ -26,7 +26,6 @@ from statsplusplus.evaluation.constants import FV_TO_PEAK_WAR_DEFAULT as LADDER
 GRADE_HEX: dict[int, str] = {20: "#c0392b", 25: "#d35400", 30: "#e67e22", 35: "#f39c12", 40: "#f1c40f", 45: "#d4ac0d",
                              50: "#b7b020", 55: "#7daf24", 60: "#27ae60", 65: "#1e8449", 70: "#2196a8", 75: "#2980b9",
                              80: "#3a6fd8"}
-MIN_SEGMENT = 0.3                                # rating points: narrower segments are collapsed
 PAGE_TOOLS = {"hit": "contact", "gap": "gap", "power": "power", "eye": "eye", "krate": "avoidk"}   # page rating key -> bat tool (§6z7)
 NOWC, BANDC, UPC, POTC, AVGC = "#4caf50", "#f0b429", "#ffd166", "#f3e3b0", "#8a8a9a"
 SHADES = ("#1b2f52", "#22406b", "#2a4f82", "#335e96")
@@ -260,7 +259,14 @@ def _chance_at(curve: Sequence[Sequence[float]], f: float) -> float:
 
 
 RAIL_ALPHA = (0.78, 0.42)          # middle half (brighter), from there to the 1 in 10 value (fainter)
-MARK_ZONE = 0.75                   # rating points either side of the notch / 1-in-10 end / potential that name that mark
+LEVEL = 5                          # the app's rating step: every rail edge, mark and hover zone is on a 5-point level
+LOW_CHANCE = 0.05                  # below this a chance reads "about 1 in N"
+UNEVEN_STEP = 3                    # §7b correction 2 (pre-declared): a secondary interior peak this many points over both
+UNEVEN_SHARE = 0.10                #   neighbours makes a rail uneven; more than this share uneven in a league -> "at least"
+# §7b correction 2, measured once on the three eye-test copies: whether the pitcher tools' hover reads "he gets this
+# far" (at least) instead of the per-level "ends here". Uneven pitcher-tool rails: vMLB 2.46 %, PPL 2.51 %, eMLB 6.63 %
+# (all under 10 %: per-level odds stay); hitter tools 0 % in all three.
+PITCHER_TOOLS_AT_LEAST = False
 
 
 def g5(x: float) -> int:
@@ -269,107 +275,158 @@ def g5(x: float) -> int:
     return int(max(20, min(80, grade5(x))))
 
 
-def _pct(p: float) -> str:
-    r = int(round(p * 100))
-    return "under 1%" if r < 1 else f"{r}%"
+def round_to_100(ps: Sequence[float]) -> list[int]:
+    """Whole percents of ``ps`` (shares summing to 1) that sum to 100 (largest remainder)."""
+    raw = [max(0.0, p) * 100 for p in ps]
+    fl = [int(x) for x in raw]
+    left = 100 - sum(fl)
+    for i in sorted(range(len(raw)), key=lambda j: raw[j] - fl[j], reverse=True)[:max(0, left)]:
+        fl[i] += 1
+    return fl
 
 
-def rail_hover(cur: float, pot: float, v75: float, v50: Optional[float], v25: float, v10: float,
-               chance: Optional[Any], pot_txt: Optional[str]) -> list[list[Any]]:
-    """The hover readout of a two-segment rail as zones ``[[from, to, text], ...]`` over the bar's rating axis (20 to
-    potential; the page prefixes the rating's label). Every value is on the app's 5-point scale (``g5``), as the chip.
+def chance_text(p: float, shown: int) -> str:
+    """A chance as the hover shows it: "N%" (``shown``, the rounded percent), "about 1 in N" below 5 %, "essentially never"
+    at 0. Never "under 1%"."""
+    if p <= 1e-12:
+        return "essentially never"
+    return one_in(p) if p < LOW_CHANCE else f"{shown}%"
 
-    Today ('40 today'), the notch at the 1-in-2 value ('50 · his most likely landing'), the middle half
-    ('45-55 · his middle outcomes'), the 1-in-10 end ('65 · 1 in 10 gets this far') and potential
-    ('75 · scouted potential · about 1 in N'). Elsewhere a tool (``chance``: rating -> chance of getting at least that far)
-    reads '60 · he gets this far 26% of the time' at the rounded value; a pitch (no ``chance``) has values only: below the
-    middle half it reads today, past it the 1-in-10 value, past that potential."""
-    cut: list[tuple[float, float, str]] = []
 
-    def add(lo: float, hi: float, text: str) -> None:
-        if hi > lo + 1e-9:
-            cut.append((lo, hi, text))
+def level_odds(cur: float, pot: float, chance: Any) -> tuple[list[int], list[float]]:
+    """The 5-point levels from today's to potential's (``g5``) and the chance of ending at each (correction 1: the outcomes
+    that round to the level). ``chance(x)`` is the chance of reaching rating ``x``. Today's level takes everything that
+    does not reach the next one (staying put included), potential's level the chance of reaching ``pot - 2.5``; the
+    values sum to 1."""
+    lo, hi = g5(cur), g5(pot)
+    levels = list(range(lo, hi + 1, LEVEL))
+    half = LEVEL / 2
+    reach = [1.0] + [max(0.0, min(1.0, float(chance(g - half)))) for g in levels[1:]] + [0.0]
+    for i in range(1, len(reach)):                       # a survival curve never rises
+        reach[i] = min(reach[i], reach[i - 1])
+    return levels, [reach[i] - reach[i + 1] for i in range(len(levels))]
 
-    today = f"{g5(cur)} today"
-    mid = f"{g5(v75)}-{g5(v25)}" if g5(v75) != g5(v25) else f"{g5(v75)}"
-    pts = [(20.0, cur, today)]
-    pts.append((cur, v75, ""))                                                # tool: chance; pitch: today
-    pts.append((v75, v25, f"{mid} · his middle outcomes"))
-    pts.append((v25, v10 - MARK_ZONE, ""))                                    # tool: chance; pitch: the 1-in-10 value
-    pts.append((max(v25, v10 - MARK_ZONE), v10 + MARK_ZONE, f"{g5(v10)} · 1 in 10 gets this far"))
-    pts.append((v10 + MARK_ZONE, pot - MARK_ZONE, ""))                        # tool: chance; pitch: potential
-    pot_line = f"{g5(pot)} · scouted potential" + (f" · {pot_txt}" if chance is not None and pot_txt else "")
-    pts.append((max(v10 + MARK_ZONE, pot - MARK_ZONE), pot + 1e-6, pot_line))
-    fills = ("", today, "", f"{g5(v10)} · 1 in 10 gets this far", "", f"{g5(pot)} · scouted potential", "")
-    for i, (lo, hi, text) in enumerate(pts):
-        lo, hi = max(lo, cut[-1][1] if cut else 20.0), min(hi, pot + 1e-6)
-        if hi <= lo + 1e-9:
-            continue
-        if text:
-            add(lo, hi, text)
-        elif chance is None:
-            add(lo, hi, fills[i])
-        else:                                                                  # split at the 5-point rounding boundaries
-            x = lo
-            while x < hi - 1e-9:
-                v = g5(x)
-                nxt = min(hi, v + 2.5 if v + 2.5 > x + 1e-9 else v + 7.5)
-                add(x, nxt, today if v <= g5(cur) else f"{v} · he gets this far {_pct(float(chance(v)))} of the time")
-                x = nxt
-    def override(zs: list[tuple[float, float, str]], lo: float, hi: float, text: str) -> list[tuple[float, float, str]]:
-        out: list[tuple[float, float, str]] = []
-        for a, b, t in zs:
-            if b <= lo or a >= hi:
-                out.append((a, b, t))
-                continue
-            if a < lo:
-                out.append((a, lo, t))
-            if b > hi:
-                out.append((hi, b, t))
-        out.append((lo, hi, text))
-        return sorted(out)
-    if v50 is not None and v75 <= v50 <= v25:                                  # the notch overrides the middle half
-        cut = override(cut, max(v50 - MARK_ZONE, v75, cur), min(v50 + MARK_ZONE, v25, pot), f"{g5(v50)} · his most likely landing")
-    cut = override(cut, max(cur, pot - MARK_ZONE), pot + 1e-6, pot_line)       # potential always reads as potential
-    return [[round(a, 3), round(b, 3), t] for a, b, t in cut if b > a + 1e-9]
+
+def is_uneven(pcts: Sequence[int]) -> bool:
+    """§7b correction 2 (pre-declared rule): the per-level percents have, strictly between today and potential, a local
+    maximum (over both neighbouring levels by ``UNEVEN_STEP`` or more) that is not the largest interior value."""
+    interior = list(pcts[1:-1])
+    if len(interior) < 2:
+        return False
+    top = max(interior)
+    for i in range(1, len(pcts) - 1):
+        v = pcts[i]
+        if v < top and v - pcts[i - 1] >= UNEVEN_STEP and v - pcts[i + 1] >= UNEVEN_STEP:
+            return True
+    return False
+
+
+def rail_geometry(cur: float, pot: float, v75: float, v50: Optional[float], v25: float, v10: float
+                  ) -> Optional[dict[str, Any]]:
+    """The rail's edges, all on 5-point levels (§7b): today ``lo`` and potential ``hi`` (``g5`` of the chip values), the
+    middle half ``a``..``b`` (``g5`` of the 3-in-4 and 1-in-4 values), the outer segment ``b``..``c`` (to the 1-in-10
+    value) and the mark ``n`` (``g5`` of the 1-in-2 value, inside the middle half), all clamped to today..potential. A
+    middle half that collapses to one level L is drawn L-5..L (never below today); at today's level there is no middle
+    half and no mark. None when nothing is left to draw."""
+    lo, hi = g5(cur), g5(pot)
+    if hi <= lo:
+        return None
+
+    def cl(x: float) -> int:
+        return max(lo, min(hi, g5(x)))
+    a = cl(v75)
+    b = max(a, cl(v25))
+    c = max(b, cl(v10))
+    mid = True
+    if a == b:
+        if a > lo:
+            a = b - LEVEL
+        else:
+            mid = False
+    n = max(a, min(b, cl(v50))) if mid and v50 is not None else None
+    if not mid and c <= b:
+        return None
+    return {"lo": lo, "hi": hi, "a": a, "b": b, "c": c, "n": n, "mid": mid, "outer": c > b}
+
+
+def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: bool = False) -> list[list[Any]]:
+    """The hover zones ``[[from, to, text], ...]`` of a rail (§7b): one text per 5-point level, the stretch (g-5, g] reads
+    level g and 20 up to today's level reads today; the page prefixes the rating's label.
+
+    With ``chance`` (tools: rating -> chance of reaching it) each level gives the chance of ending there ("50 · ends here
+    23% of the time"; values sum to 100), or with ``at_least`` the chance of getting at least that far ("50 · he gets this
+    far 41% of the time"); the mark level adds "his middle outcome", potential's level "scouted potential". Without
+    ``chance`` (pitches) values only, one label per level by priority: today, the mark ("his middle outcome"), the middle
+    half ("45-55 · his middle outcomes"), the outer segment ("65 · 1 in 10 gets this far"), else potential."""
+    lo, hi, a, b, c, n = geom["lo"], geom["hi"], geom["a"], geom["b"], geom["c"], geom["n"]
+    levels = list(range(lo, hi + 1, LEVEL))
+    texts: list[str] = []
+    if chance is not None:
+        levels, ends = level_odds(lo, hi, chance)
+        pcts = round_to_100(ends)
+        reach = [sum(ends[i:]) for i in range(len(ends))]
+        for i, g in enumerate(levels):
+            parts = [f"{g} today" if g == lo else f"{g}"]
+            if g == hi:
+                parts.append("scouted potential")
+            if g == n:
+                parts.append("his middle outcome")
+            if at_least:
+                p, shown, verb = reach[i], int(round(100 * reach[i])), "he gets this far"
+            else:
+                p, shown, verb = ends[i], pcts[i], "ends here"
+            if not (at_least and g == lo):                  # "at least" today is certain: no number
+                txt = f"{verb} {chance_text(p, shown)}"
+                parts.append(txt + (" of the time" if p >= LOW_CHANCE and g != hi else ""))
+            texts.append(" · ".join(parts))
+    else:
+        for g in levels:
+            if g == lo:
+                texts.append(f"{g} today")
+            elif g == n:
+                texts.append(f"{g} · his middle outcome")
+            elif geom["mid"] and a < g <= b:
+                texts.append(f"{a}-{b} · his middle outcomes")
+            elif geom["outer"] and b < g <= c:
+                texts.append(f"{c} · 1 in 10 gets this far")
+            elif g <= a:
+                texts.append(f"{lo} today")
+            else:
+                texts.append(f"{hi} · scouted potential")
+    zones: list[list[Any]] = [[20.0, float(lo), texts[0]]]
+    zones += [[float(g - LEVEL), float(g), t] for g, t in zip(levels[1:], texts[1:])]
+    return zones
 
 
 def two_segment_rail(cur: float, pot: float, v75: float, v50: Optional[float], v25: float, v10: float, *,
-                     chance: Optional[Any] = None, pot_txt: Optional[str] = None) -> Optional[dict[str, Any]]:
-    """One rated row's rail (§6z5 pitches; every rated row since §6z8): after today's solid bar, the middle half (from the
-    3-in-4 value to the 1-in-4 value, brighter) and from there to the 1-in-10 value (fainter), a white notch at the 1-in-2
-    value, and the faint bar to scouted potential the panel draws. ``hover`` is ``rail_hover``'s zones (JSON). None
-    without a gap or when he stays at today's rating."""
-    cur, pot = float(cur), float(pot)
-    if pot - cur <= 1e-9:
+                     chance: Optional[Any] = None, at_least: bool = False) -> Optional[dict[str, Any]]:
+    """One rated row's rail (§7b, variant D): today's solid bar to today's 5-point level, the middle half (brighter) and
+    from there to the 1-in-10 level (fainter), a white notch on the 1-in-2 level ("his middle outcome"), and the faint bar
+    to potential's level the panel draws; every edge on a 5-point level (``rail_geometry``). ``hover`` is ``rail_hover``'s
+    zones (JSON); ``cur`` / ``pot`` are the levels. None when nothing is left to draw."""
+    geom = rail_geometry(float(cur), float(pot), v75, v50, v25, v10)
+    if geom is None:
         return None
-    v75 = max(cur, min(pot, v75))
-    v25 = max(v75, min(pot, v25))
-    v10 = max(v25, min(pot, v10))
     segs = []
-    for lo, hi, alpha in ((v75, v25, RAIL_ALPHA[0]), (v25, v10, RAIL_ALPHA[1])):
-        if hi - lo >= MIN_SEGMENT:
+    for lo, hi, alpha, drawn in ((geom["a"], geom["b"], RAIL_ALPHA[0], geom["mid"]),
+                                 (geom["b"], geom["c"], RAIL_ALPHA[1], geom["outer"])):
+        if drawn:
             col = grade_hex(hi)
-            a, b = bar_pct(lo), bar_pct(hi)
-            segs.append({"left": round(a, 2), "width": round(b - a, 2), "bg": _rgba(col, alpha), "border": col})
-    if not segs:
-        return None
-    notch = None
-    if v50 is not None and v25 - v75 >= MIN_SEGMENT:                          # the notch sits inside a drawn middle half
-        v50 = max(v75, min(v25, float(v50)))
-        notch = round(bar_pct(v50), 2)
-    else:
-        v50 = None
-    hover = rail_hover(cur, pot, v75, v50, v25, v10, chance, pot_txt)
-    return {"cur": cur, "pot": pot, "segments": segs, "notch": notch, "v75": round(v75, 2),
-            "v50": round(v50, 2) if v50 is not None else None, "v25": round(v25, 2), "v10": round(v10, 2),
-            "hover": json.dumps(hover, separators=(",", ":"), ensure_ascii=False)}
+            left, right = bar_pct(lo), bar_pct(hi)
+            segs.append({"left": round(left, 2), "width": round(right - left, 2), "bg": _rgba(col, alpha), "border": col,
+                         "from": lo, "to": hi})
+    notch = round(bar_pct(geom["n"]), 2) if geom["n"] is not None else None
+    hover = rail_hover(geom, chance, at_least)
+    return {"cur": geom["lo"], "pot": geom["hi"], "segments": segs, "notch": notch, "a": geom["a"], "n": geom["n"],
+            "b": geom["b"], "c": geom["c"], "hover": json.dumps(hover, separators=(",", ":"), ensure_ascii=False)}
 
 
 def tool_projection(cur: float, pot: float, share_at: Sequence[float], curve: Sequence[Sequence[float]],
-                    pot_chance: float) -> Optional[dict[str, Any]]:
+                    pot_chance: float = 0.0, *, at_least: bool = False) -> Optional[dict[str, Any]]:
     """A tool's two-segment rail from its stored shares at 3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 and its survival curve
-    (calibrated odds: the hover gives the chance at each 5-point value and the chance of reaching potential)."""
+    (calibrated odds: the hover gives the chance of ending at each 5-point level, or with ``at_least`` of getting at least
+    that far). ``pot_chance`` (the stored chance of reaching potential) is not read since §7b: potential's level reads the
+    curve at potential - 2.5 like every other level."""
     cur, pot = float(cur), float(pot)
     gap = pot - cur
     if gap <= 1e-9 or len(share_at) < 4:
@@ -378,7 +435,7 @@ def tool_projection(cur: float, pot: float, share_at: Sequence[float], curve: Se
 
     def chance(v: float) -> float:
         return _chance_at(curve, max(0.0, min(1.0, (float(v) - cur) / gap)))
-    return two_segment_rail(cur, pot, v75, v50, v25, v10, chance=chance, pot_txt=one_in(pot_chance))
+    return two_segment_rail(cur, pot, v75, v50, v25, v10, chance=chance, at_least=at_least)
 
 
 def pitch_projection(cur: float, pot: float, share: Sequence[float], share50: Optional[float] = None) -> Optional[dict[str, Any]]:
@@ -427,7 +484,8 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
         cp = tools.get(key)
         if not cp or cp[0] is None or cp[1] is None:
             continue
-        row = tool_projection(cp[0], max(cp[0], cp[1]), t["share_at"], t["share_curve"], t["p_reach"])
+        row = tool_projection(cp[0], max(cp[0], cp[1]), t["share_at"], t["share_curve"], t["p_reach"],
+                              at_least=PITCHER_TOOLS_AT_LEAST)
         if row is not None:
             out[key] = row
     return out

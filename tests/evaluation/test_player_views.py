@@ -68,43 +68,84 @@ def _text_at(t, v):
     return next(z[2] for z in _zones(t) if z[0] - 1e-9 <= v <= z[1] + 1e-9)
 
 
-def test_tool_rail_two_segments_and_a_notch_inside_the_middle_half():
-    t = pv.tool_projection(39, 77, SHARE, CURVE, 0.0069)
-    assert t is not None
-    assert (t["v75"], t["v50"], t["v25"], t["v10"]) == (45.44, 51.6, 58.21, 64.26)      # today + share x gap (§6w Eye)
-    assert len(t["segments"]) == 2
+def _levels_of(t):
+    """The level each hover zone names: today's zone reads today's level, every other zone (g-5, g] reads g."""
+    return [(z[0], z[1], z[2]) for z in _zones(t)]
+
+
+def test_tool_rail_edges_and_mark_are_on_5_point_levels():
+    """§7b variant D: middle half g5(v75)..g5(v25), outer to g5(v10), the notch on g5(v50); segments on levels."""
+    t = pv.tool_projection(40, 75, SHARE, CURVE, 0.0069)        # v75 45.9, v50 51.6, v25 57.7, v10 63.3
+    assert t is not None and (t["cur"], t["pot"]) == (40, 75)
+    assert (t["a"], t["n"], t["b"], t["c"]) == (45, 50, 60, 65)
     mid, outer = t["segments"]
+    assert (mid["from"], mid["to"], outer["from"], outer["to"]) == (45, 60, 60, 65)
     assert mid["bg"].endswith("0.78)") and outer["bg"].endswith("0.42)")               # middle half brighter
-    assert mid["left"] == pytest.approx(pv.bar_pct(45.44), abs=0.01) and outer["left"] == pytest.approx(pv.bar_pct(58.21), abs=0.01)
-    assert mid["left"] <= t["notch"] <= mid["left"] + mid["width"]                     # the notch is between the ends
-    assert t["notch"] == pytest.approx(pv.bar_pct(51.6), abs=0.01)
+    for s in t["segments"]:
+        assert s["left"] == pytest.approx(pv.bar_pct(s["from"]), abs=0.01)
+        assert s["left"] + s["width"] == pytest.approx(pv.bar_pct(s["to"]), abs=0.02)
+    assert t["notch"] == pytest.approx(pv.bar_pct(50), abs=0.01)
 
 
-def test_tool_hover_wording_values_on_the_5_point_scale_and_odds():
-    t = pv.tool_projection(39, 77, SHARE, CURVE, 0.0069)
-    assert _text_at(t, 30) == "40 today" and _text_at(t, 39) == "40 today"
-    assert _text_at(t, 51.6) == "50 · his most likely landing"
-    assert _text_at(t, 47) == "45-60 · his middle outcomes"
-    assert _text_at(t, 64.26) == "65 · 1 in 10 gets this far"
-    assert _text_at(t, 77) == "75 · scouted potential · about 1 in 140"
-    far = _text_at(t, 61)
-    assert far.startswith("60 · he gets this far ") and far.endswith("% of the time")
-    import re
-    for z in _zones(t):
-        for n in re.findall(r"(?<![0-9 ]in )\b(\d+)(?:-(\d+))?(?= ·| today)", z[2]):
-            assert all(int(x) % 5 == 0 for x in n if x)                                 # every shown value a multiple of 5
-    # zones tile the bar from 20 to potential without gaps
+def test_tool_hover_one_text_per_level_with_per_level_odds():
+    t = pv.tool_projection(40, 75, SHARE, CURVE, 0.0069)
     zs = _zones(t)
-    assert zs[0][0] == 20.0 and zs[-1][1] == pytest.approx(77, abs=1e-3)
-    assert all(abs(a[1] - b[0]) < 1e-6 for a, b in zip(zs, zs[1:]))
+    assert zs[0][:2] == [20.0, 40.0]                                                     # 20 up to today reads today
+    assert [z[:2] for z in zs[1:]] == [[float(g - 5), float(g)] for g in range(45, 80, 5)]   # (g-5, g] reads g
+    for lo, hi, _ in zs[1:]:
+        assert lo % 5 == 0 and hi % 5 == 0
+    assert len({z[2] for z in zs}) == len(zs)                                          # each level its own text
+    assert zs[0][2].startswith("40 today · ends here ")
+    assert _text_at(t, 48) == "50 · his middle outcome · ends here 21% of the time"
+    assert _text_at(t, 42) == "45 · ends here 22% of the time"
+    assert _text_at(t, 68) == "70 · ends here about 1 in 25"                           # below 5 %: plain odds
+    assert _text_at(t, 75) == "75 · scouted potential · ends here about 1 in 37"
+    assert not any("under 1%" in z[2] or "most likely" in z[2] for z in zs)
+    # the percents shown sum to 100
+    import re
+    levels, ends = pv.level_odds(40, 75, lambda v: pv._chance_at(CURVE, (v - 40) / 35))
+    assert sum(pv.round_to_100(ends)) == 100 and sum(ends) == pytest.approx(1.0)
+    assert levels == list(range(40, 80, 5))
+    shown = [int(m) for z in zs for m in re.findall(r"ends here (\d+)%", z[2])]
+    assert shown == [p for p, e in zip(pv.round_to_100(ends), ends) if e >= pv.LOW_CHANCE]
 
 
-def test_tool_rail_no_gap_or_no_movement_has_none():
+def test_per_level_odds_count_the_outcomes_that_round_to_the_level():
+    """Correction 1: P(ends at g) = P(reaches g - 2.5) - P(reaches g + 2.5); today takes the rest, potential P(pot - 2.5)."""
+    reach = {42.5: 0.9, 47.5: 0.6, 52.5: 0.2}
+    levels, ends = pv.level_odds(40, 55, lambda v: reach[v])
+    assert levels == [40, 45, 50, 55]
+    assert ends == pytest.approx([0.1, 0.3, 0.4, 0.2])
+    assert pv.round_to_100([1 / 3, 1 / 3, 1 / 3]) == [34, 33, 33]
+
+
+def test_low_chance_wording():
+    assert pv.chance_text(0.0, 0) == "essentially never"
+    assert pv.chance_text(0.012, 1) == "about 1 in 83"
+    assert pv.chance_text(0.2, 20) == "20%"
+
+
+def test_band_collapse_and_no_rail():
     assert pv.tool_projection(60, 60, SHARE, CURVE, 0.1) is None
-    assert pv.tool_projection(40, 70, [0.0, 0.0, 0.0, 0.0], CURVE, 0.1) is None
-    flat = pv.tool_projection(40, 70, [0.0, 0.0, 0.0, 0.5], CURVE, 0.1)           # no middle half: no notch, no landing text
-    assert flat is not None and flat["notch"] is None and not any("most likely" in z[2] for z in _zones(flat))
-    assert not any(" 0% of" in z[2] for z in _zones(pv.tool_projection(40, 70, SHARE, [[0.0, 1.0], [0.9, 0.0], [1.0, 0.0]], 0.0)))
+    assert pv.tool_projection(40, 70, [0.0, 0.0, 0.0, 0.0], CURVE, 0.1) is None        # stays at today's level: nothing
+    one = pv.rail_geometry(40, 70, 53.0, 54.0, 54.5, 55.5)                          # band at one level L = 55 -> 50..55
+    assert (one["a"], one["b"], one["n"], one["outer"]) == (50, 55, 55, False)
+    at_today = pv.rail_geometry(40, 70, 40.5, 41.0, 41.5, 52.0)                     # L == today: no band, no mark
+    assert not at_today["mid"] and at_today["n"] is None and (at_today["b"], at_today["c"]) == (40, 50)
+    no_outer = pv.rail_geometry(40, 70, 44.0, 47.0, 51.0, 52.0)                     # g5(v10) == g5(v25): no outer segment
+    assert no_outer["mid"] and not no_outer["outer"]
+    clamp = pv.rail_geometry(40, 60, 39.0, 70.0, 75.0, 80.0)                        # clamped to today..potential
+    assert (clamp["a"], clamp["b"], clamp["c"], clamp["n"]) == (40, 60, 60, 60)
+
+
+def test_pitcher_tool_fallback_switch_reads_at_least():
+    t = pv.tool_projection(40, 75, SHARE, CURVE, 0.0069, at_least=True)
+    assert _text_at(t, 30) == "40 today"
+    assert _text_at(t, 48).startswith("50 · his middle outcome · he gets this far ")
+    assert _text_at(t, 75).startswith("75 · scouted potential · he gets this far about 1 in")
+    assert pv.PITCHER_TOOLS_AT_LEAST is False                                          # measured: per-level odds stay
+    assert pv.is_uneven([20, 10, 30, 5, 12, 4, 19]) is True                            # 12 is a secondary interior peak
+    assert pv.is_uneven([20, 30, 25, 15, 10]) is False
 
 
 def test_tool_projections_hitters_share_one_closure_pitchers_their_own():
@@ -117,7 +158,8 @@ def test_tool_projections_hitters_share_one_closure_pitchers_their_own():
                      "control": {"share_at": [0.0, 0.33, 0.65, 0.92], "share_curve": CURVE, "p_reach": 0.0645}}}
     out = pv.tool_projections(pit, {"stuff": (40, 80), "movement": (45, 60), "hra": (45, 60), "control": (35, 65)})
     assert set(out) == {"stuff", "hra", "control"}                  # the league's movement tool is HRA
-    assert _text_at(out["stuff"], 80).endswith("about 1 in 7") and _text_at(out["control"], 65).endswith("about 1 in 16")
+    assert _text_at(out["stuff"], 80).startswith("80 · scouted potential · ends here")
+    assert _text_at(out["control"], 65).startswith("65 · scouted potential · ends here")
     assert pv.tool_projections(None, {"eye": (40, 75)}) == {}
 
 
@@ -297,18 +339,18 @@ def test_bell_now_and_middle_low_keep_two_labels():
 
 # --------------------------------------------------------------------------- the pitch rails (§6z5)
 def test_pitch_rail_has_two_segments_a_notch_and_values_only():
-    t = pv.pitch_projection(40, 75, [0.1, 0.4, 0.6], 0.25)
+    t = pv.pitch_projection(40, 75, [0.1, 0.4, 0.6], 0.25)        # v75 43.5, v50 48.75, v25 54.0, v10 61.0
     assert t is not None
-    assert (t["v75"], t["v50"], t["v25"], t["v10"]) == (43.5, 48.75, 54.0, 61.0)
-    assert len(t["segments"]) == 2
+    assert (t["a"], t["n"], t["b"], t["c"]) == (45, 50, 55, 60)
     mid, outer = t["segments"]
-    assert mid["left"] == pytest.approx(pv.bar_pct(43.5), abs=0.01) and outer["left"] == pytest.approx(pv.bar_pct(54.0), abs=0.01)
+    assert (mid["from"], mid["to"], outer["from"], outer["to"]) == (45, 55, 55, 60)
     assert mid["bg"].endswith("0.78)") and outer["bg"].endswith("0.42)")               # middle half brighter
     assert mid["border"] == pv.GRADE_HEX[55] and outer["border"] == pv.GRADE_HEX[60]
-    assert mid["left"] <= t["notch"] <= mid["left"] + mid["width"]
+    assert t["notch"] == pytest.approx(pv.bar_pct(50), abs=0.01)
     texts = [z[2] for z in _zones(t)]
     assert not any("%" in x or "1 in 1" in x.replace("1 in 10", "") for x in texts)      # values only, no odds
-    assert _text_at(t, 41) == "40 today" and _text_at(t, 48.75) == "50 · his most likely landing"
+    # priority: today > his middle outcome > middle outcomes > 1 in 10 > scouted potential, one label per level
+    assert _text_at(t, 39) == "40 today" and _text_at(t, 48) == "50 · his middle outcome"
     assert _text_at(t, 52) == "45-55 · his middle outcomes" and _text_at(t, 58) == "60 · 1 in 10 gets this far"
     assert _text_at(t, 75) == "75 · scouted potential" and _text_at(t, 68) == "75 · scouted potential"
     assert pv.pitch_projection(60, 60, [0.1, 0.4, 0.6]) is None
@@ -341,6 +383,9 @@ def test_hitter_rails_read_each_tools_own_marks_with_the_shared_share_as_fallbac
     hit = {"kind": "hitter", "share_at": SHARE, "share_curve": CURVE, "pot_odds": 0.0069,
            "tools": {"eye": own, "avoidk": dict(own, p_reach=0.01)}}
     out = pv.tool_projections(hit, {"eye": (40, 75), "krate": (40, 70), "babip": (40, 70), "gap": (40, 70)})
-    assert _text_at(out["eye"], 75).endswith("about 1 in 4") and _text_at(out["krate"], 70).endswith("about 1 in 100")
-    assert [out["eye"][k] for k in ("v75", "v50", "v25", "v10")] == [round(40 + s * 35, 2) for s in own["share_at"]]
-    assert _text_at(out["babip"], 70).endswith("about 1 in 140") and _text_at(out["gap"], 70).endswith("about 1 in 140")
+    # the tool's own marks (40 + share x 35 = 43.5, 47, 54, 64.5 -> levels 45, 45, 55, 65) ...
+    assert (out["eye"]["a"], out["eye"]["n"], out["eye"]["b"], out["eye"]["c"]) == (45, 45, 55, 65)
+    # ... and the unit's shared marks for a rating without its own (BABIP) and an older detail (gap)
+    shared = pv.tool_projection(40, 70, SHARE, CURVE)
+    assert out["babip"]["hover"] == shared["hover"] and out["gap"]["hover"] == shared["hover"]
+    assert out["krate"]["hover"] != shared["hover"]
