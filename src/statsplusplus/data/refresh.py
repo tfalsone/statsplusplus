@@ -1064,13 +1064,14 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
         if lgdata is None:
             raise RuntimeError("lgdata unavailable")
         # Find non-MLB leagues (level > 1) that are active in our league structure
-        primary_lid = None
-        milb_lids = []
-        for lg in lgdata.get("leagues", []):
-            if lg.get("primary_league"):
-                primary_lid = lg["league_id"]
-            elif lg.get("level", 0) in (2, 3, 4, 5, 6) and lg.get("parent_league_id") == primary_lid:
-                milb_lids.append(lg["league_id"])
+        # Two passes: the primary league first, so the result does not depend on the order /lgdata lists leagues in.
+        primary_lid = next((lg["league_id"] for lg in lgdata.get("leagues", []) if lg.get("primary_league")), None)
+        milb_lids = [lg["league_id"] for lg in lgdata.get("leagues", [])
+                     if not lg.get("primary_league") and lg.get("level", 0) in (2, 3, 4, 5, 6)
+                     and lg.get("parent_league_id") == primary_lid]
+        if primary_lid is not None and not milb_lids:
+            log.warning("  /lgdata: primary league %s has no direct-child minor leagues; the mlb_* views will not keep "
+                        "the MLB history of optioned players", primary_lid)
 
         # Store league hierarchy in settings for downstream use
         settings_path = league_dir / "config" / "league_settings.json"

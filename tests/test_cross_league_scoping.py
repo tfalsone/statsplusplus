@@ -12,6 +12,7 @@ Covers:
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -129,15 +130,18 @@ def test_a_veteran_optioned_to_an_affiliate_keeps_his_mlb_rows(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM batting_stats WHERE player_id = 2").fetchone()[0] == 2
 
 
-def test_the_affiliates_are_backfilled_from_the_minor_league_stat_rows_without_a_settings_file(tmp_path):
+def test_the_backfill_ignores_stat_rows_so_a_co_resident_foreign_league_is_not_an_affiliate(tmp_path):
+    """R3#9: stat rows of a co-resident top-level league (a foreign league id) must not become affiliates."""
     ld = tmp_path
     (ld / "config").mkdir(parents=True, exist_ok=True)
     init_schema(ld)
     conn = sqlite3.connect(ld / "league.db")
     conn.execute("INSERT INTO batting_stats (player_id, year, team_id, split_id, league_id) VALUES (7, 2033, 9, 1, ?)", (AFFILIATE_AAA,))
+    conn.execute("INSERT INTO batting_stats (player_id, year, team_id, split_id, league_id) VALUES (8, 2033, 10, 1, 228)")
     conn.commit()
     conn.close()
-    init_schema(ld)                                 # idempotent; fills the empty table from the stat rows
+    (ld / "config" / "league_settings.json").write_text(json.dumps({"minor_leagues": [{"lid": AFFILIATE_AAA}]}))
+    init_schema(ld)                                 # fills the empty table from the settings only
     conn = sqlite3.connect(ld / "league.db")
     assert {r[0] for r in conn.execute("SELECT league_id FROM affiliate_leagues")} == {AFFILIATE_AAA}
     init_schema(ld)                                 # a second run leaves it alone

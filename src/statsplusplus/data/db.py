@@ -728,8 +728,9 @@ def init_schema(league_dir: Optional[Path] = None) -> None:
 def _backfill_affiliate_leagues(conn: sqlite3.Connection) -> None:
     """Fill ``affiliate_leagues`` for a DB whose refresh has not written it yet (idempotent; skipped once it has rows).
 
-    Sources, all of them the primary league's own minor leagues: ``config/league_settings.json`` (``minor_leagues`` and the
-    cumulative ``milb_league_map``) and the league ids of the DB's minor-league stat rows (``league_id IS NOT NULL``).
+    Sources, both the primary league's own minor leagues: ``config/league_settings.json`` (``minor_leagues`` and the
+    cumulative ``milb_league_map``). The stat rows' league ids are NOT a source: they also hold co-resident top-level
+    leagues, whose players would then pass the ``mlb_*`` views. A DB without settings stays empty until its next refresh.
     """
     if conn.execute("SELECT 1 FROM affiliate_leagues LIMIT 1").fetchone() is not None:
         return
@@ -743,8 +744,6 @@ def _backfill_affiliate_leagues(conn: sqlite3.Connection) -> None:
             ids |= {int(k) for k in (s.get("milb_league_map") or {})}
         except (ValueError, OSError):
             pass
-    for tbl in ("batting_stats", "pitching_stats"):
-        ids |= {int(r[0]) for r in conn.execute(f"SELECT DISTINCT league_id FROM {tbl} WHERE league_id IS NOT NULL")}
     conn.executemany("INSERT OR IGNORE INTO affiliate_leagues (league_id) VALUES (?)", [(i,) for i in sorted(ids)])
 
 
