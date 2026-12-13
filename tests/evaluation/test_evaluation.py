@@ -156,11 +156,12 @@ class TestCompositeHitter:
 
     def test_result_range(self, standard_weights, def_weights):
         """Result is always in [20, 80]."""
+        import random
+        rng = random.Random(1)          # seeded: a failure is reproducible
         for _ in range(100):
-            import random
-            tools = {k: random.randint(20, 80) for k in
+            tools = {k: rng.randint(20, 80) for k in
                      ["contact", "gap", "power", "eye", "speed", "steal", "stl_rt"]}
-            defense = {k: random.randint(20, 80) for k in ["IFR", "IFE", "IFA", "TDP"]}
+            defense = {k: rng.randint(20, 80) for k in ["IFR", "IFE", "IFA", "TDP"]}
             result = compute_composite_hitter(tools, standard_weights, defense, def_weights)
             assert 20 <= result <= 80
 

@@ -9,8 +9,9 @@ Rules (imports found with ``ast``, including in-function imports):
   7. Nothing outside ``scripts/research/`` (``web/``, production ``scripts/``, ``src/``) imports a
      research-tier module.
   3. Nothing in ``src/`` outside ``statsplusplus.web`` imports ``flask``.
-  6. Stored evaluation access from ``web/`` and ``scripts/``: (a) the base table ``player_evaluation`` and
-     ``player_value_path`` are read only through ``data.evaluation_store`` (their SQL never names them);
+  6. Stored evaluation access from ``web/``, ``scripts/``, ``statsplusplus.cli`` and ``statsplusplus.draft``: (a) the base
+     tables (``BASE_TABLES``; the ``evaluated_player`` view is the population view pages join and is exempt) are
+     read only through ``data.evaluation_store`` (their SQL never names them);
      (b) the views ``prospect_fv`` and ``player_surplus`` may appear in their own SQL (they are the single
      definition of each population); (c) evaluation dates come only from the store's date helpers (no
      hand-written ``MAX(eval_date)``); (d) nothing but the batch writes any of the four tables.
@@ -20,7 +21,8 @@ Rules (imports found with ``ast``, including in-function imports):
      ``arb_salary``, ``arb_salary_perpetual`` or ``ArbFit``; pages, payroll, projections and production CLIs call
      ``evaluation.service.projected_arb_salary``. Also covers ``arb_fit`` as a stored table (rule 6).
   5. Nothing under ``src/statsplusplus/evaluation/`` except ``service.py`` (the package's one I/O edge)
-     imports ``statsplusplus.data``.
+     imports ``statsplusplus.data``; and nothing there touches the database (``sqlite3``, ``.execute``) outside
+     ``EVAL_DB_ALLOWED``.
   4. Only ``config.evaluation_context`` names ``model_weights.json``, ``tool_weights.json``
      or ``development_rates.json``.
 
@@ -180,7 +182,7 @@ def scan() -> set[tuple[str, str, str]]:
         for m in imported_modules(ast.parse(path.read_text(), filename=str(path))):
             if m == f"{PKG}.data" or m.startswith(f"{PKG}.data."):
                 found.add((RULE_PURE, rel, m))
-    for path in _py_files("web", "scripts", "src/statsplusplus/web", "src/statsplusplus/cli"):
+    for path in _py_files("web", "scripts", "src/statsplusplus/web", "src/statsplusplus/cli", "src/statsplusplus/draft"):
         tree = ast.parse(path.read_text(), filename=str(path))
         doc = _docstring_ids(tree)
         counts: dict[str, int] = {}
@@ -237,10 +239,52 @@ def test_arbitration_salaries_come_from_the_service() -> None:
         map(str, sorted(scan_arb())))
 
 
+def _calls(path: Path, name: str) -> bool:
+    """True when the module calls ``name`` (``name(...)`` or ``x.name(...)``), not only names or imports it."""
+    for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if (isinstance(f, ast.Name) and f.id == name) or (isinstance(f, ast.Attribute) and f.attr == name):
+                return True
+    return False
+
+
 def test_arbitration_consumers_use_the_service() -> None:
-    """The rule is not vacuous: the three pricing consumers call the service reader."""
+    """The rule is not vacuous: the two pricing consumers (the arbitration board and the payroll / roster pages) call
+    the service reader."""
     for rel in ("web/offseason_queries.py", "web/team_queries.py"):
-        assert "projected_arb_salary" in (ROOT / rel).read_text(), rel
+        assert _calls(ROOT / rel, "projected_arb_salary"), rel
+
+
+# Modules of ``statsplusplus.evaluation`` allowed to touch the database today. Everything else in the package is pure
+# (no ``sqlite3`` import, no ``.execute`` / ``.executemany`` call). The two model modules are deferred moves
+# (review §7a R1#8, task list): their SQL readers go to ``data/`` and the pure math stays.
+EVAL_DB_ALLOWED = {
+    "src/statsplusplus/evaluation/service.py": "the package's one I/O edge (the facade web and CLI call)",
+    "src/statsplusplus/evaluation/arb.py": "service-time and control readers (players, mlb_* stats); move to data/",
+    "src/statsplusplus/evaluation/war.py": "load_stat_history reads the mlb_* stat views; move to data/",
+}
+
+
+def evaluation_db_users() -> set[str]:
+    out: set[str] = set()
+    for path in _py_files("src/statsplusplus/evaluation"):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        if "sqlite3" in imported_modules(tree) or any(
+                isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("execute", "executemany")
+                for n in ast.walk(tree)):
+            out.add(_rel(path))
+    return out
+
+
+def test_evaluation_is_pure_outside_the_allow_list() -> None:
+    bad = sorted(evaluation_db_users() - set(EVAL_DB_ALLOWED))
+    assert not bad, "statsplusplus.evaluation must not touch the database (move the reader to data/):\n" + "\n".join(bad)
+
+
+def test_the_evaluation_db_allow_list_only_shrinks() -> None:
+    stale = sorted(set(EVAL_DB_ALLOWED) - evaluation_db_users())
+    assert not stale, "remove from EVAL_DB_ALLOWED (no database use left):\n" + "\n".join(stale)
 
 
 def test_no_new_violations() -> None:

@@ -66,8 +66,8 @@ def test_stored_epoch_and_the_fv_calc_stamp(tmp_path):
     c.execute("UPDATE player_evaluation SET model_epoch=?", (MODEL_EPOCH,))
     assert store.stored_model_epoch(c) == MODEL_EPOCH
     c.close()
-    src = (BASE / "src" / "statsplusplus" / "data" / "fv_calc.py").read_text()
-    assert "e.to_row() + (MODEL_EPOCH,)" in src                   # every written row carries the code's epoch
+    # That every written row carries the code's epoch is checked on a real fv_calc run
+    # (tests/test_review_pipeline.py::test_every_stored_row_carries_the_model_epoch_and_no_row_is_duplicated).
 
 
 def test_farm_dev_signal_never_moves_across_an_epoch(league, monkeypatch):
