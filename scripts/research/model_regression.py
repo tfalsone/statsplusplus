@@ -39,7 +39,6 @@ if _PROJECT_ROOT not in sys.path:
 from statsplusplus.config.league_context import get_league_dir
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm_continuous as _norm
-from statsplusplus.data.db import get_connection
 from statsplusplus.evaluation.composite import (
     compute_composite_hitter,
     compute_composite_pitcher,
@@ -959,7 +958,9 @@ def main():
     league_dir = get_league_dir()
     lc = LeagueConfig(base_dir=league_dir)
     scale = lc.ratings_scale
-    conn = get_connection(league_dir)
+    # Read-only: get_connection creates views and sets the journal mode, a write on a live league DB.
+    conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
 
     print(f"Model Regression Testing — {league_dir.name}")
     print(f"Ratings scale: {scale}")

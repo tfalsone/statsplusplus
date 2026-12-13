@@ -77,7 +77,7 @@ def build(slug):
     if not db.exists():
         return None
     weights = load_evaluation_context(league_dir).weights
-    conn = sqlite3.connect(db)
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)   # read-only: never touches a live league DB
     conn.row_factory = sqlite3.Row
     pa, ip = career_pa_ip(conn)
     ev = store.latest_evaluation_date(conn)

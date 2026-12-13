@@ -98,7 +98,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `client_reference.md` | StatsPlus API client and fields | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 122 (6k: pitcher curve and market $/WAR, rc c85e784) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 122 (6z7 + 6z8: per-tool hitter development, one rail style, rc cdd0279) |
-| `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
+| `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)
 

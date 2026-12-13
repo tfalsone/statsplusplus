@@ -13,7 +13,7 @@ Usage:
     python3 scripts/benchmark.py --json       # machine-readable output
 """
 
-import json, math, os, sys
+import json, math, os, sqlite3, sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -24,7 +24,6 @@ sys.path.insert(0, str(BASE / "web"))
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm as _norm_pkg
-from statsplusplus.data.db import get_connection
 from statsplusplus.data.player_inputs import classify_player
 from statsplusplus.utils.positions import assign_bucket
 
@@ -205,7 +204,9 @@ def _load_prospect_data(conn, cfg):
 def compute_benchmark(league_slug):
     """Compute all benchmark metrics for a league. Returns a results dict."""
     league_dir = get_league_dir(league_slug)
-    conn = get_connection(league_dir)
+    # Read-only: get_connection creates views and sets the journal mode, a write on a live league DB.
+    conn = sqlite3.connect(f"file:{league_dir / 'league.db'}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
     cfg = LeagueConfig(league_dir)
 
     with open(league_dir / "config" / "state.json") as f:

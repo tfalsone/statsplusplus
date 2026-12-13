@@ -48,6 +48,7 @@ jobs:
             ".kiro/*" ".playwright-mcp/*" "tests/*"
             "docs/screenshots/*" "assets/screenshots/*"
             "assets/*.png" "assets/*.jpg" "samples/*"
+            "scripts/research/*"
             "*.Zone.Identifier" ".venv/*" "MANIFEST.txt"
           )
 

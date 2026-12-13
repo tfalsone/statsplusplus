@@ -71,7 +71,7 @@ def analyze(slug):
         print(f"  [{slug}] no league.db, skipping")
         return
     weights = load_evaluation_context(league_dir).weights
-    conn = sqlite3.connect(db)
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)   # read-only: never touches a live league DB
     conn.row_factory = sqlite3.Row
     pa = career_pa_map(conn)
 

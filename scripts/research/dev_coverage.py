@@ -43,6 +43,7 @@ import json
 import math
 import sqlite3
 import sys
+import tempfile
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -437,7 +438,7 @@ def trigger(res: dict[str, dict[str, Any]], out: list[str]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--golden", default="golden-pos-Sc")
-    ap.add_argument("--out", default="/tmp/pp/dev_coverage.md")
+    ap.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "pp" / "dev_coverage.md"))
     args = ap.parse_args()
     out = [f"# Development-distribution coverage on {args.golden} (report only)",
            "\nDefinitions in the header of `dev_coverage.py`. Expected bin shares 10 / 40 / 40 / 10; mean PIT 0.5."]

@@ -10,13 +10,13 @@ refactor that must not change any page can be proven byte-identical. Never touch
 
 Usage:
     # 1. one evaluated copy of the frozen leagues (frozen data + this tree's fv_calc output)
-    python3 scripts/page_golden.py prepare --from baseline-s112 --out golden-data
+    python3 scripts/research/page_golden.py prepare --from baseline-s112 --out golden-data
     # 2. run the pages from an old and a new code root, same data
     git archive <old-commit> | tar -x -C /tmp/root_old
-    python3 scripts/page_golden.py run --code-root /tmp/root_old --data golden-data --out /tmp/old.json
-    python3 scripts/page_golden.py run --code-root /tmp/root_new --data golden-data --out /tmp/new.json
+    python3 scripts/research/page_golden.py run --code-root /tmp/root_old --data golden-data --out /tmp/old.json
+    python3 scripts/research/page_golden.py run --code-root /tmp/root_new --data golden-data --out /tmp/new.json
     # 3. compare
-    python3 scripts/page_golden.py compare /tmp/old.json /tmp/new.json
+    python3 scripts/research/page_golden.py compare /tmp/old.json /tmp/new.json
 
 Endpoints that call the live StatsPlus API (``/api/draft-picks``) are excluded. Response bodies have the code-root path
 replaced by ``<ROOT>`` before hashing.

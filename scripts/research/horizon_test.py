@@ -32,6 +32,7 @@ import random
 import sqlite3
 import statistics as st
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Any, Optional, Sequence
@@ -220,7 +221,7 @@ def gap_check(L: League, d0: str, d1: str, out: list[str]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--golden", default="golden-pos-I6")
-    ap.add_argument("--out", default="/tmp/pp/horizon.md")
+    ap.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "pp" / "horizon.md"))
     args = ap.parse_args()
     out = [f"# Horizon test on {args.golden} (report only)", "\nDefinitions in the header of `horizon_test.py`. "
            "Reading: CI of the ratio above 1.3 = accumulates; CI below 1.7 = averages out; otherwise undetermined."]

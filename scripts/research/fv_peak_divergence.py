@@ -38,6 +38,7 @@ import argparse
 import sqlite3
 import statistics as st
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -207,7 +208,7 @@ def league(golden: str, lg: str, out: list[str]) -> dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--golden", default="golden-pos-Sc")
-    ap.add_argument("--out", default="/tmp/pp/fv_peak.md")
+    ap.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "pp" / "fv_peak.md"))
     args = ap.parse_args()
     out = [f"# Item 6: fv_from_peak_war(peak_war) vs fv_continuous on {args.golden} (report only)",
            "\nDefinitions in the header of `fv_peak_divergence.py`. W columns are WAR; steps are grade points."]

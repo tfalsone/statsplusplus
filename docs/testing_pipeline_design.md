@@ -1,7 +1,7 @@
 # Testing & Release Pipeline Design
 
 > **Status:** Living (partially implemented) · **Owns:** `.github/workflows/` (CI + release)
-> **Writing standard:** prose · **Last verified against code:** Session 110
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix round §7a)
 > **Progress:** Stage 1 (CI: pytest + mypy on the Python matrix, plus a
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)
@@ -52,6 +52,13 @@ Pushing a `v*` tag runs `release.yml`. Its `build` job publishes the GitHub Rele
 `scripts/release.py prepare` runs pytest, mypy and `check_docs.py --strict` locally
 before it commits or tags. If `verify` fails, the tag produced no release. Fix it with a
 new commit; deleting and re-pushing the tag needs the user's explicit approval.
+
+`ci.yml` runs on pushes to `main` and on every pull request (and as the release's
+`verify`); pushes to other branches run CI through their pull request, not twice.
+`.github/pull_request_template.md` holds the pull-request checklist (summary, evidence,
+verification, merge danger, docs, deviations). The release zip excludes `tests/`,
+`.kiro/`, `data/` and `scripts/research/` (named-league studies that need the dev
+machine's frozen copies; see `scripts/research/README.md`).
 
 After the push, `scripts/release.py verify-release` (read-only, via `gh`) confirms the
 `Build Release` run passed, the release zip exists with `MANIFEST.txt` and the right

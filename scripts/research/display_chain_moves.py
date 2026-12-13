@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -33,7 +34,7 @@ NAMES = ("Chad Nance", "Rusty Davis", "Noel Rosner", "Joe Read", "Kevin Mead", "
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--golden", default="golden-pos-H2")
-    ap.add_argument("--out", default="/tmp/pp/display_moves.md")
+    ap.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "pp" / "display_moves.md"))
     args = ap.parse_args()
     out = [f"# Display readers on the chain WAR, {args.golden} (report only)"]
     for lg in LEAGUES:

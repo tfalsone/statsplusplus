@@ -52,7 +52,7 @@ def _freeze(src_dir: Path, dst_dir: Path) -> None:
     for f in (src_dir / "config").iterdir():
         if f.is_file():
             shutil.copy2(f, dst_dir / "config" / f.name)
-    src = sqlite3.connect(src_dir / "league.db")
+    src = sqlite3.connect(f"file:{src_dir / 'league.db'}?mode=ro", uri=True)   # the live source is only read
     out = sqlite3.connect(dst_dir / "league.db")
     src.backup(out)
     out.close()
