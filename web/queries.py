@@ -1201,7 +1201,7 @@ def get_draft_pool():
             if pf_iiw is not None:
                 _raw_result = _svc.price_fv_point(
                     get_eval_ctx(), float(pf_iiw), bucket=bucket, age=p["Age"],
-                    level=_oc_level, composite=_ovr, ceiling=_pot or _ovr)
+                    level=_oc_level, composite=_ovr, ceiling=_pot or _ovr, conn=conn)
                 if _raw_result and _raw_result.get("breakdown"):
                     raw_total = sum(b["market_value"] - b["salary"] for b in _raw_result["breakdown"])
                     entry["raw_surplus"] = max(entry["surplus"], round(max(0, raw_total) / 1e6, 3))

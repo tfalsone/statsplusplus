@@ -200,10 +200,12 @@ def model_change_note(prior_epoch: int, epoch: int) -> str:
 
 
 def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, level: str, composite: Any,
-                   ceiling: Any) -> dict[str, Any]:
+                   ceiling: Any, conn: Any = None) -> dict[str, Any]:
     """Value of one outcome point (an FV), prospect development / certainty / option multipliers off.
 
-    The Upper-tail value of the draft board (the price of the stored fv_if_works grade); the same engine as the batch (``compute_player_value``).
+    The Upper-tail value of the draft board (the price of the stored fv_if_works grade); the same engine as the batch
+    (``compute_player_value``), with the batch's league inputs: the perpetual-arbitration model, the stored arbitration
+    fit (read from ``conn``; without one the composite curve) and the hitters' anchor chain.
     """
     from statsplusplus.evaluation.player_value import compute_player_value
     rs = ctx.run_space or {}
@@ -211,10 +213,22 @@ def price_fv_point(ctx: EvaluationContext, fv: float, *, bucket: str, age: Any, 
     if bucket not in ("SP", "RP") and rs.get("comp_mapping") and rs.get("anchor") and composite is not None:
         from statsplusplus.evaluation.outcome_dist import score_to_war
         floor_war = score_to_war(float(composite), bucket, rs["comp_mapping"], rs["anchor"])
+    is_pitcher = bucket in ("SP", "RP")
+    arb_fit = None
+    if conn is not None and not ctx.perpetual_arb:
+        from statsplusplus.data import evaluation_store as store
+        arb_fit = store.get_arb_fit(conn, "pitcher" if is_pitcher else "hitter")
+    score_war = None
+    if not is_pitcher:
+        from statsplusplus.data.evaluation_run import chain_score_war
+        score_war = chain_score_war(ctx, bucket)
     return compute_player_value(
         fv_continuous=float(fv), bucket=bucket, age=age, level=level, composite=composite, ceiling=ceiling,
         dpw=ctx.dollars_per_war, min_sal=ctx.league_minimum, weights=ctx.weights, neutralize_prospect_risk=True,
-        development_rates=development_ages(ctx, "pitcher" if bucket in ("SP", "RP") else "hitter"),
+        perpetual_arb=ctx.perpetual_arb, perp_model=(cast("Optional[dict[str, Any]]", ctx.weights.get("ARB_SALARY_MODEL"))
+                    if ctx.perpetual_arb else None),
+        arb_fit=arb_fit, score_war=score_war,
+        development_rates=development_ages(ctx, "pitcher" if is_pitcher else "hitter"),
         war_floor=(rs.get("anchor") or {}).get("sat_bot"), floor_war=floor_war)
 
 
