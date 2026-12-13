@@ -752,6 +752,7 @@ def compute_prospect_expected_value(
     rows: list[dict[str, Any]] = []
     path: list[dict[str, Any]] = []
     base: dict[str, Any] = {}
+    year0_acc = year0_wgt = 0.0     # year0_full_war is the one other scalar that varies by point: weight-average it too
     for wgt, war in dist.points(n_points):
         if price_point_war:
             lw = war - war_shift
@@ -766,6 +767,9 @@ def compute_prospect_expected_value(
             base = r
         for k in acc:
             acc[k] += wgt * r[k]
+        if r.get("year0_full_war") is not None:
+            year0_acc += wgt * r["year0_full_war"]
+            year0_wgt += wgt
         for i, prow in enumerate(r["path"]):
             if i >= len(path):
                 path.append({k: 0.0 for k in ("war", "war_rate", "market_value", "salary", "surplus")}
@@ -792,6 +796,7 @@ def compute_prospect_expected_value(
         tool_war=round(acc["tool_war"], 2), peak_war=round(acc["peak_war"], 2),
         breakdown=rows, path=path,
     )
+    out["year0_full_war"] = year0_acc / year0_wgt if year0_wgt > 0 else None
     return out
 
 
