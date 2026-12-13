@@ -22,7 +22,6 @@ from statsplusplus.models.outcome import EmpiricalOutcomeDist
 QS: tuple[float, ...] = (0.1, 0.25, 0.5, 0.75, 0.9)       # peak-WAR quantiles stored per age
 CHANCES: tuple[float, ...] = (0.75, 0.5, 0.25, 0.1)       # chance of reaching: the tool view's four marks
 CURVE_STEP = 0.02                                          # share grid of the survival curves
-CURVE_SAMPLES = 2000
 DETAIL_VERSION = 1
 _POT_SLACK_WAR = 0.25                                      # "all the way" = within a quarter WAR of the ceiling WAR
 
@@ -31,10 +30,14 @@ def _share(war: float, w0: float, w1: float) -> float:
     return max(0.0, min(1.0, (war - w0) / (w1 - w0)))
 
 
-def year_progress(table: Any, floor: bool) -> list[list[tuple[float, ...]]]:
+def year_progress(table: Any, floor: bool, cache: Optional[dict[Any, Any]] = None) -> list[list[tuple[float, ...]]]:
     """Cumulative progress per year, per path, per rating, replayed from the table's drawn rows: ``progress[y][p]`` is the
     path's ``F`` after year ``y`` (limited above at 1, and below at 0 when ``floor``). The last year equals
-    ``table.progress``."""
+    ``table.progress``. It depends on the table only, so a run keeps it in ``cache`` (players share tables)."""
+    key = (id(table), floor)
+    if cache is not None and key in cache and cache[key][0] is table:
+        cached: list[list[tuple[float, ...]]] = cache[key][1]
+        return cached
     n, k = table.n, table.k
     f = [[0.0] * k for _ in range(n)]
     keep = [[1.0] * k for _ in range(n)]
@@ -43,11 +46,14 @@ def year_progress(table: Any, floor: bool) -> list[list[tuple[float, ...]]]:
         row_y = table.draws[y]
         for p in range(n):
             row = row_y[p]
+            fp, kp = f[p], keep[p]
             for t in range(k):
                 g, r = row[2 * t], row[2 * t + 1]
-                f[p][t] += g * keep[p][t]
-                keep[p][t] *= 1.0 + r - g
+                fp[t] += g * kp[t]
+                kp[t] *= 1.0 + r - g
         out.append([tuple(min(1.0, max(0.0, v)) if floor else min(1.0, v) for v in f[p]) for p in range(n)])
+    if cache is not None:
+        cache[key] = (table, out)          # the table is kept so its id is not reused while the entry lives
     return out
 
 
@@ -63,43 +69,74 @@ def survival_curve(shares: Sequence[float]) -> list[list[float]]:
     return out
 
 
+def _dist_curve(dist: Any, w0: float, w1: float) -> list[list[float]]:
+    """``[[f, P(share >= f)], ...]`` on the ``CURVE_STEP`` grid for the shared gap-closure share of ``dist``: the share is
+    (WAR - w0) / (w1 - w0) limited to [0, 1], so P(share >= f) = P(WAR >= w0 + f (w1 - w0)) for f > 0."""
+    out = []
+    for i in range(int(round(1.0 / CURVE_STEP)) + 1):
+        f = min(1.0, i * CURVE_STEP)
+        p = 1.0 if f <= 0.0 else float(dist.p_at_least(w0 + f * (w1 - w0) - 1e-12))
+        out.append([round(f, 4), round(p, 5)])
+    return out
+
+
+def _bend(anchor: Mapping[str, float]) -> Callable[[float], float]:
+    """``facet_runs.saturate_war`` for one anchor (the closure ``pitcher_dist._saturator``, identical arithmetic)."""
+    if all(anchor.get(k) is not None for k in ("sat_bot", "sat_mid", "sat_top")):
+        from statsplusplus.evaluation.pitcher_dist import _saturator
+        return _saturator(anchor)
+    a = dict(anchor)
+    return lambda x: saturate_war(x, a)
+
+
 def _linear_comp(w0: float, c0: float, w1: float, c1: float) -> Callable[[float], float]:
     """War -> composite through the two stored points (today, scouted potential), extended with the same slope."""
     slope = (c1 - c0) / (w1 - w0) if w1 > w0 else 0.0
     return lambda war: c0 + slope * (war - w0)
 
 
+def _same_progress(a: Sequence[Sequence[float]], b: Sequence[Sequence[float]]) -> bool:
+    return len(a) == len(b) and all(tuple(x) == tuple(y) for x, y in zip(a, b))
+
+
 def hitter_detail(dist: Any, floor_score: float, ceiling_score: float, age: float, bucket: str, paths: Mapping[int, Any],
                   comp_mapping: Mapping[str, Any], run_anchor: Mapping[str, float],
-                  residual_sd: float) -> Optional[dict[str, Any]]:
+                  residual_sd: float, cache: Optional[dict[Any, Any]] = None) -> Optional[dict[str, Any]]:
     """The projection view of a hitter prospect's distribution ``dist`` (built from ``paths`` at the player's age and gap
-    with talent residual ``residual_sd``), or None for a point mass or when the replay does not reproduce ``dist``."""
+    with talent residual ``residual_sd``), or None for a point mass or when the replay does not end on ``dist``'s paths.
+
+    Each year before the last is the paths' progress to that year through the same chain and residual as ``dist``; the
+    last year is ``dist`` itself (its paths' progress is checked to equal the replay's)."""
     from statsplusplus.evaluation.pitcher_dist import table_for
     w0 = score_to_war(floor_score, bucket, comp_mapping, run_anchor)
     w1 = score_to_war(ceiling_score, bucket, comp_mapping, run_anchor)
     if dist.is_point_mass or w1 <= w0:
         return None
     table = table_for(paths, int(age), (max(0.0, float(ceiling_score) - float(floor_score)),))
+    prog_years = year_progress(table, floor=False, cache=cache)
+    if not prog_years or not _same_progress(prog_years[-1], table.progress):
+        return None                                  # the replay must end on the stored distribution's paths
     anchor = dict(run_anchor)
+    bend = _bend(anchor)
     ladder = (dist.war_contributor, dist.war_regular, dist.war_star)
+
     def comp(war: float) -> float:
         return war_to_score(war, bucket, comp_mapping, run_anchor)
     years: list[dict[str, Any]] = []
-    for y, prog in enumerate(year_progress(table, floor=False)):
-        bent = [w0 + p[0] * (w1 - w0) for p in prog]
-        vals, wts = convolve_residual([unsaturate_war(v, anchor) for v in bent], residual_sd,
-                                      lambda x: saturate_war(x, anchor))
-        e = EmpiricalOutcomeDist(w0, w1, vals, wts, *ladder)
+    for y, prog in enumerate(prog_years):
+        if y == len(prog_years) - 1:
+            e: Any = dist
+        else:
+            bent = [w0 + p[0] * (w1 - w0) for p in prog]
+            vals, wts = convolve_residual([unsaturate_war(v, anchor) for v in bent], residual_sd, bend)
+            e = EmpiricalOutcomeDist(w0, w1, vals, wts, *ladder)
         war = [float(e.quantile(q)) for q in QS]
         years.append({"age": int(age) + y + 1, "war": war, "comp": [round(comp(v), 3) for v in war]})
-    if not years or any(abs(a - float(dist.quantile(q))) > 1e-6 for a, q in zip(years[-1]["war"], QS)):
-        return None                                  # the replay must reproduce the stored distribution
     peak_war = years[-1]["war"]
     f_at = [_share(float(dist.quantile(1.0 - c)), w0, w1) for c in CHANCES]
     # Survival of the shared share on the stored distribution, with one change above the 1-in-10 point: a linear bridge so
     # the value at "all the way" is the stored potential odds (``p_at_least(ceiling WAR - a quarter WAR)``).
-    shares = sorted(_share(float(dist.quantile((i + 0.5) / CURVE_SAMPLES)), w0, w1) for i in range(CURVE_SAMPLES))
-    curve = survival_curve(shares)
+    curve = _dist_curve(dist, w0, w1)
     pot_odds = float(dist.p_at_least(w1 - _POT_SLACK_WAR))
     f10 = f_at[-1]
     delta = pot_odds - curve[-1][1]
@@ -115,26 +152,29 @@ def hitter_detail(dist: Any, floor_score: float, ceiling_score: float, age: floa
 
 def pitcher_detail(space: Any, table: Any, *, sp: bool, stamina: Optional[float], cur: Mapping[str, float],
                    pot: Mapping[str, float], pbabip: Optional[float], residual_scale: float, now_comp: float,
-                   pot_comp: float, age: int, dist: Any) -> Optional[dict[str, Any]]:
+                   pot_comp: float, age: int, dist: Any, cache: Optional[dict[Any, Any]] = None) -> Optional[dict[str, Any]]:
     """The projection view of a pitcher prospect's distribution: per-year peak-WAR quantiles (composite through the line
-    between today's and potential's stored composite), each tool's progress at the chances the tool view marks, its
-    survival curve and the chance it reaches potential. None for a point mass or when the replay does not reproduce
-    ``dist``."""
+    between today's and potential's stored composite; the last year is ``dist`` itself), each tool's progress at the
+    chances the tool view marks, its survival curve and the chance it reaches potential. None for a point mass or when
+    the replay does not end on ``dist``'s paths."""
     from statsplusplus.evaluation import pitcher_dist as pdist
     from statsplusplus.evaluation.development_paths import RATING_MAX, PathTable
     if dist.is_point_mass or dist.ceiling_war <= dist.floor_war:
         return None
+    prog_years = year_progress(table, floor=True, cache=cache)
+    if not prog_years or not _same_progress(prog_years[-1], table.progress):
+        return None
     comp = _linear_comp(dist.floor_war, now_comp, dist.ceiling_war, pot_comp)
     years: list[dict[str, Any]] = []
-    last = year_progress(table, floor=True)
-    for y, prog in enumerate(last):
-        sub = PathTable(table.start_age, table.last_age, table.k, (), (), tuple(prog), ())
-        e = pdist.pitcher_outcome(space, sub, sp=sp, stamina=stamina, cur=dict(cur), pot=dict(pot), pbabip=pbabip,
-                                  bottom="shrunk", residual_scale=residual_scale)
+    for y, prog in enumerate(prog_years):
+        if y == len(prog_years) - 1:
+            e: Any = dist
+        else:
+            sub = PathTable(table.start_age, table.last_age, table.k, (), (), tuple(prog), ())
+            e = pdist.pitcher_outcome(space, sub, sp=sp, stamina=stamina, cur=dict(cur), pot=dict(pot), pbabip=pbabip,
+                                      bottom="shrunk", residual_scale=residual_scale)
         war = [float(e.quantile(q)) for q in QS]
         years.append({"age": int(age) + y + 1, "war": war, "comp": [round(comp(v), 3) for v in war]})
-    if not years or any(abs(a - float(dist.quantile(q))) > 1e-6 for a, q in zip(years[-1]["war"], QS)):
-        return None
     tools: dict[str, Any] = {}
     n = table.n
     for k, t in enumerate(pdist.TOOLS):

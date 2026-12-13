@@ -64,6 +64,8 @@ class EvalEnv:
     # The projection views (``evaluation.outcome_detail``) of the prospects graded in the FV pass, by player id; stored
     # with the outcome view (finalization §6z).
     outcome_details: dict[int, dict[str, Any]] = field(default_factory=dict)
+    # Per-year path progress of each path table, shared by the players on the table (``outcome_detail.year_progress``).
+    progress_cache: dict[Any, Any] = field(default_factory=dict)
 
 
 def hitter_paths_for(ctx: EvaluationContext, env: EvalEnv) -> Any:
@@ -286,7 +288,7 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
             floor = float(tool if tool is not None else (p.get("Ovr") or 0))
             sd = float(OUTCOME_RESIDUAL_SD["hitter"]) * float(p.get("_residual_scale", 1.0))
             return od.hitter_detail(dist, floor, float(p.get("Pot") or 0), float(p["Age"]), inp.bucket,
-                                    p["_hitter_paths"], mapping, anchor, sd)
+                                    p["_hitter_paths"], mapping, anchor, sd, cache=env.progress_cache)
         from statsplusplus.evaluation import pitcher_dist as pdist
         from statsplusplus.evaluation.outcome_dist import residual_scale
         if env.pitcher_model is None:
@@ -299,7 +301,8 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
         d = od.pitcher_detail(
             space, pdist.table_for(tables, x["age"], gaps), sp=x["sp"], stamina=x["stamina"], cur=x["cur"], pot=x["pot"],
             pbabip=x["pbabip"], residual_scale=residual_scale(inp.career_pa, inp.career_ip, "SP" if x["sp"] else "RP"),
-            now_comp=float(p.get("Ovr") or 0), pot_comp=float(p.get("Pot") or 0), age=x["age"], dist=dist)
+            now_comp=float(p.get("Ovr") or 0), pot_comp=float(p.get("Pot") or 0), age=x["age"], dist=dist,
+            cache=env.progress_cache)
         return None if d is None else dict(d, movement_tool=space.movement_tool)
     except Exception:
         logger.warning("outcome detail failed for player %s", inp.player_id, exc_info=True)

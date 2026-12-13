@@ -51,6 +51,21 @@ def test_hitter_replay_ends_on_the_stored_distribution():
         assert y["war"] == sorted(y["war"])
 
 
+def test_intermediate_years_are_the_model_chain_on_that_years_progress():
+    from statsplusplus.evaluation.development_paths import PathTable
+    from statsplusplus.evaluation.outcome_dist import hitter_path_outcome
+    from statsplusplus.evaluation.pitcher_dist import table_for
+    dist, d = _hitter()
+    table = table_for(default_hitter_path_tables(), 19, (25.0,))
+    cache: dict = {}
+    prog = od.year_progress(table, floor=False, cache=cache)
+    assert od.year_progress(table, floor=False, cache=cache) is prog          # shared across players on the table
+    for y in (0, len(prog) // 2):
+        sub = PathTable(table.start_age, table.last_age, 1, (), (), tuple(prog[y]), ())
+        e = hitter_path_outcome(40.0, 65.0, "SS", sub, None, MAPPING, ANCHOR, 1.0)
+        assert d["years"][y]["war"] == pytest.approx([e.quantile(q) for q in od.QS], abs=1e-9)
+
+
 def test_hitter_shares_are_the_distributions_quantiles_on_the_gap_and_the_curve_ends_at_the_potential_odds():
     dist, d = _hitter()
     w0, w1 = d["w0"], d["w1"]
