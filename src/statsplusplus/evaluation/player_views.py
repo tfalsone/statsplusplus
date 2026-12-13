@@ -96,14 +96,44 @@ def _place(labels: list[tuple[Any, ...]], width: float) -> list[tuple[Any, ...]]
 
 # ---------------------------------------------------------------------------- the positional bell (§6r V1 option a)
 
+def pool_quantile(pool: Sequence[float], share: float) -> float:
+    """The pool value at peer share ``share`` (0-100); inverse of ``peer_share`` on distinct values, linear between."""
+    v = sorted(float(x) for x in pool)
+    pos = min(len(v) - 1.0, max(0.0, share / 100.0 * len(v) - 0.5))
+    i = int(pos)
+    return v[i] + (v[min(i + 1, len(v) - 1)] - v[i]) * (pos - i)
+
+
+def war_marks(detail: Mapping[str, Any]) -> tuple[float, float, float, float, float]:
+    """The WAR a stored view puts at Now, the middle half's two edges, 1 in 10 and scouted potential."""
+    pw = detail["peak_war"]
+    return float(detail["w0"]), float(pw[1]), float(pw[3]), float(pw[4]), float(detail["w1"])
+
+
 def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[Sequence[float]] = None,
-              potential: Optional[float] = None) -> Optional[dict[str, Any]]:
+              potential: Optional[float] = None, war_pool: Optional[Sequence[float]] = None,
+              marks_war: Optional[Sequence[float]] = None) -> Optional[dict[str, Any]]:
     """The bell of MLB composites at his position with his marks. ``peak`` is the stored peak composite at the
-    ``outcome_detail.QS`` quantiles (None for an established player: Now only); ``potential`` his scouted potential."""
+    ``outcome_detail.QS`` quantiles (None for an established player: Now only); ``potential`` his scouted potential.
+
+    Pitchers (no WAR-to-composite chain): ``war_pool`` is the peak WAR of the MLB pitchers in ``pool`` and ``marks_war``
+    his outcome WAR at Now, middle half (low, high), 1 in 10 and potential (``war_marks``). Each mark's peer share is
+    counted in WAR; the mark is drawn at the pool's composite of that same share, so the bell stays the composite bell
+    and the labels stay peer shares."""
     v = sorted(float(x) for x in pool)
     n = len(v)
     if n < 5:
         return None
+    wsh: list[float] = []
+    by_war = bool(war_pool) and marks_war is not None and peak is not None and potential is not None
+    if by_war:
+        assert war_pool is not None and marks_war is not None
+        wsh = [peer_share(war_pool, float(w)) for w in marks_war]
+        wsh = [max(wsh[:i + 1]) for i in range(5)]                    # monotone along Now <= a <= z <= 1 in 10 <= potential
+        pos = [pool_quantile(v, s) for s in wsh]
+        now = pos[0]
+        peak = [0.0, pos[1], 0.0, pos[2], pos[3]]
+        potential = pos[4]
     mean = sum(v) / n
     sd = (sum((a - mean) ** 2 for a in v) / n) ** 0.5
     h = max(1.5, 1.06 * sd * n ** -0.2)
@@ -139,7 +169,7 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
     s.append(f'<line x1="{x0}" y1="{base}" x2="{x1}" y2="{base}" stroke="#0f3460"/>')
     who = pool_label(bucket)
     tops: dict[str, float] = {NOWC: Y(float(now))}
-    shares = {"now": peer_share(v, float(now))}
+    shares = {"now": wsh[0] if by_war else peer_share(v, float(now))}
     labels: list[tuple[Any, ...]] = []
     rows = ["a1", "a2", "a3"]
     labels.append((X(float(now)), f"{shares['now']:.0f}%", NOWC, rows, 700, 1,
@@ -148,7 +178,10 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
         assert peak is not None and potential is not None
         a, z, u = float(peak[1]), float(peak[3]), float(peak[4])
         pot = float(potential)
-        shares.update(a=peer_share(v, a), z=peer_share(v, z), u=peer_share(v, u), pot=peer_share(v, pot))
+        if by_war:
+            shares.update(a=wsh[1], z=wsh[2], u=wsh[3], pot=wsh[4])
+        else:
+            shares.update(a=peer_share(v, a), z=peer_share(v, z), u=peer_share(v, u), pot=peer_share(v, pot))
         poly(a, z, BANDC, 0.8)
         s.append(f'<rect x="{X(a):.1f}" y="{base + 2}" width="{max(3.0, X(z) - X(a)):.1f}" height="5" rx="2" fill="{BANDC}"/>')
         s.append(f'<line x1="{X(u):.1f}" y1="{Y(u) - 2:.1f}" x2="{X(u):.1f}" y2="{base}" stroke="{UPC}" stroke-width="1.6"/>')

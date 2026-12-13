@@ -163,3 +163,45 @@ def test_comp_markers_place_named_and_hollow_markers_on_the_war_scale():
     assert m["markers"][2]["color"] == pv.UPC and m["markers"][1]["color"] == pv.BANDC
     assert m["markers"][0]["tip_side"] == "l" and m["markers"][2]["tip_side"] == "r"     # tooltip stays inside the panel
     assert pv.comp_markers([]) is None
+
+
+# --------------------------------------------------------------------------- the pitcher bell (§6z2): shares counted in WAR
+SP_COMP = [30, 33, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70]
+SP_WAR = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.2, 4.5, 5.0, 5.5]
+# A Sampayo-like arm: low floor WAR, a modest middle half, a thin upside, potential far above today.
+MARKS = (0.1, 0.9, 2.0, 3.1, 4.4)
+
+
+def test_pool_quantile_inverts_peer_share():
+    for s in (5.0, 25.0, 50.0, 75.0, 95.0):
+        assert pv.peer_share(SP_COMP, pv.pool_quantile(SP_COMP, s)) == pytest.approx(s, abs=3.0)
+
+
+def test_pitcher_bell_shares_are_monotone_and_counted_in_war():
+    b = pv.peer_bell(SP_COMP, 30, bucket="SP", peak=[0, 0, 0, 0, 0], potential=70, war_pool=SP_WAR, marks_war=MARKS)
+    assert b is not None and b["prospect"]
+    sh = b["shares"]
+    assert sh["now"] <= sh["a"] <= sh["z"] <= sh["u"] <= sh["pot"]
+    assert sh["now"] == pytest.approx(pv.peer_share(SP_WAR, MARKS[0]), abs=0.05)
+    assert sh["a"] == pytest.approx(pv.peer_share(SP_WAR, MARKS[1]), abs=0.05)
+    assert sh["u"] == pytest.approx(pv.peer_share(SP_WAR, MARKS[3]), abs=0.05)
+
+
+def test_pitcher_bell_band_is_narrower_than_the_straight_line_method():
+    # Straight line: composite 30 today to 70 potential; the middle half at the line's WAR fractions spans the field.
+    line = [30 + (w - MARKS[0]) / (MARKS[4] - MARKS[0]) * 40 for w in MARKS]
+    old = pv.peer_bell(SP_COMP, 30, bucket="SP", peak=[0, line[1], 0, line[2], line[3]], potential=70)
+    new = pv.peer_bell(SP_COMP, 30, bucket="SP", peak=[0, 0, 0, 0, 0], potential=70, war_pool=SP_WAR, marks_war=MARKS)
+    assert old is not None and new is not None
+    assert new["shares"]["z"] - new["shares"]["a"] <= old["shares"]["z"] - old["shares"]["a"]
+
+
+def test_pitcher_bell_without_war_pool_and_hitters_are_unchanged():
+    a = pv.peer_bell(POOL, 42, bucket="COF", peak=PEAK, potential=69)
+    b = pv.peer_bell(POOL, 42, bucket="COF", peak=PEAK, potential=69, war_pool=None, marks_war=None)
+    assert a is not None and b is not None and a["svg"] == b["svg"] and a["shares"] == b["shares"]
+
+
+def test_war_marks_reads_the_stored_view():
+    d = {"w0": 0.1, "w1": 4.4, "peak_war": [0.2, 0.9, 1.5, 2.0, 3.1]}
+    assert pv.war_marks(d) == (0.1, 0.9, 2.0, 3.1, 4.4)

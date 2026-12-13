@@ -638,11 +638,15 @@ def scenario_surplus(base: float, mult: float) -> int:
 # ---------------------------------------------------------------------------
 
 def peer_bell(pool: Any, now: float, *, bucket: str, detail: Optional[Mapping[str, Any]] = None,
-              potential: Optional[float] = None) -> Optional[dict[str, Any]]:
-    """The positional bell (``player_views.peer_bell``); the peak marks only with a stored view."""
-    from statsplusplus.evaluation.player_views import peer_bell as _bell
+              potential: Optional[float] = None, war_pool: Optional[Any] = None) -> Optional[dict[str, Any]]:
+    """The positional bell (``player_views.peer_bell``); the peak marks only with a stored view. A pitcher's view
+    (no WAR-to-composite chain) passes ``war_pool``, the peak WAR of the pool's pitchers: his shares are then counted
+    in WAR and drawn at the composite of the same share."""
+    from statsplusplus.evaluation.player_views import peer_bell as _bell, war_marks
     peak = detail.get("peak_comp") if detail else None
-    return _bell(pool, now, bucket=bucket, peak=peak, potential=potential if peak else None)
+    marks = war_marks(detail) if peak and detail and detail.get("kind") == "pitcher" and war_pool else None
+    return _bell(pool, now, bucket=bucket, peak=peak, potential=potential if peak else None,
+                 war_pool=war_pool if marks else None, marks_war=marks)
 
 
 def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, Any]) -> dict[str, Any]:

@@ -72,24 +72,27 @@ def _mlb_context(conn, bucket, composite, ceiling):
     if bucket in ("SP", "RP"):
         # All MLB pitchers who have appeared this season, with usage split.
         rows = conn.execute("""
-            SELECT r.composite_score, p.role, ps.gs, ps.g
+            SELECT r.composite_score, p.role, ps.gs, ps.g, pe.peak_war
             FROM latest_ratings r
             JOIN players p ON r.player_id = p.player_id
             JOIN mlb_pitching_stats ps ON ps.player_id = p.player_id AND ps.split_id = 1
+            LEFT JOIN player_evaluation pe ON pe.player_id = p.player_id
             WHERE p.level = 1 AND r.composite_score IS NOT NULL
               AND ps.year = ? AND ps.g > 0
         """, (_year,)).fetchall()
         # Fall back to prior year if the season hasn't started (spring training).
         if not rows:
             rows = conn.execute("""
-                SELECT r.composite_score, p.role, ps.gs, ps.g
+                SELECT r.composite_score, p.role, ps.gs, ps.g, pe.peak_war
                 FROM latest_ratings r
                 JOIN players p ON r.player_id = p.player_id
                 JOIN mlb_pitching_stats ps ON ps.player_id = p.player_id AND ps.split_id = 1
+                LEFT JOIN player_evaluation pe ON pe.player_id = p.player_id
                 WHERE p.level = 1 AND r.composite_score IS NOT NULL
                   AND ps.year = ? AND ps.g > 0
             """, (_year - 1,)).fetchall()
         vals = []
+        war_vals = []
         for r in rows:
             g = r["g"] or 0
             gs = r["gs"] or 0
@@ -97,7 +100,10 @@ def _mlb_context(conn, bucket, composite, ceiling):
             is_sp = (gs > 0 and gs / g > 0.5) if g > 0 else (r["role"] == 11)
             if (bucket == "SP") == is_sp:
                 vals.append(r["composite_score"])
+                if r["peak_war"] is not None:
+                    war_vals.append(r["peak_war"])
     else:
+        war_vals = []
         # All MLB position players who have appeared this season, bucketed.
         rows = conn.execute("""
             SELECT r.composite_score, p.pos, p.role
@@ -151,6 +157,8 @@ def _mlb_context(conn, bucket, composite, ceiling):
         # The peer pool (ascending composites) the Player Evaluation bell is drawn from (finalization §6z).
         "vals": vals_sorted,
         "mean": sum(vals_sorted) / n,
+        # Pitchers: the pool's stored peak WAR (the quantity the outcome distribution is in), for the bell's peer shares.
+        "war_vals": sorted(war_vals),
     }
 
 
@@ -497,7 +505,8 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
     potential = float(unified_row.ceiling) if unified_row is not None and unified_row.ceiling is not None else None
     if mlb_ctx and composite is not None and bucket:
         out["bell"] = _svc.peer_bell(mlb_ctx["vals"], float(composite), bucket=bucket,
-                                     detail=detail if prospect else None, potential=potential)
+                                     detail=detail if prospect else None, potential=potential,
+                                     war_pool=mlb_ctx.get("war_vals") if is_pitcher else None)
     if prospect and ratings:
         keys = _TOOL_KEYS_PIT if is_pitcher else _TOOL_KEYS_HIT
         tools = {k: ratings[k] for k in keys if isinstance(ratings.get(k), (tuple, list)) and len(ratings[k]) == 2}
