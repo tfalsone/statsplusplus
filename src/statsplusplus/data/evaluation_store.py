@@ -285,6 +285,26 @@ def evaluation_buckets(conn: Any) -> dict[int, str]:
     return {int(p): str(b) for p, b in conn.execute("SELECT player_id, bucket FROM player_evaluation WHERE eval_date=?", (ed,))}
 
 
+def peak_wars(conn: Any, player_ids: Any) -> dict[int, float]:
+    """Stored peak WAR of the given players at the latest date (``{player_id: peak_war}``; players without one, and an
+    empty store, are absent)."""
+    ids = [int(i) for i in player_ids]
+    try:
+        ed = latest_evaluation_date(conn)
+    except sqlite3.OperationalError:
+        return {}
+    if ed is None or not ids:
+        return {}
+    out: dict[int, float] = {}
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        q = ",".join("?" * len(chunk))
+        for p, w in conn.execute(f"SELECT player_id, peak_war FROM player_evaluation WHERE eval_date=? "
+                                 f"AND player_id IN ({q}) AND peak_war IS NOT NULL", (ed, *chunk)):
+            out[int(p)] = float(w)
+    return out
+
+
 def stored_bucket(conn: Any, player_id: int) -> Optional[str]:
     """Bucket of the player's stored evaluation (MLB view first, then the prospect view), or None."""
     row = conn.execute(

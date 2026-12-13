@@ -72,27 +72,25 @@ def _mlb_context(conn, bucket, composite, ceiling):
     if bucket in ("SP", "RP"):
         # All MLB pitchers who have appeared this season, with usage split.
         rows = conn.execute("""
-            SELECT r.composite_score, p.role, ps.gs, ps.g, pe.peak_war
+            SELECT r.composite_score, p.player_id, p.role, ps.gs, ps.g
             FROM latest_ratings r
             JOIN players p ON r.player_id = p.player_id
             JOIN mlb_pitching_stats ps ON ps.player_id = p.player_id AND ps.split_id = 1
-            LEFT JOIN player_evaluation pe ON pe.player_id = p.player_id
             WHERE p.level = 1 AND r.composite_score IS NOT NULL
               AND ps.year = ? AND ps.g > 0
         """, (_year,)).fetchall()
         # Fall back to prior year if the season hasn't started (spring training).
         if not rows:
             rows = conn.execute("""
-                SELECT r.composite_score, p.role, ps.gs, ps.g, pe.peak_war
+                SELECT r.composite_score, p.player_id, p.role, ps.gs, ps.g
                 FROM latest_ratings r
                 JOIN players p ON r.player_id = p.player_id
                 JOIN mlb_pitching_stats ps ON ps.player_id = p.player_id AND ps.split_id = 1
-                LEFT JOIN player_evaluation pe ON pe.player_id = p.player_id
-                WHERE p.level = 1 AND r.composite_score IS NOT NULL
+                    WHERE p.level = 1 AND r.composite_score IS NOT NULL
                   AND ps.year = ? AND ps.g > 0
             """, (_year - 1,)).fetchall()
         vals = []
-        war_vals = []
+        pool_ids = []
         for r in rows:
             g = r["g"] or 0
             gs = r["gs"] or 0
@@ -100,8 +98,8 @@ def _mlb_context(conn, bucket, composite, ceiling):
             is_sp = (gs > 0 and gs / g > 0.5) if g > 0 else (r["role"] == 11)
             if (bucket == "SP") == is_sp:
                 vals.append(r["composite_score"])
-                if r["peak_war"] is not None:
-                    war_vals.append(r["peak_war"])
+                pool_ids.append(r["player_id"])
+        war_vals = list(store.peak_wars(conn, pool_ids).values())
     else:
         war_vals = []
         # All MLB position players who have appeared this season, bucketed.
