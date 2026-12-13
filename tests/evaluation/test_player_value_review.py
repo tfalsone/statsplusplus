@@ -37,3 +37,13 @@ def test_mixture_year0_war_is_the_weighted_mean_of_the_points():
     share_hi = sum(w for w, v in _dist([0.5, 4.5], [0.5, 0.5]).points(pv.EXPECTATION_POINTS) if v > 2.0)
     assert 0.0 < share_hi < 1.0
     assert mix == pytest.approx(lo + (hi - lo) * share_hi)
+
+
+def test_hitter_penalty_war_is_floored_mean_and_never_negative():
+    """R1#7: the hitter penalty shift reads the floored mean the FV grades and never raises a point."""
+    from statsplusplus.data.prospect_valuation import penalty_war
+    d = _dist([-1.0, 0.0, 1.0, 3.0], [0.25, 0.25, 0.25, 0.25])
+    assert penalty_war(d, 0.0, "SS", None) == 0.0
+    pen = [penalty_war(d, p, "SS", None) for p in (2.5, 5.0, 10.0)]
+    assert all(x >= 0.0 for x in pen)
+    assert pen == sorted(pen)

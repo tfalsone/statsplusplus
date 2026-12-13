@@ -16,6 +16,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Optional
 
+from statsplusplus.evaluation.constants import REPLACEMENT_WAR
 from statsplusplus.evaluation.facet_runs import dev_pace_from_z
 from statsplusplus.evaluation.outcome_dist import hitter_outcome
 from statsplusplus.evaluation.player_value import compute_prospect_expected_value
@@ -88,12 +89,15 @@ def dev_pace_for(z: Optional[float], confidence_label: Optional[str]) -> float:
 def penalty_war(dist: OutcomeDist, penalty: float, bucket: str, war_floor: Optional[float]) -> float:
     """WAR equivalent of an FV penalty at the distribution mean.
 
-    ``mean_war - peak_war_from_fv(fv_from_peak_war(mean_war) - penalty)``; 0 for no penalty.
+    Taken at the floored mean the FV grades (``mean_war_floored(REPLACEMENT_WAR)``), so FV and surplus read the same ladder
+    point; never negative (a penalty never raises a point). ``mean - peak_war_from_fv(fv_from_peak_war(mean) - penalty)``;
+    0 for no penalty.
     """
     if penalty <= 0:
         return 0.0
-    base = fv_from_peak_war(dist.mean_war, bucket, None, war_floor=war_floor)
-    return dist.mean_war - peak_war_from_fv(base - penalty, bucket, None, war_floor=war_floor)
+    mean = float(dist.mean_war_floored(REPLACEMENT_WAR))
+    base = fv_from_peak_war(mean, bucket, None, war_floor=war_floor)
+    return max(0.0, mean - peak_war_from_fv(base - penalty, bucket, None, war_floor=war_floor))
 
 
 def expected_prospect_value(dist: OutcomeDist, ctx: Optional[OutcomeContext], penalty: float = 0.0,
