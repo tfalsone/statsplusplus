@@ -1,5 +1,6 @@
 """Player detail query — builds the full player dict for the player page."""
 
+import logging
 import os, sqlite3, sys, json
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
