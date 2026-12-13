@@ -514,11 +514,10 @@ def compute_player_value(
     )
 
     usage_u = usage_factor(weights, bucket)
-    # Established players owe their guaranteed money (§6f). A prospect keeps the $0 floor: an outcome-distribution
-    # point, or (without a distribution) a player with little MLB record and no signed contract (stat confidence < 0.5,
-    # the ``prospect_fv`` cut).
-    established_contracts = (not neutralize_prospect_risk and point_war is None
-                             and (sc >= 0.5 or use_known_salaries))
+    # Established players owe their guaranteed money (§6f): stat confidence >= 0.5 (the ``prospect_fv`` cut). A prospect
+    # keeps the $0 floor whether or not he has a signed contract: an outcome-distribution point, or (without a
+    # distribution) a player with stat confidence < 0.5.
+    established_contracts = (not neutralize_prospect_risk and point_war is None and sc >= 0.5)
     year_kind: list[str] = []           # per path year: "G" guaranteed, "T" team option, "A" arbitration / pre-arb
     year_buyout_pv: list[float] = []    # present value of a team option year's buyout
     for yr in range(years_control):
