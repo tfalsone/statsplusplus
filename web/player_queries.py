@@ -141,82 +141,6 @@ def _mlb_context(conn, bucket, composite, ceiling):
     comp_rank = rank(composite) if composite else None
     ceil_rank = rank(ceiling) if ceiling else None
 
-    # --- Bell-curve context payload (pure display geometry) --------------------
-    # A normal curve from the real mean/SD of this position's composite pool, with
-    # the player's current + ceiling plotted on a standardized ±3 SD x-axis. The
-    # template renders the returned SVG geometry directly. Geometry is emitted in
-    # REAL PIXEL coordinates (not a tiny unitless box stretched to width) so the
-    # render is crisp — a small viewBox scaled up non-uniformly blurred the strokes.
-    import math as _math
-    mean = sum(vals) / n
-    sd = (sum((v - mean) ** 2 for v in vals) / n) ** 0.5
-    # Native pixel canvas (matches the mockup that rendered crisply).
-    VBW, VBH = 400.0, 130.0
-    PAD_X, PAD_T, PAD_B = 8.0, 30.0, 8.0
-    plot_w = VBW - 2 * PAD_X
-    plot_h = VBH - PAD_T - PAD_B
-    base_y = VBH - PAD_B
-
-    def _z(score):
-        if sd <= 0:
-            return 0.0
-        return max(-3.0, min(3.0, (score - mean) / sd))
-
-    def _x(z):  # z in [-3,3] -> pixel x
-        return PAD_X + (z + 3.0) / 6.0 * plot_w
-
-    def _y(z):  # normal height -> pixel y (top is small y)
-        return PAD_T + plot_h * (1.0 - _math.exp(-z * z / 2.0))
-
-    def _curve_points(z0, z1, close_to_base):
-        pts = []
-        if close_to_base:
-            pts.append(f"{_x(z0):.1f},{base_y:.1f}")
-        z = z0
-        while z <= z1 + 1e-6:
-            pts.append(f"{_x(z):.1f},{_y(z):.1f}")
-            z += 0.05
-        if close_to_base:
-            pts.append(f"{_x(z1):.1f},{base_y:.1f}")
-        return " ".join(pts)
-
-    def _pct(score):
-        return round(100 * sum(1 for v in vals if v < score) / n)
-
-    cz = _z(composite) if composite else None
-    ez = _z(ceiling) if ceiling else None
-    same = composite and ceiling and abs(composite - ceiling) < 1
-
-    # SD gridline x-positions (±1, ±2) + the average line, labeled with the
-    # COMPOSITE VALUE at that point (mean + z·sd rounded) rather than ±Nσ — the
-    # user reads the real 20-80 scale, no stats symbols.
-    grid = [{"x": round(_x(z), 1),
-             "label": str(int(round(mean + z * sd))),
-             "avg": z == 0}
-            for z in (-2, -1, 0, 1, 2)]
-
-    curve = {
-        "vb_w": VBW, "vb_h": VBH, "base_y": round(base_y, 1), "top_y": round(PAD_T, 1),
-        "line": _curve_points(-3.0, 3.0, False),
-        "grid": grid,
-        "n": n,
-        "same": bool(same),
-    }
-    if cz is not None:
-        curve["cur_x"] = round(_x(cz), 1)
-        curve["cur_y"] = round(_y(cz), 1)
-        curve["cur_pct"] = _pct(composite)
-        # Left-fill: the field BELOW current (left edge → now). This area IS the
-        # percentile — green, strongest fill.
-        curve["fill_now"] = _curve_points(-3.0, cz, True)
-    if ez is not None and not same:
-        curve["ceil_x"] = round(_x(ez), 1)
-        curve["ceil_y"] = round(_y(ez), 1)
-        curve["ceil_pct"] = _pct(ceiling)
-        if cz is not None:
-            lo, hi = (cz, ez) if ez >= cz else (ez, cz)
-            curve["gap"] = _curve_points(lo, hi, True)  # room-to-grow band (gold)
-
     return {
         "comp_rank": comp_rank,
         "ceil_rank": ceil_rank,
@@ -224,7 +148,9 @@ def _mlb_context(conn, bucket, composite, ceiling):
         "ceil_tier": tier(ceiling, median) if ceiling else None,
         "n": n,
         "median": median,
-        "curve": curve,
+        # The peer pool (ascending composites) the Player Evaluation bell is drawn from (finalization §6z).
+        "vals": vals_sorted,
+        "mean": sum(vals_sorted) / n,
     }
 
 
@@ -552,6 +478,52 @@ def _prospect_surplus_detail(conn, pid, age=None, fv_continuous=None, bucket=Non
     prospect cutoff, or a player added since the last refresh, used to show a silent $0), from the batch model.
     Returns ``(surplus_dollars, surplus_detail)`` or None."""
     return _surplus_detail_of(_evaluate_unstored(conn, pid, age, fv_continuous, bucket, level, composite, ceiling))
+
+
+_TOOL_KEYS_HIT = ("hit", "babip", "krate", "gap", "power", "eye")
+_TOOL_KEYS_PIT = ("stuff", "movement", "hra", "control")
+
+
+def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composite, ratings, is_pitcher,
+                      dev_history, age):
+    """The player page's projection displays (finalization §6z), all read from the stored outcome view's ``detail``
+    (``player_outcome_view``) or the stored value path; without them each view shows today's values only.
+
+    Returns ``bell`` (Player Evaluation), ``tool_proj`` (Ratings panel rails by rating key), ``fan`` (Development),
+    ``outlook`` (the prospect's one Outlook panel) and ``outlook_line`` (an established player's one line)."""
+    detail = view.detail if view is not None else None
+    prospect = bool(detail) and unified_row is not None and bool(unified_row.fv_continuous)
+    out = {"bell": None, "tool_proj": {}, "fan": None, "outlook": None, "outlook_line": None, "projected": prospect}
+    potential = float(unified_row.ceiling) if unified_row is not None and unified_row.ceiling is not None else None
+    if mlb_ctx and composite is not None and bucket:
+        out["bell"] = _svc.peer_bell(mlb_ctx["vals"], float(composite), bucket=bucket,
+                                     detail=detail if prospect else None, potential=potential)
+    if prospect and ratings:
+        keys = _TOOL_KEYS_PIT if is_pitcher else _TOOL_KEYS_HIT
+        tools = {k: ratings[k] for k in keys if isinstance(ratings.get(k), (tuple, list)) and len(ratings[k]) == 2}
+        out["tool_proj"] = _svc.tool_projections(detail, tools)
+    path = store.get_path(conn, pid) if unified_row is not None and not prospect else []
+    if prospect:
+        out["outlook"] = _svc.outlook_panel(view, unified_row.fv_continuous)
+    elif unified_row is not None and unified_row.fv is None and path:
+        out["outlook_line"] = _svc.established_outlook(path)
+    # Fan chart: composite history (dated snapshots -> age), then the stored bands or the aging line.
+    hist = []
+    snaps = (dev_history or {}).get("snapshots") or []
+    if snaps and age is not None:
+        from datetime import date as _dt
+        ref = _dt.fromisoformat(snaps[-1]["date"])
+        hist = [{"age": float(age) - (ref - _dt.fromisoformat(s["date"])).days / 365.25, "comp": s["composite"],
+                 "cur": not s["prior_model"]} for s in snaps if s.get("composite")]
+    if composite is not None and age is not None and bucket:
+        aging = None
+        if not prospect and path:
+            aging = _svc.aging_composites(get_eval_ctx(), path, unified_row.bucket or bucket) or None
+        out["fan"] = _svc.fan_chart(hist, age=float(age), now=float(composite), bucket=bucket,
+                                    pos_avg=mlb_ctx["mean"] if mlb_ctx else None,
+                                    detail=detail if prospect else None, potential=potential if prospect else None,
+                                    aging=aging)
+    return out
 
 
 def get_player(pid):
@@ -1764,6 +1736,17 @@ def get_player(pid):
         except Exception:
             pass
 
+    # Projection views (finalization §6z): stored outcome view detail / value path only.
+    proj = {"bell": None, "tool_proj": {}, "fan": None, "outlook": None, "outlook_line": None, "projected": False}
+    try:
+        _pb = "COF" if _ctx_bucket == "OF" else _ctx_bucket
+        proj = _projection_views(conn, pid, view=_view, unified_row=unified_row, mlb_ctx=mlb_ctx, bucket=_pb,
+                                 composite=composite_score, ratings=ratings, is_pitcher=is_pitcher,
+                                 dev_history=dev_history, age=age)
+    except Exception:
+        import logging
+        logging.getLogger("statspp").warning("player %s: projection views failed", pid, exc_info=True)
+
     # ── Insights ──
     insights = _compute_insights(rd, is_pitcher, composite_score, _norm)
 
@@ -2056,6 +2039,8 @@ def get_player(pid):
         "bat_splits": bat_splits, "pit_splits": pit_splits,
         "surplus_detail": surplus_detail, "outcome_probs": outcome_probs, "odds_note": odds_note,
         "outcome_chart": outcome_chart,
+        "bell": proj["bell"], "tool_proj": proj["tool_proj"], "fan": proj["fan"], "outlook": proj["outlook"],
+        "outlook_line": proj["outlook_line"], "projected": proj["projected"],
         "percentiles": percentiles,
         "pctile_splits": pctile_splits, "fielding_stats": fielding_stats, "fielding_career": fielding_career,
         "fielding_pctiles": fielding_pctiles, "fld_pctile_years": fld_pctile_years,

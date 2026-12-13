@@ -650,9 +650,9 @@
   </div>
   {% endif %}
   {% if p.composite_score %}
-  <div class="summary-item" title="Tool-weighted player grade on the 20-80 scouting scale. Composite reflects current tools; Ceiling reflects maximum potential if all tools develop.">
-    <span class="label">Comp / Ceil</span>
-    <span class="value"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span>{% if p.tool_only_score and p.tool_only_score != p.composite_score %} <span style="font-size:11px; font-weight:400; color:#999" title="Pure tool grade (no stat blend)">({{ p.tool_only_score }})</span>{% endif %} / <span class="ovr-color" data-g="{{ p.true_ceiling or p.ceiling_score }}">{{ p.true_ceiling or p.ceiling_score }}</span></span>
+  <div class="summary-item" title="Tool-weighted player grade on the 20-80 scouting scale: how good he is today.">
+    <span class="label">Comp</span>
+    <span class="value"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span></span>
   </div>
   {% endif %}
   {% if p.ratings and (p.ratings.ovr or p.ratings.pot) %}
@@ -717,74 +717,22 @@
 <div class="panel">
   <h2>Player Evaluation</h2>
 
-  {# ── Now / Ceiling + positional bell curve (merged into the chart) ── #}
-  {% set bk = p.valuation.bucket if p.valuation else '' %}
-  {% set has_curve = p.mlb_context and p.mlb_context.curve and p.mlb_context.curve.cur_x is defined %}
-  {% set ceil_val = p.true_ceiling or p.ceiling_score %}
+  {# ── The positional bell of MLB players at his position (finalization §6z, V1 option a) ── #}
   <div style="background:var(--surface); border-radius:8px; padding:14px 16px; margin-bottom:16px">
-    {% if has_curve %}
-    {% set cv = p.mlb_context.curve %}
-    {% set ctx = p.mlb_context %}
-    <div style="font-size:10px; color:var(--text-dim); text-transform:uppercase; letter-spacing:1px; margin-bottom:2px">
-      Evaluation vs MLB {{ bk }}s
-    </div>
-    <svg viewBox="0 0 {{ cv.vb_w }} {{ cv.vb_h }}" width="100%" style="display:block; height:auto">
-      {# fills: solid green up to NOW (the field he beats), gold NOW→CEILING, empty beyond #}
-      <polygon points="{{ cv.fill_now }}" fill="#4caf50" opacity="0.30"/>
-      {% if cv.gap %}<polygon points="{{ cv.gap }}" fill="#e9c46a" opacity="0.20"/>{% endif %}
-      {# value-labeled gridlines (composite scale), solid at avg #}
-      {% for g in cv.grid %}
-      <line x1="{{ g.x }}" y1="{{ cv.top_y }}" x2="{{ g.x }}" y2="{{ cv.base_y }}"
-            stroke="var(--border)" stroke-width="{% if g.avg %}1{% else %}0.75{% endif %}"
-            {% if not g.avg %}stroke-dasharray="3 3"{% endif %}/>
-      <text x="{{ g.x }}" y="{{ cv.vb_h - 1 }}" fill="var(--text-dim)" font-size="8" text-anchor="middle">{{ g.label }}</text>
-      {% endfor %}
-      {# bell outline + baseline #}
-      <polyline points="{{ cv.line }}" fill="none" stroke="#5aa9e6" stroke-width="2"/>
-      <line x1="0" y1="{{ cv.base_y }}" x2="{{ cv.vb_w }}" y2="{{ cv.base_y }}" stroke="var(--border)" stroke-width="1"/>
-      {# ceiling marker (hollow gold); value label sits in the top band so it never
-         clips. The SOLID marker line spans only curve-point → baseline (never
-         above the curve); a faint dotted leader links the top-band label to the dot. #}
-      {% if cv.ceil_x is defined %}
-      {% set clx = [[cv.ceil_x, 388]|min, 12]|max %}
-      <line x1="{{ cv.ceil_x }}" y1="25" x2="{{ cv.ceil_x }}" y2="{{ cv.ceil_y }}" stroke="#e9c46a" stroke-width="1" stroke-dasharray="2 2" opacity="0.5"/>
-      <line x1="{{ cv.ceil_x }}" y1="{{ cv.ceil_y }}" x2="{{ cv.ceil_x }}" y2="{{ cv.base_y }}" stroke="#e9c46a" stroke-width="2"/>
-      <circle cx="{{ cv.ceil_x }}" cy="{{ cv.ceil_y }}" r="4" fill="var(--surface)" stroke="#e9c46a" stroke-width="2"/>
-      <text x="{{ clx }}" y="9" fill="#e9c46a" font-size="7" text-anchor="middle" opacity="0.85">CEIL</text>
-      <text x="{{ clx }}" y="22" fill="#e9c46a" font-size="14" font-weight="700" text-anchor="middle">{{ ceil_val }}</text>
-      {% endif %}
-      {# current marker (solid green) #}
-      {% set cnx = [[cv.cur_x, 388]|min, 12]|max %}
-      <line x1="{{ cv.cur_x }}" y1="25" x2="{{ cv.cur_x }}" y2="{{ cv.cur_y }}" stroke="#4caf50" stroke-width="1" stroke-dasharray="2 2" opacity="0.5"/>
-      <line x1="{{ cv.cur_x }}" y1="{{ cv.cur_y }}" x2="{{ cv.cur_x }}" y2="{{ cv.base_y }}" stroke="#4caf50" stroke-width="2"/>
-      <circle cx="{{ cv.cur_x }}" cy="{{ cv.cur_y }}" r="4" fill="#4caf50"/>
-      <text x="{{ cnx }}" y="9" fill="#4caf50" font-size="7" text-anchor="middle" opacity="0.85">NOW</text>
-      <text x="{{ cnx }}" y="22" fill="#4caf50" font-size="14" font-weight="700" text-anchor="middle">{{ p.composite_score }}</text>
-    </svg>
-    <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-dim); margin-top:4px">
-      <span><span style="color:#4caf50">Now</span> #{{ ctx.comp_rank }}/{{ ctx.n }} · {{ ctx.comp_tier }}{% if not cv.same %} · better than ~{{ cv.cur_pct }}%{% endif %}</span>
-      {% if cv.ceil_x is defined %}<span><span style="color:#e9c46a">Ceiling</span> #{{ ctx.ceil_rank }} · {{ ctx.ceil_tier }}</span>{% endif %}
-    </div>
-    {% if p.two_way_scores %}
-    <div style="font-size:11px; margin-top:2px; color:var(--text-dim)">Two-way: P {{ p.two_way_scores.pitcher_composite }} · H {{ p.two_way_scores.hitter_composite }} · Combined <span style="color:var(--text); font-weight:600">{{ p.two_way_scores.combined_value }}</span></div>
-    {% endif %}
+    {% if p.bell %}
+    <div class="bell-pool">{{ p.bell.pool }}</div>
+    {{ p.bell.svg|safe }}
     {% else %}
-    {# Fallback (no MLB-context pool, e.g. thin position): plain Now/Ceiling numbers #}
-    <div style="display:flex; gap:24px">
-      <div style="flex:1; text-align:center">
-        <div style="color:#4caf50; font-size:11px; text-transform:uppercase; letter-spacing:1px">Now</div>
-        <div style="font-size:30px; font-weight:700"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span></div>
-      </div>
-      <div style="flex:1; text-align:center">
-        <div style="color:#e9c46a; font-size:11px; text-transform:uppercase; letter-spacing:1px">Ceiling</div>
-        <div style="font-size:30px; font-weight:700"><span class="ovr-color" data-g="{{ ceil_val }}">{{ ceil_val }}</span></div>
-      </div>
+    <div style="text-align:center">
+      <div style="color:#4caf50; font-size:11px; text-transform:uppercase; letter-spacing:1px">Now</div>
+      <div style="font-size:30px; font-weight:700"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span></div>
     </div>
-    {% if p.two_way_scores %}
-    <div style="font-size:11px; margin-top:6px; color:var(--text-dim); text-align:center">Two-way: P {{ p.two_way_scores.pitcher_composite }} · H {{ p.two_way_scores.hitter_composite }} · Combined <span style="color:var(--text); font-weight:600">{{ p.two_way_scores.combined_value }}</span></div>
     {% endif %}
+    {% if p.two_way_scores %}
+    <div style="font-size:11px; margin-top:4px; color:var(--text-dim)">Two-way: P {{ p.two_way_scores.pitcher_composite }} · H {{ p.two_way_scores.hitter_composite }} · Combined <span style="color:var(--text); font-weight:600">{{ p.two_way_scores.combined_value }}</span></div>
     {% endif %}
   </div>
+  <style>.bell-pool { font-size:10px; color:var(--text-dim); margin-bottom:2px; }</style>
 
   {# ── Component bars ── #}
   {% if p.offensive_grade %}
@@ -806,10 +754,10 @@
     </div>
     {% endmacro %}
     {% if p.is_pitcher %}
-      {{ comp_bar("Pitching", p.offensive_grade|round|int, p.offensive_ceiling|round|int if p.offensive_ceiling else none) }}
+      {{ comp_bar("Pitching", p.offensive_grade|round|int, none) }}
       {% if p.durability_score %}{{ comp_bar("Durability", p.durability_score|round|int, none) }}{% endif %}
     {% else %}
-      {{ comp_bar("Offense", p.offensive_grade|round|int, p.offensive_ceiling|round|int if p.offensive_ceiling else none) }}
+      {{ comp_bar("Offense", p.offensive_grade|round|int, none) }}
       {% if p.baserunning_value is not none %}{{ comp_bar("Baserunning", p.baserunning_value|round|int, none) }}{% endif %}
       {% if p.defensive_value is not none %}{{ comp_bar("Defense", p.defensive_value|round|int, none) }}{% endif %}
     {% endif %}
@@ -850,12 +798,10 @@
   {# ── vs. Game Rating ── #}
   {% if p.ratings and p.ratings.ovr and p.composite_score %}
   {% set comp_diff = p.composite_score - p.ratings.ovr %}
-  {% set ceil_diff = ((p.true_ceiling or p.ceiling_score) - p.ratings.pot) if p.ratings.pot else none %}
   <div style="background:var(--surface); border-radius:6px; padding:10px; margin-bottom:12px; font-size:12px">
     <div style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px; margin-bottom:4px">vs. Game Rating</div>
     <div style="display:flex; gap:16px; flex-wrap:wrap">
       <span>Comp {{ p.composite_score }} vs OVR {{ p.ratings.ovr }} <span class="{% if comp_diff > 3 %}pos{% elif comp_diff < -3 %}neg{% endif %}" style="font-weight:600">{{ "%+d"|format(comp_diff) }}</span></span>
-      {% if ceil_diff is not none %}<span>Ceil {{ p.true_ceiling or p.ceiling_score }} vs POT {{ p.ratings.pot }} <span class="{% if ceil_diff > 3 %}pos{% elif ceil_diff < -3 %}neg{% endif %}" style="font-weight:600">{{ "%+d"|format(ceil_diff) }}</span></span>{% endif %}
     </div>
   </div>
   {% endif %}
@@ -872,7 +818,11 @@
     {% endif %}
   </div>
   {% endif %}
+  {% if p.outlook or p.outlook_line %}
+  <div class="eval-link">{% if p.projected %}What he could become{% else %}Seasons ahead{% endif %} &rarr; <a href="#outlook" onclick="openPlayerTab('outlook'); return false">Outlook</a></div>
+  {% endif %}
 </div>
+<style>.eval-link { font-size:12px; border-top:1px solid var(--border); padding-top:8px; margin-top:4px; } .eval-link a { color:var(--green, #4ecca3); }</style>
 {% endif %}
 {% endmacro %}
 
@@ -2108,6 +2058,10 @@ document.querySelectorAll('.tab-bar .tab').forEach(function(btn) {
     document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
   });
 });
+function openPlayerTab(name) {
+  var b = document.querySelector('.tab-bar .tab[data-tab="' + name + '"]');
+  if (b) { b.click(); window.scrollTo({top: b.getBoundingClientRect().top + window.scrollY - 60}); }
+}
 
 // Comp card inline expand (side-panel style with grade bars)
 (function() {

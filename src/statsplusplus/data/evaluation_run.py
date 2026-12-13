@@ -296,10 +296,11 @@ def _outcome_detail(ctx: EvaluationContext, env: EvalEnv, inp: PlayerInputs, p: 
         if x is None:
             return None
         gaps = [max(0.0, float(x["pot"][t]) - float(x["cur"][t])) for t in pdist.TOOLS]
-        return od.pitcher_detail(
+        d = od.pitcher_detail(
             space, pdist.table_for(tables, x["age"], gaps), sp=x["sp"], stamina=x["stamina"], cur=x["cur"], pot=x["pot"],
             pbabip=x["pbabip"], residual_scale=residual_scale(inp.career_pa, inp.career_ip, "SP" if x["sp"] else "RP"),
             now_comp=float(p.get("Ovr") or 0), pot_comp=float(p.get("Pot") or 0), age=x["age"], dist=dist)
+        return None if d is None else dict(d, movement_tool=space.movement_tool)
     except Exception:
         logger.warning("outcome detail failed for player %s", inp.player_id, exc_info=True)
         return None
@@ -785,6 +786,11 @@ def _outcome_view(dist: Any, bucket: str, war_floor: Any, fv_from_peak_war: Any,
     from statsplusplus.evaluation.outcomes import hitter_outcome_probs
     upside = _dist_cols(dist, bucket, war_floor, fv_from_peak_war, fv_continuous)["fv_if_works"]
     assert upside is not None
+    if detail is not None:
+        # The ladder grade his scouted potentials add up to (the WAR of full closure), on the ladder FV reads.
+        from statsplusplus.evaluation.fv import ABSOLUTE_LADDER_BUCKET
+        ladder = ABSOLUTE_LADDER_BUCKET if bucket in ("SP", "RP") else bucket
+        detail = dict(detail, pot_grade=round(float(fv_from_peak_war(detail["w1"], ladder, None, war_floor=war_floor)), 2))
     return outcome_view(dist, upside, hitter_outcome_probs(dist, bucket), detail)
 
 

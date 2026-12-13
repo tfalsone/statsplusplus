@@ -631,3 +631,73 @@ def scenario_surplus(base: float, mult: float) -> int:
     """A trade scenario's surplus: the multiplier scales the positive part only; a liability is the same in every scenario."""
     from statsplusplus.evaluation.surplus import scenario_surplus as _s
     return _s(base, mult)
+
+
+# ---------------------------------------------------------------------------
+# Player-page projection displays (finalization §6z): built from the stored outcome view's ``detail`` only
+# ---------------------------------------------------------------------------
+
+def peer_bell(pool: Any, now: float, *, bucket: str, detail: Optional[Mapping[str, Any]] = None,
+              potential: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """The positional bell (``player_views.peer_bell``); the peak marks only with a stored view."""
+    from statsplusplus.evaluation.player_views import peer_bell as _bell
+    peak = detail.get("peak_comp") if detail else None
+    return _bell(pool, now, bucket=bucket, peak=peak, potential=potential if peak else None)
+
+
+def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, Any]) -> dict[str, Any]:
+    """The Ratings panel's tool rails (``player_views.tool_projections``)."""
+    from statsplusplus.evaluation.player_views import tool_projections as _t
+    return _t(detail, tools)
+
+
+def fan_chart(history: Any, *, age: float, now: float, bucket: str, pos_avg: Optional[float],
+              detail: Optional[Mapping[str, Any]] = None, potential: Optional[float] = None,
+              aging: Any = None) -> Optional[dict[str, Any]]:
+    """The Development tab's fan chart (``player_views.fan_chart``)."""
+    from statsplusplus.evaluation.player_views import fan_chart as _f
+    return _f(history, age=age, now=now, bucket=bucket, pos_avg=pos_avg, detail=detail, potential=potential, aging=aging)
+
+
+def outlook_panel(view: Any, fv_continuous: float) -> dict[str, Any]:
+    """The Outlook tab's one panel of a prospect from his stored view (``player_views.outlook_panel``)."""
+    from statsplusplus.evaluation.outcome_view import chart, grade_position
+    from statsplusplus.evaluation.player_views import outlook_panel as _o
+    detail = view.detail
+    pot_x = grade_position(float(detail["pot_grade"])) if detail and detail.get("pot_grade") is not None else None
+    return _o(chart(view, fv_continuous), view.probs, (view.panel or {}).get("likely_range") or [], detail, pot_x)
+
+
+def established_outlook(path: Any) -> Optional[str]:
+    """An established player's Outlook line from his stored value path (``YearValue`` rows: talent WAR rate by age)."""
+    from statsplusplus.evaluation.player_views import established_line
+    rows = [(float(y.age), float(y.war_rate if y.war_rate is not None else y.war)) for y in path if y.age is not None]
+    return established_line(rows)
+
+
+def aging_composites(ctx: EvaluationContext, path: Any, bucket: str) -> list[tuple[float, float]]:
+    """His stored value path's talent WAR by age as composite points for the fan chart: hitters on the model's own chain
+    (``outcome_dist.war_to_score``); pitchers at the composite scale's points per WAR (no pitcher WAR -> composite
+    chain exists). The chart shifts the line to start at his composite."""
+    rs = ctx.run_space or {}
+    cm, anchor = rs.get("comp_mapping"), rs.get("anchor")
+    rows = [(float(y.age), float(y.war_rate if y.war_rate is not None else y.war)) for y in path if y.age is not None]
+    if not rows:
+        return []
+    if bucket not in ("SP", "RP") and cm and anchor:
+        from statsplusplus.evaluation.outcome_dist import war_to_score
+        return [(a, war_to_score(w, bucket, cm, anchor)) for a, w in rows]
+    ppw = float((cm or {}).get("pts_per_war", 4.0))
+    return [(a, 50.0 + ppw * w) for a, w in rows]
+
+
+def comp_markers(picks: Any) -> Optional[dict[str, Any]]:
+    """The Outlook comps on a WAR-a-season scale (``player_views.comp_markers``)."""
+    from statsplusplus.evaluation.player_views import comp_markers as _c
+    return _c(picks)
+
+
+def one_in(p: float) -> str:
+    """A small chance as plain odds (``player_views.one_in``)."""
+    from statsplusplus.evaluation.player_views import one_in as _o
+    return _o(p)

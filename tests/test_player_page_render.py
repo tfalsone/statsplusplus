@@ -85,8 +85,9 @@ class TestPlayerPageRender:
         assert "Def" in html
 
     def test_player_page_falls_back_when_no_components(self, client):
-        """Player page shows Comp / Ceil fallback when component scores are absent."""
+        """The header shows Comp alone (finalization §6z: the Comp / Ceil card is gone)."""
         resp = client.get(f"/player/{PROSPECT_ID}")
         assert resp.status_code == 200
         html = resp.data.decode()
-        assert "Comp / Ceil" in html
+        assert '<span class="label">Comp</span>' in html
+        assert "Comp / Ceil" not in html
