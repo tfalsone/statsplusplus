@@ -18,6 +18,7 @@ Design: ``.kiro/specs/evaluation-model-finalization/design.md`` section 4.1.
 
 from __future__ import annotations
 
+import logging
 import math
 import random
 import statistics as st
@@ -450,9 +451,14 @@ def season_break_flags(league: Sequence[tuple[int, Mapping[int, SeasonAgeRates]]
 def season_rates_from_json(raw: Mapping[str, Any]) -> list[tuple[int, dict[int, SeasonAgeRates]]]:
     """``(season, ages)`` for each stored season of one player type's JSON (``TypeRates`` as a dict)."""
     out = []
-    for srow in raw.get("seasons") or []:
-        ages = {int(a): SeasonAgeRates(**d) for a, d in (srow.get("ages") or {}).items()}
-        out.append((int(srow["season"]), ages))
+    try:
+        for srow in raw.get("seasons") or []:
+            ages = {int(a): SeasonAgeRates(**d) for a, d in (srow.get("ages") or {}).items()}
+            out.append((int(srow["season"]), ages))
+    except (TypeError, KeyError, ValueError) as e:
+        # A stored file from another rates version: run on the prior only until the next measurement rewrites it.
+        logging.getLogger(__name__).warning("stored development rates do not match this version (%s): using the prior only", e)
+        return []
     return out
 
 
@@ -646,7 +652,7 @@ def closure_at(table: Mapping[int, float], age: float) -> float:
         return 0.0
     lo = int(age)
     frac = age - lo
-    return table[lo] * (1 - frac) + table.get(lo + 1, 0.0) * frac
+    return table.get(lo, table[lo_age]) * (1 - frac) + table.get(lo + 1, 0.0) * frac
 
 
 def closure_between(ages: Mapping[int, GrowthRates], start_age: float, to_age: float) -> float:

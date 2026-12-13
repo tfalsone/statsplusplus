@@ -543,7 +543,9 @@ def _map_rows(raw: Sequence[Row], margs: Sequence[Optional[Sequence[float]]]) ->
     tp, _ = correlations(raw)
     mp, _ = correlations(mapped)
     tr, mr = _rev_corr(raw), _rev_corr(mapped)
-    miss = max([abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr], default=0.0)
+    # NaN (a constant coordinate: no correlation) is left out: ``max`` with a NaN depends on the order.
+    gaps = [abs(mp[k] - tp[k]) for k in tp] + [abs(mr[k] - tr[k]) for k in tr]
+    miss = max([g for g in gaps if not math.isnan(g)], default=0.0)
     rep = miss > REPAIR_MISS
     return (restore_dependence(mapped, raw) if rep else mapped), missing, rep
 
@@ -615,7 +617,9 @@ def rows_fingerprint(pitchers_node: Optional[Mapping[str, Any]], prior: Mapping[
     import hashlib
     h = hashlib.sha1()
     node = {k: v for k, v in (pitchers_node or {}).items() if k != "hitter_tools"}   # a hitters-only field (§6z7)
-    for part in (node, prior, movement_tool, sorted(params.items()), (MARGINAL_N, REPAIR_MISS, ROUND)):
+    # The row-selection and re-pairing settings are part of the identity: changing one must rebuild the cached rows.
+    algo = (SWAP_PASSES, SWAP_CANDIDATES, STRATUM_WINDOW, REPAIR_PASSES, REPAIR_TRIES, _OFFSETS)
+    for part in (node, prior, movement_tool, sorted(params.items()), (MARGINAL_N, REPAIR_MISS, ROUND), algo):
         h.update(repr(part).encode())
         h.update(b"|")
     return h.hexdigest()

@@ -24,7 +24,7 @@ from typing import Mapping, Optional, Sequence
 from statsplusplus.evaluation.constants import (
     PERF_BETA_PRIOR, PERF_CLAMP, PERF_IP0, PERF_MIN_SEASON_N, PERF_SHIFT_MAX,
 )
-from statsplusplus.evaluation.pitcher_runs import predict_rate
+from statsplusplus.evaluation.pitcher_runs import predict_rate, respond_tools
 from statsplusplus.models.pitcher_runs import PitcherRunSpace
 
 COORDS = ("growth", "revision")
@@ -36,7 +36,9 @@ def fip_core(hr: float, bb: float, hbp: float, k: float, ip: float) -> float:
 
 
 def expected_fip_core(space: PitcherRunSpace, tools: Mapping[str, Optional[float]]) -> float:
-    """The spine's FIP core from ratings: its predicted K / BB / HR rates per batter (HBP the league constant) per IP."""
+    """The spine's FIP core from ratings: its predicted K / BB / HR rates per batter (HBP the league constant) per IP.
+    Read through the spine's response (``respond_tools``: control and movement bent above 60), as the spine itself does."""
+    tools = respond_tools(tools)
     k = predict_rate(space.rates["K"], tools)
     bb = predict_rate(space.rates["BB"], tools)
     hr = predict_rate(space.rates["HR"], tools)

@@ -21,6 +21,8 @@ def slot_bat_runs(raw: Mapping[str, Any], hand: Optional[str], rs: Mapping[str, 
     to the stored ``proj_woba``. None when no wOBA projection is available.
     """
     scale = rs.get("woba_scale")
+    if scale is None:
+        return None
     lgw = rs.get("lg_woba", lg_woba)
     if hand in ("R", "L"):
         sfx = "_" + hand.lower()
@@ -36,7 +38,7 @@ def slot_bat_runs(raw: Mapping[str, Any], hand: Optional[str], rs: Mapping[str, 
         woba = raw.get("proj_woba") if hand not in ("R", "L") else None
     if woba is None:
         return None
-    return bat_runs(woba, lgw, scale, pa)   # type: ignore[arg-type]
+    return bat_runs(woba, lgw, scale, pa)
 
 
 def slot_facet_runs(raw: Mapping[str, Any], eligible: list[str], slot_def_bucket: Mapping[str, str],

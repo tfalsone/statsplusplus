@@ -127,7 +127,8 @@ def table_for(tables: Mapping[int, PathTable], age: int, gaps: Optional[Sequence
     a = max(first, age)
     if isinstance(tables, GapTables) and gaps is not None:
         combo = tuple(_gap_band(float(g), e) for g, e in zip(gaps, tables.edges))
-        return tables.by_combo[a].get(combo, tables[a])
+        by = tables.by_combo[a]
+        return by[combo] if combo in by else tables[a]
     return tables[a]
 
 
@@ -155,6 +156,10 @@ class _LazyCombos(Mapping[tuple[int, ...], PathTable]):
                 raise KeyError(combo)
             t = self._built[combo] = self._build(combo)
         return t
+
+    def __contains__(self, combo: object) -> bool:
+        # Membership by the valid set, not by building: a KeyError inside ``_build`` must surface, not read as "absent".
+        return combo in self._valid
 
     def __iter__(self) -> Any:
         return iter(self._combos)

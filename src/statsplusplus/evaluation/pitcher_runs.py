@@ -17,6 +17,7 @@ Inputs are :class:`~statsplusplus.models.pitcher_runs.PitcherSeason` rows built 
 from __future__ import annotations
 
 import json
+import logging
 import math
 import random
 from collections import defaultdict
@@ -35,6 +36,8 @@ from statsplusplus.evaluation.facet_runs import saturate_war
 from statsplusplus.models.pitcher_runs import (
     PitcherRunSpace, PitcherSeason, PitcherWarPath, RateFit, RoleIP, Saturation, TermFit,
 )
+
+logger = logging.getLogger(__name__)
 
 T_MIN = 2.0                       # a term needs a pooled |t| above this
 MIN_SEASON_N = 30                 # a season needs this many rows to vote on a term's sign
@@ -643,7 +646,11 @@ def _rng(v: Any) -> Optional[tuple[float, float]]:
 
 def space_from_json(raw: Optional[Mapping[str, Any]]) -> Optional[PitcherRunSpace]:
     """Inverse of :func:`space_to_json`; None for a missing, malformed or other-version entry."""
-    if not raw or raw.get("version") != PITCHER_SPINE_VERSION:
+    if not raw:
+        return None
+    if raw.get("version") != PITCHER_SPINE_VERSION:
+        logger.warning("stored pitcher spine is version %s, this code needs %s: pitcher prospects get no distribution "
+                       "until the next calibrate", raw.get("version"), PITCHER_SPINE_VERSION)
         return None
     try:
         rates = {
@@ -667,5 +674,7 @@ def space_from_json(raw: Optional[Mapping[str, Any]]) -> Optional[PitcherRunSpac
                                _rng(v.get("bot_range")), _rng(v.get("mid_range")), _rng(v.get("top_range")))
                  for k, v in raw["sat"].items()},
             notes=tuple(str(x) for x in raw.get("notes", ())), pooled=bool(raw.get("pooled", False)))
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        logger.warning("stored pitcher spine is malformed (%s: %s): pitcher prospects get no distribution until the next "
+                       "calibrate", type(e).__name__, e)
         return None
