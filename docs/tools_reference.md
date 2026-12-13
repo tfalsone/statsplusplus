@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6k: pitcher curve and market $/WAR, rc c85e784)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z: player-page rework, rc ccb1df8)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -954,6 +954,7 @@ each function below delegates to the module named, so a model change swaps in on
 | Batch | `run_batch(league_dir)` (`fv_calc.run`; the settings page's re-evaluation after a ratings-scale change) |
 | Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)` (the one arbitration salary reader: the stored league fit on stored peak WAR, never below the prior salary; the composite curve without a stored fit; the perpetual model in perpetual leagues), `payroll_adjusted_performance(ctx, war, salary, team_games)` |
 | Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (the Career Outcome panel payload stored with the outcome view, `player_outcome_view`, plus the position-average marker; None without one; the other arguments are ignored), `outcome_chart(view, fv_continuous)` / `current_grade_chart(peak_war)` (the player page's FV outcome chart), `outcome_chip(view, fv_continuous, fv_grade)` (the list chip), `grade5(value)` (FV's 5-point rounding), `hitter_outcome_probs(dist, bucket, ctx=None)` / `pitcher_outcome_probs(dist, bucket, ctx=None)` (the odds payload of a distribution; same definitions; with `ctx` the position-average marker), `price_fv_point(ctx, fv, ...)` (the draft board's "If it works" value), `aging_multiplier(ctx, age, bucket)`, `chain_war_of_score(ctx, score, bucket)` (a hitter's chain WAR at a composite score; None for pitchers or without run-space calibration), `position_average_war(ctx, bucket)` (the panel's marker: the chain at 52, pitchers the spine at 52 tools), `comp_war(ctx, ev)` (a prospect comp's ratings WAR: hitters the chain, pitchers the stored spine tool WAR) |
+| Player-page projection displays (§6z) | `peer_bell(pool, now, *, bucket, detail, potential)`, `tool_projections(detail, tools)`, `fan_chart(history, *, age, now, bucket, pos_avg, detail, potential, aging)`, `outlook_panel(view, fv_continuous, fv_grade=None)`, `established_outlook(path)`, `aging_composites(ctx, path, bucket)`, `comp_markers(picks)`, `one_in(p)` (all from the stored outcome view's `detail` or value path, `evaluation/player_views.py`), `display_defensive_value(row, bucket, scale)` (the display Defense grade of a listed first baseman) |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
 | Ratings analysis | `player_inputs(conn, role_map, ids, **kw)` (pitchers: bucket from `pitcher_role`: usage, else label, else listed position; plus `usage_role`, `role_source`, `stamina`, `pbabip`, `hra`, `pot_hra`), `divergence(score, reference, components)`, `tool_profile(tools, composite, is_pitcher, arsenal)`, `combined_value(a, b)`, `snapshot_deltas(cur, prev)`, `milb_performance(conn, ctx, pid, *, is_pitcher)` (the player page's MiLB panel: prior-season line at the level played most vs what the ratings predict, `{metric FIP|OPS, resid, sample, sample_unit, level, level_name, season}`; no level discount table; None without a qualifying line), `pitcher_performance(conn, ctx, pid)` (prior-season `PerfObs`: FIP vs his level and the residual on the spine's prediction from his ratings), `hitter_performance(conn, ctx, pid)` (prior-season `HitterPerfObs`: OPS above his level, residualized on the ratings' projected wOBA), `odds_refresh_note(conn, pid)` ("Run a refresh to compute odds" for a graded pitcher prospect without a stored distribution, else None) |
 
@@ -985,7 +986,7 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 - Single and batch: `get_evaluation(conn, pid, eval_date=None) -> PlayerEvaluation | None`, `get_evaluations(conn, ids, eval_date=None) -> dict`,
   `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `season_war_rates(conn, season, eval_date=None) -> {pid: war_rate}` (nearest path season), `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
   `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`, `evaluation_buckets(conn) -> {pid: bucket}` (latest date; the anchor sample's bucket),
-  `get_outcome_view(conn, pid) -> OutcomeView | None` / `get_outcome_views(conn, ids) -> {pid: OutcomeView}` (the stored FV chart / chip / Career Outcome panel view, `player_outcome_view`; `models.outcome.OutcomeView`),
+  `get_outcome_view(conn, pid) -> OutcomeView | None` / `get_outcome_views(conn, ids) -> {pid: OutcomeView}` (the stored FV chart / chip / Career Outcome panel view, `player_outcome_view`; `models.outcome.OutcomeView`; the single-player reader also returns the §6z projection views in `OutcomeView.detail`, the list reader leaves them out),
   `get_outcome_points(conn, pid) -> (floor, ceiling, [mid-quantiles]) | None` (a pitcher prospect's stored distribution, `player_outcome_points`),
   `get_arb_fit(conn, kind) -> ArbFit | None` (`kind` `pitcher` or `hitter`; the stored arbitration fit, `arb_fit`).
 - Lists and aggregates: `rookie_eligible_ids`, `evaluation_records` (column-name dicts for research scripts), `team_surplus_total`,
@@ -1000,7 +1001,7 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 `find_comps(conn, target_tools, bucket, scale, tolerance=10, min_pa=200, min_year=None, max_year=None)`: MLB
 player-seasons whose current ratings (normalized to 20-80 with the league `scale`) lie within `tolerance` of a
 20-80 target profile; WAR per 600 PA / 180 IP. `summarize(comps)` gives n, mean, median, p25, p75, min, max.
-Used by `web/queries.get_prospect_comp_stats` (target and comps on the league scale, `get_eval_ctx().ratings_scale`, since R8) and the `scripts/comp_validate.py` CLI.
+Used by `web/queries.get_prospect_comps` (the 1-in-10 line, target and comps on the league scale, `get_eval_ctx().ratings_scale`) and the `scripts/comp_validate.py` CLI.
 
 ### `statsplusplus.presentation`
 
@@ -1355,7 +1356,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `get_batting_leaders(year)` | Top 5 per stat, MLB/AL/NL. Rate stats (AVG/OPS) use a games-scaled qualifier; counting stats ungated |
 | `get_pitching_leaders(year)` | Top 5 per stat, MLB/AL/NL. Rate stats (ERA/WHIP) use a games-scaled qualifier; counting stats ungated |
 | `search_players(query)` | Up to 15 matching players (MLB + prospects) across all orgs |
-| `get_prospect_comps(pid)` | 3-tier MLB comps for a prospect (Upside/Likely/Floor) |
+| `get_prospect_comps(pid)` | MLB comps at the stored outcome points 1 in 10 / Middle / If he stalls (§6z): `{markers, picks, summary_war, summary_n}`; WAR targets are the stored distribution's WAR there, tool targets today + share x gap; None without a stored projection view. Replaces the old 3-tier blend and `get_prospect_comp_stats` |
 | `get_player_card(pid)` | Side-panel-style data for any player (tools, pitches, defense, stats) |
 | `get_draft_pool()` | Draft board: state detection, surplus-ranked pool (stored surplus), outcome probabilities (`service.outcome_display`), `$Val` per player (`service.price_fv_point`) |
 

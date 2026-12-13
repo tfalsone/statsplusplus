@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z: player-page rework, rc ccb1df8)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -470,7 +470,7 @@ ladder grade of its mean, surplus is the expectation over its points, and
 `fv_if_works`, `bust_pct` and `star_pct` are stored with the FV. The displays read the
 stored outcome view (`player_outcome_view`, below): `data/prospect_valuation.py` (`stored_outcome_display`) returns the
 Career Outcome panel payload the batch computed with `evaluation/outcomes.py:hitter_outcome_probs` (hitters and
-pitchers), plus the position-average marker; the player page's FV outcome chart reads the same row. No page rebuilds a
+pitchers), plus the position-average marker; the player page's Outlook panel reads the same row. No page rebuilds a
 distribution (finalization §5m). `prospect_valuation` is
 the one pricing entry point, so the stored surplus, the player-page breakdown and the
 trade calculator agree. The templates share `_prospect_macros.html`. Star % displays
@@ -508,8 +508,13 @@ reach past his ceiling's WAR, so the display axis runs to the distribution's top
 player page and the lists show (`player_outcome_view`, `evaluation/outcome_view.py`): the seven grade buckets (Bust
 below the FV-40 WAR, then 40 / 45 / 50 / 55 / 60 / 65+ on the ladder midpoints) from `p_at_least` on the full
 distribution, the smallest run of adjacent buckets holding half or more (tie: the run with the most likely bucket),
-the most likely bucket, P25 / P75 (the Career Outcome panel's middle half), P90 and Upside (= `fv_if_works`), and the
-panel payload. Pages read it; they never rebuild a distribution.
+the most likely bucket, P25 / P75 (the Career Outcome panel's middle half), P90 and Upside (= `fv_if_works`), the
+panel payload, and (finalization §6z) the player page's projection views (`detail`, `evaluation/outcome_detail.py`):
+the distribution replayed year by year on the player's own path table (the last year must equal the stored
+distribution, else no detail), giving peak-WAR quantiles and their composite per age, the gap-closure share at
+3 in 4 / 1 in 2 / 1 in 4 / 1 in 10 with its survival curve (hitters one shared share; pitchers each tool's own
+progress) and the potential odds and grade. Pages read it; they never rebuild a distribution
+(`evaluation/player_views.py` turns it into the bell, tool rails, fan chart and Outlook panel).
 
 The validation report compares the distribution with population flow, FanGraphs
 per-tier star odds and `ratings_history` transitions. It never fits a parameter.

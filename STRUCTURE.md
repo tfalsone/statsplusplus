@@ -37,6 +37,8 @@ statsplusplus/
 │   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation
 │   │   ├── history.py                  # Model-epoch rules for stored history deltas (pure)
 │   │   ├── outcome_view.py             # FV chart / chip buckets, likely run, from one distribution (pure)
+│   │   ├── outcome_detail.py           # Stored projection views of a distribution: per-age bands, gap-closure shares, per-tool pitcher progress (pure)
+│   │   ├── player_views.py             # Player-page displays from the stored views: bell, tool rails, fan chart, Outlook panel, comps markers (pure)
 │   │   └── constants.py                # All model constants, ModelWeights container, MODEL_EPOCH
 │   ├── config/                     # League resolution, ratings normalization
 │   │   ├── league_config.py            # LeagueConfig class, dollars_per_war, league_minimum

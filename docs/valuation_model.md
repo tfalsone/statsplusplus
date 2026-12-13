@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z: player-page rework, rc ccb1df8)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -91,6 +91,9 @@ distribution spans the owned floor (pure tool grade) to the ceiling:
   for hitters (pitchers store them too since step 4; their display panel moves at step 8); the risk label
   is still written for everyone and is the fallback before a league's first refresh on this model. Star % displays `--` when the whole distribution
   stays below the FV-60 WAR (`star_capped`, finalization §5k); the stored value is unchanged.
+  The stored outcome view also carries the player page's projection views (finalization §6z: per-age bands, the
+  gap-closure share at 3 in 4 / 1 in 2 / 1 in 4 / 1 in 10, potential odds), computed from the same distribution; no
+  value, FV or surplus reads them.
 - **Gap closure is the measured effective closure by age 27** (stall and potential cuts included); the former 23+ caps are retired. Ages after the end of development have closure 0.
 - **Hitter-prospect surplus is an expectation over the same distribution** (Session
   115, Phase 4b): see Prospect Surplus below.

@@ -193,14 +193,18 @@ range. Hitters and pitchers are graded the same way, on the same scale.
   wide his range of outcomes is. A High-risk prospect is not a worse prospect; his outcomes are just more spread out.
 - **Bust %** is the chance he never becomes a regular (his peak lands below the FV 40 role). **Star %** is the chance
   he reaches the FV 60 role.
-- **The FV outcome chart** on the player page (Outlook tab) shows the whole range as bars, one per grade: Bust
+- **The Outlook tab** on the player page shows the whole range as bars, one per grade with its WAR a season: Bust
   (red), 40, 45, 50, 55, 60 and 65+. The fewest neighbouring grades that together hold half or more of his outcomes
-  are bright ("Half or more of his outcomes: 45-55 (62%)"), the tallest bar is marked "Most likely", and the rest are
-  dim. A white diamond marks his FV ("His expected grade, counting the chance he doesn't make it") and a gold tick his
-  Upside ("1 in 10 chance he reaches this grade or better"). An established player shows one bar at his current grade.
-- **The Career Outcome panel** beside it shows the same range as the chance of reaching each role at his peak
-  (Contributor, Regular, Star, and Bust), the chance of each WAR level, and his "Middle half: x-y WAR" (half of his
-  outcomes fall in this range).
+  are bright and the rest are dim. A white diamond marks his FV ("His expected grade, counting the chance he doesn't
+  make it"), a gold tick his Upside ("1 in 10 chance he reaches this grade or better") and a faint ring his scouted
+  potential with its odds. One sentence reads the same bars ("35% solid regular (50) or better · 10% star (60+) · 30%
+  never a regular"), and "Middle half: x-y WAR a season" is the WAR range half of his outcomes fall in. Below it, MLB
+  comps for his 1-in-10, middle and stall outcomes. An established player gets one line ("Projects about 2.1 WAR a
+  season through age 30").
+- **The Overview** places him among MLB players at his position (a bell of the field: Now, his peak middle half, his
+  1-in-10 peak and his scouted potential, as shares of the field), and each tool shows today's bar then how far he
+  gets 3 in 4, 1 in 2, 1 in 4 and 1 in 10 of the time. **The Development tab** shows his composite by age as a fan
+  chart out to his peak.
 - **The range chip** on prospect lists, team and minor-league rows and the draft board is the same chart in one small
   bar: Bust red, the half-or-more grades bright, the rest dim, with FV and Upside marked; hover it for the wording.
   Lists show FV and Upside on the 5-point grade.

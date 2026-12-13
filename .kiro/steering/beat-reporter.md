@@ -99,9 +99,8 @@ trade rumor mill, etc.), adapt accordingly. The user may specify tone per articl
   high-variance profile". It does not mean injury or makeup risk.
 - **Bust %** is the chance he never becomes a regular; **Star %** the chance he becomes a star. Round them in prose
   ("roughly one in five", "better than even").
-- **Range:** "half or more of his outcomes land between a 45 and a 55" (the bright grades of his FV outcome chart);
-  the tallest bar is his "most likely grade"; the Career Outcome panel's "middle half" is a WAR range ("half of his
-  outcomes fall between 1.2 and 2.6 WAR a season").
+- **Range:** "half or more of his outcomes land between a 45 and a 55" (the bright grades of his Outlook panel);
+  the Outlook's "middle half" is a WAR range ("half of his outcomes fall between 1.2 and 2.6 WAR a season").
 - Scouting accuracy (Acc=L) no longer lowers FV; if you mention it, it means the scouts' read is less certain.
 
 **Model changes:** stored grades, the farm-report history and roster notes carry a model epoch. When the app's model

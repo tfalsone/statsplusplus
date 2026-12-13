@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 122 (6n: rate-free perpetual arbitration ceiling, rc 979b708)
+> **Writing standard:** prose · **Last verified against code:** Session 122 (6z: player-page rework, rc ccb1df8)
 > **Scope note:** The **Model Accuracy** tables are the Session 122 release-gate measurement (old `f38bd0c` vs
 > new `6cf46b1`, finalization STATUS §5n / §5o). The empirical WAR-driver findings, defense/aging insights and
 > calibration architecture below date from Session 79 and remain broadly valid. For current pipeline
@@ -92,7 +92,7 @@ projection does worse than predicting the group's average for everyone (the old 
 season noise (injuries, luck, role and playing-time changes) and what the ratings do not capture.
 
 **Historical (Session 79, grade-space composite, pre-run-space):** the margin-of-error table below describes the
-old composite scale. It is kept for reference; the player page's FV outcome chart and Career Outcome panel show
+old composite scale. It is kept for reference; the player page's Outlook panel and fan chart show
 each player's current range.
 
 **Practical margin of error by composite tier:**

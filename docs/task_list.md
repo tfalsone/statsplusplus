@@ -192,6 +192,12 @@ Reports under `data/baselines/` (`pitcher_6h/`, `dpw_6i/`, `proj_6j/`); decision
 
 ---
 
+## Player Page Rework Follow-ups (§6z)
+
+- [ ] **Pitcher peak composite on the bell / fan chart is a display line, not a model chain** — Hitters convert outcome WAR to composite on the model's own chain (`outcome_dist.war_to_score`); pitchers have no WAR -> composite chain, so `outcome_detail.pitcher_detail` maps WAR to composite on the straight line through today's composite (current ratings' WAR) and the stored ceiling (potential's WAR), and an established pitcher's aging line uses 4 composite points per WAR. Replace with a pitcher chain if one is built. **LOE: Medium.**
+- [ ] **Positions and pitches keep the overlaid current/potential bars** — The §6z tool view covers the hitting tools and the pitcher spine tools (stuff, movement / HRA, control); defensive positions and individual pitches have no stored progress and keep the old faint potential bar. Decide whether they go solid (today only) or get a projection. **LOE: Low (decision).**
+- [ ] **Tool rail uses the panel's 5-point grades** — Fill, chip and segment ends start from the 5-point grade shown in the chip (one value for all three, fixing the §6u mismatch), so a tool at 39 reads "40 today" and its segment ends are shifted from the §6w continuous-rating table. If Thomas prefers the continuous value, show it in the chip too. **LOE: Low.**
+
 ## Bugs — CLI Scripts
 
 - [ ] **Two carrying-tool bonus implementations** — Seen Phase R step R8. `data/evaluation_engine.compute_carrying_tool_bonus` (player page panel, via `service.carrying_tool_bonus`) and `evaluation/carrying_tools.compute_carrying_tool_bonus` (used by `evaluation/ceiling.py` in the batch) are different code; the panel can disagree with the bonus the model applies. Keep one (the evaluation one) and point the panel at it. Output change on the player page. **LOE: Low.**
