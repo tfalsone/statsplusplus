@@ -268,3 +268,37 @@ def test_bell_now_and_middle_low_keep_two_labels():
     assert b is not None
     labels = _labels(b["svg"])
     assert len(labels) == 4 and f"{b['shares']['now']:.0f}%" in labels
+
+
+# --------------------------------------------------------------------------- the pitch rails (§6z5)
+def test_pitch_rail_has_two_segments_and_values_only():
+    t = pv.pitch_projection(40, 75, [0.1, 0.4, 0.6])
+    assert t is not None
+    assert (t["v75"], t["v25"], t["v10"]) == (43.5, 54.0, 61.0)
+    assert len(t["segments"]) == 2 and "pts" not in t and "pot_txt" not in t
+    mid, outer = t["segments"]
+    assert mid["left"] == pytest.approx(pv.bar_pct(43.5), abs=0.01) and outer["left"] == pytest.approx(pv.bar_pct(54.0), abs=0.01)
+    assert mid["bg"].endswith("0.78)") and outer["bg"].endswith("0.42)")               # middle half brighter
+    assert mid["border"] == pv.GRADE_HEX[55] and outer["border"] == pv.GRADE_HEX[60]
+    assert pv.pitch_projection(60, 60, [0.1, 0.4, 0.6]) is None
+    assert pv.pitch_projection(40, 70, [0.0, 0.0, 0.0]) is None                          # he stays where he is: no rail
+    only_outer = pv.pitch_projection(40, 70, [0.0, 0.0, 0.5])
+    assert only_outer is not None and len(only_outer["segments"]) == 1
+
+
+def test_tool_projections_read_pitch_keys_and_leave_hover_odds_out():
+    detail = {"kind": "pitcher", "movement_tool": "movement", "tools": {},
+              "pitches": {"sld": {"share": [0.1, 0.4, 0.6]}, "chg": {"share": [0.0, 0.0, 0.0]}}}
+    out = pv.tool_projections(detail, {"pitch:sld": (40, 75), "pitch:chg": (40, 60), "pitch:fst": (50, 70)})
+    assert set(out) == {"pitch:sld"}
+
+
+def test_pitch_hover_text_has_no_percentages():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[2] / "web" / "templates" / "player.html").read_text()
+    block = html.split("row.dataset.kind === 'pitch'", 1)[1].split("else if (v <= cur + 1e-6)", 1)[0]
+    assert "%" not in block and "fmt(" not in block
+    for phrase in ("today", "his middle outcomes", "1 in 10 gets this far", "scouted potential"):
+        assert phrase in block
+    macro = html.split("macro pitch_row(", 1)[1].split("endmacro", 1)[0]
+    assert 'data-pts="[]"' in macro and 'data-pot-txt=""' in macro            # no odds are handed to the hover

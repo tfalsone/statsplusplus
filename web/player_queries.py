@@ -508,6 +508,8 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
     if prospect and ratings:
         keys = _TOOL_KEYS_PIT if is_pitcher else _TOOL_KEYS_HIT
         tools = {k: ratings[k] for k in keys if isinstance(ratings.get(k), (tuple, list)) and len(ratings[k]) == 2}
+        if is_pitcher:
+            tools.update({"pitch:" + x["key"]: (x["cur"], x["fut"]) for x in ratings.get("pitches") or []})
         out["tool_proj"] = _svc.tool_projections(detail, tools)
     path = store.get_path(conn, pid) if unified_row is not None and not prospect else []
     if view is not None and unified_row is not None and unified_row.fv_continuous:
@@ -684,7 +686,7 @@ def get_player(pid):
             for cur_k, fut_k, label in pitch_raw:
                 cur, fut = g(cur_k), g(fut_k)
                 if cur or fut:
-                    pitches.append({"name": label, "cur": _norm(cur), "fut": _norm(fut)})
+                    pitches.append({"name": label, "key": cur_k, "cur": _norm(cur), "fut": _norm(fut)})
             pitches.sort(key=lambda x: -(x["cur"] or 0))
             ratings["pitches"] = pitches
         else:

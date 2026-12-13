@@ -285,14 +285,43 @@ def tool_projection(cur: float, pot: float, share_at: Sequence[float], curve: Se
             "pot_txt": one_in(pot_chance), "ends": [round(x, 2) for x in ends]}
 
 
+def pitch_projection(cur: float, pot: float, share: Sequence[float]) -> Optional[dict[str, Any]]:
+    """One pitch's simplified rail (§6z5): after today's solid bar, the middle half (from where he gets 3 in 4 of the time
+    to where he gets 1 in 4, brighter) and from there to where he gets 1 in 10 (fainter); nothing past the 1 in 10 value
+    but the faint bar to scouted potential the panel already draws. ``share`` are the stored shares of the gap at 3 in 4,
+    1 in 4 and 1 in 10. Values only, no odds. None without a gap or when he stays at today's rating."""
+    cur, pot = float(cur), float(pot)
+    gap = pot - cur
+    if gap <= 1e-9 or len(share) < 3:
+        return None
+    v75, v25, v10 = (cur + max(0.0, min(1.0, float(s))) * gap for s in share[:3])
+    v25, v10 = max(v25, v75), max(v10, v25, v75)
+    segs = []
+    for lo, hi, alpha in ((v75, v25, SEGMENT_ALPHA[1]), (v25, v10, SEGMENT_ALPHA[3])):
+        if hi - lo >= MIN_SEGMENT:
+            col = grade_hex(hi)
+            a, b = bar_pct(lo), bar_pct(hi)
+            segs.append({"left": round(a, 2), "width": round(b - a, 2), "bg": _rgba(col, alpha), "border": col})
+    if not segs:
+        return None
+    return {"cur": cur, "pot": pot, "segments": segs, "v75": round(v75, 2), "v25": round(v25, 2), "v10": round(v10, 2)}
+
+
 def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tuple[Any, Any]]
                      ) -> dict[str, dict[str, Any]]:
     """The tool rails of every rating ``tools`` names (key -> (today, potential) as the panel shows them). Hitters: one
     shared gap-closure share for all bat tools; pitchers: each tool's own progress (keys ``stuff``, ``movement`` /
-    ``hra`` (the league's movement tool), ``control``). Empty without a stored view."""
+    ``hra`` (the league's movement tool), ``control``) and each pitch's simplified rail (keys ``pitch:<column>``, from the
+    stored ``pitches`` marks). Empty without a stored view."""
     if not detail:
         return {}
     out: dict[str, dict[str, Any]] = {}
+    for col, t in (detail.get("pitches") or {}).items():
+        cp = tools.get("pitch:" + col)
+        if cp and cp[0] is not None and cp[1] is not None:
+            row = pitch_projection(cp[0], max(cp[0], cp[1]), t["share"])
+            if row is not None:
+                out["pitch:" + col] = row
     if detail.get("kind") == "hitter":
         for key, (c, p) in tools.items():
             if c is None or p is None:

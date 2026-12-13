@@ -23,6 +23,18 @@
 {% else %}-{% endif %}
 {% endmacro %}
 
+{# Pitch row (finalization §6z5): today's solid bar and the faint bar to scouted potential, then the inset rail of two
+   segments: his middle half (brighter) and from there to where he gets 1 in 10 of the time (fainter). Values only. #}
+{% macro pitch_row(label, cur, fut, key) %}
+{% if cur %}
+{% set pot = fut if fut and fut > cur else cur %}
+{% set tp = p.tool_proj.get(key) if p.tool_proj else none %}
+{% set cur_pct = ((cur - 20) / 60 * 100)|int if cur > 20 else 2 %}
+{% set pot_pct = ((pot - 20) / 60 * 100)|int if pot > 20 else 2 %}
+<span class="grade{% if tp %} tp-row{% endif %}" data-g="{{ cur }}"{% if tp %} tabindex="0" data-kind="pitch" data-lab="{{ label }}" data-cur="{{ tp.cur }}" data-pot="{{ tp.pot }}" data-v75="{{ tp.v75 }}" data-v25="{{ tp.v25 }}" data-v10="{{ tp.v10 }}" data-pts="[]" data-pot-txt=""{% endif %}><span class="grade-label-chip" data-g="{{ cur }}">{% if pot > cur %}<strong>{{ cur }}</strong><span style="opacity:0.6">/{{ pot }}</span>{% else %}<strong>{{ cur }}</strong>{% endif %}</span><span class="grade-track"><span class="grade-pot" data-g="{{ pot }}" style="width:{{ pot_pct }}%"></span><span class="grade-cur" data-g="{{ cur }}" style="width:{{ cur_pct }}%"></span>{% if tp %}{% for s in tp.segments %}<span class="tp-seg" style="left:{{ s.left }}%; width:{{ s.width }}%; background:{{ s.bg }}; border:1px solid {{ s.border }}"></span>{% endfor %}<span class="tp-cursor"></span>{% endif %}</span></span>
+{% else %}-{% endif %}
+{% endmacro %}
+
 {# Percentile grid macro #}
 {% macro pctile_grid(stats, css_class="") %}
 <div class="pctile-grid{% if stats[0] and not stats[0].qualified %} pctile-unqualified{% endif %} {{ css_class }}">
@@ -78,7 +90,7 @@
   <table class="grade-table">
     <tbody>
       {% for pitch in r.pitches %}
-      <tr><td>{{ pitch.name }}</td><td>{{ grade(pitch.cur, pitch.fut) }}</td></tr>
+      <tr><td>{{ pitch.name }}</td><td>{{ pitch_row(pitch.name, pitch.cur, pitch.fut, "pitch:" ~ pitch.key) }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -2075,7 +2087,15 @@ document.querySelectorAll('.tab-bar .tab').forEach(function(btn) {
     var cur = +row.dataset.cur, pot = +row.dataset.pot, lab = row.dataset.lab, g = row.querySelector('.tp-cursor'), t;
     var pts = row._pts || (row._pts = JSON.parse(row.dataset.pts));
     if (v > pot + 0.01) { hide(row); return; }
-    if (v <= cur + 1e-6) t = lab + ' ' + Math.round(cur) + ' today';
+    if (row.dataset.kind === 'pitch') {
+      var v75 = +row.dataset.v75, v25 = +row.dataset.v25, v10 = +row.dataset.v10, lo = Math.round(v75), hi = Math.round(v25);
+      if (v <= v75 + 1e-6) t = lab + ' ' + Math.round(cur) + ' today';
+      else if (v >= pot - 0.5) t = lab + ' ' + Math.round(pot) + ' \u00b7 scouted potential';
+      else if (v <= v25) t = lab + ' ' + (lo === hi ? lo : lo + '-' + hi) + ' \u00b7 his middle outcomes';
+      else if (v <= v10) t = lab + ' ' + Math.round(v10) + ' \u00b7 1 in 10 gets this far';
+      else t = lab + ' ' + Math.round(pot) + ' \u00b7 scouted potential';
+    }
+    else if (v <= cur + 1e-6) t = lab + ' ' + Math.round(cur) + ' today';
     else if (v >= pot - 0.5) t = lab + ' ' + Math.round(pot) + ' \u00b7 scouted potential \u00b7 ' + row.dataset.potTxt;
     else t = lab + ' ' + Math.round(v) + ' \u00b7 he gets this far ' + fmt(chanceAt(pts, v)) + ' of the time';
     g.style.left = pc(Math.max(v, cur)) + '%'; g.style.display = 'block';
