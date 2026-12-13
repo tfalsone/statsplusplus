@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z4: bell label layout, rc 53b29f8)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 122 (6z5: pitch rails, developing-player projections, vs L/R bars, rc c144c4c)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -517,6 +517,24 @@ progress) and the potential odds and grade. Pages read it; they never rebuild a 
 (`evaluation/player_views.py` turns it into the bell, tool rails, fan chart and Outlook panel).
 A pitcher has no WAR-to-composite chain, so the bell counts his peer shares in WAR (against the stored peak WAR of
 the pool) and draws each mark at the pool's composite of that share.
+
+**Pitch marks (finalization §6z5, display only).** A pitcher's stored detail also holds `pitches`: for each pitch rated
+above 25 with a scouted potential of 40 or more and a gap of 3 or more, the rating he reaches at 3 in 4, 1 in 4 and
+1 in 10 (`outcome_detail.pitch_detail`). Pitches are not model inputs: no pitch changes WAR, FV or surplus. The rows
+come from the league's own history (`data/pitch_development.py`, stored in `development_rates.json` under
+`pitchers.pitches`, measured with the tool rows' cycles, noise correction and exclusions): one growth share and one
+revision share per pitch-year, by age band (17-19, 20-22, 23-25), in two sets, the fastball and all other pitches pooled
+(`development_pitches`). A set with few pitch-years is drawn with weight n / (n + 50) against the pooled pitches; a band
+where the league has fewer than 60 pitch-years reads the common prior (`development_prior_pitches`, from vMLB and PPL).
+Each pitch is simulated from today's age to the end of age 25 with the engine rule (`F += g * keep`,
+`keep *= 1 + r - g`); every pitch of one kind and age shares the simulation. A file measured before the pitch rows
+counts as out of date (`development_rates.is_current`) and is measured again at the next calibrate.
+
+**Developing players without an FV (finalization §6z5, display only).** A player who is not a prospect (no FV: more than
+130 AB or 50 IP, or a major leaguer) but has tools left to develop at an age the path tables cover gets the distribution
+his tools and age imply (`evaluation_run._display_pass`) and the same stored detail and outcome view. The page reads it
+for his tool rails, fan chart and bell. He gets no FV and no distribution columns, and his value path, surplus and
+stored evaluation do not read it. His Outlook panel stays the established player's one line.
 
 The validation report compares the distribution with population flow, FanGraphs
 per-tier star odds and `ratings_history` transitions. It never fits a parameter.

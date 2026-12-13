@@ -37,7 +37,9 @@ statsplusplus/
 │   │   ├── service.py                  # Evaluation facade for web/CLI: evaluate(conn, player_ids, ctx, overrides) -> PlayerEvaluation
 │   │   ├── history.py                  # Model-epoch rules for stored history deltas (pure)
 │   │   ├── outcome_view.py             # FV chart / chip buckets, likely run, from one distribution (pure)
-│   │   ├── outcome_detail.py           # Stored projection views of a distribution: per-age bands, gap-closure shares, per-tool pitcher progress (pure)
+│   │   ├── outcome_detail.py           # Stored projection views of a distribution: per-age bands, gap-closure shares, per-tool pitcher progress, per-pitch marks (pure)
+│   │   ├── development_pitches.py      # Pitch development rows (fastball / other pitches by age band), row mixtures and the share-of-gap simulation (pure; display only)
+│   │   ├── development_prior_pitches.py # Common prior of the pitch rows (generated; used where a league has too little pitch history)
 │   │   ├── player_views.py             # Player-page displays from the stored views: bell, tool rails, fan chart, Outlook panel, comps markers (pure)
 │   │   └── constants.py                # All model constants, ModelWeights container, MODEL_EPOCH
 │   ├── config/                     # League resolution, ratings normalization
@@ -57,6 +59,7 @@ statsplusplus/
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
 │   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior); pitchers also per tool with joint player-year samples
+│   │   ├── pitch_development.py        # Pitch development rows per league (fastball / other pitches by age band) from ratings_history; display only
 │   │   ├── pitcher_spine_data.py       # MLB pitcher-seasons joined to the end-of-season ratings snapshot (input of the pitcher run spine)
 │   │   ├── pitcher_perf_data.py        # Pitcher performance-modifier inputs: prior-season MiLB lines, environment FIP, residual on the spine
 │   │   ├── hitter_perf_data.py         # Hitters' MiLB panel line: prior-season OPS above the level, residual on the ratings' projected wOBA
