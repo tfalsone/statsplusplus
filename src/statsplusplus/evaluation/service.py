@@ -701,3 +701,25 @@ def one_in(p: float) -> str:
     """A small chance as plain odds (``player_views.one_in``)."""
     from statsplusplus.evaluation.player_views import one_in as _o
     return _o(p)
+
+
+def display_defensive_value(row: Mapping[str, Any], bucket: Optional[str], scale: str) -> Optional[int]:
+    """The Components panel's Defense grade for a hitter whose stored ``defensive_value`` is NULL (finalization §6z).
+
+    The engine buckets the defense grade by the listed position, and ``DEFENSIVE_WEIGHTS`` has no 1B row, so a listed
+    first baseman stores none. Display only (the stored value feeds the per-facet aging weights and is left alone): the
+    engine's formula at the evaluation ``bucket``; where that bucket has no weights either (1B, DH: the run-space fielding
+    model gives them no spread) the game's own 1B positional rating. None without a rating."""
+    from statsplusplus.config.ratings import norm_continuous
+    from statsplusplus.data.evaluation_engine import _extract_defense_tools, _get_def_weights_for_bucket
+    from statsplusplus.evaluation.composite import compute_defensive_value
+    if not bucket or bucket in ("SP", "RP"):
+        return None
+
+    def n(v: Any) -> Optional[float]:
+        return norm_continuous(v, scale) if v is not None else None
+    weights = _get_def_weights_for_bucket(bucket)
+    if weights:
+        return compute_defensive_value(_extract_defense_tools(dict(row), n), weights)
+    first_b = n(row.get("first_b"))
+    return None if first_b is None else max(20, min(80, round(first_b)))

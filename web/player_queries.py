@@ -1505,6 +1505,10 @@ def get_player(pid):
     eval_data = _build_evaluation_data(rd, is_pitcher, _norm,
                                        position_bucket=_pos_bucket,
                                        league_dir=_league_dir)
+    if not is_pitcher and rd and eval_data.get("defensive_value") is None and eval_data.get("offensive_grade") is not None:
+        # A listed 1B stores no defense grade (no 1B weights): display one at his evaluation bucket (finalization §6z).
+        _eb = unified_row.bucket if unified_row is not None else None
+        eval_data["defensive_value"] = _svc.display_defensive_value(rd, _eb or "1B", get_cfg().ratings_scale)
     composite_score = eval_data["composite_score"]
     ceiling_score = eval_data["ceiling_score"]
     tool_only_score = eval_data["tool_only_score"]
