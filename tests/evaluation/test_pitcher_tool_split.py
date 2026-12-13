@@ -41,7 +41,8 @@ def test_block_term_links_its_pair():
     block = dict(flat, block_sc=0.3)
     r0 = pts.cross_r(hts.trim_units(_units(flat, 2000)))
     r1 = pts.cross_r(hts.trim_units(_units(block, 2000)))
-    assert r1[1] > r0[1] + 0.1 and abs(r1[0] - r0[0]) < 0.1
+    assert r1[1] > r0[1] + 0.1                      # the block pair rises; the centring pulls the other two pairs down
+    assert r1[0] < r0[0] and r1[2] < r0[2]
 
 
 def test_measure_returns_a_shrunk_split_and_none_when_thin():
