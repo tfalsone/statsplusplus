@@ -13,6 +13,7 @@ own progress quantiles and survival curve.
 
 from __future__ import annotations
 
+import functools
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from statsplusplus.evaluation.outcome_dist import convolve_residual, saturator, score_to_war, unsaturator, war_to_score
@@ -339,7 +340,7 @@ def pitcher_detail(space: Any, table: Any, *, sp: bool, stamina: Optional[float]
     for k, t in enumerate(pdist.TOOLS):
         c0, p0 = float(cur[t]), float(max(cur[t], min(RATING_MAX, pot[t])))
         if p0 - c0 >= 1e-9:                  # §7f: the row's share plus the tool's own term, as the hitters' tools
-            sc = _sorted_col(cache, ("pitcher_col", id(table), sp_key, k), table, lambda k=k: list(own[k]))
+            sc = _sorted_col(cache, ("pitcher_col", id(table), sp_key, k), table, functools.partial(list, own[k]))
             tools[t] = _tool_marks(sc, c0, p0, step)
             continue
         col = sorted(pr[k] for pr in table.progress)         # no gap left: the row's own progress, as before
