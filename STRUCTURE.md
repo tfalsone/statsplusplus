@@ -39,6 +39,7 @@ statsplusplus/
 │   │   ├── outcome_view.py             # FV chart / chip buckets, likely run, from one distribution (pure)
 │   │   ├── outcome_detail.py           # Stored projection views of a distribution: per-age bands, gap-closure shares, per-tool pitcher progress, per-pitch marks, per-tool hitter progress (pure)
 │   │   ├── hitter_tool_split.py       # Hitter bat-tool split: per-tool terms on the unit path, measurement fit, chance of potential on the rating grid (pure; display only)
+│   │   ├── pitcher_tool_split.py      # Pitcher tool split (stuff, movement, control): per-tool terms on the replayed row, measurement fit, common prior (pure; display only)
 │   │   ├── development_pitches.py      # Pitch development rows (fastball / other pitches by age band), row mixtures and the share-of-gap simulation (pure; display only)
 │   │   ├── development_prior_pitches.py # Common prior of the pitch rows (generated; used where a league has too little pitch history)
 │   │   ├── player_views.py             # Player-page displays from the stored views: bell, tool rails, fan chart, Outlook panel, comps markers (pure)
@@ -61,6 +62,7 @@ statsplusplus/
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
 │   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior); pitchers also per tool with joint player-year samples
 │   │   ├── hitter_tool_development.py  # Per-league measurement of the hitter tool split (cross-tool correlation, power shift) from ratings_history; display only
+│   │   ├── pitcher_tool_development.py # Per-league measurement of the pitcher tool split (cross-tool correlation, shifts) from ratings_history; display only
 │   │   ├── pitch_development.py        # Pitch development rows per league (fastball / other pitches by age band) from ratings_history; display only
 │   │   ├── pitcher_spine_data.py       # MLB pitcher-seasons joined to the end-of-season ratings snapshot (input of the pitcher run spine)
 │   │   ├── pitcher_perf_data.py        # Pitcher performance-modifier inputs: prior-season MiLB lines, environment FIP, residual on the spine
@@ -107,6 +109,7 @@ statsplusplus/
 │       │                           #   nothing outside this directory imports it — tests/test_architecture.py; not shipped
 │       │                           #   in the release zip; README.md: named-league studies, --write modes regenerate src/ priors)
 │       ├── README.md                   # What the research tier is and is not
+│       ├── make_pitcher_tool_prior.py  # Generator of PITCHER_TOOL_SPLIT_PRIOR (training-side measurements of vMLB and PPL) and the forward calibration of the pitcher-tool odds (prints; read-only)
 │       ├── make_pitch_prior.py         # Generator of evaluation/development_prior_pitches.py (--write)
 │       ├── beta_outcome.py, beta_math.py # The earlier Beta-model outcome distribution and its math (research scripts only)
 │       ├── benchmark.py                # Evaluation accuracy benchmark

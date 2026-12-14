@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1496,3 +1496,5 @@ All accessed via the query functions above. Direct SQL is rarely needed.
   full history but ongoing refreshes don't re-pull the retired universe.
 - **Ratings are scouted** — accuracy varies by scout quality. `Acc` field indicates
   reliability (VH/H/A/L). Only mention low accuracy when `Acc = L`.
+
+**Pitcher tool split (§7f; no rates-version bump).** `data/pitcher_tool_development.measure_pitcher_tools(conn, scale=, movement_tool=, cycles=, seasons=, rows=)` builds one player-year per pitcher and season (aged 17-27, a gap of 3 or more in stuff, the league's movement tool and control, the earliest cycle) and passes it with the joint rows the league's pitcher paths draw (`pitcher_dist.rows_by_age_of`) to `evaluation.pitcher_tool_split.measure`; `outcome_validation._ensure_pitcher_tools` (last step of each ensure chain, wrapped by `_try_pitcher_tools` so a failure is logged and never skips the grading caches) stores the result as `pitchers.pitcher_tools` (`{}` without a sample). `rows_fingerprint` ignores the key. Readers: `pitcher_tool_split.split_of(raw)` (stored split or the common prior), `outcome_detail.pitcher_detail(..., split=, step=)`. Display only. Generator of the common prior and the forward calibration: `scripts/research/make_pitcher_tool_prior.py`.

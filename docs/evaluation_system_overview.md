@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -549,6 +549,26 @@ tools (x `HITTER_TOOL_SHIFT_SHARE`), then pulled toward the common prior (`HITTE
 n / (n + `HITTER_TOOL_SPLIT_N0`). A league with no usable cycle uses the prior. A detail stored before §6z7 or a rating with
 no own development (BABIP) reads the unit's shared share. Known limit: the split passes its calibration check in vMLB and
 misses slightly in the PPL forward check; re-measure as seasons accumulate.
+
+**Pitcher tool split (finalization §7f, display only).** The same process for a pitcher's three tools (stuff, movement or
+HRA, control). The path engine replays one joint row per path and year; the row holds a share and a revision for each tool.
+A pitcher's stored detail `tools` entry for each tool with a gap takes the replayed row's share plus a term of its own
+(`evaluation/pitcher_tool_split.py`): `g_t = g_row,t + shift_t + e_t - mean(e)` with `e_t` normal (sigma), one block term
+shared by one pair of tools where the data show one, and a zero-sum shift; the share is limited above at `1 + r` of the
+row. Marks, survival curve and `p_reach` are built as for the hitters' tools (`outcome_detail._tool_marks`): the curve is
+bridged from the 1-in-10 point to the chance the rating on the league's grid ends within one point of potential. The mean
+of the three tools' shares keeps the row's, and the rows, the WAR distribution, FV and surplus are not read from these
+paths, so no stored value outside `detail` moves (a zero split reproduces `table.progress`). The values come from the
+league's own history (`data/pitcher_tool_development.py`, stored under `pitchers.pitcher_tools`, added without a
+rates-version bump; `rows_fingerprint` ignores the key): player-years of the three tools' one-year changes (pitchers aged
+17-27 with a gap of 3 or more in all three), the shifts measured against the other two tools net of the same difference in
+the drawn rows, sigma and one pair block fitted so the rounded simulation shows the observed cross-tool correlations, then
+pulled toward the common prior (`PITCHER_TOOL_SPLIT_PRIOR`, the mean of the vMLB and PPL training-side measurements;
+generator `scripts/research/make_pitcher_tool_prior.py`) by n / (n + `PITCHER_TOOL_SPLIT_N0`). A league with no usable
+cycle (eMLB) uses the prior. Forward check (vMLB even to odd ids, PPL 1954 to 1955): the chance of a +5 step misses by
+0.057 / 0.032 (vMLB / PPL) against 0.086 / 0.089 for the rows alone, and the per-level and within-one-of-potential checks
+are no worse. The measured spreads are small and the two leagues disagree (vMLB: no own spread, PPL: 0.08 with a
+stuff-control block), so the values lean on the prior; re-measure as seasons accumulate.
 
 **Developing players without an FV (finalization §6z5, display only).** A player who is not a prospect (no FV: more than
 130 AB or 50 IP, or a major leaguer) but has tools left to develop at an age the path tables cover gets the distribution
