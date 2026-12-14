@@ -6,6 +6,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import accumulate
 from typing import Any, Optional
 
 
@@ -60,11 +61,8 @@ class EmpiricalOutcomeDist:
     def _cumulative(self) -> Optional[tuple[float, ...]]:
         """The running sums of ``weights`` in order (the same additions ``quantile`` made one by one), or None when a
         negative weight makes them non-monotone (``quantile`` then scans)."""
-        acc, out = 0.0, []
-        for w in self.weights:
-            acc += w
-            out.append(acc)
-        return tuple(out) if all(w >= 0.0 for w in self.weights) else None
+        out = tuple(accumulate(self.weights, initial=0.0))[1:]       # the same additions, in the same order, in C
+        return out if all(w >= 0.0 for w in self.weights) else None
 
     def quantile(self, q: float) -> float:
         """Peak WAR at cumulative probability ``q`` (clamped to [0, 1]): the first value whose running weight reaches

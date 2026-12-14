@@ -1611,6 +1611,16 @@ def update_state(game_date, year):
     _write_json(state_path, existing)
 
 
+def _timed(stage, fn, *args, **kwargs):
+    """Run one refresh stage and log how long it took (the stage durations show what a refresh spends its time on)."""
+    import time as _time
+    t0 = _time.monotonic()
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        log.info("stage %s took %.1fs", stage, _time.monotonic() - t0)
+
+
 def _run_calibrate():
     """Run calibrate.py to derive league-specific model weights."""
     import subprocess
@@ -1733,7 +1743,7 @@ def main():
         log.info("── %s", detail)
         try:
             log.info("=== Full pipeline: year=%s, game_date=%s ===", year, game_date)
-            refresh_league(year, game_date=game_date, full=full)
+            _timed("pull", refresh_league, year, game_date=game_date, full=full)
             update_state(game_date, year)
             if not skip_fv:
                 # Order matters: calibrate writes the per-league model weights
@@ -1742,11 +1752,11 @@ def main():
                 # The engine must therefore run AFTER calibrate, or it computes
                 # composites with the PREVIOUS refresh's calibration — a one-refresh
                 # lag that silently delays any calibration/model change by a cycle.
-                _run_calibrate()
-                _run_evaluation_engine()
-                _run_development_rates(lock_dir)   # fv_calc reads it: measured first, not one refresh late
-                _run_fv_calc()
-                _run_outcome_validation(lock_dir)
+                _timed("calibrate", _run_calibrate)
+                _timed("evaluation engine", _run_evaluation_engine)
+                _timed("development rates", _run_development_rates, lock_dir)   # fv_calc reads it: measured first, not one refresh late
+                _timed("fv_calc", _run_fv_calc)
+                _timed("outcome validation", _run_outcome_validation, lock_dir)
                 mark_refresh_complete(game_date)
                 log.info("=== Pipeline complete ===")
             else:
