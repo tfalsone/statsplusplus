@@ -150,3 +150,21 @@ def test_smaller_gap_tool_reaches_potential_more_often():
     _, d = _hitter_tools()
     t = d["tools"]
     assert t["gap"]["p_reach"] > t["eye"]["p_reach"] > t["contact"]["p_reach"]   # gaps 5, 10, 25 on the 5-point grid
+
+
+def test_shared_cache_gives_the_same_tool_marks_and_never_shares_a_curve():
+    """The sorted column, survival curve and reach chance are kept per table in the run's cache: a second player on the same
+    table reads the same marks as without a cache, and bridging one player's curve does not change the next one's."""
+    paths = default_hitter_path_tables()
+    sd = OUTCOME_RESIDUAL_SD["hitter"]
+    dist = hitter_outcome(45.0, 68.0, 19, "SS", paths, None, MAPPING, ANCHOR, 1.0)
+
+    def detail(tools, cache):
+        return od.hitter_detail(dist, 45.0, 68.0, 19, "SS", paths, MAPPING, ANCHOR, sd, tools=tools, cache=cache)
+    other = dict(TOOLS_6Z7, power=(40.0, 60.0))
+    cache: dict = {}
+    first = detail(TOOLS_6Z7, cache)
+    first["tools"]["contact"]["share_curve"][3][1] = -1.0         # a caller changing its copy
+    again = detail(TOOLS_6Z7, cache)
+    assert again["tools"] == detail(TOOLS_6Z7, None)["tools"]
+    assert detail(other, cache)["tools"] == detail(other, None)["tools"]

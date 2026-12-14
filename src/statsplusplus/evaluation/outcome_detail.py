@@ -69,6 +69,44 @@ def survival_curve(shares: Sequence[float]) -> list[list[float]]:
     return out
 
 
+class _SortedCol:
+    """One tool's sorted progress column with what depends on it alone (survival curve, reach chance per gap and step), kept
+    in the run's ``cache`` per table so players that share a table do the sort and the scans once."""
+
+    __slots__ = ("col", "_curve", "_reach")
+
+    def __init__(self, col: list[float]) -> None:
+        self.col = col
+        self._curve: Optional[list[list[float]]] = None
+        self._reach: dict[tuple[float, float], float] = {}
+
+    def curve(self) -> list[list[float]]:
+        """A fresh copy of ``survival_curve(col)`` (callers bridge it in place)."""
+        if self._curve is None:
+            self._curve = survival_curve(self.col)
+        return [list(pt) for pt in self._curve]
+
+    def reach(self, gap: float, step: float) -> float:
+        from statsplusplus.evaluation import hitter_tool_split as hts
+        key = (gap, step)
+        got = self._reach.get(key)
+        if got is None:
+            got = self._reach[key] = hts.reach_chance(self.col, gap, step)
+        return got
+
+
+def _sorted_col(cache: Optional[dict[Any, Any]], key: Any, table: Any, build: Callable[[], list[float]]) -> _SortedCol:
+    """The ``_SortedCol`` of ``build()`` kept in ``cache`` under ``key`` (the table is kept with it so its id is not reused)."""
+    hit = cache.get(key) if cache is not None else None
+    if hit is not None and hit[0] is table:
+        got: _SortedCol = hit[1]
+        return got
+    entry = _SortedCol(sorted(build()))
+    if cache is not None:
+        cache[key] = (table, entry)
+    return entry
+
+
 def _dist_curve(dist: Any, w0: float, w1: float) -> list[list[float]]:
     """``[[f, P(share >= f)], ...]`` on the ``CURVE_STEP`` grid for the shared gap-closure share of ``dist``: the share is
     (WAR - w0) / (w1 - w0) limited to [0, 1], so P(share >= f) = P(WAR >= w0 + f (w1 - w0)) for f > 0."""
@@ -182,11 +220,14 @@ def hitter_tool_detail(table: Any, tools: Mapping[str, tuple[float, float]], spl
         gap = float(pot) - float(cur)
         if gap < 1e-9 or name not in hts.TOOLS:
             continue
-        col = sorted(max(0.0, v) for v in paths[hts.TOOLS.index(name)])
+        ti = hts.TOOLS.index(name)
+        sc = _sorted_col(cache, ("hitter_col", id(table), tuple(sorted(sp.items())), ti), table,
+                         lambda: [max(0.0, v) for v in paths[ti]])
+        col = sc.col
         n = len(col)
         at = [col[min(n - 1, int(n * (1.0 - c)))] for c in CHANCES]
-        reach = hts.reach_chance(col, gap, step)
-        curve = survival_curve(col)
+        reach = sc.reach(gap, step)
+        curve = sc.curve()
         f10 = at[-1]
         delta = reach - curve[-1][1]
         if f10 < 1.0:
@@ -214,15 +255,15 @@ def _pitcher_tool_paths(table: Any, split: Optional[Mapping[str, float]], cache:
     return paths
 
 
-def _tool_marks(col: Sequence[float], cur: float, pot: float, step: float) -> dict[str, Any]:
-    """One rated tool's stored marks from its sorted progress ``col``: the shares at the chances the tool view marks, the
+def _tool_marks(sc: _SortedCol, cur: float, pot: float, step: float) -> dict[str, Any]:
+    """One rated tool's stored marks from its sorted progress ``sc``: the shares at the chances the tool view marks, the
     survival curve bridged from the 1-in-10 point to the chance the rating shown on the grid ends within a point of
     potential (``hitter_tool_split.reach_chance``), as ``hitter_tool_detail``."""
-    from statsplusplus.evaluation import hitter_tool_split as hts
+    col = sc.col
     n = len(col)
     at = [col[min(n - 1, int(n * (1.0 - c)))] for c in CHANCES]
-    reach = hts.reach_chance(col, pot - cur, step)
-    curve = survival_curve(col)
+    reach = sc.reach(pot - cur, step)
+    curve = sc.curve()
     f10 = at[-1]
     delta = reach - curve[-1][1]
     if f10 < 1.0:
@@ -297,10 +338,13 @@ def pitcher_detail(space: Any, table: Any, *, sp: bool, stamina: Optional[float]
     tools: dict[str, Any] = {}
     n = table.n
     own = _pitcher_tool_paths(table, split, cache)
+    from statsplusplus.evaluation import pitcher_tool_split as pts
+    sp_key = tuple(sorted((dict(split) if split else pts.prior_split()).items()))
     for k, t in enumerate(pdist.TOOLS):
         c0, p0 = float(cur[t]), float(max(cur[t], min(RATING_MAX, pot[t])))
         if p0 - c0 >= 1e-9:                  # §7f: the row's share plus the tool's own term, as the hitters' tools
-            tools[t] = _tool_marks(sorted(own[k]), c0, p0, step)
+            sc = _sorted_col(cache, ("pitcher_col", id(table), sp_key, k), table, lambda k=k: list(own[k]))
+            tools[t] = _tool_marks(sc, c0, p0, step)
             continue
         col = sorted(pr[k] for pr in table.progress)         # no gap left: the row's own progress, as before
         at = [col[min(n - 1, int(n * (1.0 - c)))] for c in CHANCES]
