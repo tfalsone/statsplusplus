@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Action Items
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7h)
 
 Analysis of the updated StatsPlus API wiki (saved at
 `docs/StatsPlus APIs _ StatsPlus Wiki.html`). Captures the authentication,
