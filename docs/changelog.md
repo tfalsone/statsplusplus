@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 123 — Consistent player-page messaging (§7i)
+
+Display only: every stored value is identical to the §7h build (golden diff 0 on all three leagues).
+
+- **One percent metric in every hover.** Tool hovers, the fan chart's scouted-potential label and the Outlook panel's chance of reaching potential read whole percent, "under 1%" when the chance is above 0 but rounds to 0, and "essentially never" only at exactly 0. "About 1 in N" and "of the time" are gone (`player_views.pct_text`, `chance_text`; `one_in` removed). "1 in 10" stays as the name of the upside mark.
+- **Bell: one mark when his 1 in 10 is at or above scouted potential.** Hitters and pitchers follow one rule: the potential ring and label are dropped and the 1-in-10 mark reads "1 in 10 · above his scouted potential". A pitcher's potential is no longer lifted to his 1 in 10 (the Now <= middle half <= 1 in 10 order stays).
+- **Pitch hovers in the tools' frame.** One line per level, no number: "short of / within / beyond his middle outcomes", "his middle outcome", "1 in 10 gets this far", "above his 1 in 10", "scouted potential". The stretch above today now names the next level (it read "today" before).
+- **Rows with no projected development** keep the row and read "no development projected" over the bar (tools and pitches with a stored view).
+
 ## Session 123 — Refresh speed (§7h)
 
 Performance only: every stored output (all columns of every table, `detail` included, and the config JSON files) is identical to the build before, for a first and a second run on the same inputs.
