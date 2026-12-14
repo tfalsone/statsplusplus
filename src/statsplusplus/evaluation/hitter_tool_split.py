@@ -19,8 +19,9 @@ from __future__ import annotations
 import math
 import random
 from collections import defaultdict
+from functools import lru_cache
 from itertools import combinations
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from statsplusplus.config.ratings import raw_point_grade
 from statsplusplus.evaluation.constants import (
@@ -52,6 +53,7 @@ def rating_step(scale: str) -> float:
     return 5.0 if scale == "20-80" else raw_point_grade(scale)
 
 
+@lru_cache(maxsize=None)
 def band_index(age: int) -> int:
     for i, (lo, hi) in enumerate(PITCHER_JOINT_BANDS):
         if lo <= age <= hi:
@@ -142,6 +144,27 @@ def tool_shares(g: float, split: Mapping[str, float], rng: random.Random) -> lis
     return [g + sh[t] + e[t] - m for t in range(5)]
 
 
+def shares_fn(split: Mapping[str, float]) -> Callable[[float, random.Random], list[float]]:
+    """``tool_shares`` for one split as a closure: the same draws in the same order and the same arithmetic, with the split's
+    lookups made once (the simulation and the tool paths call it millions of times)."""
+    se, sb = split["sigma"], split["sigma_block"]
+    s0, s1, s2, s3, s4 = shifts_for(split["power_shift"])
+
+    def shares(g: float, rng: random.Random) -> list[float]:
+        gauss = rng.gauss
+        if se > 0:
+            e0, e1, e2, e3, e4 = gauss(0.0, se), gauss(0.0, se), gauss(0.0, se), gauss(0.0, se), gauss(0.0, se)
+        else:
+            e0 = e1 = e2 = e3 = e4 = 0.0
+        if sb > 0:
+            b = gauss(0.0, sb)
+            e0 += b
+            e4 += b
+        m = sum([e0, e1, e2, e3, e4]) / 5.0
+        return [g + s0 + e0 - m, g + s1 + e1 - m, g + s2 + e2 - m, g + s3 + e3 - m, g + s4 + e4 - m]
+    return shares
+
+
 def simulate(units: Sequence[Unit], shared: Mapping[int, Sequence[float]], split: Mapping[str, float], step: float,
              reps: int, seed: int) -> list[Unit]:
     """Each observed player-year ``reps`` times: a unit share from its age band's rows, the tools' shares through ``split``,
@@ -149,10 +172,11 @@ def simulate(units: Sequence[Unit], shared: Mapping[int, Sequence[float]], split
     rng = random.Random(seed)
     out: list[Unit] = []
     lo, hi = min(shared), max(shared)
+    shares = shares_fn(split)
     for pid, age, rows in units:
         pool = shared[min(hi, max(lo, age))]
         for r in range(reps):
-            gt = tool_shares(pool[int(rng.random() * len(pool))], split, rng)
+            gt = shares(pool[int(rng.random() * len(pool))], rng)
             out.append(((pid * 64) + r, age, tuple(
                 (t, gap, step * math.floor(rng.random() + gt[t] * gap / step)) for t, gap, _ in rows)))
     return out
@@ -217,12 +241,13 @@ def tool_paths(table: Any, split: Mapping[str, float], reps: int = TOOL_REPS) ->
     tools follows the unit's progress."""
     rng = random.Random(20261214 + 31 * table.start_age + 7 * table.years)
     out: list[list[float]] = [[] for _ in range(5)]
+    shares = shares_fn(split)
     for p in range(table.n):
         for _ in range(reps):
             f, keep = [0.0] * 5, [1.0] * 5
             for y in range(table.years):
                 g, r = table.draws[y][p][0], table.draws[y][p][1]
-                gt = tool_shares(g, split, rng)
+                gt = shares(g, rng)
                 for t in range(5):
                     gx = min(gt[t], 1.0 + r)                       # a gap never goes negative (the engine's rule)
                     f[t] += gx * keep[t]

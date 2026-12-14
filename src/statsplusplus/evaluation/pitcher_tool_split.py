@@ -24,7 +24,7 @@ import math
 import random
 from collections import defaultdict
 from itertools import combinations
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from statsplusplus.evaluation import hitter_tool_split as hts
 from statsplusplus.evaluation.constants import PITCHER_TOOL_SPLIT_N0, PITCHER_TOOL_SPLIT_PRIOR
@@ -118,6 +118,26 @@ def tool_shares(row: Sequence[float], split: Mapping[str, float], rng: random.Ra
     return [min(row[2 * t] + split[SHIFT_KEYS[t]] + e[t] - m, 1.0 + row[2 * t + 1]) for t in range(3)]
 
 
+def shares_fn(split: Mapping[str, float]) -> Callable[[Sequence[float], random.Random], list[float]]:
+    """``tool_shares`` for one split as a closure: the same draws in the same order and the same arithmetic, with the split's
+    lookups made once (the simulation and the tool paths call it millions of times)."""
+    se = split["sigma"]
+    blocks = [(i, j, split[BLOCK_KEYS[k]]) for k, (i, j) in enumerate(PAIRS) if split[BLOCK_KEYS[k]] > 0]
+    h0, h1, h2 = (split[k] for k in SHIFT_KEYS)
+
+    def shares(row: Sequence[float], rng: random.Random) -> list[float]:
+        gauss = rng.gauss
+        e = [gauss(0.0, se), gauss(0.0, se), gauss(0.0, se)] if se > 0 else [0.0, 0.0, 0.0]
+        for i, j, b in blocks:
+            z = gauss(0.0, b)
+            e[i] += z
+            e[j] += z
+        m = sum(e) / 3.0
+        return [min(row[0] + h0 + e[0] - m, 1.0 + row[1]), min(row[2] + h1 + e[1] - m, 1.0 + row[3]),
+                min(row[4] + h2 + e[2] - m, 1.0 + row[5])]
+    return shares
+
+
 def _pick(rows: Mapping[int, Sequence[Row]], age: int, rng: random.Random) -> Row:
     lo, hi = min(rows), max(rows)
     rs = rows[min(hi, max(lo, age))]
@@ -130,9 +150,10 @@ def simulate(units: Sequence[Unit], rows: Mapping[int, Sequence[Row]], split: Ma
     tool's change rounded to the league's grid with an independent uniform phase."""
     rng = random.Random(seed)
     out: list[Unit] = []
+    shares = shares_fn(split)
     for pid, age, rs in units:
         for r in range(reps):
-            gt = tool_shares(_pick(rows, age, rng), split, rng)
+            gt = shares(_pick(rows, age, rng), rng)
             out.append(((pid * 64) + r, age, tuple(
                 (t, gap, step * math.floor(rng.random() + max(0.0, min(1.0, gt[t])) * gap / step)) for t, gap, _ in rs)))
     return out
@@ -207,12 +228,13 @@ def tool_paths(table: Any, split: Mapping[str, float], reps: int = TOOL_REPS) ->
     follows the row's progress, and a zero split reproduces ``table.progress``."""
     rng = random.Random(20261215 + 31 * table.start_age + 7 * table.years)
     out: list[list[float]] = [[] for _ in range(3)]
+    shares = shares_fn(split)
     for p in range(table.n):
         for _ in range(reps):
             f, keep = [0.0] * 3, [1.0] * 3
             for y in range(table.years):
                 row = table.draws[y][p]
-                gt = tool_shares(row, split, rng)
+                gt = shares(row, rng)
                 for t in range(3):
                     f[t] += gt[t] * keep[t]
                     keep[t] *= 1.0 + row[2 * t + 1] - gt[t]
