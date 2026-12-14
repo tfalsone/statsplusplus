@@ -48,7 +48,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 markers = [
     "real_web: drive the live Flask app against an on-disk fixture (skips the mocked web-context patch)",
     "live_api: hits the real StatsPlus API (needs credentials; deselected in CI via -m 'not live_api')",
