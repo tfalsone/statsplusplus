@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 123 — Refresh speed (§7h)
+
+Performance only: every stored output (all columns of every table, `detail` included, and the config JSON files) is identical to the build before, for a first and a second run on the same inputs.
+
+- **Per-table tool columns (`fv_calc`).** The display pass sorted each tool's progress column and rebuilt its survival curve and reach chance for every player; they are now kept per path table in the run cache. Per-tool hitter detail fell from about 116 s to 11 s of a vMLB profile.
+- **Hoisted lookups in the hot loops.** The residual convolution, the WAR bend and its inverse, the pitcher spine line, the tool-share draws, the trim step and the running sums of the outcome weights keep the same arithmetic and draw order with the anchor and split lookups done once (equivalence tests for each form).
+- **Stage durations.** The refresh logs how long each stage took.
+- **Measured (vMLB / PPL / eMLB, seconds, first-run to steady state, same session, machine noisy):** `fv_calc` about 240 / 185 / 237 before, 150 / 125 / 181 after; on a quiet machine 200 / 162 / 172 before and 99 / 82 / 112 after. v1.25.1 needed about 38 / 25 / 28 s for calibrate, engine and `fv_calc` together.
+
 ## Session 123 — Release review fix round (§7a)
 
 Fixes from the seven-area code review of the outcome-distribution release. Stored values move only through the first four items; every other change was checked to leave the golden copies unchanged.
