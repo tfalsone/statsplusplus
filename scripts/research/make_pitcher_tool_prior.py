@@ -17,8 +17,8 @@ import math
 import random
 import sqlite3
 from pathlib import Path
-from types import SimpleNamespace
 
+from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.data import development_rates as dr
 from statsplusplus.data import pitcher_tool_development as ptd
 from statsplusplus.evaluation import hitter_tool_split as hts
@@ -32,10 +32,9 @@ LEAGUES = ("vmlb", "ppl")
 
 
 def load(base, lg):
-    raw = json.load(open(f"{base}/{lg}/config/development_rates.json"))
-    tw = json.load(open(f"{base}/{lg}/config/tool_weights.json"))
+    ctx = load_evaluation_context(Path(base) / lg)
+    raw = ctx.development_rates
     conn = sqlite3.connect(f"file:{base}/{lg}/league.db?mode=ro", uri=True)
-    ctx = SimpleNamespace(development_rates=raw, tool_weights=tw)
     mt = service._pitcher_movement_tool(ctx)
     cyc = [(c["start"], c["end"]) for c in raw["pitchers"]["cycles"]]
     seasons = [dr.cycle_season(conn, *c) for c in cyc]
