@@ -216,6 +216,7 @@ Found by the seven-area code review of the outcome-distribution release; not fix
 - [ ] **Re-measure the pitch-odds calibration when vMLB and PPL have more cycles (§7d)** — The §7d check failed on PPL's season shift. Re-run it with more cycles before showing percentages for pitches (the page shows values only). **LOE: Medium.**
 - [ ] **How fast a league's own pitch rows should outweigh the shared prior** — In the §7d forward test the prior alone beat PPL's own rows. Measure the blend weight as seasons accumulate (the pitcher-tool and hitter-tool splits use n / (n + N0)). **LOE: Medium.**
 - [ ] **Pitcher-tool rails stay lumpy for some pitchers (§7f)** — The tool rails read finite replayed rows, so some pitchers' marks jump between levels. Smooth them (more rows or a bridged curve) if the page shows it often. **LOE: Medium.**
+- [ ] **Review nits not yet fixed** — R3#13: the seed $/WAR in `refresh._refresh_dollar_per_war` divides current-year salary by prior-season WAR with `skip=0` while the model prices `skip=1` after the season (cosmetic; replaced on the next evaluation). R6#7: model-epoch and farm/roster-note tests write `history/*.json` into the shared fixture league (use tmp copies). R6#8: `test_page_golden` checks only exit codes and refusal strings. R7#7: `scripts/research/arb_gate_report.py` hardcodes a team id and last names (a named-league study). **LOE: Low.**
 
 ## Player Page Rework Follow-ups (§6z)
 
