@@ -51,14 +51,16 @@ def bar_pct(v: float) -> float:
     return (float(v) - 20.0) / 60.0 * 100.0 if v > 20 else 2.0
 
 
-def one_in(p: float) -> str:
-    """A small chance as plain odds: "about 1 in 140" (tens above 100), "essentially never" at 0."""
+def pct_text(p: float) -> str:
+    """A chance as the page shows it everywhere: whole percent, "under 1%" when it rounds to 0 but is above 0,
+    "essentially never" at exactly 0."""
     if p <= 0:
         return "essentially never"
-    k = 1.0 / p
-    if k < 1.5:
-        return "almost always"
-    return f"about 1 in {int(round(k, -1)) if k >= 100 else int(round(k))}"
+    n = int(math.floor(100 * min(1.0, p) + 0.5))
+    return f"{n}%" if n else "under 1%"
+
+
+ABOVE_POT = "1 in 10 · above his scouted potential"     # §7i: the one bell mark when his 1 in 10 is at or above potential
 
 
 def pool_label(bucket: str) -> str:
@@ -150,7 +152,7 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
     if by_war:
         assert war_pool is not None and marks_war is not None
         wsh = [peer_share(war_pool, float(w)) for w in marks_war]
-        wsh = [max(wsh[:i + 1]) for i in range(5)]                    # monotone along Now <= a <= z <= 1 in 10 <= potential
+        wsh = [max(wsh[:i + 1]) for i in range(4)] + wsh[4:]           # monotone along Now <= a <= z <= 1 in 10 (§7i: potential is not lifted)
         pos = [pool_quantile(v, s) for s in wsh]
         now = pos[0]
         peak = [0.0, pos[1], 0.0, pos[2], pos[3]]
@@ -159,7 +161,11 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
     sd = (sum((a - mean) ** 2 for a in v) / n) ** 0.5
     h = max(1.5, 1.06 * sd * n ** -0.2)
     prospect = peak is not None and potential is not None
-    pts = [v[0] - 3, v[-1] + 3, float(now) - 3] + ([float(potential) + 3] if prospect else [])   # type: ignore[arg-type]
+    above = False                      # §7i: his 1-in-10 mark is at or above scouted potential: one mark, at the 1 in 10
+    if prospect:
+        assert peak is not None and potential is not None
+        above = float(peak[4]) >= float(potential)
+    pts = [v[0] - 3, v[-1] + 3, float(now) - 3] + ([max(float(potential), float(peak[4])) + 3] if prospect else [])   # type: ignore[arg-type,index]
     lo, hi = min(pts), max(pts)
     W, H, base, top, x0, x1 = 560.0, 176.0, 150.0, 64.0, 16.0, 544.0
 
@@ -205,15 +211,19 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
         poly(a, z, BANDC, 0.8)
         s.append(f'<rect x="{X(a):.1f}" y="{base + 2}" width="{max(3.0, X(z) - X(a)):.1f}" height="5" rx="2" fill="{BANDC}"/>')
         s.append(f'<line x1="{X(u):.1f}" y1="{Y(u) - 2:.1f}" x2="{X(u):.1f}" y2="{base}" stroke="{UPC}" stroke-width="1.6"/>')
-        s.append(f'<circle cx="{X(pot):.1f}" cy="{Y(pot):.1f}" r="4.5" fill="#16213e" stroke="{POTC}" stroke-width="1.3" '
-                 f'stroke-dasharray="2 1.5" opacity="0.8"/>')
+        if not above:
+            s.append(f'<circle cx="{X(pot):.1f}" cy="{Y(pot):.1f}" r="4.5" fill="#16213e" stroke="{POTC}" stroke-width="1.3" '
+                     f'stroke-dasharray="2 1.5" opacity="0.8"/>')
         tops.update({BANDC: Y((a + z) / 2), UPC: Y(u), POTC: Y(pot)})
         rng = (f"{shares['a']:.0f}–{shares['z']:.0f}%" if round(shares["a"]) != round(shares["z"])
                else f"{shares['a']:.0f}%")
         bands.append({"x": X((a + z) / 2), "txt": rng, "col": BANDC, "wt": 700, "op": 1,
                       "tip": f"Peak, middle half: better than {rng} of {who}",
                       "marks": [(X((a + z) / 2), tops[BANDC] - 4, BANDC)]})
-        mk += [("1 in 10", X(u), shares["u"], UPC, "u", 700, 1), ("scouted potential", X(pot), shares["pot"], POTC, "pot", 600, 0.85)]
+        if above:
+            mk.append((ABOVE_POT, X(u), shares["u"], UPC, "u", 700, 1))
+        else:
+            mk += [("1 in 10", X(u), shares["u"], UPC, "u", 700, 1), ("scouted potential", X(pot), shares["pot"], POTC, "pot", 600, 0.85)]
     s.append(f'<circle cx="{X(float(now)):.1f}" cy="{Y(float(now)):.1f}" r="5.5" fill="{NOWC}" stroke="#fff" stroke-width="1.2"/>')
     labels: list[dict[str, Any]] = list(bands)
     done: set[int] = set()
@@ -224,7 +234,9 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
         done.update(grp)
         names = [mk[j][0] for j in grp]
         who_txt = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-        if names == ["1 in 10"]:
+        if names == [ABOVE_POT]:
+            who_txt = f"Peak, {ABOVE_POT}"
+        elif names == ["1 in 10"]:
             who_txt = "Peak, 1 in 10"
         elif names == ["scouted potential"]:
             who_txt = "Scouted potential"
@@ -260,7 +272,6 @@ def _chance_at(curve: Sequence[Sequence[float]], f: float) -> float:
 
 RAIL_ALPHA = (0.78, 0.42)          # middle half (brighter), from there to the 1 in 10 value (fainter)
 LEVEL = 5                          # the app's rating step: every rail edge, mark and hover zone is on a 5-point level
-LOW_CHANCE = 0.05                  # below this a chance reads "about 1 in N"
 UNEVEN_STEP = 3                    # §7b correction 2 (pre-declared): a secondary interior peak this many points over both
 UNEVEN_SHARE = 0.10                #   neighbours makes a rail uneven; more than this share uneven in a league -> "at least"
 # §7b correction 2, measured once on the three eye-test copies: whether the pitcher tools' hover reads "he gets this
@@ -286,11 +297,11 @@ def round_to_100(ps: Sequence[float]) -> list[int]:
 
 
 def chance_text(p: float, shown: int) -> str:
-    """A chance as the hover shows it: "N%" (``shown``, the rounded percent), "about 1 in N" below 5 %, "essentially never"
-    at 0. Never "under 1%"."""
+    """A chance as the hover shows it (§7i, one metric): "N%" (``shown``, the whole percent), "under 1%" when ``shown`` is 0
+    but the chance is above 0, "essentially never" at exactly 0."""
     if p <= 1e-12:
         return "essentially never"
-    return one_in(p) if p < LOW_CHANCE else f"{shown}%"
+    return f"{shown}%" if shown > 0 else "under 1%"
 
 
 def level_odds(cur: float, pot: float, chance: Any) -> tuple[list[int], list[float]]:
@@ -354,10 +365,11 @@ def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: 
     level g and 20 up to today's level reads today; the page prefixes the rating's label.
 
     With ``chance`` (tools: rating -> chance of reaching it) each level gives the chance of ending there ("50 · ends here
-    23% of the time"; values sum to 100), or with ``at_least`` the chance of getting at least that far ("50 · he gets this
-    far 41% of the time"); the mark level adds "his middle outcome", potential's level "scouted potential". Without
-    ``chance`` (pitches) values only, one label per level by priority: today, the mark ("his middle outcome"), the middle
-    half ("45-55 · his middle outcomes"), the outer segment ("65 · 1 in 10 gets this far"), else potential."""
+    23%"; values sum to 100), or with ``at_least`` the chance of getting at least that far ("50 · he gets this
+    far 41%"); the mark level adds "his middle outcome", potential's level "scouted potential". Without
+    ``chance`` (pitches) values only, one line per level in the tools' frame (§7i): today, potential, the mark ("his middle
+    outcome"), "within his middle outcomes", "short of" / "beyond his middle outcomes", the outer segment's end
+    ("1 in 10 gets this far"), "above his 1 in 10"."""
     lo, hi, a, b, c, n = geom["lo"], geom["hi"], geom["a"], geom["b"], geom["c"], geom["n"]
     levels = list(range(lo, hi + 1, LEVEL))
     texts: list[str] = []
@@ -376,23 +388,27 @@ def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: 
             else:
                 p, shown, verb = ends[i], pcts[i], "ends here"
             if not (at_least and g == lo):                  # "at least" today is certain: no number
-                txt = f"{verb} {chance_text(p, shown)}"
-                parts.append(txt + (" of the time" if p >= LOW_CHANCE and g != hi else ""))
+                parts.append(f"{verb} {chance_text(p, shown)}")
             texts.append(" · ".join(parts))
     else:
-        for g in levels:
+        for g in levels:                                    # §7i: one line per level, the tools' frame, no number
             if g == lo:
-                texts.append(f"{g} today")
+                t = f"{g} today"
+            elif g == hi:
+                t = f"{g} · scouted potential"
             elif g == n:
-                texts.append(f"{g} · his middle outcome")
+                t = f"{g} · his middle outcome"
             elif geom["mid"] and a < g <= b:
-                texts.append(f"{a}-{b} · his middle outcomes")
-            elif geom["outer"] and b < g <= c:
-                texts.append(f"{c} · 1 in 10 gets this far")
-            elif g <= a:
-                texts.append(f"{lo} today")
+                t = f"{g} · within his middle outcomes"
+            elif g <= b:
+                t = f"{g} · short of his middle outcomes"
+            elif g < c:
+                t = f"{g} · beyond his middle outcomes"
+            elif g == c:
+                t = f"{g} · 1 in 10 gets this far"
             else:
-                texts.append(f"{hi} · scouted potential")
+                t = f"{g} · above his 1 in 10"
+            texts.append(t)
     # Today's zone runs to the end of today's drawn bar (at 20 the bar keeps a 2 % stub, so today stays hoverable there;
     # the page reads the first zone that matches, so the next level starts where the stub ends).
     today_end = round(20.0 + bar_pct(lo) * 60.0 / 100.0, 3)
@@ -453,6 +469,14 @@ def pitch_projection(cur: float, pot: float, share: Sequence[float], share50: Op
     return two_segment_rail(cur, pot, v75, v50, v25, v10)
 
 
+def no_development(cur: float) -> dict[str, Any]:
+    """§7i: a rated row with a stored view whose gap rounds to 0 on the 5-point scale keeps its row and reads one hover over
+    the whole bar: "no development projected"."""
+    lv = g5(cur)
+    hover = json.dumps([[20.0, 80.0, "no development projected"]], separators=(",", ":"), ensure_ascii=False)
+    return {"cur": lv, "pot": lv, "segments": [], "notch": None, "a": lv, "n": None, "b": lv, "c": lv, "hover": hover}
+
+
 def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tuple[Any, Any]]
                      ) -> dict[str, dict[str, Any]]:
     """The tool rails of every rating ``tools`` names (key -> (today, potential) as the panel shows them). Hitters: one
@@ -467,8 +491,7 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
         cp = tools.get("pitch:" + col)
         if cp and cp[0] is not None and cp[1] is not None:
             row = pitch_projection(cp[0], max(cp[0], cp[1]), t["share"], t.get("share50"))
-            if row is not None:
-                out["pitch:" + col] = row
+            out["pitch:" + col] = row or no_development(cp[0])
     if detail.get("kind") == "hitter":
         for key, (c, p) in tools.items():
             if c is None or p is None:
@@ -478,8 +501,7 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
                 row = tool_projection(c, max(c, p), own["share_at"], own["share_curve"], own["p_reach"])
             else:         # a detail stored before §6z7, or a rating with no own development (BABIP): the unit's shared share
                 row = tool_projection(c, max(c, p), detail["share_at"], detail["share_curve"], detail["pot_odds"])
-            if row is not None:
-                out[key] = row
+            out[key] = row or no_development(c)
         return out
     mv = "hra" if detail.get("movement_tool") == "hra" else "movement"
     for tool, t in (detail.get("tools") or {}).items():
@@ -489,8 +511,7 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
             continue
         row = tool_projection(cp[0], max(cp[0], cp[1]), t["share_at"], t["share_curve"], t["p_reach"],
                               at_least=PITCHER_TOOLS_AT_LEAST)
-        if row is not None:
-            out[key] = row
+        out[key] = row or no_development(cp[0])
     return out
 
 
@@ -563,8 +584,7 @@ def fan_chart(history: Sequence[Mapping[str, Any]], *, age: float, now: float, b
         s.append('<polyline points="' + " ".join(f"{X(a):.1f},{Y(v):.1f}" for a, v in full)
                  + f'" fill="none" stroke="{POTC}" stroke-width="1" stroke-dasharray="3 3" opacity="0.75"/>')
         last = years[-1]["comp"]
-        odds = one_in(float(detail.get("pot_odds") or 0.0)).replace("about ", "")
-        ends = [(Y(float(potential)), f"Scouted potential {round(potential)} · {odds}", POTC, 0.85),
+        ends = [(Y(float(potential)), f"Scouted potential {round(potential)} · {pct_text(float(detail.get('pot_odds') or 0.0))}", POTC, 0.85),
                 (Y(last[4]), f"1 in 10 above {round(last[4])}", UPC, 1.0),
                 (Y(last[2]), f"Middle half {round(last[1])}–{round(last[3])}", BANDC, 1.0),
                 (Y(last[0]), f"1 in 10 below {round(last[0])}", UPC, 0.7)]
@@ -629,7 +649,7 @@ def outlook_panel(chart: Mapping[str, Any], probs: Sequence[float], likely_range
     pot = None
     if detail is not None and detail.get("pot_grade") is not None and pot_x is not None:
         g = int(round(float(detail["pot_grade"]) / 5) * 5)
-        pot = {"x": pot_x, "grade": g, "odds": one_in(float(detail.get("pot_odds") or 0.0))}
+        pot = {"x": pot_x, "grade": g, "odds": pct_text(float(detail.get("pot_odds") or 0.0))}
     return {"bars": bars, "fv": chart["fv"], "fv_x": chart["fv_x"], "upside": chart["upside"],
             "upside_x": chart["upside_x"], "sentence": sentence, "mid": list(likely_range), "pot": pot,
             "nums": (round(regular * 100), round(star * 100), round(bust * 100))}

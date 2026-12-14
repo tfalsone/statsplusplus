@@ -727,12 +727,6 @@ def comp_markers(picks: Any) -> Optional[dict[str, Any]]:
     return _c(picks)
 
 
-def one_in(p: float) -> str:
-    """A small chance as plain odds (``player_views.one_in``)."""
-    from statsplusplus.evaluation.player_views import one_in as _o
-    return _o(p)
-
-
 def display_defensive_value(row: Mapping[str, Any], bucket: Optional[str], scale: str) -> Optional[int]:
     """The Components panel's Defense grade for a hitter whose stored ``defensive_value`` is NULL (finalization §6z).
 

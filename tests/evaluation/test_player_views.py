@@ -47,11 +47,12 @@ def test_bell_needs_a_pool():
     assert pv.peer_bell([50, 51], 50, bucket="SS") is None
 
 
-def test_one_in_plain_odds():
-    assert pv.one_in(1 / 140) == "about 1 in 140"
-    assert pv.one_in(0.0069) == "about 1 in 140"
-    assert pv.one_in(0.1367) == "about 1 in 7"
-    assert pv.one_in(0.0) == "essentially never"
+def test_pct_text_one_metric():
+    assert pv.pct_text(1 / 140) == "1%"
+    assert pv.pct_text(0.1367) == "14%"
+    assert pv.pct_text(0.003) == "under 1%"
+    assert pv.pct_text(0.0) == "essentially never"
+    assert not hasattr(pv, "one_in")
 
 
 # --------------------------------------------------------------------------- the tool rail
@@ -96,18 +97,18 @@ def test_tool_hover_one_text_per_level_with_per_level_odds():
         assert lo % 5 == 0 and hi % 5 == 0
     assert len({z[2] for z in zs}) == len(zs)                                          # each level its own text
     assert zs[0][2].startswith("40 today · ends here ")
-    assert _text_at(t, 48) == "50 · his middle outcome · ends here 21% of the time"
-    assert _text_at(t, 42) == "45 · ends here 22% of the time"
-    assert _text_at(t, 68) == "70 · ends here about 1 in 25"                           # below 5 %: plain odds
-    assert _text_at(t, 75) == "75 · scouted potential · ends here about 1 in 37"
-    assert not any("under 1%" in z[2] or "most likely" in z[2] for z in zs)
+    assert _text_at(t, 48) == "50 · his middle outcome · ends here 21%"
+    assert _text_at(t, 42) == "45 · ends here 22%"
+    assert _text_at(t, 68) == "70 · ends here 4%"                                       # percent at every size
+    assert _text_at(t, 75) == "75 · scouted potential · ends here 3%"
+    assert not any("1 in" in z[2] or "of the time" in z[2] or "most likely" in z[2] for z in zs)
     # the percents shown sum to 100
     import re
     levels, ends = pv.level_odds(40, 75, lambda v: pv._chance_at(CURVE, (v - 40) / 35))
     assert sum(pv.round_to_100(ends)) == 100 and sum(ends) == pytest.approx(1.0)
     assert levels == list(range(40, 80, 5))
     shown = [int(m) for z in zs for m in re.findall(r"ends here (\d+)%", z[2])]
-    assert shown == [p for p, e in zip(pv.round_to_100(ends), ends) if e >= pv.LOW_CHANCE]
+    assert shown == pv.round_to_100(ends)
 
 
 def test_per_level_odds_count_the_outcomes_that_round_to_the_level():
@@ -130,7 +131,8 @@ def test_today_at_20_stays_hoverable_on_its_bar_stub():
 
 def test_low_chance_wording():
     assert pv.chance_text(0.0, 0) == "essentially never"
-    assert pv.chance_text(0.012, 1) == "about 1 in 83"
+    assert pv.chance_text(0.012, 1) == "1%"
+    assert pv.chance_text(0.003, 0) == "under 1%"                                      # rounds to 0 but is above 0
     assert pv.chance_text(0.2, 20) == "20%"
 
 
@@ -151,7 +153,8 @@ def test_pitcher_tool_fallback_switch_reads_at_least():
     t = pv.tool_projection(40, 75, SHARE, CURVE, 0.0069, at_least=True)
     assert _text_at(t, 30) == "40 today"
     assert _text_at(t, 48).startswith("50 · his middle outcome · he gets this far ")
-    assert _text_at(t, 75).startswith("75 · scouted potential · he gets this far about 1 in")
+    assert _text_at(t, 75).startswith("75 · scouted potential · he gets this far ")
+    assert "1 in" not in _text_at(t, 75).replace("1 in 10", "")
     assert pv.PITCHER_TOOLS_AT_LEAST is False                                          # measured: per-level odds stay
     assert pv.is_uneven([20, 10, 30, 5, 12, 4, 19]) is True                            # 12 is a secondary interior peak
     assert pv.is_uneven([20, 30, 25, 15, 10]) is False
@@ -160,7 +163,7 @@ def test_pitcher_tool_fallback_switch_reads_at_least():
 def test_tool_projections_hitters_share_one_closure_pitchers_their_own():
     hit = {"kind": "hitter", "share_at": SHARE, "share_curve": CURVE, "pot_odds": 0.0069}
     out = pv.tool_projections(hit, {"eye": (40, 75), "gap": (40, 70), "power": (60, 60)})
-    assert set(out) == {"eye", "gap"}
+    assert set(out) == {"eye", "gap", "power"}                                     # §7i: power (60/60) reads "no development projected"
     pit = {"kind": "pitcher", "movement_tool": "hra",
            "tools": {"stuff": {"share_at": [0.25, 0.48, 0.77, 1.0], "share_curve": CURVE, "p_reach": 0.1367},
                      "movement": {"share_at": [0.0, 0.48, 0.81, 1.0], "share_curve": CURVE, "p_reach": 0.1445},
@@ -184,7 +187,7 @@ def test_fan_chart_prospect_bands_labels_and_every_age():
     assert f is not None and f["prospect"] and f["dimmed"]
     svg = f["svg"]
     assert svg.count("<polygon") == 2                        # middle half and out to 1 in 10
-    assert "Scouted potential 69 · 1 in 140" in svg and "MLB COFs average 48" in svg
+    assert "Scouted potential 69 · 1%" in svg and "MLB COFs average 48" in svg
     for a in range(20, 26):                                   # history starts at 19.2: the first whole age is 20
         assert f">{a}</text>" in svg                          # every age on the x axis
     assert ">50</text>" in svg                               # the 50 tick
@@ -215,7 +218,7 @@ def test_outlook_sentence_uses_the_bars_bucket_edges():
     assert ol["sentence"] == "35% solid regular (50) or better · 10% star (60+) · 30% never a regular"
     assert ol["nums"] == (35, 10, 30)
     assert [b["war"] for b in ol["bars"]] == ["under ½ WAR", "~½ WAR", "~1 WAR", "~2 WAR", "~3 WAR", "~4 WAR", "5+ WAR"]
-    assert ol["pot"] == {"x": 0.9, "grade": 65, "odds": "about 1 in 140"}
+    assert ol["pot"] == {"x": 0.9, "grade": 65, "odds": "1%"}
     assert ol["mid"] == [0.4, 1.9]
     small = (0.002, 0.3, 0.3, 0.2, 0.1, 0.098, 0.0)
     assert "under 1% never a regular" in pv.outlook_panel(_chart(small), small, [], None, None)["sentence"]
@@ -336,7 +339,7 @@ def test_bell_equal_shares_merge_into_one_label_with_both_names():
     assert b["shares"]["u"] == b["shares"]["pot"]
     labels = _labels(b["svg"])
     assert labels.count(f"{b['shares']['u']:.0f}%") == 1
-    assert "1 in 10 and scouted potential: better than" in b["svg"]
+    assert "1 in 10 · above his scouted potential: better than" in b["svg"]       # §7i: at or above potential, one mark
 
 
 def test_bell_now_and_middle_low_keep_two_labels():
@@ -358,10 +361,15 @@ def test_pitch_rail_has_two_segments_a_notch_and_values_only():
     assert t["notch"] == pytest.approx(pv.bar_pct(50), abs=0.01)
     texts = [z[2] for z in _zones(t)]
     assert not any("%" in x or "1 in 1" in x.replace("1 in 10", "") for x in texts)      # values only, no odds
-    # priority: today > his middle outcome > middle outcomes > 1 in 10 > scouted potential, one label per level
-    assert _text_at(t, 39) == "40 today" and _text_at(t, 48) == "50 · his middle outcome"
-    assert _text_at(t, 52) == "45-55 · his middle outcomes" and _text_at(t, 58) == "60 · 1 in 10 gets this far"
-    assert _text_at(t, 75) == "75 · scouted potential" and _text_at(t, 68) == "75 · scouted potential"
+    # §7i: one line per level, the tools' frame; the stretch (g-5, g] names g (levels 40..75, a 45, n 50, b 55, c 60)
+    assert _text_at(t, 39) == "40 today" and _text_at(t, 40) == "40 today"
+    assert _text_at(t, 42) == "45 · short of his middle outcomes" and _text_at(t, 45) == "45 · short of his middle outcomes"
+    assert _text_at(t, 48) == "50 · his middle outcome"
+    assert _text_at(t, 52) == "55 · within his middle outcomes"
+    assert _text_at(t, 58) == "60 · 1 in 10 gets this far"
+    assert _text_at(t, 62) == "65 · above his 1 in 10" and _text_at(t, 68) == "70 · above his 1 in 10"
+    assert _text_at(t, 75) == "75 · scouted potential"
+    assert len({x for x in texts}) == len(texts) == 8                                 # one line per level
     assert pv.pitch_projection(60, 60, [0.1, 0.4, 0.6]) is None
     assert pv.pitch_projection(40, 70, [0.0, 0.0, 0.0]) is None                          # he stays where he is: no rail
     only_outer = pv.pitch_projection(40, 70, [0.0, 0.0, 0.5])
@@ -372,7 +380,8 @@ def test_tool_projections_read_pitch_keys():
     detail = {"kind": "pitcher", "movement_tool": "movement", "tools": {},
               "pitches": {"sld": {"share": [0.1, 0.4, 0.6], "share50": 0.25}, "chg": {"share": [0.0, 0.0, 0.0]}}}
     out = pv.tool_projections(detail, {"pitch:sld": (40, 75), "pitch:chg": (40, 60), "pitch:fst": (50, 70)})
-    assert set(out) == {"pitch:sld"} and out["pitch:sld"]["notch"] is not None
+    assert set(out) == {"pitch:sld", "pitch:chg"} and out["pitch:sld"]["notch"] is not None
+    assert _zones(out["pitch:chg"])[0][2] == "no development projected"
 
 
 def test_rated_rows_print_no_numbers_beside_the_bar_and_read_the_stored_zones():
@@ -398,3 +407,52 @@ def test_hitter_rails_read_each_tools_own_marks_with_the_shared_share_as_fallbac
     shared = pv.tool_projection(40, 70, SHARE, CURVE)
     assert out["babip"]["hover"] == shared["hover"] and out["gap"]["hover"] == shared["hover"]
     assert out["krate"]["hover"] != shared["hover"]
+
+
+def test_pitch_levels_beyond_the_middle_half_and_potential_that_is_the_one_in_ten_end():
+    t = pv.pitch_projection(40, 75, [0.05, 0.3, 0.5], 0.2)
+    wide = pv.pitch_projection(40, 75, [0.1, 0.3, 0.9])           # v10 71.5 -> c 70: levels 60, 65 beyond, 70 the end
+    assert _text_at(wide, 58) == "60 · beyond his middle outcomes" and _text_at(wide, 68) == "70 · 1 in 10 gets this far"
+    cap = pv.pitch_projection(40, 60, [0.1, 0.3, 1.0])            # 1 in 10 end == potential: reads scouted potential
+    assert _text_at(cap, 59) == "60 · scouted potential" and t is not None
+
+
+def test_pitch_stretch_above_today_names_the_next_level_not_today():
+    t = pv.pitch_projection(40, 75, [0.3, 0.5, 0.7])              # v75 50.5 -> the middle half starts at 50 (levels 45 below it)
+    assert (t["a"], t["lo"] if "lo" in t else t["cur"]) == (50, 40)
+    assert _text_at(t, 41) == "45 · short of his middle outcomes"                       # 40-45 stretch names 45, not today
+    assert _text_at(t, 45) == "45 · short of his middle outcomes" and _text_at(t, 40) == "40 today"
+
+
+def test_no_development_row_keeps_the_row_with_one_hover():
+    detail = {"kind": "pitcher", "movement_tool": "movement", "tools": {"stuff": {"share_at": [0, 0, 0, 0], "share_curve": CURVE, "p_reach": 0.0}},
+              "pitches": {"scr": {"share": [0.0, 0.0, 0.0]}}}
+    out = pv.tool_projections(detail, {"stuff": (50, 51), "pitch:scr": (23, 24), "control": (50, 60)})
+    assert set(out) == {"stuff", "pitch:scr"}                                         # control has no stored tool: nothing claimed
+    for k in ("stuff", "pitch:scr"):
+        assert _zones(out[k]) == [[20.0, 80.0, "no development projected"]] and out[k]["segments"] == []
+    hit = {"kind": "hitter", "share_at": SHARE, "share_curve": CURVE, "pot_odds": 0.0069, "tools": {}}
+    assert _zones(pv.tool_projections(hit, {"eye": (60, 60)})["eye"])[0][2] == "no development projected"
+    assert pv.tool_projections(None, {"eye": (60, 60)}) == {}
+
+
+def test_bell_one_mark_when_one_in_ten_is_at_or_above_potential():
+    pool = [float(x) for x in range(30, 80)]
+    b = pv.peer_bell(pool, 42, bucket="COF", peak=[0, 46, 0, 52, 60], potential=57)       # 1 in 10 (60) above potential (57)
+    assert b is not None and "1 in 10 · above his scouted potential: better than" in b["svg"]
+    assert "scouted potential: better than" not in b["svg"].replace("above his scouted potential: better than", "")
+    assert "stroke-dasharray=\"2 1.5\"" not in b["svg"]                                    # no potential ring
+    labels = _labels(b["svg"])
+    assert len(labels) == 3                                                              # Now, middle half, one upside mark
+    b2 = pv.peer_bell(pool, 42, bucket="COF", peak=[0, 46, 0, 52, 57], potential=57)       # equal: also one mark
+    assert "above his scouted potential" in b2["svg"]
+    ok = pv.peer_bell(pool, 42, bucket="COF", peak=[0, 46, 0, 52, 56], potential=57)       # potential above: both marks
+    assert "above his scouted potential" not in ok["svg"] and "Scouted potential: better than" in ok["svg"]
+
+
+def test_pitcher_bell_potential_is_not_lifted_to_the_one_in_ten():
+    marks = (0.1, 0.9, 2.0, 3.1, 2.5)                          # potential WAR 2.5 below the 1 in 10 (3.1)
+    b = pv.peer_bell(SP_COMP, 30, bucket="SP", peak=[0, 0, 0, 0, 0], potential=70, war_pool=SP_WAR, marks_war=marks)
+    assert b is not None and b["shares"]["pot"] < b["shares"]["u"]
+    assert "1 in 10 · above his scouted potential" in b["svg"]
+    assert b["shares"]["now"] <= b["shares"]["a"] <= b["shares"]["z"] <= b["shares"]["u"]
