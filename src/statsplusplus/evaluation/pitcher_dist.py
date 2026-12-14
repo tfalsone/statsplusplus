@@ -280,13 +280,20 @@ def pitcher_outcome(space: PitcherRunSpace, table: PathTable, *, sp: bool, stami
     cf = [coef[t] for t in TOOLS]
     bent = [t in RESPONSE_TOOLS for t in TOOLS]
 
+    (c0, c1, c2), (f0, f1, f2) = cs, cf
+    d0, d1, d2 = ps[0] - cs[0], ps[1] - cs[1], ps[2] - cs[2]
+    b0, b1, b2 = bent
+
     def lin(u0: float, u1: float, u2: float) -> float:
         """Spine WAR (before the role's bend) of the path at progress (u0, u1, u2) per tool; control and movement enter
-        through their effective rating."""
+        through their effective rating (the tools unrolled in order, the same arithmetic as a loop over them)."""
         v = const
-        for k, u in enumerate((u0, u1, u2)):
-            x = cs[k] + (ps[k] - cs[k]) * u
-            v += cf[k] * (respond(x) if bent[k] else x)
+        x = c0 + d0 * u0
+        v += f0 * (respond(x) if b0 else x)
+        x = c1 + d1 * u1
+        v += f1 * (respond(x) if b1 else x)
+        x = c2 + d2 * u2
+        v += f2 * (respond(x) if b2 else x)
         return v
 
     floor = sat(lin(0.0, 0.0, 0.0))

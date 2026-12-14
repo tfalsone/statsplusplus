@@ -51,7 +51,12 @@ def convolve_residual(raw: Sequence[float], sd: float, bend: Callable[[float], f
         b[1] += r
     n, offs = float(len(raw)), residual_offsets()
     k = float(len(offs))
-    pairs = sorted((bend(s / c + sd * z), c / (n * k)) for c, s in bins.values() for z in offs)
+    sdz = [sd * z for z in offs]
+    pairs = []
+    for c, s in bins.values():
+        mean, w = s / c, c / (n * k)
+        pairs.extend([(bend(mean + d), w) for d in sdz])
+    pairs.sort()
     return tuple(v for v, _ in pairs), tuple(w for _, w in pairs)
 
 
@@ -63,6 +68,31 @@ def unsaturate_war(war: float, anchor: Mapping[str, float]) -> float:
     span = max(0.1, top - mid) if war >= mid else max(0.1, mid - bot)
     x = max(-1.0 + 1e-12, min(1.0 - 1e-12, (war - mid) / span))
     return mid + span * math.atanh(x)
+
+
+def unsaturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
+    """``unsaturate_war`` for one anchor as a closure (identical arithmetic; hoists the anchor lookups out of the per-path loop)."""
+    top, bot, mid = anchor.get("sat_top"), anchor.get("sat_bot"), anchor.get("sat_mid")
+    if top is None or bot is None or mid is None:
+        return lambda war: war
+    up, down = max(0.1, top - mid), max(0.1, mid - bot)
+    lo, hi = -1.0 + 1e-12, 1.0 - 1e-12
+    atanh = math.atanh
+
+    def f(war: float) -> float:
+        span = up if war >= mid else down
+        x = max(lo, min(hi, (war - mid) / span))
+        return mid + span * atanh(x)
+    return f
+
+
+def saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
+    """``facet_runs.saturate_war`` for one anchor as a closure (identical arithmetic; no per-call copy of the anchor)."""
+    if all(anchor.get(k) is not None for k in ("sat_bot", "sat_mid", "sat_top")):
+        from statsplusplus.evaluation.pitcher_dist import _saturator
+        return _saturator(anchor)
+    a = dict(anchor)
+    return lambda x: saturate_war(x, a)
 
 
 def score_to_war(
@@ -127,8 +157,8 @@ def hitter_path_outcome(
         return EmpiricalOutcomeDist(w0, w1, tuple(values), tuple([1.0 / n] * n), *ladder)
     # The talent residual (STATUS 5f) is added in unbent WAR: each path's bent WAR is unbent, offset, and bent again.
     bent = [w0] if point else [w0 + pr[0] * (w1 - w0) for pr in table.progress]
-    vals, wts = convolve_residual([unsaturate_war(v, run_anchor) for v in bent], sd,
-                                  lambda x: saturate_war(x, dict(run_anchor)))
+    unsat = unsaturator(run_anchor)
+    vals, wts = convolve_residual([unsat(v) for v in bent], sd, saturator(run_anchor))
     return EmpiricalOutcomeDist(w0, w0 if point else w1, vals, wts, *ladder)
 
 

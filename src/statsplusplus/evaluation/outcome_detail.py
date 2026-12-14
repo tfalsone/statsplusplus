@@ -15,8 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from statsplusplus.evaluation.facet_runs import saturate_war
-from statsplusplus.evaluation.outcome_dist import convolve_residual, score_to_war, unsaturate_war, war_to_score
+from statsplusplus.evaluation.outcome_dist import convolve_residual, saturator, score_to_war, unsaturator, war_to_score
 from statsplusplus.models.outcome import EmpiricalOutcomeDist
 
 QS: tuple[float, ...] = (0.1, 0.25, 0.5, 0.75, 0.9)       # peak-WAR quantiles stored per age
@@ -120,11 +119,7 @@ def _dist_curve(dist: Any, w0: float, w1: float) -> list[list[float]]:
 
 def _bend(anchor: Mapping[str, float]) -> Callable[[float], float]:
     """``facet_runs.saturate_war`` for one anchor (the closure ``pitcher_dist._saturator``, identical arithmetic)."""
-    if all(anchor.get(k) is not None for k in ("sat_bot", "sat_mid", "sat_top")):
-        from statsplusplus.evaluation.pitcher_dist import _saturator
-        return _saturator(anchor)
-    a = dict(anchor)
-    return lambda x: saturate_war(x, a)
+    return saturator(anchor)
 
 
 def _linear_comp(w0: float, c0: float, w1: float, c1: float) -> Callable[[float], float]:
@@ -161,6 +156,7 @@ def hitter_detail(dist: Any, floor_score: float, ceiling_score: float, age: floa
         return None                                  # the replay must end on the stored distribution's paths
     anchor = dict(run_anchor)
     bend = _bend(anchor)
+    unsat = unsaturator(anchor)
     ladder = (dist.war_contributor, dist.war_regular, dist.war_star)
 
     def comp(war: float) -> float:
@@ -171,7 +167,7 @@ def hitter_detail(dist: Any, floor_score: float, ceiling_score: float, age: floa
             e: Any = dist
         else:
             bent = [w0 + p[0] * (w1 - w0) for p in prog]
-            vals, wts = convolve_residual([unsaturate_war(v, anchor) for v in bent], residual_sd, bend)
+            vals, wts = convolve_residual([unsat(v) for v in bent], residual_sd, bend)
             e = EmpiricalOutcomeDist(w0, w1, vals, wts, *ladder)
         war = [float(e.quantile(q)) for q in QS]
         years.append({"age": int(age) + y + 1, "war": war, "comp": [round(comp(v), 3) for v in war]})
