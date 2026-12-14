@@ -154,8 +154,13 @@ def simulate(units: Sequence[Unit], rows: Mapping[int, Sequence[Row]], split: Ma
     for pid, age, rs in units:
         for r in range(reps):
             gt = shares(_pick(rows, age, rng), rng)
-            out.append(((pid * 64) + r, age, tuple(
-                (t, gap, step * math.floor(rng.random() + max(0.0, min(1.0, gt[t])) * gap / step)) for t, gap, _ in rs)))
+            unit = []
+            for t, gap, _ in rs:
+                x = gt[t]
+                x = x if x < 1.0 else 1.0                   # min(1.0, x)
+                x = x if x > 0.0 else 0.0                   # max(0.0, x)
+                unit.append((t, gap, step * math.floor(rng.random() + x * gap / step)))
+            out.append(((pid * 64) + r, age, tuple(unit)))
     return out
 
 

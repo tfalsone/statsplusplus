@@ -252,16 +252,30 @@ def gap_revision_tables(rows_by_age: Mapping[int, Sequence[Row]], arm: Mapping[s
     return GapTables(by_combo, mid, edges)
 
 
-def _saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
-    """``facet_runs.saturate_war`` for one anchor as a closure (identical arithmetic; hoists the anchor lookups)."""
-    bot, mid, top = anchor["sat_bot"], anchor["sat_mid"], anchor["sat_top"]
-    up, down = max(0.1, top - mid), max(0.1, mid - bot)
+class _Saturator:
+    """``facet_runs.saturate_war`` for one anchor (identical arithmetic; hoists the anchor lookups). ``many`` bends a list in
+    one pass (the residual convolution bends hundreds of values per call)."""
 
-    def f(war: float) -> float:
+    __slots__ = ("mid", "up", "down")
+
+    def __init__(self, anchor: Mapping[str, float]) -> None:
+        bot, mid, top = anchor["sat_bot"], anchor["sat_mid"], anchor["sat_top"]
+        self.mid, self.up, self.down = mid, max(0.1, top - mid), max(0.1, mid - bot)
+
+    def __call__(self, war: float) -> float:
+        mid = self.mid
         if war >= mid:
-            return mid + up * math.tanh((war - mid) / up)
-        return mid + down * math.tanh((war - mid) / down)
-    return f
+            return mid + self.up * math.tanh((war - mid) / self.up)
+        return mid + self.down * math.tanh((war - mid) / self.down)
+
+    def many(self, wars: Sequence[float]) -> list[float]:
+        mid, up, down, tanh = self.mid, self.up, self.down, math.tanh
+        return [mid + up * tanh((w - mid) / up) if w >= mid else mid + down * tanh((w - mid) / down) for w in wars]
+
+
+def _saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
+    """``facet_runs.saturate_war`` for one anchor as a callable (identical arithmetic; hoists the anchor lookups)."""
+    return _Saturator(anchor)
 
 
 def pitcher_outcome(space: PitcherRunSpace, table: PathTable, *, sp: bool, stamina: Optional[float],

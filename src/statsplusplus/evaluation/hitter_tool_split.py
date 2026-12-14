@@ -65,12 +65,14 @@ def trim_units(units: Sequence[Unit]) -> list[Unit]:
     """Drop tool rows whose share is above the top ``TRIM_TOP`` of their age band x tool (once); keep units with 3+ tools."""
     cells: dict[tuple[int, int], list[float]] = defaultdict(list)
     for _, age, rows in units:
+        b = band_index(age)
         for t, gap, dl in rows:
-            cells[(band_index(age), t)].append(dl / gap)
+            cells[(b, t)].append(dl / gap)
     cut = {k: sorted(v)[min(len(v) - 1, int((1.0 - TRIM_TOP) * len(v)))] for k, v in cells.items()}
     out: list[Unit] = []
     for pid, age, rows in units:
-        kept = tuple((t, gap, dl) for t, gap, dl in rows if dl / gap <= cut[(band_index(age), t)])
+        b = band_index(age)
+        kept = tuple((t, gap, dl) for t, gap, dl in rows if dl / gap <= cut[(b, t)])
         if len(kept) >= 3:
             out.append((pid, age, kept))
     return out

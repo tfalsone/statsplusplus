@@ -45,17 +45,26 @@ def convolve_residual(raw: Sequence[float], sd: float, bend: Callable[[float], f
         return tuple(vals), tuple([1.0 / len(vals)] * len(vals))
     width = OUTCOME_RESIDUAL_BIN * sd
     bins: dict[int, list[float]] = {}
+    floor, get = math.floor, bins.get
     for r in raw:
-        b = bins.setdefault(math.floor(r / width), [0.0, 0.0])
-        b[0] += 1.0
-        b[1] += r
+        key = floor(r / width)
+        b = get(key)
+        if b is None:
+            bins[key] = [1.0, 0.0 + r]
+        else:
+            b[0] += 1.0
+            b[1] += r
     n, offs = float(len(raw)), residual_offsets()
     k = float(len(offs))
     sdz = [sd * z for z in offs]
+    many = getattr(bend, "many", None)
     pairs = []
     for c, s in bins.values():
         mean, w = s / c, c / (n * k)
-        pairs.extend([(bend(mean + d), w) for d in sdz])
+        if many is not None:
+            pairs.extend([(v, w) for v in many([mean + d for d in sdz])])
+        else:
+            pairs.extend([(bend(mean + d), w) for d in sdz])
     pairs.sort()
     return tuple(v for v, _ in pairs), tuple(w for _, w in pairs)
 
