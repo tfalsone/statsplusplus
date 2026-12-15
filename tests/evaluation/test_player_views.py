@@ -354,7 +354,7 @@ def test_pitch_rail_has_two_segments_a_notch_and_values_only():
     assert mid["border"] == pv.GRADE_HEX[55] and outer["border"] == pv.GRADE_HEX[60]
     assert t["notch"] == pytest.approx(pv.bar_pct(50), abs=0.01)
     texts = [z[2] for z in _zones(t)]
-    assert not any("%" in x or "1 in 1" in x.replace("1 in 10", "") for x in texts)      # values only, no odds
+    assert not any("%" in x.replace("50%", "") or "1 in 1" in x.replace("1 in 10", "") for x in texts)      # values only, no odds
     # §7i: one line per level, the tools' frame; the stretch (g-5, g] names g (levels 40..75, a 45, n 50, b 55, c 60)
     assert _text_at(t, 39) == "40 today" and _text_at(t, 40) == "40 today"
     assert _text_at(t, 42) == "45 · short of the middle 50% of outcomes" and _text_at(t, 45) == "45 · short of the middle 50% of outcomes"

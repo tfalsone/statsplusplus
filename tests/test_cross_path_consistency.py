@@ -188,7 +188,7 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
             check("draft board", pid, "fv_if_works", e.get("fv_if_works"), ev.fv_if_works)
             check("draft board", pid, "fv", e["fv"], ev.fv)
             check("draft board", pid, "bust_pct", e.get("bust_pct"), ev.bust_pct)
-            check("draft board", pid, "surplus", e["surplus"], round(ev.surplus / 1e6, 3) if ev.surplus else 0)
+            check("draft board", pid, "surplus", e["surplus"], round(ev.surplus) if ev.surplus else 0)
             # finalization §5m: the board's chip C is the stored view's
             if views.get(pid) is not None:
                 from statsplusplus.evaluation.service import outcome_chip
