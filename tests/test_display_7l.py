@@ -103,7 +103,7 @@ def test_aging_fan_axis_has_the_minimum_span_too():
     f = pv.fan_chart([{"age": 29.5, "comp": 50, "cur": True}], age=30, now=50, bucket="SS", pos_avg=50.0,
                      aging=[(31, 50), (32, 49.5)])
     grid = _grid(f["svg"])
-    assert grid == [40, 50, 60]
+    assert grid == [40, 50]                      # the axis is 39.75..59.75: a line at every 10 inside it
 
 
 # ── no development projected ──────────────────────────────────────────────
