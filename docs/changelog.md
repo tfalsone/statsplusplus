@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 123 — Observed stat blend weights seasons by volume (§7n)
+
+- **Hitters (`_observed_career_facets`).** Stints are merged into one row per season (counts summed, rates recomputed). A season's weight is its recency weight (3/3/2/1) times its PA; fielding sums positions and stints per season and weights recency (3/3/2) times IP. Before, each stint counted as a full season, so a 100-PA stint outweighed a full year (the Showalter shape: phantom growth in Now).
+- **Pitchers (`_compute_stat_signal`, `compute_composite_mlb`).** Each season's recency weight (3/2/1) is multiplied by its IP (new optional `volumes` argument; none keeps the old weights).
+- Tests: `tests/test_observed_stat_weighting.py`.
+
 ## Session 123 — Display fixes from league browsing (§7l)
 
 Display only: every stored value is identical to the §7k build (golden diff 0).

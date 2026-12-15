@@ -90,7 +90,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n) |
 | `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 123 (review fix rounds §7a, §7b, §7f) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l) |

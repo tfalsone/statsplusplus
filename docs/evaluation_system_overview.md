@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -203,6 +203,15 @@ statistic becomes reliable at a different sample size:
 | Bat | wRAA | ~600 PA (slow) |
 | Baserunning | UBR | ~250 PA (fast) |
 | Fielding | ZR | ~900 IP (slowest) |
+
+The observed runs use one row per season: the stints of a traded player and the
+positions of a fielder are summed, and the rates are recomputed from the sums. A
+season counts with its recency weight (3, 3, 2, 1 for bat and baserunning; 3, 3, 2
+for fielding) times its volume (PA for bat and baserunning, IP for fielding). A
+100-PA stint after a full season therefore cannot outweigh the full season. The
+pitcher stat blend (`compute_composite_mlb`) weights each of its three seasons
+(3, 2, 1) by that season's IP in the same way; the blend weight by season count is
+unchanged.
 
 For a minor-league hitter (a prospect), the composite is **tool-only**. The system
 does NOT blend minor-league stats into a prospect's current-ability composite. The
