@@ -532,16 +532,22 @@ def _observed_career_facets(conn, player_id, run_space):
     sc = run_space.get("woba_scale", 1.28)
     if not wwts:
         return None
+    # One row per season (stints summed, rates recomputed from the sums); a
+    # season's weight is its recency weight times its PA, so a small stint
+    # cannot outweigh a full season.
     seasons = conn.execute(
-        "SELECT year, pa, ubr, ab, h, d, t, hr, bb, ibb, hbp, sf "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1 AND pa>=100 "
+        "SELECT year, SUM(pa) AS pa, SUM(ubr) AS ubr, SUM(ab) AS ab, SUM(h) AS h, "
+        "SUM(d) AS d, SUM(t) AS t, SUM(hr) AS hr, SUM(bb) AS bb, SUM(ibb) AS ibb, "
+        "SUM(hbp) AS hbp, SUM(sf) AS sf "
+        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1 "
+        "GROUP BY year HAVING SUM(pa)>=100 "
         "ORDER BY year DESC LIMIT 4", (player_id,)).fetchall()
     if not seasons:
         return None
     wts = [3.0, 3.0, 2.0, 1.0]
     num_bat = num_ubr = tot_pa = tw = 0.0
     for i, s in enumerate(seasons):
-        w = wts[i] if i < len(wts) else 1.0
+        w = (wts[i] if i < len(wts) else 1.0) * s["pa"]
         wo = _pw(dict(s), wwts)
         if wo is None:
             continue
@@ -552,10 +558,15 @@ def _observed_career_facets(conn, player_id, run_space):
         tw += w
     if tw == 0:
         return None
+    # Fielding: positions and stints summed per season, weight = recency x IP.
     zrs = conn.execute(
-        "SELECT zr, ip FROM fielding_stats WHERE player_id=? AND zr IS NOT NULL "
-        "AND ip>=100 ORDER BY year DESC LIMIT 3", (player_id,)).fetchall()
-    fld_runs = (sum(z["zr"] for z in zrs) / len(zrs)) if zrs else None
+        "SELECT SUM(zr) AS zr, SUM(ip) AS ip FROM fielding_stats "
+        "WHERE player_id=? AND zr IS NOT NULL "
+        "GROUP BY year HAVING SUM(ip)>=100 ORDER BY year DESC LIMIT 3",
+        (player_id,)).fetchall()
+    fld_tw = sum(wts[i] * z["ip"] for i, z in enumerate(zrs))
+    fld_runs = (sum(wts[i] * z["ip"] * z["zr"] for i, z in enumerate(zrs)) / fld_tw
+                if zrs else None)
     fld_ip = sum(z["ip"] for z in zrs) if zrs else 0.0
     return {
         "bat_runs": num_bat / tw, "bat_pa": tot_pa,
