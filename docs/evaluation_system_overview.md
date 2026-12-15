@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
