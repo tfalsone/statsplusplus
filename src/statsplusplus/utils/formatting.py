@@ -61,6 +61,14 @@ def fmt_surplus(val: int | float | str | None, unit: str = MONEY_UNIT_M) -> str:
     return f"${val / 1e6:.1f}M"
 
 
+def fmt_surplus_or_dash(val: int | float | None, unit: str = MONEY_UNIT_M) -> str:
+    """``fmt_surplus``, but a value that reads as zero in the league's unit (or none) gives a dash."""
+    if val is None:
+        return "—"
+    shown = fmt_surplus(val, unit)
+    return "—" if shown.strip("$MK-.,0") == "" else shown
+
+
 def fmt_surplus_num(val: int | float | None, unit: str = MONEY_UNIT_M) -> str:
     """The number alone, in the league's unit (for a column headed "$M", "$K" or "$")."""
     if val is None:

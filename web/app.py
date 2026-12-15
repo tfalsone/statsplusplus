@@ -254,6 +254,14 @@ app.jinja_env.filters["surplus"] = _fmt_surplus
 
 
 @pass_context
+def _fmt_surplus_or_dash(ctx, val):
+    return fmt.fmt_surplus_or_dash(val, ctx.get("money_unit", fmt.MONEY_UNIT_M))
+
+
+app.jinja_env.filters["surplus_dash"] = _fmt_surplus_or_dash
+
+
+@pass_context
 def _fmt_surplus_num(ctx, val):
     return fmt.fmt_surplus_num(val, ctx.get("money_unit", fmt.MONEY_UNIT_M))
 
