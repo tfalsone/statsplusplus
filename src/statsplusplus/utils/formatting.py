@@ -52,7 +52,7 @@ def fmt_surplus(val: int | float | str | None, unit: str = MONEY_UNIT_M) -> str:
     if isinstance(val, str):
         return val
     if unit == MONEY_UNIT_K:
-        return f"${val:,.0f}" if abs(val) < 10_000 else f"${val / 1e3:.1f}K"
+        return f"${val:,.0f}" if abs(val) < 10_000 else f"${val / 1e3:,.1f}K"
     return f"${val / 1e6:.1f}M"
 
 

@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -574,7 +574,7 @@ stuff-control block), so the values lean on the prior; re-measure as seasons acc
 130 AB or 50 IP, or a major leaguer) but has tools left to develop at an age the path tables cover gets the distribution
 his tools and age imply (`evaluation_run._display_pass`) and the same stored detail and outcome view. The page reads it
 for his tool rails, fan chart and bell. He gets no FV and no distribution columns, and his value path, surplus and
-stored evaluation do not read it. His Outlook panel stays the established player's one line.
+stored evaluation do not read it. He has no Outlook panel (§7l).
 
 The validation report compares the distribution with population flow, FanGraphs
 per-tier star odds and `ratings_history` transitions. It never fits a parameter.

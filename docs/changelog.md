@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 123 — Display fixes from league browsing (§7l)
+
+Display only: every stored value is identical to the §7k build (golden diff 0).
+
+- **No Outlook tab for established players.** A player without an outcome distribution had a one-line Outlook that repeated the Valuation tab's WAR with a different definition. The tab, its Overview link and the line itself are gone; prospects are unchanged. The line was the only thing shown there for such a player; his seasons ahead remain in the Valuation tab's per-year table.
+- **One wording for the rails.** Notch: "median outcome" (was "his middle outcome"). Brighter segment: "middle 50% of outcomes" (was "his middle outcomes" / "middle half"). Fainter segment: "beyond the middle 50% of outcomes (upside, to 1 in 10)". Bell tip, fan label and Outlook line read "middle 50%"; the comps marker "Middle" reads "Median".
+- **Fan axis spans at least 20 composite points**, centred on the data, inside 20-80, a gridline every 10. Values outside 20-80 (a weak pitcher's display line reached -5.5) are drawn at the scale's end. The narrow pitcher fans (span under 10) are weak and zero-gap arms whose stored bands are flat: a data property, not a scaling error.
+- **League-scale money.** Surplus is no longer divided by 1e6 in the queries. A minimum salary below $100K (PPL) reads in thousands ("$42.5K", whole dollars under $10K), otherwise millions as before. One Python formatter (`fmt_surplus`, Jinja `surplus` / `surplus_n` / `surplus_dash`) and one JS formatter (`static/money.js`) cover team, minors, player, trade, draft, league and popup surfaces; the duplicate `_fmt_money` in `web/app.py` is removed. Millions leagues differ only where the old display rounded early: an exact zero reads "$0.0M" (was "$0M"), a $0.0M cell takes its true sign colour, the draft-needs total is the sum of the exact parts (up to 0.1M off the old rounded sum), and near-ties in the team surplus leaders now order by the exact value.
+- **"No further development projected"** on the Development tab, and the "no development projected" hover on every rated row, for a player with no stored projection whose tools are all at potential (PPL Ethan Smith).
+
 ## Session 123 — Consistent player-page messaging (§7i)
 
 Display only: every stored value is identical to the §7h build (golden diff 0 on all three leagues).
