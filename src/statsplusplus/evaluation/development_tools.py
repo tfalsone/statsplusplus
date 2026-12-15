@@ -187,8 +187,8 @@ def mix_joint(parts: Sequence[tuple[float, Sequence[Row]]], n: int) -> tuple[Row
 
 def _pearson(a: Sequence[float], b: Sequence[float]) -> float:
     n = len(a)
-    if n < 3:
-        return float("nan")
+    if n < 3 or max(a) == min(a) or max(b) == min(b):     # a constant column: undefined on every Python (before 3.12
+        return float("nan")                                 # sum() rounding leaves a tiny spread and r comes out ~1)
     ma, mb = sum(a) / n, sum(b) / n
     sa = math.sqrt(sum((x - ma) ** 2 for x in a))
     sb = math.sqrt(sum((y - mb) ** 2 for y in b))
