@@ -554,8 +554,8 @@ def _projection_checks(synthetic_league, store, get_connection, load_evaluation_
     for gone in ("Career Outcome Probabilities", "FV Outcomes", "Ceiling Profile", "Comp / Ceil", "Ceil vs POT"):
         assert gone not in html, gone
     ehtml = client.get(f"/player/{est}").get_data(as_text=True)
-    # a developing player without an FV (§6z5) has rails when the batch stored a detail for him; his Outlook stays one line
-    assert ("grade tp-row\"" in ehtml) == bool(epage["tool_proj"]) and "Projects about " in ehtml and "Seasons ahead" in ehtml
+    # a developing player without an FV (§6z5) has rails when the batch stored a detail for him; he has no Outlook tab (§7l)
+    assert ("grade tp-row\"" in ehtml) == bool(epage["tool_proj"]) and 'data-tab="outlook"' not in ehtml and "Seasons ahead" not in ehtml
 
     # Without a stored projection view (a league evaluated before §6z): today's values only, nothing breaks.
     conn = get_connection(synthetic_league)
