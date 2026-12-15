@@ -12,7 +12,7 @@ from statsplusplus.utils import formatting as fmt
 # ── money units ────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("minimum, unit", [
-    (825_000, "M"), (500_000, "M"), (100_000, "M"), (99_999, "K"), (10_000, "K"), (9_999, "D"), (7_000, "D"),
+    (825_000, "M"), (500_000, "M"), (100_000, "M"), (99_999, "K"), (10_000, "K"), (7_000, "K"), (5_200, "K"),
     (None, "M"), (0, "M")])
 def test_money_unit_from_the_league_minimum(minimum, unit):
     assert fmt.money_unit(minimum) == unit
@@ -29,12 +29,15 @@ def test_millions_read_as_the_pages_always_did():
 
 def test_small_leagues_read_in_thousands_or_dollars():
     assert fmt.fmt_surplus(42_500, "K") == "$42.5K"
-    assert fmt.fmt_surplus(-3_040, "K") == "$-3.0K"
+    assert fmt.fmt_surplus(-3_040, "K") == "$-3,040"
     assert fmt.fmt_surplus(690_000, "K") == "$690.0K"
-    assert fmt.fmt_surplus(825, "D") == "$825"
-    assert fmt.fmt_surplus(8_250, "D") == "$8,250"
+    assert fmt.fmt_surplus(825, "K") == "$825"
+    assert fmt.fmt_surplus(8_250, "K") == "$8,250"
+    assert fmt.fmt_surplus(10_000, "K") == "$10.0K"
     assert fmt.fmt_surplus_num(42_500, "K") == "42.5"
-    assert fmt.fmt_surplus_num(825, "D") == "825"
+    assert fmt.fmt_surplus_num(825, "K") == "0.8"
+    assert fmt.fmt_surplus_or_dash(20, "K") == "$20" and fmt.fmt_surplus_or_dash(0, "K") == "—"
+    assert fmt.fmt_surplus_or_dash(20_000, "M") == "—" and fmt.fmt_surplus_or_dash(None) == "—"
 
 
 def test_money_filter_and_surplus_filter_in_the_app():
@@ -43,7 +46,7 @@ def test_money_filter_and_surplus_filter_in_the_app():
     t = env.from_string("{{ x|surplus }} {{ x|surplus_n }}")
     assert t.render(x=42_500, money_unit="K") == "$42.5K 42.5"
     assert t.render(x=47_200_000, money_unit="M") == "$47.2M 47.2"
-    assert t.render(x=825, money_unit="D") == "$825 825"
+    assert t.render(x=825, money_unit="K") == "$825 0.8"
     assert t.render(x=47_200_000) == "$47.2M 47.2"               # no unit in the context: millions
 
 
@@ -65,9 +68,9 @@ def _node(js: str) -> str:
 
 
 def test_js_formatter_matches_the_python_one():
-    cases = [(47_200_000, "M"), (42_500, "K"), (825, "D"), (690_000, "K"), (-3_040, "K"), (1_500_000, "M")]
+    cases = [(47_200_000, "M"), (42_500, "K"), (825, "K"), (690_000, "K"), (-3_040, "K"), (1_500_000, "M")]
     js = ";".join(f"window.MONEY_UNIT={u!r};console.log(spFmtUnit({v}))" for v, u in cases)
-    assert _node(js).splitlines() == ["$47.2M", "$42.5K", "$825", "$690.0K", "$-3.0K", "$1.5M"]
+    assert _node(js).splitlines() == ["$47.2M", "$42.5K", "$825", "$690.0K", "$-3,040", "$1.5M"]
     assert _node("window.MONEY_UNIT='K';console.log(spFmtSigned(42500), spFmtSigned(-42500))") == "+$42.5K -$42.5K"
     assert _node("window.MONEY_UNIT='M';console.log(spFmtSigned(1250000), spFmtSigned(-2500000))") == "+$1.3M -$2.5M"
     assert _node("window.MONEY_UNIT='K';console.log(spFmtDraft(42500), spFmtDraft(0))") == "$42.5K —"

@@ -340,8 +340,8 @@ def get_scatter_data(yr=None):
     # one row with full-season totals, not one row per team). Rates are recomputed
     # from the summed components, not averaged across stints.
     _POS = {1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF', 10: 'DH'}
-    # The Surplus axis reads in the league's unit (millions, thousands or dollars).
-    _surplus_div = {"M": 1e6, "K": 1e3, "D": 1}[money_unit(get_eval_ctx().league_minimum)]
+    # The Surplus axis reads in the league's unit (millions or thousands).
+    _surplus_div = {"M": 1e6, "K": 1e3}[money_unit(get_eval_ctx().league_minimum)]
     hrows = conn.execute("""
         SELECT b.player_id, p.name, p.team_id, p.pos,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) AS org,

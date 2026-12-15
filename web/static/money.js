@@ -1,4 +1,4 @@
-// Money display for the active league. MONEY_UNIT ("M", "K" or "D") is set by base.html from the
+// Money display for the active league. MONEY_UNIT ("M" or "K") is set by base.html from the
 // league minimum salary; values passed in are dollars. Mirrors statsplusplus.utils.formatting.
 (function () {
   var unit = function () { return window.MONEY_UNIT || 'M'; };
@@ -15,8 +15,7 @@
   // A summed value (surplus) in the league's unit (same as the `surplus` filter).
   window.spFmtUnit = function (v) {
     if (v == null) return '—';
-    if (unit() === 'K') return '$' + (v / 1e3).toFixed(1) + 'K';
-    if (unit() === 'D') return '$' + Math.round(v).toLocaleString('en-US');
+    if (unit() === 'K') return Math.abs(v) < 1e4 ? '$' + Math.round(v).toLocaleString('en-US') : '$' + (v / 1e3).toFixed(1) + 'K';
     return '$' + (Math.round(v / 1e5) / 10) + 'M';
   };
 
@@ -24,16 +23,14 @@
   window.spFmtSigned = function (v) {
     var sign = v >= 0 ? '+' : '-';
     var a = Math.abs(v);
-    if (unit() === 'K') return sign + '$' + (a / 1e3).toFixed(1) + 'K';
-    if (unit() === 'D') return sign + '$' + Math.round(a).toLocaleString('en-US');
+    if (unit() === 'K') return sign + (a < 1e4 ? '$' + Math.round(a).toLocaleString('en-US') : '$' + (a / 1e3).toFixed(1) + 'K');
     return sign + '$' + (a / 1e6).toFixed(1) + 'M';
   };
 
   // Draft-board value: a dash for nothing, finer steps for small values.
   window.spFmtDraft = function (v) {
     if (!v || v <= 0) return '—';
-    if (unit() === 'K') return '$' + (v / 1e3).toFixed(1) + 'K';
-    if (unit() === 'D') return '$' + Math.round(v).toLocaleString('en-US');
+    if (unit() === 'K') return v < 1e4 ? '$' + Math.round(v).toLocaleString('en-US') : '$' + (v / 1e3).toFixed(1) + 'K';
     var m = v / 1e6;
     if (m >= 100) return '$' + m.toFixed(0) + 'M';
     if (m >= 1) return '$' + m.toFixed(1) + 'M';
