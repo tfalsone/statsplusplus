@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_prospect_macros.html" as pm %}
 {% block content %}
 
 <h1 class="page-title">{{ team_name }} <a href="{{ statsplus_base }}/team/{{ tid }}" target="_blank" class="ext-link" title="View on StatsPlus">↗</a></h1>
@@ -11,11 +12,11 @@
   </div>
   <div class="summary-item kpi-accent">
     <span class="label">MLB Surplus</span>
-    <span class="value {{ 'pos' if summary.mlb_surplus > 0 else 'neg' if summary.mlb_surplus < 0 else '' }}">${{ summary.mlb_surplus }}M</span>
+    <span class="value {{ 'pos' if summary.mlb_surplus > 0 else 'neg' if summary.mlb_surplus < 0 else '' }}">{{ summary.mlb_surplus|surplus }}</span>
   </div>
   <div class="summary-item kpi-accent">
     <span class="label">Farm Surplus</span>
-    <span class="value {{ 'pos' if summary.farm_surplus > 0 else 'neg' if summary.farm_surplus < 0 else '' }}">${{ summary.farm_surplus }}M</span>
+    <span class="value {{ 'pos' if summary.farm_surplus > 0 else 'neg' if summary.farm_surplus < 0 else '' }}">{{ summary.farm_surplus|surplus }}</span>
   </div>
   <div class="summary-item">
     <span class="label">FV 50+</span>
@@ -563,7 +564,7 @@
           <td>{{ m.age }}</td>
           <td><span class="ovr-color" data-g="{{ m.ovr }}">{{ m.ovr }}</span></td>
           <td>{{ m.war }}</td>
-          <td class="{{ 'pos' if m.surplus > 0 else 'neg' if m.surplus < 0 else '' }}">${{ m.surplus }}M</td>
+          <td class="{{ 'pos' if m.surplus > 0 else 'neg' if m.surplus < 0 else '' }}">{{ m.surplus|surplus }}</td>
           {% else %}
           <td class="left text-dim">—</td><td></td><td></td><td></td><td></td>
           {% endif %}
@@ -574,13 +575,13 @@
           <td>{{ p.age }}</td>
           <td>
             {%- set fv = p.fv -%}
-            <span class="fv-badge {% if fv >= 65 %}fv-badge-gold{% elif fv >= 55 %}fv-badge-blue{% elif fv >= 50 %}fv-badge-green{% else %}fv-badge-gray{% endif %}">{{ p.fv_str }}{% if p.risk %} <span style="font-size:10px;color:{% if p.risk == 'Low' %}#4caf50{% elif p.risk == 'Medium' %}#ffc107{% elif p.risk == 'High' %}#ff9800{% else %}#f44336{% endif %}">{{ p.risk[0] }}</span>{% endif %}</span>
+            <span class="fv-badge {% if fv >= 65 %}fv-badge-gold{% elif fv >= 55 %}fv-badge-blue{% elif fv >= 50 %}fv-badge-green{% else %}fv-badge-gray{% endif %}">{{ p.fv_str }}{{ pm.risk_tag(p, word=False) }}</span>
           </td>
           <td>
             {%- set lv = p.level -%}
             <span class="lvl-badge {% if lv == 'AAA' %}lvl-aaa{% elif lv == 'AA' %}lvl-aa{% elif lv in ('A','A-Short') %}lvl-a{% else %}lvl-low{% endif %}">{{ lv }}</span>
           </td>
-          <td class="pos">${{ p.surplus }}M</td>
+          <td class="pos">{{ p.surplus|surplus }}</td>
           {% else %}
           <td class="left col-sep text-dim">—</td><td class="left text-dim">—</td><td></td><td></td><td></td><td></td>
           {% endif %}
@@ -613,7 +614,7 @@
           <td><span class="ovr-color" data-g="{{ p.ovr }}">{{ p.ovr }}</span></td>
           <td>{{ p.age }}</td>
           <td>{{ p.yrs_left }}yr</td>
-          <td class="pos">${{ p.surplus }}M</td>
+          <td class="pos">{{ p.surplus|surplus }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -644,7 +645,7 @@
             <td>{{ loop.index }}</td>
             <td class="left"><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td>
             <td>{{ p.pos }}</td>
-            <td class="{{ 'pos' if p.surplus > 0 else 'neg' if p.surplus < 0 else '' }}">${{ p.surplus }}M</td>
+            <td class="{{ 'pos' if p.surplus > 0 else 'neg' if p.surplus < 0 else '' }}">{{ p.surplus|surplus }}</td>
             <td>
               {%- set lv = p.level -%}
               <span class="lvl-badge {% if lv == 'MLB' %}lvl-mlb{% elif lv == 'AAA' %}lvl-aaa{% elif lv == 'AA' %}lvl-aa{% elif lv in ('A','A-Short') %}lvl-a{% else %}lvl-low{% endif %}">{{ lv }}</span>
@@ -771,7 +772,7 @@
             <td>{{ c.salary|money }}</td>
             <td>{{ c.years_left }}</td>
             <td>{{ c.total_left|money }}</td>
-            <td class="{{ 'pos' if c.surplus > 0 else 'neg' if c.surplus < 0 else '' }}">${{ c.surplus }}M</td>
+            <td class="{{ 'pos' if c.surplus > 0 else 'neg' if c.surplus < 0 else '' }}">{{ c.surplus|surplus }}</td>
             <td class="left">
               {%- if c.ntc %}<span class="opt-badge opt-ntc">NTC</span>{% endif %}
               {%- if c.to %}<span class="opt-badge opt-to">TO</span>{% endif %}
@@ -801,7 +802,7 @@
             <td>{{ p.ovr }}</td>
             <td>{{ p.salary|money }}</td>
             <td>{{ p.yrs_left }}</td>
-            <td class="{{ 'pos' if p.surplus > 0 else 'neg' if p.surplus < 0 else '' }}">${{ p.surplus }}M</td>
+            <td class="{{ 'pos' if p.surplus > 0 else 'neg' if p.surplus < 0 else '' }}">{{ p.surplus|surplus }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -870,10 +871,10 @@
             <td data-sort-value="{{ p.pos_order }}">{{ p.bucket }}</td>
             <td><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td>
             <td>{{ p.age }}</td>
-            <td class="left">{{ p.fv_str }}{% if p.risk %} <span style="font-size:10px;color:{% if p.risk == 'Low' %}#4caf50{% elif p.risk == 'Medium' %}#ffc107{% elif p.risk == 'High' %}#ff9800{% else %}#f44336{% endif %}">{{ p.risk[0] }}</span>{% endif %}</td>
+            <td class="left">{{ p.fv_str }}{{ pm.risk_tag(p, word=False) }}{{ pm.chip(p) }}</td>
             <td{% if p.dev %} data-sort-value="{{ p.dev.z }}"{% endif %}>{% if p.dev %}<span class="dev-{{ p.dev.css_class }}"{% if p.dev.dim %} style="opacity:0.5"{% endif %} title="{{ p.dev.label }} ({{ p.dev.z }} SD · {{ p.dev.confidence }} conf)">{{ p.dev.icon }}</span>{% endif %}</td>
             <td class="left">{{ p.level }}</td>
-            <td>${{ p.surplus }}M</td>
+            <td>{{ p.surplus|surplus }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -883,8 +884,8 @@
     <div class="panel">
       <h2>Farm Depth</h2>
       <div class="farm-depth-summary">
-        <span>Total: ${{ farm_depth.total_surplus }}M</span>
-        <span>Lg Avg: ${{ farm_depth.lg_avg }}M</span>
+        <span>Total: {{ farm_depth.total_surplus|surplus }}</span>
+        <span>Lg Avg: {{ farm_depth.lg_avg|surplus }}</span>
         <span>Rank: {{ farm_depth.lg_rank }}/{{ farm_depth.lg_n }}</span>
       </div>
       <div class="columns team-stats-pair">
@@ -894,7 +895,7 @@
             <thead><tr><th>Pos</th><th>Count</th><th>Surplus</th></tr></thead>
             <tbody>
               {% for b in farm_depth.buckets %}
-              <tr><td>{{ b.bucket }}</td><td>{{ b.count }}</td><td>${{ b.surplus }}M</td></tr>
+              <tr><td>{{ b.bucket }}</td><td>{{ b.count }}</td><td>{{ b.surplus|surplus }}</td></tr>
               {% endfor %}
             </tbody>
           </table>

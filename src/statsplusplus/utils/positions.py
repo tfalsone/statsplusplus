@@ -35,14 +35,27 @@ POS_SORT_ORDER: dict[str, int] = {
     "LF": 9, "CF": 10, "RF": 11, "OF": 10, "DH": 12,
 }
 
-# WAR-based positional adjustment (WAR above an average-position player over a
-# full season). These encode the DEFENSIVE SPECTRUM — the relative difficulty of
-# each position — a structural property of the sport/engine, not of a league's
-# run environment, so a single table applies across leagues (unlike the facet
-# run VALUES, which are per-league calibrated).
+# WAR-based positional adjustment: WAR above an average-position player per 600 PA
+# (the chain's full-season basis). One structural table for every league (the
+# defensive spectrum of the OOTP engine; the facet run VALUES are per-league).
+#
+# The hitter values are MEASURED FROM OOTP WAR (Session 122, finalization STATUS
+# §3x): realized season WAR regressed on the observed bat (wRAA), baserunning
+# (UBR) and fielding (ZR + framing + arm) runs plus position terms scaled by
+# PA / 600, hitter-seasons with 300+ PA over the last three complete seasons,
+# pooled over vMLB + PPL, centred so the eight fielded positions (C, 1B, 2B, 3B,
+# SS, CF and COF twice) sum to 0. DH is the vMLB measurement (PPL has no DH era).
+# A re-measure on the two later seasons only validated these values on the held-out
+# third. SP / RP are not hitter positions and are unchanged.
+#
+# Do not revert to the earlier real-baseball spectrum (C +1.2, SS +0.7, 1B -1.2,
+# DH -1.7) on the strength of the Session 103 matched-composite test: that test
+# residualized WAR on the composite, which already contains this credit, and ran
+# on mlb_* views that dropped the MLB history of affiliate-assigned players. The
+# observed-component regression is the direct measure (STATUS §3x).
 POSITIONAL_WAR_ADJUSTMENTS: dict[str, float] = {
-    "C": 1.2, "SS": 0.7, "2B": 0.3, "CF": 0.25, "3B": 0.2,
-    "COF": -0.7, "1B": -1.2, "DH": -1.7, "SP": 0.0, "RP": -1.0,
+    "C": 0.71, "SS": 0.56, "2B": 0.29, "CF": 0.16, "3B": 0.09,
+    "COF": -0.51, "1B": -0.80, "DH": -1.05, "SP": 0.0, "RP": -1.0,
 }
 
 
@@ -143,26 +156,18 @@ def level_display(level_int: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-def load_positional_models(league_dir: Path) -> dict[str, Any]:
-    """Load OLS positional models from model_weights.json.
+def load_positional_models(weights: Any) -> dict[str, Any]:
+    """OLS positional models from the league's model weights.
 
     Args:
-        league_dir: Path to the league data directory.
+        weights: ``EvaluationContext.weights`` (a ``ModelWeights``).
 
     Returns:
         Dict mapping position column (e.g. 'pot_ss') to model dict with
         'features' and 'coefficients' keys. Empty dict if unavailable.
     """
-    mw_path = league_dir / "config" / "model_weights.json"
-    if not mw_path.exists():
-        return {}
-    try:
-        import json
-        data = json.loads(mw_path.read_text())
-        result: dict[str, Any] = data.get("POSITIONAL_MODELS", {})
-        return result
-    except (json.JSONDecodeError, OSError):
-        return {}
+    result: dict[str, Any] = weights.get("POSITIONAL_MODELS", {})
+    return result
 
 
 def estimate_positional_rating(
@@ -329,3 +334,22 @@ def assign_bucket(
     pos_fallback = {"2": "C", "3": "1B", "4": "2B", "5": "3B", "6": "SS",
                     "7": "COF", "8": "CF", "9": "COF", "10": "COF"}
     return pos_fallback.get(pos_str, "1B")
+
+
+def bucket_for_ratings_row(row: dict[str, Any], role_map: dict[Any, str]) -> str:
+    """Bucket for one ``fv_calc.RATINGS_SQL`` row (its ``PotC`` / ``Stm`` / ``PotFst`` aliases).
+
+    Shared by the single-player paths (trade calculator slow path, draft detail panel)
+    so they bucket exactly like the batch: the raw ``latest_ratings`` columns are
+    lowercase (``pot_c``, ``stm``) and ``assign_bucket`` would ignore them.
+
+    Args:
+        row: A RATINGS_SQL row as a dict (includes raw ``pos`` and ``role``).
+        role_map: League role map (role code -> role string), int or str keys.
+    """
+    p = dict(row)
+    roles = {str(k): v for k, v in role_map.items()}
+    p["_role"] = roles.get(str(p.get("role") or 0), "position_player")
+    p["Pos"] = str(p.get("pos") or "")
+    p["_is_pitcher"] = p["Pos"] == "P" or p["_role"] in ("starter", "reliever", "closer")
+    return assign_bucket(p)

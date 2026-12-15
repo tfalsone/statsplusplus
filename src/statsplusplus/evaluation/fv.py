@@ -5,52 +5,27 @@ scores. No DB access, no global state.
 
 Public API:
     calc_fv(ovr, pot, age, bucket, norm_age, ...) -> tuple[int, str]
-    dev_weight(age, norm_age, level, is_pitcher) -> float
-    age_development_mult(age, is_pitcher) -> float
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from statsplusplus.models.evaluation import EvaluationContext
+    from statsplusplus.models.outcome import EmpiricalOutcomeDist
 
-from statsplusplus.evaluation.constants import RP_POT_DISCOUNT
+from statsplusplus.evaluation.constants import REPLACEMENT_WAR, RISK_CLOSURE_SCALE
+from statsplusplus.evaluation.development import closure_at, development_closure
 
-
-# Realization-credit strength for the ceiling-anchored FV (hitters). Scales
-# p(develops) = closure_rate(age) * strength. 1.0 = raw empirical closure;
-# >1.0 is upside-friendly (credits more of the ceiling for toolsy prospects).
-# Chosen 1.1 per the prototype sweep (user preference: grade raw high-upside
-# players generously, while the WAR anchor still caps no-bat role players).
-FV_CEILING_STRENGTH: float = 1.1
+# fv_from_peak_war reads the documented (absolute) ladder for any bucket except RP when no calibrated weights are given;
+# pitchers are graded on that one ladder (design §6, P7), so their grade uses this bucket key.
+ABSOLUTE_LADDER_BUCKET = "SP"
 
 
 # ---------------------------------------------------------------------------
-# Development curve defaults (overridable via model_weights)
+# Expected-gap defaults (risk label only; closure comes from the league development rates)
 # ---------------------------------------------------------------------------
-
-# Age-based development runway multiplier.
-# Derived from cross-sectional OVR/POT gap analysis. Normalized to age 21 = 1.0.
-AGE_RUNWAY_HITTER_DEFAULT: dict[int, float] = {
-    17: 1.60, 18: 1.43, 19: 1.26, 20: 1.16, 21: 1.00,
-    22: 0.73, 23: 0.55, 24: 0.43, 25: 0.33, 26: 0.19,
-}
-AGE_RUNWAY_PITCHER_DEFAULT: dict[int, float] = {
-    17: 1.56, 18: 1.42, 19: 1.30, 20: 1.16, 21: 1.00,
-    22: 0.79, 23: 0.62, 24: 0.48, 25: 0.35, 26: 0.20,
-}
-
-# Gap closure rates by age.
-GAP_CLOSURE_HITTER_DEFAULT: dict[int, float] = {
-    17: 0.87, 18: 0.86, 19: 0.84, 20: 0.83, 21: 0.80,
-    22: 0.68, 23: 0.48, 24: 0.38, 25: 0.38,
-}
-GAP_CLOSURE_PITCHER_DEFAULT: dict[int, float] = {
-    17: 0.93, 18: 0.92, 19: 0.91, 20: 0.90, 21: 0.87,
-    22: 0.83, 23: 0.72, 24: 0.59, 25: 0.49,
-}
 
 # Expected gap by age.
 EXPECTED_GAP_HITTER_DEFAULT: dict[int, float] = {
@@ -60,138 +35,57 @@ EXPECTED_GAP_PITCHER_DEFAULT: dict[int, float] = {
     17: 18, 18: 15, 19: 13, 20: 11, 21: 9, 22: 7, 23: 5, 24: 4, 25: 3,
 }
 
-# Bust discount targets by age (target_product / closure).
-_TARGET_PRODUCT: dict[int, float] = {
-    17: 0.47, 18: 0.47, 19: 0.46, 20: 0.48, 21: 0.52,
-    22: 0.50, 23: 0.53, 24: 0.30, 25: 0.30,
-}
-
-
-# ---------------------------------------------------------------------------
-# Development weight
-# ---------------------------------------------------------------------------
-
-def age_development_mult(
-    age: int | float,
-    is_pitcher: bool = False,
-    runway_table: Optional[dict[int, float]] = None,
-) -> float:
-    """Multiplier on dev_weight reflecting remaining development runway.
-
-    Returns 1.0 for age ≤ 21, decays based on empirical gap-closure rates.
-    Linearly interpolates between defined age points.
-
-    Args:
-        age: Player's current age.
-        is_pitcher: Pitchers retain more runway at each age.
-        runway_table: Override table (from calibrated model_weights).
-    """
-    if runway_table is None:
-        runway_table = AGE_RUNWAY_PITCHER_DEFAULT if is_pitcher else AGE_RUNWAY_HITTER_DEFAULT
-
-    if age <= 17:
-        return runway_table.get(17, 1.58)
-    if age >= 26:
-        return runway_table.get(26, 0.20)
-    lo = int(age)
-    hi = lo + 1
-    frac = age - lo
-    lo_val = runway_table.get(lo, 0.20)
-    hi_val = runway_table.get(hi, 0.20)
-    return lo_val * (1 - frac) + hi_val * frac
-
-
-def dev_weight(
-    age: int,
-    norm_age: int,
-    level: Optional[str] = None,
-    is_pitcher: bool = False,
-    runway_table: Optional[dict[int, float]] = None,
-) -> float:
-    """Development weight: how much to blend ceiling vs current based on age vs level norm.
-
-    Args:
-        age: Player's current age.
-        norm_age: Expected age at this level for on-track prospect.
-        level: Level string (e.g., "usl", "dsl", "intl").
-        is_pitcher: Whether this is a pitcher.
-        runway_table: Override age runway table.
-
-    Returns:
-        Float weight in [0, 1], higher = more weight on ceiling.
-    """
-    diff = norm_age - age
-    if diff >= 3:
-        w = 0.55 if age <= 17 else 0.65
-    elif diff >= 2:
-        w = 0.45 if age <= 17 else 0.60
-    elif diff >= 1:
-        w = 0.40 if age <= 17 else 0.50
-    elif diff >= -1:
-        w = 0.35
-    elif diff >= -2:
-        w = 0.20
-    else:
-        w = 0.10
-
-    low_level = level and level.lower().replace(" ", "-") in (
-        "usl", "dsl", "intl", "rookie", "a-short"
-    )
-    if low_level:
-        w += 0.10
-        if level and level.lower().replace(" ", "-") in ("usl", "dsl", "intl", "rookie"):
-            w = min(w, 0.55)
-
-    # Apply empirical age decay for prospects past peak development age
-    if age > 21:
-        w *= age_development_mult(age, is_pitcher=is_pitcher, runway_table=runway_table)
-
-    return w
-
-
 # ---------------------------------------------------------------------------
 # FV grade calculation
 # ---------------------------------------------------------------------------
 
-def _interp_table(table: dict[int, float], age: int | float) -> float:
-    """Interpolate from an age-keyed table."""
-    if age <= 17:
-        return table.get(17, table[min(table.keys())])
-    if age >= 25:
-        return table.get(25, table[max(table.keys())])
-    lo = int(age)
-    hi = lo + 1
-    frac = age - lo
-    lo_val = table.get(lo, 0.38)
-    hi_val = table.get(hi, 0.38)
-    return lo_val * (1 - frac) + hi_val * frac
+def fv_penalty(
+    is_pitcher: bool = False,
+    contact_l: int = 0,
+    contact_r: int = 0,
+    stuff_l: int = 0,
+    stuff_r: int = 0,
+) -> float:
+    """Documented FV penalty points: weak platoon split −5.
+
+    Weak split = the weaker side (contact for hitters, stuff for pitchers, 20-80)
+    at or below 25 with a gap of at least 10. (The scouting-accuracy L −5 is removed, finalization §5h: accuracy has
+    no measured effect on the development mean or spread, either type, held out both ways, §5b.)
+    """
+    pen = 0.0
+    lo, hi = (stuff_l, stuff_r) if is_pitcher else (contact_l, contact_r)
+    if lo and hi and min(lo, hi) <= 25 and abs(lo - hi) >= 10:
+        pen += 5.0
+    return pen
 
 
-def calc_fv(
+def calc_fv_with_dist(
     ovr: int,
     pot: int,
     age: int,
     bucket: str,
     norm_age: int,
     is_pitcher: bool = False,
-    accuracy: str = "N",
     contact_l: int = 0,
     contact_r: int = 0,
     stuff_l: int = 0,
     stuff_r: int = 0,
     offensive_ceiling: Optional[int] = None,
-    stat_risk_modifier: float = 0.0,
     work_ethic: str = "N",
     intelligence: str = "N",
-    gap_closure_table: Optional[dict[int, float]] = None,
+    closure_table: Optional[dict[int, float]] = None,
     expected_gap_table: Optional[dict[int, float]] = None,
     run_anchor: Optional[dict[str, float]] = None,
     comp_mapping: Optional[dict[str, float]] = None,
     weights: Any = None,
-    fv_strength: float = 1.0,
     tool_ovr: Optional[int] = None,
-) -> tuple[int, str, float]:
-    """Compute FV grade and risk label for a prospect.
+    level: str = "",
+    stat_confidence: float = 0.0,
+    pitcher_dist: Any = None,
+    hitter_paths: Optional[Mapping[int, Any]] = None,
+    residual_scale: float = 1.0,
+) -> tuple[int, str, float, Optional["EmpiricalOutcomeDist"]]:
+    """Compute FV grade, risk label and (hitters) the outcome distribution.
 
     WAR-based FV with risk label. FV reflects ceiling quality relative to
     MLB position median. Risk captures development probability.
@@ -203,27 +97,33 @@ def calc_fv(
         bucket: Positional bucket ("SS", "SP", etc.).
         norm_age: Expected age at current level.
         is_pitcher: Whether this is a pitcher.
-        accuracy: Scouting accuracy code ("L" = low).
         contact_l/contact_r: Split contact ratings (for platoon penalty).
         stuff_l/stuff_r: Split stuff ratings (for platoon penalty).
         offensive_ceiling: Offensive ceiling (caps FV for bat-limited players).
-        stat_risk_modifier: MiLB stat-based risk adjustment.
         work_ethic: Work ethic code.
         intelligence: Intelligence code.
-        gap_closure_table: Override gap closure rates (from model_weights).
+        closure_table: The league's effective closure by 27 per age, stall and cuts included
+            (``development.closure_by_age`` of the league rates); None uses the common prior. Read only by the legacy
+            composite-anchored path (a league without run-space calibration).
         expected_gap_table: Override expected gap table (from model_weights).
+        hitter_paths: The league's hitter development path tables (``service.hitter_path_tables``). A ceiling-anchored
+            hitter's distribution is drawn from them (``outcome_dist.hitter_outcome``); None uses the common prior's tables
+            (``service.default_hitter_path_tables``).
+        pitcher_dist: A pitcher prospect's peak-WAR distribution (``pitcher_dist.pitcher_outcome``). Pitchers are graded
+            only from it: FV = ladder grade of its mean on the absolute ladder (``FV_TO_PEAK_WAR_DEFAULT`` + sub-40, FV 20
+            at ``run_anchor["sat_bot"]``) minus the documented penalties, as hitters (design §6). Required for pitchers.
 
     Returns:
-        Tuple of (fv_grade: int, risk: str, fv_continuous: float).
+        Tuple of (fv_grade: int, risk: str, fv_continuous: float, dist), where
+        ``dist`` is the outcome distribution (the hitter's or the pitcher's ``EmpiricalOutcomeDist``; None on the legacy hitter path).
         fv_grade is rounded to nearest 5 (20-80).
         risk is "Low", "Medium", "High", or "Extreme".
         fv_continuous is the pre-rounding value for surplus interpolation.
-    """
-    # Apply RP pot discount
-    effective_pot = pot
-    if bucket == "RP":
-        effective_pot = round(pot * RP_POT_DISCOUNT)
 
+    Raises:
+        ValueError: for a pitcher without ``pitcher_dist``.
+    """
+    effective_pot = pot
     gap = max(0, effective_pot - ovr)
 
     # --- Ceiling-anchored WAR path (hitters) ---------------------------------
@@ -240,108 +140,60 @@ def calc_fv(
         and comp_mapping is not None
         and ("slope" in comp_mapping or comp_mapping.get("comp_sd", 0) > 0)
     )
-    if ceiling_anchored:
-        from statsplusplus.evaluation.facet_runs import (
-            runs_to_war, saturate_war, composite_to_runs,
-        )
+    dist: Any = None
+    if is_pitcher or bucket in ("SP", "RP"):
+        # --- Pitchers: the development-path distribution on the absolute ladder (pitcher evaluation step 4) ---
+        if pitcher_dist is None:
+            raise ValueError("pitchers are graded from their outcome distribution (pitcher_dist)")
+        from statsplusplus.evaluation.surplus import fv_from_peak_war
+        dist = pitcher_dist
+        # FV 20 sits at the league's WAR floor (``sat_bot``). The sub-40 ladder is monotone at any floor, so the grade needs
+        # no clamp. A bust below replacement counts as replacement (REPLACEMENT_WAR), as surplus already prices it.
+        floor = (run_anchor or {}).get("sat_bot")
+        fv = fv_from_peak_war(dist.mean_war_floored(REPLACEMENT_WAR), ABSOLUTE_LADDER_BUCKET, None, war_floor=floor)
+    elif ceiling_anchored:
+        from statsplusplus.evaluation.outcome_dist import hitter_outcome
         from statsplusplus.evaluation.surplus import fv_from_peak_war
 
         # The ceiling_anchored guard already proves these are populated.
         assert comp_mapping is not None and run_anchor is not None
-        _cm: dict[str, Any] = comp_mapping
-        _anchor: dict[str, float] = run_anchor
-
-        # Future WAR from POTENTIAL (ceiling), tail-saturated to realistic caps.
-        # composite_to_runs inverts whichever mapping shape is calibrated
-        # (hybrid per-position affine, or the legacy z-map) back to runs.
-        _ceil_runs = composite_to_runs(float(pot), _cm, bucket)
-        ceiling_war = saturate_war(runs_to_war(_ceil_runs, _anchor), _anchor)
-
-        # Current-ability WAR (the already-owned FLOOR), from the PURE TOOL grade
-        # — NOT the stat-blended composite. The FV grade is a development
-        # projection off RATINGS (tool → potential); the stat blend that moves an
-        # MLB player's composite around is current-ability noise, not unrealized
-        # development, so it must not set the floor or define the gap. Using the
-        # stat-blended composite manufactured a phantom gap for finished players
-        # (e.g. a 2B with tool_only==ceiling==53 but stat-dragged composite 50 ate
-        # a 43% discount on a gap that does not exist). The defensive-runs value is
-        # already in the tool grade, so the glove is still credited. Falls back to
-        # ``ovr`` when no tool grade is supplied (back-compat / non-run-space).
-        _cur_score = float(tool_ovr if tool_ovr is not None else ovr)
-        _cur_runs = composite_to_runs(_cur_score, _cm, bucket)
-        current_war = saturate_war(runs_to_war(_cur_runs, _anchor), _anchor)
-
-        # Development gap from the TOOL grade to potential (ratings-based), not
-        # the stat-blended composite. A finished player (tool == ceiling) has
-        # gap 0 → p_dev 1.0 and reads straight off his ceiling WAR.
-        tool_gap = max(0, int(round(effective_pot - _cur_score)))
-
-        # p(develops): probability of realizing the REMAINING gap. Near-maxed
-        # (small gap) → ~1.0. Else empirical gap-closure rate for age, scaled by
-        # fv_strength (upside-friendliness).
-        if tool_gap <= 2:
-            p_dev = 1.0
+        # FV = ladder grade of the MEAN of the shared outcome distribution
+        # (design section 0). Floor = pure tool grade (owned ability, stats kept
+        # out of the grade); ceiling = the true ceiling. The documented
+        # ladder (FV_TO_PEAK_WAR_DEFAULT + sub-40) is used at every position because
+        # run-space WAR already includes positional value.
+        _floor = float(tool_ovr if tool_ovr is not None else ovr)
+        params = weights.outcome_prior if weights is not None else None
+        # The share of the gap comes from the league's measured per-year development paths (finalization STATUS 3yy;
+        # the closure-Beta path is retired). Without the league's tables, the common prior's (``service``).
+        if hitter_paths:
+            paths: Mapping[int, Any] = hitter_paths
         else:
-            closure_tbl = gap_closure_table or GAP_CLOSURE_HITTER_DEFAULT
-            p_dev = max(0.0, min(1.0, _interp_table(closure_tbl, age) * fv_strength))
-
-        # Discount only the UNDEVELOPED DELTA, not the whole projection. A player
-        # already owns his current ability; only the gap between current and
-        # ceiling is speculative, so only that increment carries the development
-        # discount. For an advanced prospect (high current_war) the floor
-        # dominates; for a young flier (near-replacement current_war) almost all
-        # value is still in the discounted delta — so the fliers stay correctly
-        # volatile and are never re-inflated (validated cross-league Session 100).
-        # Replaces the old flat -0.3 "washout" fallback that discarded a near-
-        # finished prospect's real floor (e.g. a composite-50 AAA SS graded FV 40
-        # when his owned ability alone is ~2 WAR / FV 45).
-        expected_war = current_war + p_dev * (ceiling_war - current_war)
-
-        war_floor = _anchor.get("sat_bot")
-        fv = fv_from_peak_war(expected_war, bucket, weights, war_floor=war_floor)
+            from statsplusplus.evaluation.service import default_hitter_path_tables
+            paths = default_hitter_path_tables()
+        dist = hitter_outcome(_floor, float(pot), float(age), bucket, paths, params, comp_mapping, run_anchor,
+                              residual_scale)
+        fv = fv_from_peak_war(
+            dist.mean_war_floored(REPLACEMENT_WAR), bucket, None, war_floor=run_anchor.get("sat_bot"))
     else:
-        # --- Legacy composite-anchored path (pitchers + no-run-space fallback) ---
+        # --- Legacy composite-anchored path (hitters without run-space calibration) ---
         # Compute expected peak composite
         if gap <= 3:
             fv = float(ovr)
         else:
-            closure_tbl = gap_closure_table or (
-                GAP_CLOSURE_PITCHER_DEFAULT if is_pitcher else GAP_CLOSURE_HITTER_DEFAULT
-            )
-            closure = _interp_table(closure_tbl, age)
-
-            # Bust discount: derived from target product / closure
-            age_key = max(17, min(25, int(age)))
-            target = _TARGET_PRODUCT.get(age_key, 0.47)
-            bust = min(0.85, target / closure) if closure > 0 else 0.55
-
-            peak = ovr + gap * closure * bust
+            # The measured effective closure already contains stalls and cuts, so it is the share of
+            # the gap realized (the former closure x bust-discount product, set to a target by hand).
+            closure_tbl = closure_table or development_closure(None, "hitter")
+            peak = ovr + gap * closure_at(closure_tbl, age)
             ceil_weight = max(0.0, min(0.5, (effective_pot - 50) / 30.0))
             fv = peak * (1.0 - ceil_weight) + effective_pot * ceil_weight
 
-    # Accuracy penalty
-    if accuracy == "L":
-        fv -= 5
+    # Documented penalties, applied after the base FV on both paths (for hitter
+    # prospects: after the distribution-mean grade, so
+    # fv_continuous == max(20, fv_from_peak_war(dist.mean_war) - penalties)).
+    fv -= fv_penalty(is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
 
-    # Platoon split penalty
-    if is_pitcher:
-        if stuff_l and stuff_r:
-            g = abs(stuff_l - stuff_r)
-            weak = min(stuff_l, stuff_r)
-            if weak <= 25 and g >= 10:
-                fv -= 5
-    else:
-        if contact_l and contact_r:
-            g = abs(contact_l - contact_r)
-            weak = min(contact_l, contact_r)
-            if weak <= 25 and g >= 10:
-                fv -= 5
-
-    # RP cap
-    if bucket == "RP":
-        fv = min(fv, 55)
-
-    if not ceiling_anchored:
+    if not ceiling_anchored and dist is None:
         # Composite-scale caps — only meaningful for the legacy composite path.
         # Ceiling cap: FV cannot exceed true_ceiling - 3
         fv = min(fv, effective_pot - 3)
@@ -366,10 +218,8 @@ def calc_fv(
 
     # --- Risk Label ---
     gap = max(0, effective_pot - ovr)
-    closure_tbl = gap_closure_table or (
-        GAP_CLOSURE_PITCHER_DEFAULT if is_pitcher else GAP_CLOSURE_HITTER_DEFAULT
-    )
-    closure = _interp_table(closure_tbl, age)
+    closure_tbl = closure_table or development_closure(None, "pitcher" if is_pitcher else "hitter")
+    closure = min(1.0, closure_at(closure_tbl, age) * RISK_CLOSURE_SCALE)
 
     if age <= 19:
         base_discount = 0.30
@@ -405,10 +255,6 @@ def calc_fv(
     dev_confidence = closure * base_discount * gap_scale + char_adj
     dev_confidence = max(0.0, min(1.0, dev_confidence))
 
-    # MiLB stat-based risk modifier
-    if stat_risk_modifier:
-        dev_confidence = max(0.0, min(1.0, dev_confidence + stat_risk_modifier))
-
     if gap < 3:
         risk = "Low"
     elif dev_confidence >= 0.40:
@@ -420,137 +266,13 @@ def calc_fv(
     else:
         risk = "Extreme"
 
+    return fv_grade, risk, fv_continuous, dist
+
+
+def calc_fv(*args: Any, **kwargs: Any) -> tuple[int, str, float]:
+    """``calc_fv_with_dist`` without the distribution: (fv_grade, risk, fv_continuous)."""
+    fv_grade, risk, fv_continuous, _ = calc_fv_with_dist(*args, **kwargs)
     return fv_grade, risk, fv_continuous
-
-
-def compute_performance_adjusted_ceiling(
-    true_ceiling: float,
-    stat_2080: float,
-    player_age: int,
-    norm_age: int,
-    effective_pa: float,
-    tool_only_score: float,
-) -> int:
-    """Compute performance-adjusted ceiling from MiLB stat signal.
-
-    Adjusts the ceiling up or down based on how the player's level-relative
-    production compares to their pure tool composite. Young players get more
-    credit for outperformance; older players get penalized more for
-    underperformance.
-
-    Args:
-        true_ceiling: Ceiling score on 20-80 scale.
-        stat_2080: Level-relative production converted to 20-80 scale.
-        player_age: Player's current age.
-        norm_age: Expected age for a typical player at this level.
-        effective_pa: Level-discounted effective PA (sample size).
-        tool_only_score: Pure tool composite score.
-
-    Returns:
-        Adjusted ceiling, clamped to 20-80.
-    """
-    if effective_pa < 30 or true_ceiling <= 0:
-        return int(true_ceiling)
-
-    signal = (stat_2080 - tool_only_score) / 30.0
-    signal = max(-1.0, min(1.0, signal))
-    age_context = norm_age - player_age
-
-    if signal > 0:
-        age_mult = 1.0 + age_context * 0.15 if age_context > 0 else max(0.4, 1.0 + age_context * 0.20)
-    else:
-        age_mult = max(0.25, 1.0 - age_context * 0.25) if age_context > 0 else 1.0 + abs(age_context) * 0.15
-
-    sample_confidence = min(1.0, (effective_pa - 30) / 270.0)
-    max_adjustment = 6.0
-    adjustment = signal * age_mult * sample_confidence * max_adjustment
-    adjustment = max(-max_adjustment, min(max_adjustment, adjustment))
-
-    result = true_ceiling + round(adjustment)
-    return max(20, min(80, int(result)))
-
-
-def compute_stat_risk_modifier(
-    stat_2080: float,
-    player_age: int,
-    norm_age: int,
-    effective_pa: float,
-    tool_only_score: float,
-) -> float:
-    """Compute risk modifier based on MiLB stat performance.
-
-    Returns a value between -0.12 and +0.12 that adjusts the development
-    confidence used in risk label assignment. Positive = reduced risk (player
-    is outperforming tools), negative = increased risk.
-
-    Args:
-        stat_2080: Level-relative production on 20-80 scale.
-        player_age: Player's current age.
-        norm_age: Expected age for a typical player at this level.
-        effective_pa: Level-discounted effective PA.
-        tool_only_score: Pure tool composite score.
-
-    Returns:
-        Risk modifier in [-0.12, +0.12].
-    """
-    if effective_pa < 50:
-        return 0.0
-
-    perf_delta = stat_2080 - tool_only_score
-    normalized = max(-1.0, min(1.0, perf_delta / 15.0))
-    age_context = norm_age - player_age
-    sample_factor = min(1.0, (effective_pa - 50) / 200.0)
-    base_mod = normalized * 0.08 * sample_factor
-
-    if normalized > 0 and age_context > 0:
-        base_mod *= (1.0 + age_context * 0.25)
-    elif normalized < 0 and age_context < 0:
-        base_mod *= (1.0 + abs(age_context) * 0.20)
-    elif normalized < 0 and age_context > 0:
-        base_mod *= max(0.2, 1.0 - age_context * 0.30)
-
-    return max(-0.12, min(0.12, base_mod))
-
-
-# ---------------------------------------------------------------------------
-# Positional access premium
-# ---------------------------------------------------------------------------
-
-POSITIONAL_ACCESS: dict[str, dict[str, float]] = {
-    "SS": {"access_threshold": 50, "base_premium": 2.0, "offense_scale": 0.06},
-    "C":  {"access_threshold": 50, "base_premium": 1.5, "offense_scale": 0.05},
-    "CF": {"access_threshold": 50, "base_premium": 1.5, "offense_scale": 0.05},
-}
-
-
-def positional_access_premium(
-    bucket: str,
-    offensive_grade: float,
-    defensive_value: float,
-    access_threshold: float = 50,
-) -> float:
-    """Compute positional value premium for premium defensive positions.
-
-    Premium positions (SS, C, CF) get a bonus when the player has sufficient
-    defensive ability to stick at the position AND elite offensive production.
-
-    Args:
-        bucket: Positional bucket.
-        offensive_grade: Offensive composite grade (20-80 scale).
-        defensive_value: Defensive rating at the position.
-        access_threshold: Minimum defensive value to qualify for premium.
-
-    Returns:
-        Premium value (0-5 range, typically 1-3 for qualifying players).
-    """
-    params = POSITIONAL_ACCESS.get(bucket)
-    if params is None:
-        return 0.0
-    if defensive_value < access_threshold:
-        return 0.0
-    base_premium = params["base_premium"]
-    offense_scale = params["offense_scale"]
-    return base_premium + (offensive_grade - 40) * offense_scale
 
 
 # ---------------------------------------------------------------------------
@@ -561,7 +283,7 @@ def positional_access_premium(
 def calc_fv_from_dict(
     p: dict[str, Any],
     scale: str = "1-100",
-    league_dir: "Path | None" = None,
+    ctx: "EvaluationContext | None" = None,
 ) -> tuple[int, str]:
     """Compute FV for a prospect from a player dict (legacy interface).
 
@@ -570,62 +292,42 @@ def calc_fv_from_dict(
 
     Args:
         p: Player dict with keys: Ovr, Pot, Age, _bucket, _is_pitcher,
-           Acc, Cntct_L, Cntct_R, Stf_L, Stf_R, _offensive_ceiling,
-           _stat_risk_modifier, WrkEthic, Int, _norm_age.
+           Cntct_L, Cntct_R, Stf_L, Stf_R, _offensive_ceiling,
+           WrkEthic, Int, _norm_age.
         scale: Ratings scale for norm_floor.
-        league_dir: League directory for loading calibrated dev curves.
+        ctx: League evaluation context (calibrated dev curves, run-space
+            anchor, FV->WAR tables). None uses the built-in defaults.
 
     Returns:
         (fv_grade, risk_label) tuple.
     """
-    from pathlib import Path
     from statsplusplus.config.ratings import norm_floor as _nf
 
-    # Load calibrated dev curves
-    gap_closure_h = dict(GAP_CLOSURE_HITTER_DEFAULT)
-    gap_closure_p = dict(GAP_CLOSURE_PITCHER_DEFAULT)
+    # Development: the league's measured closure (common prior blended with its own seasons) for
+    # both player types; the risk label's expected-gap table stays the documented default.
+    raw_rates = ctx.development_rates if ctx is not None else None
+    memo = getattr(ctx, "memo", None) if ctx is not None else None
+    if memo is not None:
+        # Derived from ``ctx.development_rates`` only: built once per context (finalization STATUS 4c), copied per call.
+        if "closure" not in memo:
+            memo["closure"] = (development_closure(raw_rates, "hitter"), development_closure(raw_rates, "pitcher"))
+        closure_h, closure_p = (dict(c) for c in memo["closure"])
+    else:
+        closure_h = development_closure(raw_rates, "hitter")
+        closure_p = development_closure(raw_rates, "pitcher")
     expected_gap_h = dict(EXPECTED_GAP_HITTER_DEFAULT)
     expected_gap_p = dict(EXPECTED_GAP_PITCHER_DEFAULT)
 
-    if league_dir is not None:
-        import json
-        mw_path = Path(league_dir) / "config" / "model_weights.json"
-        if mw_path.exists():
-            try:
-                w = json.loads(mw_path.read_text())
-                for key, target in [
-                    ("gap_closure_hitter", gap_closure_h),
-                    ("gap_closure_pitcher", gap_closure_p),
-                    ("expected_gap_hitter", expected_gap_h),
-                    ("expected_gap_pitcher", expected_gap_p),
-                ]:
-                    raw = w.get(key)
-                    if isinstance(raw, dict):
-                        target.clear()
-                        target.update({int(k): v for k, v in raw.items()})
-            except (json.JSONDecodeError, OSError):
-                pass
-
-    # Load run-space anchor + comp_mapping (for the ceiling-anchored hitter path)
+    # Run-space anchor + comp_mapping (for the ceiling-anchored hitter path)
     # and the calibrated FV→WAR tables (ModelWeights) for ladder inversion.
     run_anchor = None
     comp_mapping = None
     _weights = None
-    if league_dir is not None:
-        import json
-        tw_path = Path(league_dir) / "config" / "tool_weights.json"
-        if tw_path.exists():
-            try:
-                _rs = json.loads(tw_path.read_text()).get("run_space", {})
-                run_anchor = _rs.get("anchor")
-                comp_mapping = _rs.get("comp_mapping")
-            except (json.JSONDecodeError, OSError):
-                pass
-        try:
-            from statsplusplus.evaluation.constants import load_model_weights
-            _weights = load_model_weights(Path(league_dir))
-        except Exception:
-            _weights = None
+    if ctx is not None:
+        _rs = ctx.run_space or {}
+        run_anchor = _rs.get("anchor")
+        comp_mapping = _rs.get("comp_mapping")
+        _weights = ctx.weights
 
     ovr = p.get("Ovr") or 0
     pot = p.get("Pot") or 0
@@ -640,38 +342,41 @@ def calc_fv_from_dict(
     bucket = p["_bucket"]
     is_pitcher = bool(p.get("_is_pitcher"))
 
-    accuracy = p.get("Acc", "N")
     contact_l = _nf(p.get("Cntct_L", 0), scale)
     contact_r = _nf(p.get("Cntct_R", 0), scale)
     stuff_l = _nf(p.get("Stf_L", 0), scale)
     stuff_r = _nf(p.get("Stf_R", 0), scale)
     offensive_ceiling = p.get("_offensive_ceiling")
-    stat_risk_modifier = p.get("_stat_risk_modifier", 0.0)
     work_ethic = p.get("WrkEthic", "N")
     intelligence = p.get("Int", "N")
     norm_age = p.get("_norm_age", 22)
 
-    gap_closure = gap_closure_p if is_pitcher else gap_closure_h
+    closure = closure_p if is_pitcher else closure_h
     expected_gap = expected_gap_p if is_pitcher else expected_gap_h
 
-    fv_grade, risk, fv_continuous = calc_fv(
+    fv_grade, risk, fv_continuous, dist = calc_fv_with_dist(
         ovr=ovr, pot=pot, age=age, bucket=bucket, norm_age=norm_age,
-        is_pitcher=is_pitcher, accuracy=accuracy,
+        is_pitcher=is_pitcher,
         contact_l=contact_l, contact_r=contact_r,
         stuff_l=stuff_l, stuff_r=stuff_r,
         offensive_ceiling=offensive_ceiling,
-        stat_risk_modifier=stat_risk_modifier,
         work_ethic=work_ethic, intelligence=intelligence,
-        gap_closure_table=gap_closure,
+        closure_table=closure,
         expected_gap_table=expected_gap,
         run_anchor=run_anchor,
         comp_mapping=comp_mapping,
         weights=_weights,
-        fv_strength=FV_CEILING_STRENGTH,
         tool_ovr=tool_ovr,
+        level=p.get("_level", ""),
+        stat_confidence=float(p.get("_stat_confidence", 0.0)),
+        pitcher_dist=p.get("_pitcher_dist"),
+        hitter_paths=p.get("_hitter_paths"),
+        residual_scale=float(p.get("_residual_scale", 1.0)),
     )
 
     # Mutate player dict (legacy behavior)
     p["_fv_continuous"] = fv_continuous
+    p["_outcome_dist"] = dist
+    p["_fv_penalty"] = fv_penalty(is_pitcher, contact_l, contact_r, stuff_l, stuff_r)
 
     return fv_grade, risk

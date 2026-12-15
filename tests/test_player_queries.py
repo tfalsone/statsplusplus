@@ -183,8 +183,7 @@ def test_build_evaluation_data_includes_positional_context_defaults():
         "offensive_ceiling": 60,
     }
     result = _build_evaluation_data(rd, is_pitcher=False, norm_fn=lambda x: x)
-    assert result["carrying_tool_bonus"] == 0.0
-    assert result["carrying_tool_breakdown"] == []
+    assert "carrying_tool_bonus" not in result and "carrying_tool_breakdown" not in result
     assert result["positional_percentile"] is None
     assert result["positional_median"] is None
 
@@ -209,27 +208,22 @@ def test_build_evaluation_data_reads_positional_percentile_from_rd():
 def test_build_evaluation_data_empty_rd_returns_positional_defaults():
     """When rd is None, positional context fields are at defaults."""
     result = _build_evaluation_data(None, is_pitcher=False, norm_fn=lambda x: x)
-    assert result["carrying_tool_bonus"] == 0.0
-    assert result["carrying_tool_breakdown"] == []
+    assert "carrying_tool_bonus" not in result and "carrying_tool_breakdown" not in result
     assert result["positional_percentile"] is None
     assert result["positional_median"] is None
 
 
-def test_build_evaluation_data_pitcher_skips_carrying_tool_bonus():
-    """Pitchers should not get carrying tool bonus even with position_bucket."""
+def test_build_evaluation_data_has_no_carrying_tool_bonus_for_a_hitter_with_elite_tools():
+    """No bonus on the page: it does not predict development beyond the ratings (Phase 3, held out)."""
     rd = {
         "composite_score": 56, "ceiling_score": 62,
         "tool_only_score": 54, "secondary_composite": None,
         "ovr": 55, "pot": 60,
-        "offensive_grade": 55, "baserunning_value": None,
-        "defensive_value": None, "durability_score": 50,
-        "offensive_ceiling": 60,
-        "cntct": 70, "gap": 65, "pow": 70, "eye": 65,
+        "offensive_grade": 55, "baserunning_value": 50, "defensive_value": 45, "durability_score": None,
+        "offensive_ceiling": 60, "cntct": 80, "gap": 65, "pow": 80, "eye": 65,
     }
-    result = _build_evaluation_data(rd, is_pitcher=True, norm_fn=lambda x: x,
-                                    position_bucket="SS")
-    assert result["carrying_tool_bonus"] == 0.0
-    assert result["carrying_tool_breakdown"] == []
+    result = _build_evaluation_data(rd, is_pitcher=False, norm_fn=lambda x: x, position_bucket="SS")
+    assert "carrying_tool_bonus" not in result and "carrying_tool_breakdown" not in result
 
 
 # ── get_player_popup — stat line computation ─────────────────────────────────

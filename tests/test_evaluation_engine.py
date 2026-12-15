@@ -17,11 +17,12 @@ from hypothesis import strategies as st
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
+from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.data.evaluation_engine import (
     DEFAULT_TOOL_WEIGHTS,
     DEFAULT_CARRYING_TOOL_CONFIG,
     EvaluationResult,
-    load_tool_weights,
+    resolve_tool_weights,
     load_carrying_tool_config,
     _validate_carrying_tool_config,
     validate_tool_weights,
@@ -48,10 +49,6 @@ from statsplusplus.data.evaluation_engine import (
     compute_durability_score,
     derive_composite_from_components,
     compute_component_ceilings,
-    compute_carrying_tool_bonus,
-    apply_carrying_tool_bonus,
-    _scarcity_multiplier,
-    _CARRYING_TOOL_GRADE_THRESHOLD,
     compute_positional_medians,
     compute_positional_percentile,
     _compute_stat_signal,
@@ -65,6 +62,12 @@ from statsplusplus.evaluation.composite import (
     derive_tool_transform,
     apply_tool_transform,
     tool_transform,
+)
+from statsplusplus.evaluation.carrying_tools import (
+    CARRYING_TOOL_GRADE_THRESHOLD,
+    apply_carrying_tool_bonus,
+    compute_carrying_tool_bonus,
+    tool_scarcity_multiplier,
 )
 from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS
 
@@ -194,7 +197,7 @@ class TestProperty16InvalidConfigFallback:
             # Write invalid JSON
             (config_dir / "tool_weights.json").write_text("{invalid json!!")
 
-            weights = load_tool_weights(league_dir)
+            weights = resolve_tool_weights(load_evaluation_context(league_dir).tool_weights)
             assert weights == DEFAULT_TOOL_WEIGHTS
 
             # Compute a score using the fallback weights
@@ -207,7 +210,7 @@ class TestProperty16InvalidConfigFallback:
     def test_missing_config_file_returns_defaults(self):
         """**Validates: Requirements 5.4** — Missing file returns defaults."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            weights = load_tool_weights(Path(tmpdir))
+            weights = resolve_tool_weights(load_evaluation_context(Path(tmpdir)).tool_weights)
             assert weights == DEFAULT_TOOL_WEIGHTS
 
     def test_weights_not_summing_to_one_rejected(self):
@@ -3183,43 +3186,43 @@ class TestScarcityMultiplier:
 
     def test_at_first_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(65, schedule) == 1.0
+        assert tool_scarcity_multiplier(65, schedule) == 1.0
 
     def test_at_last_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(80, schedule) == 3.0
+        assert tool_scarcity_multiplier(80, schedule) == 3.0
 
     def test_midpoint_interpolation(self):
         """Grade 67 between 65 (1.0) and 70 (1.5) → 1.0 + 2/5 * 0.5 = 1.2."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        result = _scarcity_multiplier(67, schedule)
+        result = tool_scarcity_multiplier(67, schedule)
         assert abs(result - 1.2) < 1e-9
 
     def test_below_first_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(60, schedule) == 1.0
+        assert tool_scarcity_multiplier(60, schedule) == 1.0
 
     def test_above_last_breakpoint(self):
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(85, schedule) == 3.0
+        assert tool_scarcity_multiplier(85, schedule) == 3.0
 
     def test_empty_schedule(self):
-        assert _scarcity_multiplier(70, []) == 1.0
+        assert tool_scarcity_multiplier(70, []) == 1.0
 
     def test_exact_middle_breakpoint(self):
         """Grade 70 exactly at a breakpoint → 1.5."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(70, schedule) == 1.5
+        assert tool_scarcity_multiplier(70, schedule) == 1.5
 
     def test_grade_75(self):
         """Grade 75 exactly at a breakpoint → 2.0."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        assert _scarcity_multiplier(75, schedule) == 2.0
+        assert tool_scarcity_multiplier(75, schedule) == 2.0
 
     def test_interpolation_between_75_and_80(self):
         """Grade 77 between 75 (2.0) and 80 (3.0) → 2.0 + 2/5 * 1.0 = 2.4."""
         schedule = DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"]
-        result = _scarcity_multiplier(77, schedule)
+        result = tool_scarcity_multiplier(77, schedule)
         assert abs(result - 2.4) < 1e-9
 
 
@@ -3457,7 +3460,7 @@ class TestProperty1CarryingToolBonusQualification:
             grade = tools.get(tool_name)
             tool_cfg = pos_carrying.get(tool_name, {})
             threshold = tool_cfg.get("_calibration", {}).get(
-                "threshold", _CARRYING_TOOL_GRADE_THRESHOLD
+                "threshold", CARRYING_TOOL_GRADE_THRESHOLD
             )
             # If the tool is absent from the breakdown, at least one of these
             # must be true:
@@ -3561,9 +3564,9 @@ class TestProperty2CarryingToolBonusFormula:
             grade = entry["grade"]
             wpf = pos_carrying[tool_name]["war_premium_factor"]
             threshold = pos_carrying[tool_name].get("_calibration", {}).get(
-                "threshold", _CARRYING_TOOL_GRADE_THRESHOLD
+                "threshold", CARRYING_TOOL_GRADE_THRESHOLD
             )
-            scarcity = _scarcity_multiplier(grade, schedule)
+            scarcity = tool_scarcity_multiplier(grade, schedule)
             expected_bonus = wpf * (grade - threshold) * scarcity
             assert abs(entry["bonus"] - expected_bonus) < 1e-9, (
                 f"Bonus mismatch for {tool_name} grade={grade}: "
@@ -3652,8 +3655,8 @@ class TestProperty3CarryingToolBonusMonotonicity:
         schedule = config["scarcity_schedule"]
         wpf = pos_carrying[tool_name]["war_premium_factor"]
 
-        bonus_a = wpf * (grade_a - 60) * _scarcity_multiplier(grade_a, schedule)
-        bonus_b = wpf * (grade_b - 60) * _scarcity_multiplier(grade_b, schedule)
+        bonus_a = wpf * (grade_a - 60) * tool_scarcity_multiplier(grade_a, schedule)
+        bonus_b = wpf * (grade_b - 60) * tool_scarcity_multiplier(grade_b, schedule)
 
         assert bonus_b > bonus_a, (
             f"Monotonicity violated for {position}/{tool_name}: "
@@ -4317,181 +4320,6 @@ class TestProperty8DivergenceClassificationThresholdsPreserved:
 
 
 # ===================================================================
-# Feature: positional-context-enhancement, Property 9: Positional access premium at premium positions
-# Validates: Requirements 5.1, 5.2, 5.3
-# ===================================================================
-
-from statsplusplus.evaluation.fv import positional_access_premium, POSITIONAL_ACCESS
-
-# Strategies for positional access tests
-_premium_position_st = st.sampled_from(["SS", "C", "CF"])
-_non_premium_position_st = st.sampled_from(["2B", "3B", "COF", "1B"])
-_offensive_grade_st = st.integers(min_value=20, max_value=80)
-_defensive_value_st = st.integers(min_value=20, max_value=80)
-
-
-class TestProperty9PositionalAccessPremium:
-    """Property 9: Positional access premium at premium positions.
-
-    **Validates: Requirements 5.1, 5.2, 5.3**
-
-    For any prospect at a premium position (SS, C, CF),
-    positional_access_premium SHALL return a positive premium if and only if
-    defensive_value >= access_threshold. The premium SHALL be monotonically
-    non-decreasing with offensive grade when defense meets the threshold.
-    """
-
-    @settings(max_examples=200)
-    @given(
-        position=_premium_position_st,
-        offensive_grade=_offensive_grade_st,
-        defensive_value=_defensive_value_st,
-    )
-    def test_positive_premium_iff_defense_meets_threshold(self, position, offensive_grade, defensive_value):
-        """**Validates: Requirements 5.1, 5.3** — Positive premium iff premium
-        position AND defensive_value >= access_threshold."""
-        params = POSITIONAL_ACCESS[position]
-        threshold = params["access_threshold"]
-
-        premium = positional_access_premium(position, offensive_grade, defensive_value)
-
-        if defensive_value >= threshold:
-            assert premium > 0.0, (
-                f"Expected positive premium for {position} with defense={defensive_value} "
-                f">= threshold={threshold}, got {premium}"
-            )
-        else:
-            assert premium == 0.0, (
-                f"Expected zero premium for {position} with defense={defensive_value} "
-                f"< threshold={threshold}, got {premium}"
-            )
-
-    @settings(max_examples=200)
-    @given(
-        position=_premium_position_st,
-        grade_a=st.integers(min_value=20, max_value=79),
-        data=st.data(),
-    )
-    def test_premium_monotonically_nondecreasing_with_offense(self, position, grade_a, data):
-        """**Validates: Requirements 5.2** — Premium monotonically non-decreasing
-        with offensive grade when defense meets threshold."""
-        grade_b = data.draw(st.integers(min_value=grade_a + 1, max_value=80))
-        params = POSITIONAL_ACCESS[position]
-        # Use a defensive value that meets the threshold
-        defensive_value = data.draw(st.integers(min_value=params["access_threshold"], max_value=80))
-
-        premium_a = positional_access_premium(position, grade_a, defensive_value)
-        premium_b = positional_access_premium(position, grade_b, defensive_value)
-
-        assert premium_b >= premium_a, (
-            f"Monotonicity violated for {position}: "
-            f"premium(off={grade_b})={premium_b} < premium(off={grade_a})={premium_a}"
-        )
-
-    @settings(max_examples=200)
-    @given(
-        position=_premium_position_st,
-        offensive_grade=_offensive_grade_st,
-        defensive_value=_defensive_value_st,
-    )
-    def test_premium_formula_matches_spec(self, position, offensive_grade, defensive_value):
-        """**Validates: Requirements 5.1, 5.2** — Premium equals
-        base_premium + (offensive_grade - 40) * offense_scale when defense
-        meets threshold, 0 otherwise."""
-        params = POSITIONAL_ACCESS[position]
-        threshold = params["access_threshold"]
-
-        premium = positional_access_premium(position, offensive_grade, defensive_value)
-
-        if defensive_value >= threshold:
-            expected = params["base_premium"] + (offensive_grade - 40) * params["offense_scale"]
-            assert abs(premium - expected) < 1e-9, (
-                f"Formula mismatch for {position}: got {premium}, expected {expected}"
-            )
-        else:
-            assert premium == 0.0
-
-    @settings(max_examples=200)
-    @given(
-        position=_premium_position_st,
-        offensive_grade=_offensive_grade_st,
-    )
-    def test_custom_threshold_respected(self, position, offensive_grade):
-        """**Validates: Requirements 5.1** — Custom access_threshold parameter
-        is respected."""
-        # Defense at exactly the custom threshold should qualify
-        custom_threshold = 60
-        premium_at = positional_access_premium(position, offensive_grade, custom_threshold, access_threshold=custom_threshold)
-        premium_below = positional_access_premium(position, offensive_grade, custom_threshold - 1, access_threshold=custom_threshold)
-
-        assert premium_at > 0.0
-        assert premium_below == 0.0
-
-
-# ===================================================================
-# Feature: positional-context-enhancement, Property 10: Non-premium position defensive bonus unchanged
-# Validates: Requirements 5.5
-# ===================================================================
-
-
-class TestProperty10NonPremiumPositionUnchanged:
-    """Property 10: Non-premium position defensive bonus unchanged.
-
-    **Validates: Requirements 5.5**
-
-    positional_access_premium returns 0 for non-premium positions.
-    Existing defensive bonus logic produces same result for non-premium positions.
-    """
-
-    @settings(max_examples=200)
-    @given(
-        position=_non_premium_position_st,
-        offensive_grade=_offensive_grade_st,
-        defensive_value=_defensive_value_st,
-    )
-    def test_non_premium_returns_zero(self, position, offensive_grade, defensive_value):
-        """**Validates: Requirements 5.5** — positional_access_premium returns 0
-        for non-premium positions regardless of offensive grade and defense."""
-        premium = positional_access_premium(position, offensive_grade, defensive_value)
-        assert premium == 0.0, (
-            f"Expected zero premium for non-premium position {position}, got {premium}"
-        )
-
-    @settings(max_examples=200)
-    @given(
-        position=_non_premium_position_st,
-        offensive_grade=_offensive_grade_st,
-        defensive_value=_defensive_value_st,
-        access_threshold=st.integers(min_value=20, max_value=80),
-    )
-    def test_non_premium_zero_regardless_of_threshold(self, position, offensive_grade, defensive_value, access_threshold):
-        """**Validates: Requirements 5.5** — Non-premium positions return zero
-        even with varying access thresholds."""
-        premium = positional_access_premium(position, offensive_grade, defensive_value, access_threshold=access_threshold)
-        assert premium == 0.0, (
-            f"Expected zero premium for non-premium position {position} "
-            f"with threshold={access_threshold}, got {premium}"
-        )
-
-    def test_non_premium_positions_not_in_positional_access(self):
-        """**Validates: Requirements 5.5** — Non-premium positions are not
-        defined in the POSITIONAL_ACCESS dict."""
-        non_premium = ["2B", "3B", "COF", "1B"]
-        for pos in non_premium:
-            assert pos not in POSITIONAL_ACCESS, (
-                f"{pos} should not be in POSITIONAL_ACCESS"
-            )
-
-    def test_premium_positions_are_in_positional_access(self):
-        """**Validates: Requirements 5.1** — Premium positions SS, C, CF are
-        defined in POSITIONAL_ACCESS."""
-        for pos in ["SS", "C", "CF"]:
-            assert pos in POSITIONAL_ACCESS, (
-                f"{pos} should be in POSITIONAL_ACCESS"
-            )
-
-
-# ===================================================================
 # Task 12: Validation against findings test cases
 # ===================================================================
 
@@ -4624,7 +4452,7 @@ class TestReadCase:
 
         # Verify the formula: wpf × (grade - threshold) × scarcity_multiplier(80)
         # threshold = 65 (default), scarcity_multiplier(80) = 3.0 (last breakpoint)
-        scarcity = _scarcity_multiplier(80, config["scarcity_schedule"])
+        scarcity = tool_scarcity_multiplier(80, config["scarcity_schedule"])
         assert abs(scarcity - 3.0) < 1e-9
 
         expected_bonus = ss_contact_wpf * (80 - 65) * scarcity

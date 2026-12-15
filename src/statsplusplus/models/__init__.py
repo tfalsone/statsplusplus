@@ -19,11 +19,15 @@ from statsplusplus.models.evaluation import (
     RecombinationWeights,
     StatSeason,
 )
+from statsplusplus.models.player_evaluation import (
+    Overrides, PlayerEvaluation, ProspectRow, SurplusRow, YearValue)
+from statsplusplus.models.player_inputs import ContractTerms, PlayerInputs
 from statsplusplus.models.prospect import (
     ProspectEvaluation,
     RiskLabel,
     FVGrade,
 )
+from statsplusplus.models.outcome import EmpiricalOutcomeDist, OutcomeContext
 from statsplusplus.models.contract import (
     ContractInfo,
     SurplusBreakdown,
@@ -40,6 +44,13 @@ from statsplusplus.models.league import (
 __all__ = [
     # player
     "PlayerInfo",
+    "PlayerInputs",
+    "ContractTerms",
+    "PlayerEvaluation",
+    "YearValue",
+    "ProspectRow",
+    "SurplusRow",
+    "Overrides",
     "PlayerRatings",
     "PitcherRatings",
     "HitterRatings",
@@ -56,6 +67,9 @@ __all__ = [
     "ProspectEvaluation",
     "RiskLabel",
     "FVGrade",
+    # outcome
+    "OutcomeContext",
+    "EmpiricalOutcomeDist",
     # contract
     "ContractInfo",
     "SurplusBreakdown",

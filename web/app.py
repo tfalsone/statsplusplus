@@ -15,6 +15,8 @@ for _p in (_SRC, _PROJECT_ROOT):
         sys.path.insert(0, _p)
 
 from flask import Flask, render_template, redirect, request, g, session
+from jinja2 import pass_context
+from statsplusplus.utils import formatting as fmt
 import werkzeug.exceptions
 import queries
 from statsplusplus.config.league_config import LeagueConfig
@@ -81,6 +83,9 @@ _PHASE_ICONS = {
 app = Flask(__name__)
 app.json.sort_keys = False
 app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}
+# Display thresholds and labels (outcome pills, flags, colours): one adapter for web and CLI.
+from statsplusplus import presentation as _presentation  # noqa: E402
+app.jinja_env.globals["pres"] = _presentation
 
 # Flask session secret key — generated once, persisted in app_config.json
 import json as _json
@@ -195,7 +200,16 @@ def _inject_globals():
         "active_league_slug": g.league_slug if hasattr(g, "league_slug") else "",
         "league_ready": getattr(g, "league_ready", False),
         "offseason_mode": offseason_mode,
+        "money_unit": _money_unit(),
     }
+
+
+def _money_unit():
+    """Display unit for summed values in the active league (M, K or D), from its minimum salary."""
+    if getattr(g, "league_dir", None):
+        from statsplusplus.config.league_config import league_minimum
+        return fmt.money_unit(league_minimum(Path(g.league_dir)))
+    return fmt.MONEY_UNIT_M
 
 
 # ── Template filters ──
@@ -227,20 +241,32 @@ def _short_name(name):
 app.jinja_env.filters["short"] = _short_name
 
 
-def _fmt_money(val):
-    """Format a dollar amount: $1.2M for millions, $150K for thousands."""
-    if val is None:
-        return "—"
-    if isinstance(val, str):
-        return val
-    if abs(val) >= 1_000_000:
-        return f"${val / 1e6:.1f}M"
-    if abs(val) >= 1_000:
-        return f"${val / 1e3:.0f}K"
-    return f"${val:,.0f}"
+app.jinja_env.filters["money"] = fmt.fmt_money
 
 
-app.jinja_env.filters["money"] = _fmt_money
+@pass_context
+def _fmt_surplus(ctx, val):
+    """Dollars to the league's unit (M, K or whole dollars)."""
+    return fmt.fmt_surplus(val, ctx.get("money_unit", fmt.MONEY_UNIT_M))
+
+
+app.jinja_env.filters["surplus"] = _fmt_surplus
+
+
+@pass_context
+def _fmt_surplus_or_dash(ctx, val):
+    return fmt.fmt_surplus_or_dash(val, ctx.get("money_unit", fmt.MONEY_UNIT_M))
+
+
+app.jinja_env.filters["surplus_dash"] = _fmt_surplus_or_dash
+
+
+@pass_context
+def _fmt_surplus_num(ctx, val):
+    return fmt.fmt_surplus_num(val, ctx.get("money_unit", fmt.MONEY_UNIT_M))
+
+
+app.jinja_env.filters["surplus_n"] = _fmt_surplus_num
 
 
 # ── Page routes ──
@@ -424,8 +450,6 @@ def league():
     _tnm = cfg.team_names_map
     trade_orgs = sorted([{"tid": t, "abbr": _tam.get(t, "?"), "name": _tnm.get(t, _tam.get(t, "?"))}
                          for t in mlb_team_ids()], key=lambda x: x["name"])
-    avg_gp = sum(r["w"] + r["l"] for r in standings) / max(len(standings), 1)
-    season_remaining = max(0, (162 - avg_gp) / 162)
 
     draft_pool = queries.get_draft_pool()
     draft_depth = queries.get_draft_org_depth(my_team_id()) if draft_pool else {}
@@ -442,7 +466,6 @@ def league():
                            pit_leaders=pit_leaders, power=power,
                            summary=summary, my_abbr=my_abbr, lg_avg=lg_avg,
                            trade_orgs=trade_orgs, my_team_id=my_team_id(),
-                           season_remaining=round(season_remaining, 3),
                            draft_pool=draft_pool, draft_depth=draft_depth,
                            pos_rankings=pos_rankings,
                            standings=standings, h2h=h2h,

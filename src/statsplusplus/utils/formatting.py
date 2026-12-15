@@ -27,6 +27,52 @@ def fmt_money(val: int | float | str | None) -> str:
     return f"${val:,.0f}"
 
 
+MONEY_UNIT_M = "M"
+MONEY_UNIT_K = "K"
+
+
+def money_unit(league_minimum: int | float | None) -> str:
+    """Pick the display unit for summed values (surplus) from the league minimum salary.
+
+    A minimum below $100K reads in thousands ("$42.5K"; a value under $10K in whole dollars, "$825"), otherwise
+    in millions. A missing minimum reads in millions.
+    """
+    if not league_minimum or league_minimum >= 100_000:
+        return MONEY_UNIT_M
+    return MONEY_UNIT_K
+
+
+def fmt_surplus(val: int | float | str | None, unit: str = MONEY_UNIT_M) -> str:
+    """Format a dollar value in the league's unit: "$1.2M", "$42.5K" or, in a thousands league, "$825" under $10K.
+
+    Millions keep the one-decimal form the pages have always used (an exact zero reads "$0.0M"). None gives "—".
+    """
+    if val is None:
+        return "—"
+    if isinstance(val, str):
+        return val
+    if unit == MONEY_UNIT_K:
+        return f"${val:,.0f}" if abs(val) < 10_000 else f"${val / 1e3:,.1f}K"
+    return f"${val / 1e6:.1f}M"
+
+
+def fmt_surplus_or_dash(val: int | float | None, unit: str = MONEY_UNIT_M) -> str:
+    """``fmt_surplus``, but a value that reads as zero in the league's unit (or none) gives a dash."""
+    if val is None:
+        return "—"
+    shown = fmt_surplus(val, unit)
+    return "—" if shown.strip("$MK-.,0") == "" else shown
+
+
+def fmt_surplus_num(val: int | float | None, unit: str = MONEY_UNIT_M) -> str:
+    """The number alone, in the league's unit (for a column headed "$M" or "$K")."""
+    if val is None:
+        return "—"
+    if unit == MONEY_UNIT_K:
+        return f"{val / 1e3:.1f}"
+    return f"{val / 1e6:.1f}"
+
+
 def fmt_ip(ip: float | int | str | None) -> str:
     """Format true decimal IP (e.g., 33.333) as baseball notation (33.1).
 

@@ -25,6 +25,8 @@ sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection, ORG_ID_SQL
+from statsplusplus.data.evaluation_store import prospect_rank_order
+from statsplusplus.presentation import grade5, upside_risk
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -48,6 +50,15 @@ def _fmt_surplus(val):
         return "—"
     m = val / 1_000_000
     return f"+{m:.1f}M" if m >= 0 else f"{m:.1f}M"
+
+
+def _dist_cols(r):
+    """('Upside', 'Risk', 'Bust') display strings: Upside on FV's 5-point rounding, the risk label
+    (``presentation.upside_risk``) and Bust % of a prospect graded from an outcome distribution, else dashes."""
+    if r["bust_pct"] is None:
+        return "—", "—", "—"
+    lab = upside_risk(r["fv_if_works"], r["fv_continuous"]) or "—"
+    return str(grade5(r["fv_if_works"])), lab, f"{r['bust_pct']:.0f}%"
 
 
 def cmd_top(args):
@@ -79,12 +90,13 @@ def cmd_top(args):
         where.append("LOWER(t.name) NOT LIKE LOWER(?)")
         params.append(f"%{args.exclude_org}%")
 
-    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else "fv_sort DESC, pf.prospect_surplus DESC"
+    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else f"{prospect_rank_order('pf', fv_expr='fv_sort')}, pf.prospect_surplus DESC"
 
     rows = conn.execute(f"""
         SELECT pf.fv_str, pf.fv, pf.level, pf.bucket, p.name, p.age,
                t.name as team, pf.prospect_surplus,
-               pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END as fv_sort
+               COALESCE(pf.fv_continuous, pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END) as fv_sort,
+               pf.fv_if_works, pf.bust_pct, pf.fv_continuous
         FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
         LEFT JOIN teams t ON COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) = t.team_id
@@ -95,10 +107,11 @@ def cmd_top(args):
 
     label = "by Surplus" if args.sort == "surplus" else "by FV"
     print(f"\nTop {args.n} Prospects ({label}) — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
-    print("-" * 90)
+    print(f"{'#':<4} {'FV':<5} {'Upside':<6} {'Risk':<10} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} {'Name':<25} Team")
+    print("-" * 111)
     for i, r in enumerate(rows, 1):
-        print(f"{i:<4} {r['fv_str']:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']:<25} {r['team'] or '—'}")
+        iiw, risk, bust = _dist_cols(r)
+        print(f"{i:<4} {r['fv_str']:<5} {iiw:<4} {risk:<10} {bust:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']:<25} {r['team'] or '—'}")
     conn.close()
 
 
@@ -162,12 +175,13 @@ def cmd_team(args):
         where.append("pf.fv >= ?")
         params.append(args.fv_min)
 
-    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else "fv_sort DESC, pf.prospect_surplus DESC"
+    order = "pf.prospect_surplus DESC" if args.sort == "surplus" else f"{prospect_rank_order('pf', fv_expr='fv_sort')}, pf.prospect_surplus DESC"
 
     rows = conn.execute(f"""
         SELECT pf.fv_str, pf.fv, pf.level, pf.bucket, p.name, p.age,
                pf.prospect_surplus,
-               pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END as fv_sort
+               COALESCE(pf.fv_continuous, pf.fv + CASE WHEN pf.fv_str LIKE '%+' THEN 2.5 ELSE 0 END) as fv_sort,
+               pf.fv_if_works, pf.bust_pct, pf.fv_continuous
         FROM prospect_fv pf
         JOIN players p ON pf.player_id = p.player_id
         JOIN teams t ON COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) = t.team_id
@@ -182,10 +196,11 @@ def cmd_team(args):
         return
 
     print(f"\n{args.team_name} Prospects — {game_date}\n")
-    print(f"{'#':<4} {'FV':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
-    print("-" * 65)
+    print(f"{'#':<4} {'FV':<5} {'Upside':<6} {'Risk':<10} {'Bust':<5} {'Surplus':>9}  {'Level':<14} {'Pos':<4} {'Age':<4} Name")
+    print("-" * 86)
     for i, r in enumerate(rows, 1):
-        print(f"{i:<4} {r['fv_str']:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']}")
+        iiw, risk, bust = _dist_cols(r)
+        print(f"{i:<4} {r['fv_str']:<5} {iiw:<4} {risk:<10} {bust:<5} {_fmt_surplus(r['prospect_surplus']):>9}  {r['level']:<14} {r['bucket']:<4} {r['age']:<4} {r['name']}")
     conn.close()
 
 

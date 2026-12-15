@@ -35,7 +35,6 @@ from statsplusplus.evaluation.constants import (
     AGING_HITTER,
     AGING_PITCHER,
     OVR_TO_WAR_DEFAULT,
-    load_model_weights,
 )
 
 # Legacy code for comparison
@@ -157,11 +156,12 @@ class TestCompositeHitter:
 
     def test_result_range(self, standard_weights, def_weights):
         """Result is always in [20, 80]."""
+        import random
+        rng = random.Random(1)          # seeded: a failure is reproducible
         for _ in range(100):
-            import random
-            tools = {k: random.randint(20, 80) for k in
+            tools = {k: rng.randint(20, 80) for k in
                      ["contact", "gap", "power", "eye", "speed", "steal", "stl_rt"]}
-            defense = {k: random.randint(20, 80) for k in ["IFR", "IFE", "IFA", "TDP"]}
+            defense = {k: rng.randint(20, 80) for k in ["IFR", "IFE", "IFA", "TDP"]}
             result = compute_composite_hitter(tools, standard_weights, defense, def_weights)
             assert 20 <= result <= 80
 
@@ -387,7 +387,8 @@ class TestModelWeights:
         assert mw.ovr_to_war == {"SS": {60: 3.5, 70: 6.0}}
 
     def test_load_missing_file(self, tmp_path):
-        mw = load_model_weights(tmp_path)
+        from statsplusplus.config.evaluation_context import load_evaluation_context
+        mw = load_evaluation_context(tmp_path).weights
         assert mw.raw == {}
         assert mw.fv_to_peak_war is not None  # Falls back to default
 
@@ -487,7 +488,7 @@ class TestCeiling:
 # FV Grade
 # ---------------------------------------------------------------------------
 
-from statsplusplus.evaluation.fv import calc_fv, dev_weight, age_development_mult
+from statsplusplus.evaluation.fv import calc_fv
 
 
 class TestFV:
@@ -506,23 +507,21 @@ class TestFV:
         )
         assert grade >= 55
 
-    def test_rp_cap(self):
-        """RP FV capped at 55."""
-        grade, risk, continuous = calc_fv(
-            ovr=55, pot=75, age=20, bucket="RP", norm_age=22,
-        )
-        assert grade <= 55
+    def test_pitchers_need_their_distribution(self):
+        """Pitchers are graded only from their outcome distribution (no legacy branch, no RP cap)."""
+        with pytest.raises(ValueError):
+            calc_fv(ovr=55, pot=75, age=20, bucket="RP", norm_age=22)
 
-    def test_accuracy_penalty(self):
-        """Acc=L reduces FV."""
+    def test_platoon_penalty(self):
+        """A weak platoon split (contact) reduces FV; scouting accuracy no longer does (finalization §5h)."""
         normal_grade, _, _ = calc_fv(
             ovr=50, pot=65, age=20, bucket="CF", norm_age=22,
         )
-        low_acc_grade, _, _ = calc_fv(
+        weak_split_grade, _, _ = calc_fv(
             ovr=50, pot=65, age=20, bucket="CF", norm_age=22,
-            accuracy="L",
+            contact_l=20, contact_r=40,
         )
-        assert low_acc_grade < normal_grade
+        assert weak_split_grade < normal_grade
 
     def test_risk_low_for_realized(self):
         """Small gap (ovr close to pot) → Low risk."""
@@ -552,49 +551,6 @@ class TestFV:
             offensive_ceiling=40,
         )
         assert grade <= 50
-
-
-class TestDevWeight:
-    def test_young_for_level(self):
-        """3+ years young for level → high weight on ceiling."""
-        w = dev_weight(age=18, norm_age=22)
-        assert w >= 0.50
-
-    def test_old_for_level(self):
-        """2+ years old for level → low weight on ceiling."""
-        w = dev_weight(age=26, norm_age=24)
-        assert w <= 0.15
-
-    def test_age_decay_applied(self):
-        """Older prospects get less development credit."""
-        young = dev_weight(age=20, norm_age=22)
-        old = dev_weight(age=24, norm_age=24)
-        assert young > old
-
-    def test_low_level_boost(self):
-        """Low-level players get a boost vs same age/norm without level."""
-        without_level = dev_weight(age=19, norm_age=19)  # diff=0 → base 0.35
-        with_low_level = dev_weight(age=19, norm_age=19, level="intl")  # +0.10 → 0.45
-        assert with_low_level > without_level
-
-
-class TestAgeDevelopmentMult:
-    def test_young_returns_above_one(self):
-        assert age_development_mult(18) > 1.0
-
-    def test_21_returns_one(self):
-        assert age_development_mult(21) == pytest.approx(1.0)
-
-    def test_old_decays(self):
-        assert age_development_mult(24) < 1.0
-        assert age_development_mult(26) < age_development_mult(24)
-
-    def test_pitcher_retains_more(self):
-        """Pitchers retain more development runway at each age."""
-        for age in [22, 23, 24, 25]:
-            pitcher = age_development_mult(age, is_pitcher=True)
-            hitter = age_development_mult(age, is_pitcher=False)
-            assert pitcher >= hitter
 
 
 # ---------------------------------------------------------------------------
@@ -673,7 +629,6 @@ class TestArbSalaryPerpetual:
 # ---------------------------------------------------------------------------
 
 from statsplusplus.evaluation.surplus import (
-    prospect_surplus as new_prospect_surplus,
     peak_war_from_fv,
     fv_from_peak_war,
     scarcity_multiplier,
@@ -681,65 +636,6 @@ from statsplusplus.evaluation.surplus import (
     market_value as new_market_value,
     certainty_multiplier,
 )
-
-
-class TestProspectSurplus:
-    def test_basic_surplus_positive(self):
-        """FV 50 prospect at A-ball should have positive surplus."""
-        result = new_prospect_surplus(
-            fv=50.0, age=20, level="A", bucket="SS",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert result["total_surplus"] > 0
-        assert len(result["breakdown"]) == 6
-
-    def test_higher_fv_higher_surplus(self):
-        """FV 60 > FV 50 surplus."""
-        low = new_prospect_surplus(
-            fv=50.0, age=20, level="AA", bucket="SS",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        high = new_prospect_surplus(
-            fv=60.0, age=20, level="AA", bucket="SS",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert high["total_surplus"] > low["total_surplus"]
-
-    def test_younger_higher_surplus(self):
-        """Younger player at same level = higher surplus (more control)."""
-        young = new_prospect_surplus(
-            fv=55.0, age=19, level="A", bucket="CF",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        old = new_prospect_surplus(
-            fv=55.0, age=23, level="A", bucket="CF",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert young["total_surplus"] > old["total_surplus"]
-
-    def test_ss_surplus_gt_1b(self):
-        """SS surplus > 1B surplus at same FV due to scarcity (with defense)."""
-        ss = new_prospect_surplus(
-            fv=50.0, age=20, level="AA", bucket="SS",
-            dpw=8_000_000, min_sal=825_000, pot=50, def_rating=65,
-        )
-        first = new_prospect_surplus(
-            fv=50.0, age=20, level="AA", bucket="1B",
-            dpw=8_000_000, min_sal=825_000, pot=50, def_rating=40,
-        )
-        assert ss["total_surplus"] > first["total_surplus"]
-
-    def test_six_year_breakdown(self):
-        """Breakdown has exactly 6 control years."""
-        result = new_prospect_surplus(
-            fv=50.0, age=21, level="AAA", bucket="SP",
-            dpw=8_000_000, min_sal=825_000,
-        )
-        assert len(result["breakdown"]) == 6
-        for row in result["breakdown"]:
-            assert "control_year" in row
-            assert "war" in row
-            assert "salary" in row
 
 
 class TestPeakWarFromFv:
@@ -772,11 +668,21 @@ class TestPeakWarFromFv:
             war = peak_war_from_fv(float(fv), bucket)
             assert fv_from_peak_war(war, bucket) == pytest.approx(float(fv), abs=1e-6)
 
-    def test_rp_lower_than_hitter(self):
-        """RP peak WAR lower than hitter at same FV."""
-        rp = peak_war_from_fv(55.0, "RP")
-        hit = peak_war_from_fv(55.0, "SS")
-        assert rp < hit
+    def test_one_ladder_for_every_bucket(self):
+        """Pitcher evaluation step 8: one absolute FV -> WAR ladder for hitters and pitchers; a league's old per-role
+        tables (``FV_TO_PEAK_WAR_SP`` / ``_RP`` in an older model_weights.json) are ignored."""
+        from statsplusplus.evaluation.constants import ModelWeights
+        w = ModelWeights(raw={"FV_TO_PEAK_WAR_SP": {"55": 9.0}, "FV_TO_PEAK_WAR_RP": {"55": 0.1}})
+        for fv in (40.0, 50.0, 55.0, 62.5, 70.0):
+            hit = peak_war_from_fv(fv, "SS")
+            assert peak_war_from_fv(fv, "SP") == hit and peak_war_from_fv(fv, "RP") == hit
+            assert peak_war_from_fv(fv, "SP", w) == hit and peak_war_from_fv(fv, "RP", w) == hit
+
+    def test_composite_to_war_drops_the_pitcher_tables(self):
+        """The SP / RP composite -> WAR tables are retired (step 8); an older file's are ignored, hitters' kept."""
+        from statsplusplus.evaluation.constants import ModelWeights
+        w = ModelWeights(raw={"COMPOSITE_TO_WAR": {"SS": {"50": 2.0}, "SP": {"50": 3.0}, "RP": {"50": 1.0}}})
+        assert w.composite_to_war == {"SS": {50: 2.0}}
 
 
 class TestScarcityMultiplier:
@@ -896,15 +802,6 @@ class TestCarryingToolBonus:
         bonus, breakdown = new_ct_bonus(tools, "SS", ss_config)
         assert len(breakdown) == 1
         assert breakdown[0]["tool"] == "power"
-
-    def test_matches_legacy(self, ss_config):
-        """Verify identical to legacy compute_carrying_tool_bonus."""
-        from statsplusplus.data.evaluation_engine import compute_carrying_tool_bonus as legacy_ct
-        tools = {"contact": 72, "gap": 60, "power": 68, "eye": 65}
-        new_bonus, new_bd = new_ct_bonus(tools, "SS", ss_config)
-        old_bonus, old_bd = legacy_ct(tools, "SS", ss_config)
-        assert abs(new_bonus - old_bonus) < 0.001
-        assert len(new_bd) == len(old_bd)
 
 
 class TestToolScarcityMultiplier:

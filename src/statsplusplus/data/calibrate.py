@@ -13,7 +13,7 @@ Falls back to constants.py defaults when insufficient data.
 Usage: python3 -m statsplusplus.data.calibrate [--dry-run]   (or: spp-calibrate)
 """
 
-import json, os, sys, math
+import json, logging, os, sys, math
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -25,12 +25,15 @@ from statsplusplus.data.db import get_connection as _get_connection, init_schema
 from statsplusplus.config.league_context import get_league_dir
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.utils.positions import assign_bucket
+from statsplusplus.data.player_inputs import load_pitcher_usage
 from statsplusplus.config.ratings import norm as _norm_pkg
 from statsplusplus.evaluation.composite import defensive_score as _def_score_pkg
 from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS, OVR_TO_WAR_DEFAULT as OVR_TO_WAR, \
-    FV_TO_PEAK_WAR_DEFAULT as FV_TO_PEAK_WAR, FV_TO_PEAK_WAR_RP_DEFAULT as FV_TO_PEAK_WAR_RP, \
+    FV_TO_PEAK_WAR_DEFAULT as FV_TO_PEAK_WAR, \
     ARB_PCT_DEFAULT as ARB_PCT, SCARCITY_MULT_DEFAULT as SCARCITY_MULT, \
     MIN_REGRESSION_N, CALIBRATION_YEARS, DEFAULT_DOLLARS_PER_WAR, DEFAULT_MINIMUM_SALARY
+
+logger = logging.getLogger(__name__)
 
 # Ratings scale resolved LAZILY, not at import. Building a LeagueConfig() at
 # import time calls get_league_dir() with no slug, which RAISES inside a Flask
@@ -65,10 +68,15 @@ from statsplusplus.data.evaluation_engine import (
 )
 from statsplusplus.evaluation.composite import derive_tool_transform
 from statsplusplus.evaluation.woba import woba_weights_from_run_env, player_woba
-from statsplusplus.evaluation.fv import (
-    GAP_CLOSURE_HITTER_DEFAULT as _CLOSURE_PRIOR_HITTER,
-    GAP_CLOSURE_PITCHER_DEFAULT as _CLOSURE_PRIOR_PITCHER,
-)
+# Report-only since Phase 3: the cross-sectional gap-closure / age-runway / expected-gap tables below are
+# still computed and written to model_weights.json for one release so they can be compared with the measured
+# development rates, but nothing in the model reads them (``development_rates.json`` is the source).
+_CLOSURE_PRIOR_HITTER: dict[int, float] = {
+    17: 0.87, 18: 0.86, 19: 0.84, 20: 0.83, 21: 0.80, 22: 0.68, 23: 0.48, 24: 0.38, 25: 0.38,
+}
+_CLOSURE_PRIOR_PITCHER: dict[int, float] = {
+    17: 0.93, 18: 0.92, 19: 0.91, 20: 0.90, 21: 0.87, 22: 0.83, 23: 0.72, 24: 0.59, 25: 0.49,
+}
 from statsplusplus.evaluation.constants import (
     TOOL_TRANSFORM_ANCHORS, TOOL_TRANSFORM_PRIOR, TOOL_TRANSFORM_DEFAULT_PRIOR,
 )
@@ -130,13 +138,20 @@ def _primary_lid(conn):
         return None
 
 
-def _bucket_player(row, role_map):
-    """Assign bucket to a player row from the calibration query."""
+def _bucket_player(row, role_map, usage=None):
+    """Assign bucket to a player row from the calibration query.
+
+    Pitchers: ``pitcher_role`` (``usage`` = ``load_pitcher_usage``, else the game label, else the listed position), as the
+    batch's inputs loader and the evaluation engine; position players: the shared ``assign_bucket``.
+    """
     p = dict(row)
     p["Pos"] = str(p.get("pos") or "")
     p["_role"] = role_map.get(str(p.get("role") or 0), "position_player")
     p["_is_pitcher"] = (p["Pos"] == "P" or p["_role"] in ("starter", "reliever", "closer"))
     p["Age"] = p["age"]
+    if p["_is_pitcher"]:
+        from statsplusplus.evaluation.pitcher_role import pitcher_role
+        return pitcher_role(p["_role"], (usage or {}).get(p.get("player_id")), p.get("pos"), p.get("role"))
     for db_key, api_key in _KEY_MAP.items():
         if db_key in p:
             v = p[db_key]
@@ -346,7 +361,7 @@ def _calibrate_tool_weights(conn, game_year, role_map):
     # Pitcher tool weights (age 27-32, WAR target)
     # -------------------------------------------------------------------
     pitcher_rows = conn.execute("""
-        SELECT r.stf, r.mov, r.ctrl, r.hra AS rating_hra, r.pbabip AS rating_pbabip,
+        SELECT r.player_id, r.stf, r.mov, r.ctrl, r.hra AS rating_hra, r.pbabip AS rating_pbabip,
                r.fst, r.snk, r.crv, r.sld, r.chg, r.splt, r.cutt,
                r.cir_chg, r.scr, r.frk, r.kncrv, r.knbl,
                r.stm, p.role, p.age, p.pos, ps.war, ps.ip, ps.gs
@@ -372,8 +387,9 @@ def _calibrate_tool_weights(conn, game_year, role_map):
     # function always receives 'movement' as input, so we calibrate against it.
     # Extended ratings only matter if we later decompose the composite function.
 
+    _usage = load_pitcher_usage(conn)
     for r in pitcher_rows:
-        bucket = _bucket_player(r, role_map)
+        bucket = _bucket_player(r, role_map, _usage)
         if bucket not in PITCHER_BUCKETS:
             continue
 
@@ -477,6 +493,52 @@ def _calibrate_tool_weights(conn, game_year, role_map):
 # ---------------------------------------------------------------------------
 # Run-space facet model calibration
 # ---------------------------------------------------------------------------
+
+def _anchor_sample(conn, year_hi):
+    """The runs -> WAR anchor's sample (finalization STATUS §3bb): one row per hitter-season of ``year_hi`` with stints
+    summed before the 300-PA floor, current ratings, the player's listed position / role, ``war_600`` = season WAR per
+    600 PA (the run total the anchor is matched to is a 600-PA quantity), and ``bucket`` = the stored evaluation bucket
+    (the one the chain uses; None when the league has no evaluation yet, and the caller falls back to the listed
+    position).
+
+    Before Session 122 the sample took one row per stint (a traded player's stints separately, each against the floor),
+    compared season WAR at the row's own PA with 600-PA runs, and bucketed by the listed position. Measured effect
+    (golden-i5 copies, positional table T): held-out MAE per 600 PA vMLB 1.360 -> 1.335, PPL 1.343 -> 1.318, eMLB
+    1.648 -> 1.678; eMLB is reference only (CCP boosts and re-rates make its ratings -> outcome relationships unreliable).
+    """
+    import sqlite3
+    from statsplusplus.data import evaluation_store
+    sums = ", ".join(f"SUM({k}) {k}" for k in ("war", "pa", "ab", "h", "d", "t", "hr", "bb", "ibb", "hbp", "sf"))
+    rows = conn.execute(f"""SELECT r.*, p.pos, p.role, p.player_id, b.war, b.pa, b.ab, b.h, b.d, b.t, b.hr, b.bb, b.ibb, b.hbp, b.sf
+        FROM latest_ratings r JOIN players p ON r.player_id=p.player_id
+        JOIN (SELECT player_id, {sums} FROM mlb_batting_stats WHERE split_id=1 AND year=?
+              GROUP BY player_id HAVING SUM(pa)>=300) b ON b.player_id=p.player_id
+        WHERE p.role NOT IN (11,12,13)""", (year_hi,)).fetchall()
+    try:
+        buckets = evaluation_store.evaluation_buckets(conn)
+    except sqlite3.OperationalError:     # a league with no stored evaluation yet
+        buckets = {}
+    out = []
+    for r in rows:
+        d = dict(r)
+        b = buckets.get(int(r["player_id"]))
+        d["bucket"] = b if b in HITTER_BUCKETS else None
+        d["war_600"] = float(r["war"]) * 600.0 / float(r["pa"]) if r["war"] is not None and r["pa"] else None
+        out.append(d)
+    return out
+
+
+def _full_time_hitter_wars(conn, game_year):
+    """WAR per 600 PA of every full-time hitter season (stints summed, PA >= SAT_FULL_TIME_PA) in the calibration years:
+    the population of the top saturation anchor (``sat_top`` = p98), on the same per-600-PA basis as the anchor sample
+    that sets ``sat_bot`` / ``sat_mid`` (finalization STATUS §3bb)."""
+    from statsplusplus.evaluation.constants import SAT_FULL_TIME_PA
+    rows = conn.execute("""SELECT SUM(b.war) * 600.0 / SUM(b.pa) FROM mlb_batting_stats b JOIN players p ON p.player_id=b.player_id
+        WHERE b.split_id=1 AND p.role NOT IN (11,12,13) AND b.year > ? AND b.year <= ?
+        GROUP BY b.player_id, b.year HAVING SUM(b.pa) >= ?""",
+        (game_year - CALIBRATION_YEARS - 1, game_year - 1, SAT_FULL_TIME_PA)).fetchall()
+    return [float(r[0]) for r in rows if r[0] is not None]
+
 
 def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_hitter):
     """Derive run-space facet params for a league (spec: run-space-facet-model).
@@ -688,14 +750,12 @@ def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_h
     tool_woba_fit = _solve_lstsq(X, Y) if len(X) >= 20 else None
 
     # --- anchor + composite mapping over qualified MLB hitters ---
-    pmodels = load_positional_models(get_league_dir())
-    qrows = conn.execute("""SELECT r.*,p.pos,p.role,p.player_id,b.war,b.ab,b.h,b.d,b.t,b.hr,b.bb,b.ibb,b.hbp,b.sf
-        FROM latest_ratings r JOIN players p ON r.player_id=p.player_id
-        JOIN mlb_batting_stats b ON b.player_id=p.player_id AND b.split_id=1
-        WHERE b.pa>=300 AND p.role NOT IN (11,12,13) AND b.year=?""", (year_hi,)).fetchall()
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    pmodels = load_positional_models(load_evaluation_context(get_league_dir()).weights)
+    qrows = _anchor_sample(conn, year_hi)
     totals = []; wars = []; comps = []
     for r in qrows:
-        bk = _b(r["pos"], r["role"])
+        bk = r["bucket"] or _b(r["pos"], r["role"])
         w = _pw(dict(r), woba_wts)
         if w is None:
             continue
@@ -713,7 +773,7 @@ def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_h
                                positional_models=pmodels, pa=600, runs_per_win=9.5)
         totals.append(parts["total_runs"])
         if r["war"] is not None:
-            wars.append(r["war"])
+            wars.append(r["war_600"])       # the run total is a 600-PA quantity: WAR on the same basis (STATUS §3bb)
         pe = conn.execute("SELECT composite FROM player_evaluation WHERE player_id=? LIMIT 1", (r["player_id"],)).fetchone()
         if pe and pe["composite"]:
             comps.append(pe["composite"])
@@ -733,6 +793,12 @@ def _calibrate_run_space(conn, game_year, role_map, woba_wts, off_norm, result_h
         anchor["sat_top"] = round(_sw[min(_n - 1, int(0.98 * _n))], 2)
         anchor["sat_bot"] = round(_sw[int(0.02 * _n)], 2)
         anchor["sat_mid"] = round(_stx.median(_sw), 2)
+        # The top anchor is the p98 of the documented population: the league's full-time hitter seasons (PA >=
+        # SAT_FULL_TIME_PA, stints summed) over the calibration years. The bottom and median stay on the qualified-season
+        # list above: a PA >= 500 population keeps only survivors, so its p02 is not a floor (Session 122).
+        _ft = sorted(_full_time_hitter_wars(conn, game_year))
+        if len(_ft) >= 20:
+            anchor["sat_top"] = round(_ft[min(len(_ft) - 1, int(0.98 * len(_ft)))], 2)
 
     # Population center for the composite mapping: the run->composite map is
     # applied to the whole player universe (prospects included), so it must be
@@ -952,6 +1018,32 @@ def _calibrate_tool_transforms(conn, game_year, role_map):
     return result or None
 
 
+def _calibrate_pitcher_run_space(conn, game_year=None):
+    """Pitcher run spine (design: pitcher-evaluation section 4): rate fits, runs per 9, WAR map, IP volume, saturation
+    anchors per role, from MLB pitcher-seasons matched to their end-of-season ratings snapshot. Returns the
+    ``pitcher_run_space`` dict for ``tool_weights.json``.
+
+    A league with no complete season matched to a ratings snapshot (every new user's first refresh holds one snapshot)
+    gets the pooled spine instead (``pooled`` true): pooled slopes and constants, the league's innings and level from its
+    own stats and current ratings. None only when the league has no season with enough pitchers either."""
+    from statsplusplus.data.pitcher_spine_data import (
+        full_time_pitcher_wars, load_current_pitcher_seasons, load_pitcher_seasons)
+    from statsplusplus.evaluation.pitcher_runs import fit_pitcher_run_space, space_to_json
+    data = load_pitcher_seasons(conn, _ratings_scale())
+    # Saturation anchors: full-time role seasons over the calibration years (stats only), not the fitted seasons alone.
+    sat_wars = (full_time_pitcher_wars(conn, game_year - CALIBRATION_YEARS, game_year - 1) if game_year is not None else None)
+    space = (fit_pitcher_run_space(data.seasons, movement_tool=data.movement_tool, has_pbabip=data.has_pbabip, sat_wars=sat_wars)
+             if data is not None else None)
+    if space is None:
+        cur = load_current_pitcher_seasons(conn, _ratings_scale())
+        space = (fit_pitcher_run_space(cur.seasons, movement_tool=cur.movement_tool, has_pbabip=cur.has_pbabip, pooled=True)
+                 if cur is not None else None)
+        if space is not None:
+            logger.warning("pitcher run spine: no complete season matches a ratings snapshot; using the pooled spine "
+                           "(pooled slopes, league level from current ratings) until a season-end snapshot exists")
+    return space_to_json(space) if space is not None else None
+
+
 # Step 1: OVR_TO_WAR regression
 # ---------------------------------------------------------------------------
 
@@ -1009,8 +1101,9 @@ def _calibrate_ovr_to_war(conn, game_year, role_map):
     for r in hitter_rows:
         bucket = _bucket_player(r, role_map)
         bucket_data[bucket].append((r["ovr"], r["war"]))
+    _usage = load_pitcher_usage(conn)
     for r in pitcher_rows:
-        bucket = _bucket_player(r, role_map)
+        bucket = _bucket_player(r, role_map, _usage)
         bucket_data[bucket].append((r["ovr"], r["war"]))
 
     # Run regression per bucket; fall back to grouped for small samples
@@ -1294,8 +1387,9 @@ def _calibrate_composite_to_war(conn, game_year, role_map):
     for r in hitter_rows:
         bucket = _bucket_player(r, role_map)
         bucket_data[bucket].append((r["composite_score"], r["war"]))
+    _usage = load_pitcher_usage(conn)
     for r in pitcher_rows:
-        bucket = _bucket_player(r, role_map)
+        bucket = _bucket_player(r, role_map, _usage)
         bucket_data[bucket].append((r["composite_score"], r["war"]))
 
     # Check if we have enough total data
@@ -1374,25 +1468,7 @@ def _derive_fv_to_peak_war(ovr_table):
                 for b in HITTER_BUCKETS if b in ovr_table]
         hitter_fv_avg[fv] = round(sum(wars) / len(wars), 1) if wars else FV_TO_PEAK_WAR.get(fv, 2.0)
 
-    # SP FV→WAR
-    sp_fv = {}
-    if "SP" in ovr_table:
-        for fv in fv_points:
-            peak_ovr = min(fv + 5, 80)
-            sp_fv[fv] = round(_interp_table(ovr_table["SP"], peak_ovr), 1)
-    else:
-        sp_fv = dict(FV_TO_PEAK_WAR)
-
-    # RP FV→WAR
-    rp_fv = {}
-    if "RP" in ovr_table:
-        for fv in fv_points:
-            peak_ovr = min(fv + 5, 80)
-            rp_fv[fv] = round(_interp_table(ovr_table["RP"], peak_ovr), 1)
-    else:
-        rp_fv = dict(FV_TO_PEAK_WAR_RP)
-
-    return hitter_fv_avg, hitter_fv_tables, sp_fv, rp_fv
+    return hitter_fv_avg, hitter_fv_tables
 
 
 # ---------------------------------------------------------------------------
@@ -1479,12 +1555,12 @@ def _calibrate_arb_salary_model(conn, game_year, dpw):
     Fits parameters from actual 1-year contract data:
       salary = min(growth, ceiling), floor at min_sal
       growth  = min_sal + k × max(0, career_WAR - discount)^exp
-      ceiling = ceiling_pct × current_WAR × $/WAR
+      ceiling = ceiling_dpw × current_WAR   (dollars per WAR as measured; no rate)
 
     Only uses players on 1-year contracts (true arb, not long-term deals).
     Requires WAR >= 0.5 and at least 30 qualifying players.
 
-    Returns dict with keys: k, exp, discount, ceiling_pct, calibration_n.
+    Returns dict with keys: k, exp, discount, ceiling_dpw, ceiling_pct, calibration_n.
     Returns None if insufficient data.
     """
     import math
@@ -1590,23 +1666,28 @@ def _calibrate_arb_salary_model(conn, game_year, dpw):
     exp = max(0.5, min(1.5, exp))
     k = max(100, k)
 
-    # --- Fit ceiling_pct ---
+    # --- Fit the ceiling ---
     # For established players (career_war > 15, prior_war > 2), salary should be
-    # hitting the ceiling. ceiling_pct = median(salary / (prior_war × dpw))
-    ceiling_data = [d["salary"] / (d["prior_war"] * dpw)
-                    for d in data
-                    if d["career_war"] > 15 and d["prior_war"] > 2.0 and d["prior_war"] * dpw > 0]
+    # hitting the ceiling. ceiling_dpw = median(salary / prior_war): the measured
+    # dollars per WAR, independent of the market rate (a ratio to the rate would be
+    # stale against a rate that fv_calc rewrites after this fit). ceiling_pct is the
+    # same median as a share of dpw, kept for display and as the fallback form.
+    established = [d for d in data if d["career_war"] > 15 and d["prior_war"] > 2.0]
+    ceiling_dpw = None
+    if len(established) >= 10:
+        ceiling_dpw = statistics.median(d["salary"] / d["prior_war"] for d in established)
 
-    if len(ceiling_data) >= 10:
-        ceiling_pct = statistics.median(ceiling_data)
-        ceiling_pct = max(0.20, min(0.80, ceiling_pct))  # sanity clamp
+    if ceiling_dpw is not None and dpw > 0:
+        ceiling_pct = max(0.20, min(0.80, ceiling_dpw / dpw))  # sanity clamp
     else:
         ceiling_pct = 0.35  # fallback
 
+    out_dpw = {"ceiling_dpw": round(ceiling_dpw, 1)} if ceiling_dpw is not None else {}
     return {
         "k": round(k, 1),
         "exp": round(exp, 3),
         "discount": round(discount, 1),
+        **out_dpw,
         "ceiling_pct": round(ceiling_pct, 3),
         "calibration_n": len(data),
         "calibration_r2": round(best_r2, 4),
@@ -2001,9 +2082,8 @@ def calibrate(dry_run=False):
             print(f"  {role:<4} N={n:<5} R²: {r2_str}")
 
         if not dry_run:
-            tw_path = league_dir / "config" / "tool_weights.json"
-            with open(tw_path, "w") as f:
-                json.dump(tool_weights, f, indent=2)
+            from statsplusplus.config.evaluation_context import save_tool_weights
+            tw_path = save_tool_weights(league_dir, tool_weights)
             print(f"  Wrote {tw_path}")
     else:
         print("  No tool weight data available — using defaults")
@@ -2019,16 +2099,36 @@ def calibrate(dry_run=False):
         if not dry_run and tool_weights:
             # Store alongside weights so it loads with the same file/loader.
             tool_weights["tool_transforms"] = tool_transforms
-            tw_path = league_dir / "config" / "tool_weights.json"
-            with open(tw_path, "w") as f:
-                json.dump(tool_weights, f, indent=2)
+            from statsplusplus.config.evaluation_context import save_tool_weights
+            tw_path = save_tool_weights(league_dir, tool_weights)
             print(f"  Merged tool_transforms into {tw_path}")
     else:
         print("  Insufficient data — composite uses the global tool transform")
     print()
 
+    # Step 0c: Pitcher run spine (report only; nothing reads it yet)
+    print("=== Pitcher Run Spine (Step 0c) ===")
+    pitcher_run_space = _calibrate_pitcher_run_space(conn, game_year)
+    if pitcher_run_space:
+        rr = pitcher_run_space["rates"]
+        print(f"  {pitcher_run_space['n_seasons_pitchers']} pitcher-seasons in {len(pitcher_run_space['seasons'])} season(s), "
+              f"movement tool {pitcher_run_space['movement_tool']}; beta={pitcher_run_space['beta']:.3f} "
+              f"delta_SP={pitcher_run_space['delta_sp']:.3f} rho={pitcher_run_space['rho']:.2f}; "
+              + ", ".join(f"{k} R2={v['r2']:.2f}" for k, v in rr.items()))
+        if pitcher_run_space.get("pooled"):
+            print("  WARNING: pooled spine (no complete season matches a ratings snapshot); slopes are pooled values, "
+                  "the league's level comes from its current ratings and stats")
+        if not dry_run and tool_weights:
+            tool_weights["pitcher_run_space"] = pitcher_run_space
+            from statsplusplus.config.evaluation_context import save_tool_weights
+            tw_path = save_tool_weights(league_dir, tool_weights)
+            print(f"  Merged pitcher_run_space into {tw_path}")
+    else:
+        print("  No season with enough pitchers — pitcher spine not calibrated")
+    print()
+
     # Development curves (gap closure, age runway, expected gaps)
-    print("=== Development Curves ===")
+    print("=== Development Curves (report only; the model reads development_rates.json) ===")
     dev_curves = _calibrate_development_curves(conn)
     if dev_curves:
         for label in ("hitter", "pitcher"):
@@ -2073,8 +2173,8 @@ def calibrate(dry_run=False):
 
     # Step 2: FV_TO_PEAK_WAR
     print("\n=== FV_TO_PEAK_WAR (derived) ===")
-    hitter_fv, hitter_fv_tables, sp_fv, rp_fv = _derive_fv_to_peak_war(ovr_table)
-    print(f"  {'FV':<4} {'HitAvg':>7} {'COF':>5} {'SS':>5} {'C':>5} {'CF':>5} {'SP':>7} {'RP':>7}")
+    hitter_fv, hitter_fv_tables = _derive_fv_to_peak_war(ovr_table)
+    print(f"  {'FV':<4} {'HitAvg':>7} {'COF':>5} {'SS':>5} {'C':>5} {'CF':>5}")
     for fv in sorted(hitter_fv.keys(), reverse=True):
         cof = hitter_fv_tables.get("COF", {}).get(fv, "?")
         ss  = hitter_fv_tables.get("SS", {}).get(fv, "?")
@@ -2084,7 +2184,7 @@ def calibrate(dry_run=False):
         ss_s  = f"{ss:>5.1f}" if isinstance(ss, float) else f"{ss:>5}"
         c_s   = f"{c:>5.1f}" if isinstance(c, float) else f"{c:>5}"
         cf_s  = f"{cf:>5.1f}" if isinstance(cf, float) else f"{cf:>5}"
-        print(f"  {fv:<4} {hitter_fv[fv]:>7.1f} {cof_s} {ss_s} {c_s} {cf_s} {sp_fv[fv]:>7.1f} {rp_fv[fv]:>7.1f}")
+        print(f"  {fv:<4} {hitter_fv[fv]:>7.1f} {cof_s} {ss_s} {c_s} {cf_s}")
 
     # Step 3: ARB_PCT
     print("\n=== ARB_PCT ===")
@@ -2101,7 +2201,7 @@ def calibrate(dry_run=False):
         if arb_salary_model:
             print(f"  k={arb_salary_model['k']:.0f}, exp={arb_salary_model['exp']:.3f}, "
                   f"discount={arb_salary_model['discount']:.1f}, "
-                  f"ceiling={arb_salary_model['ceiling_pct']:.0%}")
+                  f"ceiling={arb_salary_model.get('ceiling_dpw', 0):,.0f}/WAR")
             print(f"  N={arb_salary_model['calibration_n']}, R²={arb_salary_model['calibration_r2']:.4f}")
         else:
             print("  Insufficient data — using defaults")
@@ -2151,8 +2251,6 @@ def calibrate(dry_run=False):
     composite_ovr_table = None
     comp_hitter_fv = None
     comp_hitter_fv_tables = None
-    comp_sp_fv = None
-    comp_rp_fv = None
 
     if comp_regressions is not None:
         composite_ovr_table = _build_ovr_to_war_table(comp_regressions)
@@ -2167,7 +2265,7 @@ def calibrate(dry_run=False):
                 print(f"  {bucket:<4} (using OVR_TO_WAR fallback)")
 
         # Derive FV_TO_PEAK_WAR_COMPOSITE tables
-        comp_hitter_fv, comp_hitter_fv_tables, comp_sp_fv, comp_rp_fv = _derive_fv_to_peak_war(composite_ovr_table)
+        comp_hitter_fv, comp_hitter_fv_tables = _derive_fv_to_peak_war(composite_ovr_table)
     else:
         print("  Skipped — composite_score data insufficient (first run)")
 
@@ -2208,16 +2306,24 @@ def calibrate(dry_run=False):
         "calibration_years": f"{game_year - CALIBRATION_YEARS}-{game_year - 1}",
         "OVR_TO_WAR": {bucket: {str(k): v for k, v in tbl.items()}
                        for bucket, tbl in ovr_table.items()},
-        "FV_TO_PEAK_WAR": {str(k): v for k, v in hitter_fv.items()},
-        "FV_TO_PEAK_WAR_BY_POS": {bucket: {str(k): v for k, v in tbl.items()}
-                                   for bucket, tbl in hitter_fv_tables.items()},
-        "FV_TO_PEAK_WAR_SP": {str(k): v for k, v in sp_fv.items()},
-        "FV_TO_PEAK_WAR_RP": {str(k): v for k, v in rp_fv.items()},
+        # FV<->WAR uses the one documented ladder (FV_TO_PEAK_WAR_DEFAULT) for hitters and pitchers; no per-league
+        # FV tables are written (the SP / RP tables were retired at pitcher evaluation step 8).
         "ARB_PCT": {str(k): v for k, v in arb_pct.items()},
         "SCARCITY_MULT": {str(k): v for k, v in
                           (scarcity if scarcity else SCARCITY_MULT).items()},
         "PAP_SCALE": pap_scale,
     }
+
+    # Usage factor of the value path (data/usage_factor.py): expected usage of a regular over the priced basis, per role
+    from statsplusplus.data.usage_factor import usage_factor as _usage_factor
+    _uconn = _get_connection(league_dir)                # ``conn`` is closed by this point
+    try:
+        weights["USAGE_FACTOR"] = _usage_factor(_uconn, game_year)
+    finally:
+        _uconn.close()
+    print("\n=== USAGE_FACTOR ===")
+    print("  " + ", ".join(f"{r} u={weights['USAGE_FACTOR'][r]['u']:.3f} (raw {weights['USAGE_FACTOR'][r]['raw']}, n {weights['USAGE_FACTOR'][r]['n']})"
+                           for r in ("H", "SP", "RP")))
 
     # Add perpetual arb salary model when calibrated
     if arb_salary_model:
@@ -2236,9 +2342,9 @@ def calibrate(dry_run=False):
 
     # Add COMPOSITE_TO_WAR tables when available
     if composite_ovr_table is not None:
-        weights["COMPOSITE_TO_WAR"] = {
+        weights["COMPOSITE_TO_WAR"] = {       # hitters only: pitchers price on the run spine (pitcher evaluation step 8)
             bucket: {str(k): v for k, v in tbl.items()}
-            for bucket, tbl in composite_ovr_table.items()
+            for bucket, tbl in composite_ovr_table.items() if bucket not in ("SP", "RP")
         }
     if comp_hitter_fv is not None:
         weights["FV_TO_PEAK_WAR_COMPOSITE"] = {str(k): v for k, v in comp_hitter_fv.items()}
@@ -2247,10 +2353,6 @@ def calibrate(dry_run=False):
             bucket: {str(k): v for k, v in tbl.items()}
             for bucket, tbl in comp_hitter_fv_tables.items()
         }
-    if comp_sp_fv is not None:
-        weights["FV_TO_PEAK_WAR_COMPOSITE_SP"] = {str(k): v for k, v in comp_sp_fv.items()}
-    if comp_rp_fv is not None:
-        weights["FV_TO_PEAK_WAR_COMPOSITE_RP"] = {str(k): v for k, v in comp_rp_fv.items()}
 
     # Store positional models (calibrated above before conn.close())
     if pos_models:
@@ -2260,10 +2362,13 @@ def calibrate(dry_run=False):
         print("\n=== DRY RUN — would write: ===")
         print(json.dumps(weights, indent=2))
     else:
-        out_path = league_dir / "config" / "model_weights.json"
-        with open(out_path, "w") as f:
-            json.dump(weights, f, indent=2)
+        from statsplusplus.config.evaluation_context import save_model_weights
+        out_path = save_model_weights(league_dir, weights)
         print(f"\nWrote {out_path}")
+        # The stored development caches the grading reads (pitcher rows, hitter rows, gap cells), up to date before the
+        # evaluation runs (finalization STATUS 3yy): the first refresh after an upgrade grades on them.
+        from statsplusplus.data.outcome_validation import ensure_development_caches
+        ensure_development_caches(Path(league_dir))
 
     return weights
 
@@ -2276,7 +2381,7 @@ def calibrate(dry_run=False):
 # See .kiro/specs/spring-training-page/design.md §2.3.
 # ---------------------------------------------------------------------------
 
-def derive_projection_calibration(conn, pyth_exp=1.83):
+def derive_projection_calibration(conn: Any, pyth_exp: float = 1.83) -> Any:
     """Compute per-league team-projection constants from team-season history.
 
     Returns a ``ProjectionCalibration``. Uses every season that has team

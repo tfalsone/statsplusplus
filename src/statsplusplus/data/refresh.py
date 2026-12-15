@@ -23,6 +23,7 @@ from statsplusplus.client import statsplus as client
 from statsplusplus.data.db import get_connection as _get_connection, init_schema as _init_schema
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.league_context import get_league_dir
+from statsplusplus.utils.fileio import atomic_write_text
 from statsplusplus.utils.logging import get_logger
 
 log = get_logger("refresh")
@@ -230,6 +231,9 @@ def _snapshot_ratings_history(conn, ratings, snapshot_date):
         "pot_fst", "pot_snk", "pot_crv", "pot_sld", "pot_chg", "pot_splt", "pot_cutt",
         "pot_cir_chg", "pot_scr", "pot_frk", "pot_kncrv", "pot_knbl",
         "babip", "hra", "pbabip", "pot_babip", "pot_hra", "pot_pbabip", "prone",
+        "c", "ss", "second_b", "third_b", "first_b", "lf", "cf", "rf",
+        "pot_c", "pot_ss", "pot_second_b", "pot_third_b", "pot_first_b", "pot_lf", "pot_cf", "pot_rf",
+        "ofa", "ifa", "c_arm", "c_blk", "c_frm", "ifr", "ofr", "ife", "ofe", "tdp", "gb",
     )
     _API_KEYS = (
         "ID", None, "Ovr", "Pot",
@@ -241,6 +245,9 @@ def _snapshot_ratings_history(conn, ratings, snapshot_date):
         "PotFst", "PotSnk", "PotCrv", "PotSld", "PotChg", "PotSplt", "PotCutt",
         "PotCirChg", "PotScr", "PotFrk", "PotKncrv", "PotKnbl",
         "BABIP", "HRA", "PBABIP", "PotBABIP", "PotHRA", "PotPBABIP", "Prone",
+        "C", "SS", "2B", "3B", "1B", "LF", "CF", "RF",
+        "PotC", "PotSS", "Pot2B", "Pot3B", "Pot1B", "PotLF", "PotCF", "PotRF",
+        "OFA", "IFA", "CArm", "CBlk", "CFrm", "IFR", "OFR", "IFE", "OFE", "TDP", "GB",
     )
 
     def row(r):
@@ -1057,13 +1064,14 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
         if lgdata is None:
             raise RuntimeError("lgdata unavailable")
         # Find non-MLB leagues (level > 1) that are active in our league structure
-        primary_lid = None
-        milb_lids = []
-        for lg in lgdata.get("leagues", []):
-            if lg.get("primary_league"):
-                primary_lid = lg["league_id"]
-            elif lg.get("level", 0) in (2, 3, 4, 5, 6) and lg.get("parent_league_id") == primary_lid:
-                milb_lids.append(lg["league_id"])
+        # Two passes: the primary league first, so the result does not depend on the order /lgdata lists leagues in.
+        primary_lid = next((lg["league_id"] for lg in lgdata.get("leagues", []) if lg.get("primary_league")), None)
+        milb_lids = [lg["league_id"] for lg in lgdata.get("leagues", [])
+                     if not lg.get("primary_league") and lg.get("level", 0) in (2, 3, 4, 5, 6)
+                     and lg.get("parent_league_id") == primary_lid]
+        if primary_lid is not None and not milb_lids:
+            log.warning("  /lgdata: primary league %s has no direct-child minor leagues; the mlb_* views will not keep "
+                        "the MLB history of optioned players", primary_lid)
 
         # Store league hierarchy in settings for downstream use
         settings_path = league_dir / "config" / "league_settings.json"
@@ -1083,6 +1091,11 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
                     "ON CONFLICT(id) DO UPDATE SET primary_league_id = excluded.primary_league_id",
                     (primary_lid,))
                 conn.commit()
+            # The primary league's own affiliates: the mlb_* views keep the MLB history of a player
+            # currently assigned to one of them (a veteran optioned to AAA).
+            conn.executemany("INSERT OR IGNORE INTO affiliate_leagues (league_id) VALUES (?)",
+                             [(int(l),) for l in milb_lids])
+            conn.commit()
             # Cumulative league_id → {name, level, abbr} map. Leagues get
             # reorganized over the years (renamed, promoted, removed), but
             # historical stat rows keep referencing the league_id they were
@@ -1267,45 +1280,26 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
 
 
 def _refresh_dollar_per_war(year):
-    """Compute market $/WAR from free agent contracts.
+    """Seed the market $/WAR from last season's realized WAR of the market contracts.
 
-    Uses multi-year contracts to players aged 28+ (past arbitration) as the
-    true market rate. This is what a team would pay on the open market to
-    acquire WAR — the relevant figure for surplus calculations.
+    The rate the model prices with is rewritten by every ``fv_calc`` run from the model's expected WAR on the same
+    contract set (``evaluation_run.market_rate``). This seed is the basis for a league with no evaluation yet and the
+    fallback when no market contract has a projection. The salary is that of each contract's current year.
     """
     league_dir = get_league_dir()
     conn = _get_connection(league_dir)
 
-    from statsplusplus.config.league_config import league_minimum as _lm_fn; league_minimum = lambda: _lm_fn(league_dir)
-    from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
-    min_sal = league_minimum()
-    sal_threshold = round(5_000_000 * min_sal / DEFAULT_MINIMUM_SALARY) if min_sal else 5_000_000
-    sal_threshold = max(sal_threshold, min_sal * 3) if min_sal else sal_threshold
-
-    # Free agent contracts: multi-year deals to players past arb (age 28+)
-    # These represent the true open-market price for WAR.
-    signed_rows = conn.execute("""
-        SELECT p.player_id, c.salary_0
-        FROM contracts c JOIN players p ON c.player_id = p.player_id
-        WHERE p.level = 1 AND c.is_major = 1
-          AND c.salary_0 >= ? AND c.years >= 2 AND p.age >= 28
-    """, (sal_threshold,)).fetchall()
-
-    # Fallback: if too few FA contracts, use all contracts above threshold
-    if len(signed_rows) < 30:
-        signed_rows = conn.execute("""
-            SELECT p.player_id, c.salary_0
-            FROM contracts c JOIN players p ON c.player_id = p.player_id
-            WHERE p.level = 1 AND c.is_major = 1
-              AND c.salary_0 >= ?
-        """, (sal_threshold,)).fetchall()
-
-    if not signed_rows:
+    from statsplusplus.config.league_config import league_minimum as _lm_fn
+    from statsplusplus.data.market_contracts import market_contracts, salary_threshold
+    min_sal = _lm_fn(league_dir)
+    sal_threshold = salary_threshold(min_sal)
+    salaries = market_contracts(conn, min_sal)
+    if not salaries:
         conn.close()
         return
 
-    pids = [r["player_id"] for r in signed_rows]
-    total_salary = sum(r["salary_0"] for r in signed_rows)
+    pids = list(salaries)
+    total_salary = sum(salaries.values())
 
     placeholders = ",".join("?" * len(pids))
     bat_war = conn.execute(
@@ -1329,12 +1323,12 @@ def _refresh_dollar_per_war(year):
     averages = json.loads(avg_path.read_text())
     averages["dollar_per_war"] = dpw
     averages["dollar_per_war_note"] = (
-        f"Market rate: {len(pids)} MLB contracts (salary >= ${sal_threshold:,}), "
-        f"total salary ${total_salary:,} / prior-season WAR {total_war:.1f}. "
-        f"Recalculated each league refresh."
+        f"Seed from realized WAR: {len(pids)} MLB contracts (first-year salary >= ${sal_threshold:,}), "
+        f"current-year salary ${total_salary:,} / prior-season WAR {total_war:.1f}. "
+        f"Replaced by the expected-WAR market rate on the next evaluation run."
     )
     avg_path.write_text(json.dumps(averages, indent=2))
-    log.info(f"  $/WAR calibrated: ${dpw:,} ({len(pids)} contracts, "
+    log.info(f"  $/WAR seeded: ${dpw:,} ({len(pids)} contracts, "
           f"payroll ${total_salary:,} / WAR {total_war:.1f})")
 
 
@@ -1345,7 +1339,7 @@ def _avg(rows, field):
 
 def _write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2))
+    atomic_write_text(path, json.dumps(data, indent=2))
     log.info(f"  → {path.relative_to(BASE)}")
 
 
@@ -1576,20 +1570,35 @@ def _refresh_stat_percentiles(year):
 
 
 def _stored_game_date() -> str:
-    """Return the game date recorded in the active league's state.json, or ''."""
+    """Return the game date of the last COMPLETED refresh of the active league (state.json ``refreshed_game_date``; a
+    state written before the marker existed falls back to ``game_date``), or ''. A state whose pipeline did not finish
+    has no marker and no match."""
     try:
         state_path = get_league_dir() / "config" / "state.json"
         if state_path.exists():
-            return str(json.loads(state_path.read_text()).get("game_date", "") or "")
+            state = json.loads(state_path.read_text())
+            return str(state.get("refreshed_game_date", state.get("game_date", "")) or "")
     except (json.JSONDecodeError, OSError):
         pass
     return ""
+
+
+def mark_refresh_complete(game_date):
+    """Record that the whole pipeline (pull, calibrate, engine, fv_calc) finished for ``game_date``. The date gate reads
+    this marker, so a run whose model stages failed is retried by the next plain refresh instead of refused."""
+    state_path = get_league_dir() / "config" / "state.json"
+    existing = json.loads(state_path.read_text()) if state_path.exists() else {}
+    existing["refreshed_game_date"] = game_date
+    _write_json(state_path, existing)
 
 
 def update_state(game_date, year):
     league_dir = get_league_dir()
     state_path = league_dir / "config" / "state.json"
     existing = json.loads(state_path.read_text()) if state_path.exists() else {}
+    # The model stages read game_date from here, so it advances first; the date gate trusts ``refreshed_game_date``
+    # (``mark_refresh_complete``), cleared now and set again when the pipeline finishes.
+    existing["refreshed_game_date"] = ""
     # Merge onto existing state rather than rebuilding from scratch — this
     # file also holds per-league values this function doesn't own (e.g.
     # statsplus_token), which a full overwrite would silently discard.
@@ -1600,6 +1609,16 @@ def update_state(game_date, year):
         "my_team_id": existing.get("my_team_id", _cfg.my_team_id),
     })
     _write_json(state_path, existing)
+
+
+def _timed(stage, fn, *args, **kwargs):
+    """Run one refresh stage and log how long it took (the stage durations show what a refresh spends its time on)."""
+    import time as _time
+    t0 = _time.monotonic()
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        log.info("stage %s took %.1fs", stage, _time.monotonic() - t0)
 
 
 def _run_calibrate():
@@ -1657,6 +1676,20 @@ def _run_fv_calc():
         log.info("  fv_calc complete")
 
 
+def _run_development_rates(league_dir):
+    """Measure ``development_rates.json`` before ``fv_calc`` reads it (never fails a refresh; a failure is logged at ERROR)."""
+    log.info("── development rates")
+    from statsplusplus.data.outcome_validation import write_development_rates
+    write_development_rates(league_dir)
+
+
+def _run_outcome_validation(league_dir):
+    """Write the outcome-distribution validation report (never fails a refresh). The rates were measured before fv_calc."""
+    log.info("── outcome validation report")
+    from statsplusplus.data.outcome_validation import run as _run_report
+    _run_report(league_dir, rates=False)
+
+
 def main():
     args = sys.argv[1:]
     default_year = _cfg.year
@@ -1710,7 +1743,7 @@ def main():
         log.info("── %s", detail)
         try:
             log.info("=== Full pipeline: year=%s, game_date=%s ===", year, game_date)
-            refresh_league(year, game_date=game_date, full=full)
+            _timed("pull", refresh_league, year, game_date=game_date, full=full)
             update_state(game_date, year)
             if not skip_fv:
                 # Order matters: calibrate writes the per-league model weights
@@ -1719,11 +1752,15 @@ def main():
                 # The engine must therefore run AFTER calibrate, or it computes
                 # composites with the PREVIOUS refresh's calibration — a one-refresh
                 # lag that silently delays any calibration/model change by a cycle.
-                _run_calibrate()
-                _run_evaluation_engine()
-                _run_fv_calc()
+                _timed("calibrate", _run_calibrate)
+                _timed("evaluation engine", _run_evaluation_engine)
+                _timed("development rates", _run_development_rates, lock_dir)   # fv_calc reads it: measured first, not one refresh late
+                _timed("fv_calc", _run_fv_calc)
+                _timed("outcome validation", _run_outcome_validation, lock_dir)
+                mark_refresh_complete(game_date)
                 log.info("=== Pipeline complete ===")
             else:
+                mark_refresh_complete(game_date)
                 log.info("=== Pipeline complete (--no-fv: skipped eval/calibrate/fv) ===")
         finally:
             release_refresh_lock(lock_dir)

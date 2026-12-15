@@ -7,9 +7,13 @@ operates on these types exclusively — no raw dicts, no DB rows.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from statsplusplus.models.player import PositionalBucket
+
+if TYPE_CHECKING:
+    from statsplusplus.evaluation.constants import ModelWeights
 
 
 @dataclass(slots=True)
@@ -55,34 +59,6 @@ class StatSeason:
     ab: int = 0
     ip: float = 0.0
     gs: int = 0
-
-
-@dataclass(slots=True)
-class EvaluationContext:
-    """Context required for FV calculation beyond raw ratings.
-
-    This packages the "extra state" that calc_fv needs: age-for-level context,
-    evaluation settings, and pre-computed scores from the evaluation engine.
-    """
-
-    bucket: PositionalBucket
-    norm_age: int  # Expected age at this level for on-track prospect
-    level: str  # Level string key (e.g., "aaa", "aa", "a")
-    is_pitcher: bool = False
-
-    # Pre-computed evaluation engine outputs
-    composite_score: int = 0
-    ceiling_score: int = 0
-    offensive_grade: Optional[int] = None
-    offensive_ceiling: Optional[int] = None
-    defensive_value: Optional[int] = None
-    durability_score: Optional[int] = None
-
-    # MiLB stat context (when available)
-    stat_risk_modifier: float = 0.0
-
-    # Ratings scale for this league
-    ratings_scale: str = "1-100"
 
 
 @dataclass(slots=True)
@@ -133,3 +109,36 @@ class EvaluationResult:
     # Positional context
     positional_percentile: Optional[float] = None
     positional_median: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class EvaluationContext:
+    """Every league-level input to the evaluation model, loaded once.
+
+    Built by ``config.evaluation_context.load_evaluation_context``; the only
+    reader of ``model_weights.json``, ``tool_weights.json`` and
+    ``development_rates.json``. Passed explicitly, never mutated.
+    """
+
+    league_dir: Path
+    weights: "ModelWeights"                      # model_weights.json
+    tool_weights: Optional[Mapping[str, Any]]    # raw tool_weights.json (None: missing/unreadable)
+    ratings_scale: str
+    dollars_per_war: int
+    league_minimum: int
+    perpetual_arb: bool
+    finance: Mapping[str, Any]                   # finance_settings.json (defaults when absent)
+    development_rates: Optional[Mapping[str, Any]] = None  # development_rates.json (per-season rates, blend, regime)
+    experimental_development: Mapping[str, Any] = field(default_factory=dict)   # hidden OOTP development settings (markers only)
+    # Per-context memo of values derived from the fields above (the hitter development path tables; finalization STATUS
+    # 3yy) and of per-player league facts read once per context (career WAR for perpetual arbitration, STATUS 3zz; a
+    # web request gets a fresh context). Not an input: ``dataclasses.replace`` starts an empty one, so a derived value
+    # never outlives its inputs.
+    memo: dict[str, Any] = field(default_factory=dict, init=False, compare=False, repr=False)
+
+    @property
+    def run_space(self) -> Optional[Mapping[str, Any]]:
+        """Run-space calibration block of ``tool_weights.json``, or None."""
+        if not self.tool_weights:
+            return None
+        return self.tool_weights.get("run_space") or None

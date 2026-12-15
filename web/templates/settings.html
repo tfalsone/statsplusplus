@@ -133,6 +133,33 @@
     </form>
   </div>
 
+  {# ── Experimental: league development settings (hidden by default) ── #}
+  <div class="panel settings-section">
+    <details>
+      <summary class="dim" style="cursor:pointer;font-size:0.85em">Experimental: league development settings</summary>
+      <p class="dim" style="font-size:0.85em;margin-top:6px">
+        Only if you know them (OOTP league settings). They are not used to change any rating projection. They mark when
+        your league's development rules changed, so the model restarts what it has learned about your league's
+        development, and they warn if your settings differ from the league data the model started from.
+      </p>
+      <form method="post">
+        <input type="hidden" name="action" value="save_experimental_development">
+        <div class="form-grid">
+          {% set dev = cfg.experimental_development %}
+          <label>Batter Development Speed</label>
+          <input type="text" name="batter_development_speed" value="{{ dev.get('batter_development_speed', '') }}" style="width:160px">
+          <label>Pitcher Development Speed</label>
+          <input type="text" name="pitcher_development_speed" value="{{ dev.get('pitcher_development_speed', '') }}" style="width:160px">
+          <label>Aging Speed</label>
+          <input type="text" name="aging_speed" value="{{ dev.get('aging_speed', '') }}" style="width:160px">
+          <label>Talent Change Randomness</label>
+          <input type="text" name="talent_change_randomness" value="{{ dev.get('talent_change_randomness', '') }}" style="width:160px">
+        </div>
+        <button type="submit" style="margin-top:8px">Save</button>
+      </form>
+    </details>
+  </div>
+
   {# ── Connection ── #}
   <div class="panel settings-section">
     <h2>Connection</h2>

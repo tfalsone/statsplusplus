@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS ratings (
     prone TEXT, acc TEXT, league_id INTEGER,
     height INTEGER, bats TEXT, throws TEXT,
     stl_rt INTEGER, run INTEGER, sac_bunt INTEGER, bunt_hit INTEGER, hold INTEGER,
-    composite_score INTEGER, ceiling_score INTEGER, tool_only_score INTEGER, secondary_composite INTEGER,
+    composite_score INTEGER, ceiling_score INTEGER, true_ceiling INTEGER, tool_only_score INTEGER, secondary_composite INTEGER,
     offensive_grade INTEGER, baserunning_value INTEGER, defensive_value INTEGER,
     durability_score INTEGER, offensive_ceiling INTEGER,
     PRIMARY KEY (player_id, snapshot_date)
@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS ratings_history (
     ovr INTEGER, pot INTEGER,
     cntct INTEGER, gap INTEGER, pow INTEGER, eye INTEGER, ks INTEGER,
     speed INTEGER, stf INTEGER, mov INTEGER, ctrl INTEGER,
+    model_epoch INTEGER,
     PRIMARY KEY (player_id, snapshot_date)
 );
 CREATE TABLE IF NOT EXISTS contracts (
@@ -176,7 +177,7 @@ CREATE TABLE IF NOT EXISTS games (
 CREATE TABLE IF NOT EXISTS prospect_fv (
     player_id INTEGER, eval_date TEXT, fv INTEGER, fv_str TEXT,
     level TEXT, bucket TEXT, prospect_surplus INTEGER, risk TEXT,
-    fv_continuous REAL,
+    fv_continuous REAL, fv_if_works REAL, bust_pct REAL, star_pct REAL, peak_war REAL,
     PRIMARY KEY (player_id, eval_date)
 );
 CREATE TABLE IF NOT EXISTS dev_speed (
@@ -473,6 +474,14 @@ def patch_web_context(request, db_conn, mock_cfg):
         patch("percentiles.get_db", return_value=db_conn),
         patch("percentiles.get_cfg", return_value=mock_cfg),
     ]
+
+    # Import every patched module BEFORE any patch starts. The query modules bind ``get_db`` / ``get_cfg`` from
+    # ``web_league_context`` at import; imported for the first time while that module is patched, they would bind the
+    # mocks, and ``patch.stop()`` restores what it saw at start (the mocks), so they would leak into every later test of
+    # the process, including the ``real_web`` ones (the cross-path test after ``tests/test_draft_value.py``).
+    import importlib
+    for mod in dict.fromkeys(t.split(".")[0] for t in targets):
+        importlib.import_module(mod)
 
     started = [p.start() for p in patches]
     yield

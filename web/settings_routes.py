@@ -13,7 +13,7 @@ from pathlib import Path
 
 from flask import Blueprint, g, jsonify, redirect, render_template, request, session
 
-from statsplusplus.evaluation.constants import DEFAULT_MINIMUM_SALARY
+from statsplusplus.config.league_config import DEFAULT_MINIMUM_SALARY
 from statsplusplus.config.league_context import (
     APP_CONFIG_PATH,
     get_active_league_slug,
@@ -70,9 +70,10 @@ def settings():
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()
             if scale_changed:
+                _recalc_dir = cfg.league_dir   # the request's league, not the process-global one
                 def _recalc():
-                    from statsplusplus.data.fv_calc import run as _fv_run
-                    _fv_run()
+                    from statsplusplus.evaluation.service import run_batch
+                    run_batch(_recalc_dir)
                 threading.Thread(target=_recalc, daemon=True).start()
                 log.info("ratings_scale changed to %s — triggered fv_calc recalculation", rs)
 
@@ -87,6 +88,16 @@ def settings():
             except (ValueError, TypeError):
                 pass
             s["perpetual_arb"] = bool(request.form.get("perpetual_arb"))
+            settings_path = cfg.league_dir / "config" / "league_settings.json"
+            settings_path.write_text(json.dumps(s, indent=2) + "\n")
+            cfg.reload()
+
+        elif action == "save_experimental_development":
+            # Experimental and hidden: the commissioner's OOTP development settings, if known. Regime markers
+            # for the learned development rates only (a change restarts them); never applied as multipliers.
+            s = cfg.settings
+            entered = {k: request.form.get(k, "").strip() for k in cfg.EXPERIMENTAL_DEVELOPMENT_KEYS}
+            s["experimental_development"] = {k: v for k, v in entered.items() if v}
             settings_path = cfg.league_dir / "config" / "league_settings.json"
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()

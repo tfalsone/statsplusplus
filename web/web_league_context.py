@@ -98,6 +98,10 @@ def get_cfg():
     return config
 
 
+# One implementation, shared with the stub web layer.
+from statsplusplus.web.context import get_eval_ctx, get_eval_env  # noqa: E402,F401
+
+
 # Convenience accessors — avoid repeated get_cfg() calls in hot paths
 def team_abbr_map():
     return get_cfg().team_abbr_map
@@ -131,6 +135,21 @@ def dev_cell(row, i):
         return None
     return {"icon": _DEV_ICON.get(css, ""), "css_class": css, "label": label,
             "confidence": conf, "z": z, "dim": conf == "Low"}
+
+
+def outcome_chips(rows):
+    """Attach the list chip (chip C, finalization §5m) to every row that has a stored outcome view: ``row["chip"]`` from
+    the stored view (``service.outcome_chip``), else None. Rows carry ``pid`` and ``fv`` (and ``fv_continuous`` when the
+    list has it; the FV marker falls back to the grade). Returns the rows."""
+    from statsplusplus.data import evaluation_store as _store
+    from statsplusplus.evaluation import service as _svc
+    ids = [r["pid"] for r in rows if r.get("pid") is not None and r.get("fv") is not None]
+    views = _store.get_outcome_views(get_db(), ids) if ids else {}
+    for r in rows:
+        v = views.get(r.get("pid"))
+        r["chip"] = (_svc.outcome_chip(v, float(r.get("fv_continuous") or r["fv"]), int(r["fv"]))
+                     if v is not None and r.get("fv") is not None else None)
+    return rows
 
 
 def milb_league_map():

@@ -789,8 +789,12 @@ def compute_composite_mlb(
     player_age: int = 28,
     is_pitcher: bool = False,
     bucket: str = "",
+    volumes: list[float] | None = None,
 ) -> int:
     """Blend tool-based score with stat performance for MLB players.
+
+    ``volumes`` (optional, one per season, same order as ``stat_seasons``):
+    each recency weight is multiplied by the season's volume (IP for pitchers).
 
     Args:
         tool_score: Pre-blend tool-only score (20-80).
@@ -813,6 +817,8 @@ def compute_composite_mlb(
     total_weight = 0.0
     for i, stat_val in enumerate(stat_seasons[:3]):
         w = recency_weights[i] if i < len(recency_weights) else 1.0
+        if volumes is not None and i < len(volumes):
+            w *= volumes[i]
         weighted_sum += stat_val * w
         total_weight += w
 

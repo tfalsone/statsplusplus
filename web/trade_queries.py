@@ -4,11 +4,11 @@ import os, sys
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
-from statsplusplus.evaluation.outcomes import career_outcome_probs
-from statsplusplus.evaluation.player_value import compute_player_value
+from statsplusplus.evaluation.service import odds_refresh_note, outcome_display, scenario_surplus
 from statsplusplus.data.db import ORG_ID_SQL
-from web_league_context import get_db, get_cfg, team_abbr_map, level_map, year
+from web_league_context import get_db, get_cfg, team_abbr_map, level_map, year, get_eval_ctx
 
 SENSITIVITY = {"pessimistic": 0.85, "base": 1.00, "optimistic": 1.15}
 
@@ -20,18 +20,13 @@ def get_org_players(team_id):
     _lm = level_map()
     _pm = {str(k): v for k, v in get_cfg().pos_map.items()}
 
-    ed_s = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()[0]
-    ed_p = conn.execute("SELECT MAX(eval_date) FROM prospect_fv").fetchone()[0]
+    ed_s = store.latest_surplus_date(conn)
+    ed_p = store.latest_prospect_date(conn)
 
     # Rookie-eligible player IDs (in both tables) — these go in prospect section
     rookie_pids = set()
     if ed_s and ed_p:
-        rows = conn.execute("""
-            SELECT ps.player_id FROM player_surplus ps
-            JOIN prospect_fv pf ON ps.player_id = pf.player_id
-            WHERE ps.eval_date = ? AND pf.eval_date = ?
-        """, (ed_s, ed_p)).fetchall()
-        rookie_pids = {r["player_id"] for r in rows}
+        rookie_pids = store.rookie_eligible_ids(conn, ed_s, ed_p)
 
     # MLB players (exclude rookie-eligible — they'll appear as prospects)
     mlb = []
@@ -109,7 +104,8 @@ def get_trade_value(player_id, retention_pct=0.0):
     # Check prospect_fv first (covers rookie-eligible)
     pf = conn.execute("""
         SELECT pf.fv, pf.fv_str, pf.level, pf.bucket, p.age, p.name, p.team_id,
-               p.parent_team_id, p.organization_id, p.pos, pf.fv_continuous
+               p.parent_team_id, p.organization_id, p.pos, pf.fv_continuous,
+               pf.fv_if_works, pf.bust_pct
         FROM prospect_fv pf JOIN players p ON p.player_id = pf.player_id
         WHERE pf.player_id = ? ORDER BY pf.eval_date DESC LIMIT 1
     """, (player_id,)).fetchone()
@@ -140,14 +136,13 @@ def get_trade_value(player_id, retention_pct=0.0):
         _dk = {'CF': 'pot_cf', 'SS': 'pot_ss', 'C': 'pot_c', '2B': 'pot_second_b', '3B': 'pot_third_b'}
         def_rating = rr[_dk[bucket]] if rr and bucket in _dk else None
 
-        base = conn.execute(
-            "SELECT surplus FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-            (player_id,)).fetchone()
-        base_surplus = base["surplus"] if base else 0
-        surplus = {s: max(0, round(base_surplus * m)) for s, m in SENSITIVITY.items()}
+        base = store.get_evaluation(conn, player_id)
+        base_surplus = (base.surplus or 0) if base else 0
+        surplus = {s: scenario_surplus(base_surplus, m) for s, m in SENSITIVITY.items()}
 
-        outcome = career_outcome_probs(fv, age, level, bucket,
-                                       ovr=ovr, pot=pot, def_rating=def_rating)
+        # The stored distribution (hitters and pitchers); None for a league not yet refreshed on the current model.
+        outcome = outcome_display(conn, get_eval_ctx(), player_id, fv=fv, age=age, level=level, bucket=bucket,
+                                  ovr=ovr, pot=pot, def_rating=def_rating)
         level_display = _lm.get(str(level), level) if level else "?"
         team = _tam.get(ptid or tid, "?")
 
@@ -157,18 +152,19 @@ def get_trade_value(player_id, retention_pct=0.0):
             "pos": _display_pos(bucket, pos_code) if bucket else "?",
             "level": level_display, "fv": fv, "fv_str": fv_str,
             "ovr": ovr, "pot": pot,
+            "fv_if_works": pf["fv_if_works"], "bust_pct": pf["bust_pct"],
             "surplus": surplus,
             "outcome": {
                 "thresholds": outcome["thresholds"],
                 "likely_range": list(outcome["likely_range"]),
                 "confidence": outcome["confidence"],
-            },
+                "star_capped": bool(outcome.get("star_capped")),
+            } if outcome else None,
+            "outcome_note": None if outcome else odds_refresh_note(conn, player_id),
         }
 
     # MLB contract path — read from player_evaluation
-    pe = conn.execute(
-        "SELECT * FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-        (player_id,)).fetchone()
+    pe = store.get_evaluation(conn, player_id)
     if not pe:
         return None
 
@@ -178,7 +174,7 @@ def get_trade_value(player_id, retention_pct=0.0):
     rr = conn.execute("SELECT pot FROM latest_ratings WHERE player_id=?",
                       (player_id,)).fetchone()
 
-    base_surplus = pe["surplus"] or 0
+    base_surplus = pe.surplus or 0
     # Apply retention if specified
     if retention_pct > 0:
         _c = conn.execute("SELECT salary_0, years, current_year FROM contracts WHERE player_id=?", (player_id,)).fetchone()
@@ -187,13 +183,13 @@ def get_trade_value(player_id, retention_pct=0.0):
             base_surplus += int(retention_pct * _c["salary_0"] * remaining_yrs)
 
     return {
-        "player_id": player_id, "name": pe["name"], "type": "contract",
-        "team": team, "age": pe["age"],
-        "pos": _display_pos(pe["bucket"], tid_row["pos"] if tid_row else 0),
-        "ovr": pe["composite"], "pot": rr["pot"] if rr else None,
-        "years_left": pe["years_control"],
+        "player_id": player_id, "name": pe.name, "type": "contract",
+        "team": team, "age": pe.age,
+        "pos": _display_pos(pe.bucket, tid_row["pos"] if tid_row else 0),
+        "ovr": pe.composite, "pot": rr["pot"] if rr else None,
+        "years_left": pe.years_control,
         "flags": [],
         "retention_pct": retention_pct,
-        "surplus": {s: max(0, round(base_surplus * m)) for s, m in SENSITIVITY.items()},
+        "surplus": {s: scenario_surplus(base_surplus, m) for s, m in SENSITIVITY.items()},
         "breakdown": None,
     }

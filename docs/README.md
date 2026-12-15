@@ -60,10 +60,10 @@ column and bump its *Last verified* line. This is the authoritative map for the
 |---|---|
 | `src/statsplusplus/evaluation/` (facet_runs, fv, composite, ceiling, player_value, surplus, woba, war) | `evaluation_system_overview.md` |
 | `src/statsplusplus/evaluation/` empirical accuracy, $/WAR, surplus concepts | `valuation_model.md`, `evaluation_model_findings.md` |
-| `src/statsplusplus/evaluation/{surplus,player_value,fv}.py` value-grade research | `value_grade_research.md` (`scripts/{analyze_grade_divergence,proto_value_grade}.py`) |
-| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py` | `evaluation_system_overview.md`, `system_overview.md` |
+| `src/statsplusplus/evaluation/{surplus,player_value,fv}.py` value-grade research | `value_grade_research.md` (`scripts/research/{analyze_grade_divergence,proto_value_grade}.py`) |
+| `src/statsplusplus/data/calibrate.py`, `fv_calc.py`, `evaluation_engine.py`, `outcome_validation.py`, `development_rates.py`, `pitch_development.py`, `prospect_valuation.py`, `src/statsplusplus/config/evaluation_context.py`, `src/statsplusplus/models/evaluation.py`, `src/statsplusplus/data/player_inputs.py`, `src/statsplusplus/models/player_inputs.py`, `src/statsplusplus/data/evaluation_run.py`, `src/statsplusplus/data/evaluation_store.py`, `src/statsplusplus/models/player_evaluation.py`, `src/statsplusplus/data/pitcher_spine_data.py`, `src/statsplusplus/models/pitcher_runs.py`, `src/statsplusplus/data/pitcher_perf_data.py`, `src/statsplusplus/data/hitter_perf_data.py`, `src/statsplusplus/data/arb_fit.py`, `src/statsplusplus/data/usage_factor.py`, `src/statsplusplus/data/season_clock.py`, `src/statsplusplus/data/market_contracts.py`, `src/statsplusplus/models/arb.py` | `evaluation_system_overview.md`, `system_overview.md` |
 | `src/statsplusplus/config/league_context.py`, `league_config.py`, multi-league resolution | `system_overview.md` (§ "Active league" design decision; `archive/multi_league_spec.md` is the original planning spec) |
-| `src/statsplusplus/data/milb.py`, MiLB stat ingestion/integration | `evaluation_system_overview.md` §4.3 (`archive/milb_stat_integration_spec.md` is the original design spec) |
+| MiLB stat ingestion (refresh; no evaluation reader since Session 122) | `evaluation_system_overview.md` §4.3 (`archive/milb_stat_integration_spec.md` is the original design spec) |
 | `src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py` | `client_reference.md`, `statsplus_api_analysis.md` |
 | Depth chart (`web/team_queries.py` depth logic, `team.html`) | `archive/depth_chart_spec.md` (design spec) + `system_overview.md` |
 | Any script, query function, route, or data-source interface | `tools_reference.md` |
@@ -90,15 +90,15 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 113 |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 113 |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 113 |
-| `evaluation_model_findings.md` | Model accuracy, empirical WAR drivers (accuracy tables are a Session 79 baseline) | Session 113 |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 113 |
-| `client_reference.md` | StatsPlus API client and fields | Session 110 |
-| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 110 |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 110 |
-| `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 110 |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 123 (review fix rounds §7a, §7b, §7f) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 123 (review fix rounds §7a, §7b, §7f) |
+| `client_reference.md` | StatsPlus API client and fields | Session 123 (review fix rounds §7a, §7b, §7h) |
+| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 123 (review fix rounds §7a, §7b, §7h) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 123 (review fix rounds §7a, §7b, §7f, §7i, §7l) |
+| `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix rounds §7a, §7b, §7f) |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)
 

@@ -20,6 +20,8 @@ player IDs cross-referenced with `prospect_fv` grades.
 
 The draft is in progress. Other players have been taken. Use the StatsPlus API
 to identify which players are already selected, then recommend from remaining.
+`available` reads the picks live from StatsPlus (needs the league's API token in Settings); without it the CLI warns
+("could not fetch draft picks") and treats nobody as taken.
 
 ### Mode 2: Pre-Draft Ranked List (Fixed Pick Position)
 
@@ -62,22 +64,24 @@ One ID per line, no header. Ready for StatsPlus upload.
 
 **CLI:** `python3 scripts/draft_board.py compare "Name1" "Name2" ["Name3"]`
 
-Side-by-side comparison of 2-3 prospects showing FV, ceiling, composite, surplus,
-age, position, accuracy, and full tool breakdown.
+Side-by-side comparison of 2-3 prospects showing FV, Upside, the risk label, Bust %, ceiling,
+composite, surplus, age, position, accuracy, and full tool breakdown.
+
+**Board columns** (`board`, `available`, `pick`): `# Name Age Pos FV Upside Risk Ceil $M ExpRd Flags`, then a
+tools block (`cur/pot`, defense, `Acc=`). Upside is the 1-in-10 outcome (P90 grade) on FV's 5-point grade and Risk
+is how far it sits above FV
+(Low / Med / High / VHigh / Extreme); `ExpRd` is the round other GMs are expected to take him (POT rank);
+Flags: `Value`, `Sleeper`, `BUST{n}%`, `ctl<45`, `thin`, `Acc=L!`.
 
 ---
 
 ## Draft Value Formula
 
 ```
-draft_value = FV
-            + (true_ceiling - 55) × 0.2
-            + ctl_penalty
+draft_value = FV                 (continuous FV, peak WAR as the tie-break)
+            + acc_penalty        (Acc=VL only)
             + contact_penalty
-            + arsenal_adjustment
-            + risk_penalty
-            + acc_penalty
-            + rp_discount
+            + arsenal_adjustment (SP)
             + personality_adjustment
             + needs_bonus
 ```
@@ -87,11 +91,11 @@ draft_value = FV
 | Component | Value | Condition |
 |-----------|-------|-----------|
 | **FV** | 45-65 | Dominant factor. 5-point gap = 5 points. |
-| **Ceiling bonus** | ~0-3 pts | `(true_ceiling - 55) × 0.2`. Rewards upside within tier. |
-| **RP discount** | -5 | `bucket == "RP"` |
-| **Acc penalty** | -2 / -4 | Acc=L / Acc=VL |
-| **Risk penalty** | -3 / -1 | Extreme / High risk |
-| **Control penalty** | -3 | SP with `pot_ctrl < 45` (reliever risk) |
+| **Ceiling bonus** | none | Removed in finalization Phase 5: FV is ceiling-anchored and carries the outcome distribution (Upside, Star %); a separate upside preference belongs to the outcome-presentation risk-appetite toggle |
+| **RP discount** | none | Removed in pitcher evaluation step 4: a reliever's FV is on the absolute ladder, so the role is already in it |
+| **Acc penalty** | -4 | Acc=VL (Acc=L carries no penalty; FV dropped its −5 in finalization §5h) |
+| **Risk penalty** | none | Development risk is inside FV (removed in Phase R step R7) |
+| **Control penalty** | none | Removed in finalization Phase 5: the pitcher run spine prices control inside FV. `ctl<45` stays as a flag only |
 | **Contact penalty** | -2 | Hitter with `pot_cntct < 50`, `pot_pow >= 80`, `pot_eye < 70` |
 | **Arsenal adjustment** | -2 to +1 | See Arsenal Quality section below |
 | **Personality** | -0.9 to +0.9 | WE: ±0.5, INT: ±0.25, Lead: ±0.15 |
@@ -100,7 +104,7 @@ draft_value = FV
 **Settings-aware mode:** When `config/draft_settings.json` exists, `draft_value()`
 accepts a `params` dict (from `draft_settings.resolve_for_round()`) that scales every
 component above. At midpoint (0.5), all scales are 1.0× — identical to the hardcoded
-defaults. CLI commands (`pick`, `upload`, `sim`) auto-load settings from disk.
+defaults. The `upside` and `risk_tolerance` settings are kept in stored files but read by nothing. CLI commands (`pick`, `upload`, `sim`) auto-load settings from disk.
 The `available` command does NOT use settings (pure BPA for mid-draft decisions).
 
 ---
@@ -201,7 +205,7 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 
 | Source | What it provides |
 |--------|-----------------|
-| `prospect_fv` table | FV grade, risk label, bucket, surplus |
+| `prospect_fv` table | FV grade, fv_continuous, Bust % (`bust_pct`), Upside (`fv_if_works`, the P90 grade), bucket, surplus; the upside label is `presentation.upside_risk(fv_if_works, fv_continuous)` |
 | `latest_ratings` view | Full tool ratings (cur/pot), defense, speed, personality, pitches |
 | `players` table | Age, level, team assignment, game position |
 | `config/draft_pool.json` | Uploaded pool — exact player_ids eligible |
@@ -219,8 +223,8 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 1. **FV Grade** — Expected peak outcome. FV 60+ = impact player.
    FV 55 = solid regular. FV 50 = depth/platoon.
 
-2. **Ceiling (true_ceiling)** — Maximum outcome. The primary tiebreaker
-   within FV tiers. In early rounds, ceiling > floor.
+2. **Upside and Star %** — The upside of the outcome distribution (already inside FV as
+   its mean). Show them beside FV; the board's value does not add the ceiling again.
 
 3. **Surplus** — Total economic value over control period. Captures age,
    positional scarcity, and development timeline. Position-scaled weight
@@ -232,7 +236,7 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 
 5. **Personality** — WE/INT/Lead. Development probability modifiers.
 
-6. **Risk/Accuracy** — Penalized in sort. Extreme -3, High -1, Acc=L -2.
+6. **Risk/Accuracy** — Development risk is inside FV; Acc=L carries no penalty (no measured effect on development); the board adds only Acc=VL −4.
 
 7. **Positional Value** — C > SS > CF > 2B/3B > COF > 1B (via surplus).
 
@@ -241,8 +245,8 @@ the SP vs RP outcome is uncertain. Scouting can clarify command trajectory.
 ### Red Flags (flagged in output)
 
 - **Acc=L** — `Acc=L!`. Low scouting confidence.
-- **Extreme risk** — `EXTREME`. Very high bust probability.
-- **SP with control < 45** — `ctl<45`. Penalized -3.
+- **Bust risk** — `BUST{n}%`. Bust % >= 60 on a prospect graded FV 40+ (hitters and pitchers).
+- **SP with control < 45** — `ctl<45`. Flag only (control is priced in FV by the spine).
 - **Thin arsenal** — `thin`. SP with underdeveloped pitches for age.
 - **1B/DH-only profiles** below FV 60 — Limited positional value.
 - **WE=L + INT=L** — Development red flag (-0.75 combined).

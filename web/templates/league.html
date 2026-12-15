@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_prospect_macros.html" as pm %}
 {% block content %}
 
 {# ── Summary Bar ── #}
@@ -111,8 +112,8 @@
               <td>{{ r.l10 }}</td>
               <td class="{{ 'streak-w' if r.streak.startswith('W') else 'streak-l' if r.streak.startswith('L') else '' }}">{{ r.streak }}</td>
               <td>{{ "%+.2f"|format(r.rdpg) }}</td>
-              <td>${{ r.mlb_surplus }}M</td>
-              <td>${{ r.farm_surplus }}M</td>
+              <td>{{ r.mlb_surplus|surplus }}</td>
+              <td>{{ r.farm_surplus|surplus }}</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -317,12 +318,12 @@
     <div>
       <h3>Prospects — {{ group.label }}</h3>
       <table class="pointed sortable">
-        <thead><tr><th>#</th><th class="left">Name</th><th>Age</th><th>Org</th><th>FV</th><th>Risk</th><th title="Development pace vs same-position/age peers (⚡ rising · ⚠ stalled). Dimmed = low confidence.">Dev</th><th>Ceil</th><th>$M</th></tr></thead>
+        <thead><tr><th>#</th><th class="left">Name</th><th>Age</th><th>Org</th><th>FV</th><th title="Upside: 1 in 10 chance he reaches this grade or better (never below his FV)">Upside</th><th title="Risk label: how far Upside sits above FV (Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14+)">Risk</th><th title="Chance he never becomes a big-league part-timer (peaks below an FV 40 role)">Bust</th><th title="His outcomes by grade: Bust red, the grades holding half or more of his outcomes bright, the rest dim; the diamond is FV, the gold tick Upside">Range</th><th title="Development pace vs same-position/age peers (⚡ rising · ⚠ stalled). Dimmed = low confidence.">Dev</th><th>Ceil</th><th>${{ money_unit }}</th></tr></thead>
         <tbody>
         {% for p in group.prospects %}
-        <tr{% if p.team == my_abbr %} class="highlight"{% endif %}><td>{{ p.rank }}</td><td class="left"><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td><td>{{ p.age }}</td><td>{{ p.team }}</td><td>{{ p.fv_str }}</td><td><span class="risk-{{ p.risk|lower if p.risk else '' }}">{{ p.risk[:1] if p.risk else '' }}</span></td><td>{% if p.dev %}<span class="dev-{{ p.dev.css_class }}"{% if p.dev.dim %} style="opacity:0.5"{% endif %} title="{{ p.dev.label }} ({{ p.dev.z }} SD · {{ p.dev.confidence }} conf)">{{ p.dev.icon }}</span>{% endif %}</td><td>{{ p.ceiling or '-' }}</td><td>{{ p.surplus }}</td></tr>
+        <tr{% if p.team == my_abbr %} class="highlight"{% endif %}><td>{{ p.rank }}</td><td class="left"><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td><td>{{ p.age }}</td><td>{{ p.team }}</td><td>{{ p.fv_str }}</td><td>{% if p.bust_pct is not none %}{{ pm.grade5(p.fv_if_works) }}{% endif %}</td><td>{{ p.upside or '' }}</td><td>{% if p.bust_pct is not none %}{{ p.bust_pct|round|int }}%{% else %}<span class="text-dim" title="Run a refresh to compute odds">—</span>{% endif %}</td><td>{{ pm.chip(p) }}</td><td>{% if p.dev %}<span class="dev-{{ p.dev.css_class }}"{% if p.dev.dim %} style="opacity:0.5"{% endif %} title="{{ p.dev.label }} ({{ p.dev.z }} SD · {{ p.dev.confidence }} conf)">{{ p.dev.icon }}</span>{% endif %}</td><td>{{ p.ceiling or '-' }}</td><td>{{ p.surplus|surplus_n }}</td></tr>
         {% endfor %}
-        {% if not group.prospects %}<tr><td colspan="8" style="color:var(--text-dim)">No prospects</td></tr>{% endif %}
+        {% if not group.prospects %}<tr><td colspan="10" style="color:var(--text-dim)">No prospects</td></tr>{% endif %}
         </tbody>
       </table>
     </div>
@@ -762,7 +763,7 @@
           {% set cls = 'needs-ok' if d.ratio >= 1.2 else ('needs-thin' if d.ratio >= 0.6 else 'needs-gap') %}
           <button class="draft-pos-btn draft-needs-btn {{ cls }}" data-pos="{{ pos }}"
             onclick="setDraftPosFilter(this, '{{ pos }}')"
-            title="{{ pos }}: MLB ${{ d.mlb }}M · Farm ${{ d.farm }}M · Total ${{ d.total }}M ({{ (d.ratio * 100)|int }}% of league avg)">{{ pos }}</button>
+            title="{{ pos }}: MLB {{ d.mlb|surplus }} · Farm {{ d.farm|surplus }} · Total {{ d.total|surplus }} ({{ (d.ratio * 100)|int }}% of league avg)">{{ pos }}</button>
           {% endfor %}
           <button class="split-btn" id="draft-hide-picked-btn" onclick="toggleHideDrafted()" style="margin-left:8px">Hide Drafted</button>
         </div>
@@ -814,6 +815,7 @@
         </div>
       </div>
       <div class="draft-board-panel">
+        <div class="text-dim" style="font-size:11px;margin:0 0 4px">Star%: -- = none of his outcomes reaches the star line (FV 60).</div>
         <table id="draft-table" class="sortable">
           <thead id="draft-thead"></thead>
           <tbody id="draft-tbody"></tbody>
@@ -1057,13 +1059,17 @@ POS_ORDER.forEach(p => { const o = document.createElement('option'); o.value = p
 let currentMode = 'top100';
 
 const COLS = {
-  top100:   ['#','Player','Position','Team','Level','ETA','Age','Ht','B/T','FV','Dev','Comp','Surplus'],
-  team:     ['#','Player','Position','Level','ETA','Age','Ht','B/T','FV','Dev','Comp','Surplus'],
-  position: ['#','Player','Team','Level','ETA','Age','Ht','B/T','FV','Dev','Comp','Surplus'],
+  top100:   ['#','Player','Position','Team','Level','ETA','Age','Ht','B/T','FV','Upside','Risk','Bust','Range','Dev','Comp','Surplus'],
+  team:     ['#','Player','Position','Level','ETA','Age','Ht','B/T','FV','Upside','Risk','Bust','Range','Dev','Comp','Surplus'],
+  position: ['#','Player','Team','Level','ETA','Age','Ht','B/T','FV','Upside','Risk','Bust','Range','Dev','Comp','Surplus'],
 };
 const LEFT_COLS = new Set(['Player','Team','Level']);
 const COL_TIPS = {
-  'FV': 'Future Value — ceiling quality vs MLB positional median. Letter = risk (L=Low, M=Medium, H=High, E=Extreme)',
+  'FV': 'Future Value — the expected big-league role grade (the mean of his outcome distribution)',
+  'Upside': 'Upside — 1 in 10 chance he reaches this grade or better (never below his FV); on FV\'s 5-point grade',
+  'Range': 'His outcomes by grade: Bust red, the grades holding half or more of his outcomes bright, the rest dim; ◆ FV, gold tick Upside',
+  'Risk': 'Risk label — how far Upside sits above FV: Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14+',
+  'Bust': 'Chance he never becomes a big-league part-timer (peaks below an FV 40 role)',
   'Dev': 'Development pace vs same-position/age peers (⚡ rising · ⚠ stalled · ↗ on pace). Dimmed = low confidence.',
   'Comp': 'Composite — tool-weighted current ability on the 20-80 scale',
   'Surplus': 'Projected on-field value minus salary over remaining team control',
@@ -1082,7 +1088,7 @@ function renderProspects(list, maxRows, singleTeam) {
   const rows = maxRows ? list.slice(0, maxRows) : list;
   const mode = currentMode;
   const useOrigRank = mode === 'top100';
-  const maxSurplus = Math.max(...rows.map(p => p.surplus || 0), 1);
+  const maxSurplus = Math.max(...rows.map(p => p.surplus || 0), MONEY_UNIT === 'M' ? 1e6 : 1e3);
   document.getElementById('prospect-tbody').innerHTML = rows.map((p, i) => {
     const hl = (!singleTeam && p.team === MY_ABBR) ? ' class="highlight"' : '';
     const rank = useOrigRank && p.rank ? p.rank : i + 1;
@@ -1096,10 +1102,15 @@ function renderProspects(list, maxRows, singleTeam) {
     c += `<td class="level-cell">${lvlBadge(p.level)}<span class="level-dots">${dots}</span></td>`;
     c += `<td class="${etaCls}">${p.eta}</td><td>${p.age}</td>`;
     c += `<td class="ht-cell">${p.height}</td><td>${p.bats}/${p.throws}</td>`;
-    c += `<td>${fvBadge(p.fv, p.fv_str, p.risk)}</td>`;
+    const hasDist = p.bust_pct != null;
+    c += `<td>${fvBadge(p.fv, p.fv_str)}</td>`;
+    c += `<td class="text-dim">${hasDist && p.fv_if_works != null ? upside5(p) : '—'}</td>`;
+    c += `<td class="text-dim">${p.upside || '—'}</td>`;
+    c += hasDist ? `<td class="text-dim">${Math.round(p.bust_pct)}%</td>` : `<td class="text-dim" title="Run a refresh to compute odds">—</td>`;
+    c += `<td>${chipHTML(p.chip)}</td>`;
     c += `<td>${devCell(p.dev)}</td>`;
     c += `<td>${p.composite_score || '—'}</td>`;
-    c += `<td class="surplus-cell"><span class="surplus-track"><span class="surplus-bar" style="width:${surpPct}%"></span><span class="surplus-val">$${p.surplus}M</span></span></td>`;
+    c += `<td class="surplus-cell"><span class="surplus-track"><span class="surplus-bar" style="width:${surpPct}%"></span><span class="surplus-val">${spFmtUnit(p.surplus)}</span></span></td>`;
     return `<tr${hl}>${c}</tr>`;
   }).join('');
 }
@@ -1125,11 +1136,29 @@ function fvClass(fv) {
   return 'fv-fringe';
 }
 
-function fvBadge(fv, fvStr, risk) {
+// Upside on FV's 5-point rounding: the stored chip's value (the server rounds as FV is), else the nearest grade.
+function upside5(p) {
+  if (p.chip && p.chip.upside != null) return p.chip.upside;
+  return p.fv_if_works != null ? Math.round(p.fv_if_works / 5) * 5 : '—';
+}
+
+// Chip C (finalization §5m): seven grade cells on one axis (Bust red, the half-or-more run bright, the rest dim), the
+// FV diamond and the Upside tick, with the run label; from the stored outcome view.
+function chipHTML(c) {
+  if (!c) return '<span class="text-dim">—</span>';
+  const segs = c.segments.map(s => `<span class="chipc-seg chipc-${s.kind}${s.zero ? ' chipc-zero' : ''}"></span>`).join('');
+  const tip = `Half or more of his outcomes: ${c.run}&#10;Most likely grade: ${c.most_likely}&#10;` +
+    `FV ${c.fv}: His expected grade, counting the chance he doesn't make it&#10;` +
+    `Upside ${c.upside}: 1 in 10 chance he reaches this grade or better&#10;Bust: ${c.segments[0].pct}%`;
+  return `<span class="chipc" title="${tip}"><span class="chipc-bar">${segs}` +
+    `<span class="chipc-fv" style="left:${(c.fv_x * 100).toFixed(1)}%">&#9670;</span>` +
+    `<span class="chipc-up" style="left:${(c.upside_x * 100).toFixed(1)}%"></span></span>` +
+    `<span class="chipc-label">${c.run}</span></span>`;
+}
+
+function fvBadge(fv, fvStr) {
   const cls = fv >= 65 ? 'fv-badge-gold' : fv >= 55 ? 'fv-badge-blue' : fv >= 50 ? 'fv-badge-green' : 'fv-badge-gray';
-  const riskColor = risk === 'Low' ? '#4caf50' : risk === 'Medium' ? '#ffc107' : risk === 'High' ? '#ff9800' : risk === 'Extreme' ? '#f44336' : '';
-  const riskHtml = risk ? ` <span style="font-size:10px;color:${riskColor}">${risk[0]}</span>` : '';
-  return `<span class="fv-badge ${cls}">${fvStr}${riskHtml}</span>`;
+  return `<span class="fv-badge ${cls}">${fvStr}</span>`;
 }
 
 function lvlBadge(level) {
@@ -1259,7 +1288,7 @@ function renderPanel(d) {
       <span class="panel-grade-label">Surplus</span><span class="panel-grade-val">${fmtSurplus(d.surplus)}</span>
     </div>
     <div class="panel-grade-row">
-      <span class="panel-grade-label">Ceiling value</span><span class="panel-grade-val text-dim">${fmtSurplus(d.raw_surplus)}</span>
+      <span class="panel-grade-label">Upper-tail value</span><span class="panel-grade-val text-dim">${fmtSurplus(d.raw_surplus)}</span>
     </div>
   </div>`;
 
@@ -1310,7 +1339,6 @@ function renderPanel(d) {
 /* ── Trade Tab ── */
 const TRADE_ORGS = {{ trade_orgs|tojson }};
 const MY_TEAM_ID = {{ my_team_id|tojson }};
-const SEASON_REMAINING = {{ season_remaining }};
 const sides = {
   a: { teamId: null, players: [], roster: [], cash: 0 },
   b: { teamId: null, players: [], roster: [], cash: 0 }
@@ -1329,7 +1357,9 @@ function rebuildOrgDropdowns() {
   });
 }
 
-function fmtM(n) { return (n >= 0 ? '+$' : '-$') + (Math.abs(n)/1e6).toFixed(1) + 'M'; }
+function fmtM(n) { return spFmtSigned(n); }
+// A trade balance within this many dollars reads as even: $1M, or the same share of a smaller scale.
+var TRADE_EVEN = {M: 1e6, K: 1e3}[MONEY_UNIT] || 1e6;
 function surplusClass(n) { return n >= 0 ? 'surplus-pos' : 'surplus-neg'; }
 
 function fvBadgeClass(fv) {
@@ -1487,16 +1517,6 @@ function renderCards(side) {
 function renderContractCard(side, p) {
   const ret = Math.round((p.retention_pct || 0) * 100);
   const flags = p.flags && p.flags.length ? `<div class="trade-card-flags">${p.flags.join(', ')}</div>` : '';
-  let breakdown = '';
-  if (p.breakdown && p.breakdown.length) {
-    breakdown = `<details class="trade-card-details"><summary>Year-by-year</summary><table class="trade-breakdown">` +
-      '<thead><tr><th>Year</th><th>Age</th><th>WAR</th><th>Market</th><th>Salary</th><th>Surplus</th></tr></thead><tbody>' +
-      p.breakdown.map(r =>
-        `<tr><td>${r.year}</td><td>${r.age}</td><td>${r.war_base.toFixed(1)}</td>` +
-        `<td>${fmtM(r.market_value)}</td><td>${fmtM(r.salary_full)}</td>` +
-        `<td class="${surplusClass(r.surplus)}">${fmtM(r.surplus)}</td></tr>`
-      ).join('') + '</tbody></table></details>';
-  }
   return `<div class="trade-card">
     <div class="trade-card-header">
       <a href="/player/${p.player_id}" class="player-link">${p.name}</a>
@@ -1511,7 +1531,6 @@ function renderContractCard(side, p) {
       <input type="range" min="0" max="100" step="5" value="${ret}"
              onchange="updateRetention('${side}',${p.player_id},this.value)">
     </div>
-    ${breakdown}
   </div>`;
 }
 
@@ -1523,10 +1542,13 @@ function renderProspectCard(side, p) {
     const lr = p.outcome.likely_range;
     outcome = `<details class="trade-card-details"><summary>Career outlook</summary>
       <div class="trade-outcome">` +
-      Object.entries(t).map(([k, v]) => `<div>${k}: ${Math.round(v * 100)}%</div>`).join('') +
+      Object.entries(t).map(([k, v]) => (k === 'Star' && p.outcome.star_capped)
+        ? `<div title="-- = none of his outcomes reaches the star line (FV 60).">${k}: --</div>` : `<div>${k}: ${Math.round(v * 100)}%</div>`).join('') +
       `<div>Likely range: ${lr[0]}–${lr[1]} WAR/yr</div>
       <div>Confidence: ${Math.round(p.outcome.confidence * 100)}%</div>
       </div></details>`;
+  } else if (p.outcome_note) {
+    outcome = `<div class="trade-outcome" style="color:var(--text-dim)">${p.outcome_note}</div>`;
   }
   return `<div class="trade-card">
     <div class="trade-card-header">
@@ -1534,7 +1556,7 @@ function renderProspectCard(side, p) {
       <button class="trade-card-remove" onclick="removePlayer('${side}',${p.player_id})">✕</button>
     </div>
     <div class="trade-card-meta">${p.pos} · ${p.team} · Age ${p.age} · ${p.level}</div>
-    <div class="trade-card-meta"><span class="fv-badge ${fvCls}">FV ${p.fv_str || p.fv}</span> Pot ${p.pot || '—'}</div>
+    <div class="trade-card-meta"><span class="fv-badge ${fvCls}">FV ${p.fv_str || p.fv}</span>${p.bust_pct != null ? ` Upside ${upside5(p)} · Bust ${Math.round(p.bust_pct)}%` : ` Pot ${p.pot || '—'}`}</div>
     <div class="trade-card-surplus ${surplusClass(p.surplus.base)}">Surplus: ${fmtM(p.surplus.base)}</div>
     ${outcome}
   </div>`;
@@ -1556,14 +1578,8 @@ function renderBalance() {
   const scenarios = ['pessimistic', 'base', 'optimistic'];
   const sumSide = (s) => scenarios.reduce((obj, sc) => {
     obj[sc] = s.players.reduce((sum, p) => {
-      const sv = p.surplus[sc] || p.surplus.base || 0;
-      if (p.type === 'contract' && p.breakdown && p.breakdown.length > 1) {
-        // Pro-rate: first year's share of total, discounted by season remaining
-        const yr1Frac = p.breakdown[0].surplus / (p.surplus.base || 1);
-        const yr1Val = sv * yr1Frac;
-        return sum + (sv - yr1Val) + yr1Val * SEASON_REMAINING;
-      }
-      return sum + sv;
+      // ``??``: a scenario value of 0 is a value, not a missing one (surplus is signed).
+      return sum + (p.surplus[sc] ?? p.surplus.base ?? 0);
     }, 0) + s.cash;
     return obj;
   }, {});
@@ -1600,7 +1616,7 @@ function renderBalance() {
   const abbrB = TRADE_ORGS.find(t => t.tid === b.teamId)?.abbr || '—';
   const nb = netA.base, np = netA.pessimistic, no_ = netA.optimistic;
   let verdict;
-  if (Math.abs(nb) < 1e6) verdict = 'Even trade in base scenario';
+  if (Math.abs(nb) < TRADE_EVEN) verdict = 'Even trade in base scenario';
   else if (nb > 0 && np > 0) verdict = `${abbrA} wins in all scenarios`;
   else if (nb > 0) verdict = `${abbrA} wins in base/optimistic`;
   else if (nb < 0 && no_ < 0) verdict = `${abbrB} wins in all scenarios`;
@@ -1609,7 +1625,7 @@ function renderBalance() {
 
   document.getElementById('trade-verdict').innerHTML = verdict;
   document.getElementById('trade-verdict').className = 'trade-verdict ' +
-    (nb > 1e6 ? 'surplus-pos' : nb < -1e6 ? 'surplus-neg' : '');
+    (nb > TRADE_EVEN ? 'surplus-pos' : nb < -TRADE_EVEN ? 'surplus-neg' : '');
 }
 
 /* ── Draft Tab ── */
@@ -1648,15 +1664,7 @@ function saveDraftPicks() {
 }
 saveDraftPicks();
 
-function fmtSurplus(val) {
-  if (!val || val <= 0) return '—';
-  if (val >= 100) return '$' + val.toFixed(0) + 'M';
-  if (val >= 10) return '$' + val.toFixed(1) + 'M';
-  if (val >= 1) return '$' + val.toFixed(1) + 'M';
-  if (val >= 0.1) return '$' + Math.round(val * 1000) + 'K';
-  if (val >= 0.01) return '$' + Math.round(val * 1000) + 'K';
-  return '$' + (val * 1000).toFixed(1) + 'K';
-}
+function fmtSurplus(val) { return spFmtDraft(val); }
 
 function gradeClr(v) {
   if (v >= 70) return 'dg-elite';
@@ -1699,27 +1707,44 @@ function lvlPill(v) { return '<span class="draft-pill dp-lvl">' + v + '</span>';
 function profilePill(oc, p) {
   if (!oc || !oc.thresholds) return '';
   var c = Math.round((oc.thresholds.Contributor||0)*100);
-  var a = Math.round((oc.thresholds['All-Star']||0)*100);
+  var r = Math.round((oc.thresholds.Regular||0)*100);
+  var a = Math.round((oc.thresholds.Star||0)*100);
   var bust = 100 - c;
   // Realization: how developed are their tools relative to ceiling?
-  // Low realization = more uncertainty, shift toward "projection" labels
   var realization = (p && p.ovr && p.pot && p.pot > 0) ? p.ovr / p.pot : 0.5;
-  var proven = realization >= 0.6;  // tools are well-developed
+  var proven = realization >= {{ pres.PROFILE_PROVEN_REALIZATION }};  // tools are well-developed
   var label, cls;
-  if (proven && c >= 50 && a >= 25) { label = 'Safe Star'; cls = 'dp-prof-star'; }
-  else if (!proven && a >= 25 && bust >= 40) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
-  else if (a >= 25 && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
-  else if (a >= 25) { label = 'Projectn'; cls = 'dp-prof-up'; }
-  else if (proven && c >= 50) { label = 'Safe'; cls = 'dp-prof-safe'; }
-  else if (c >= 50) { label = 'Likely'; cls = 'dp-prof-safe'; }
-  else if (bust >= 70) { label = 'Lottery'; cls = 'dp-prof-lot'; }
-  else if (c >= 35 && a >= 15) { label = 'Upside'; cls = 'dp-prof-up'; }
-  else if (c >= 35) { label = 'Steady'; cls = 'dp-prof-steady'; }
-  else { label = 'Lottery'; cls = 'dp-prof-lot'; }
+  if (!oc.dist) {
+    // Legacy engine (pitchers, leagues not yet refreshed): original cutoffs on its own tiers.
+    if (proven && c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }} && a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Safe Star'; cls = 'dp-prof-star'; }
+    else if (!proven && a >= {{ pres.PROFILE_STAR_PCT }} && bust >= {{ pres.PROFILE_BOOM_BUST_PCT }}) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
+    else if (a >= {{ pres.PROFILE_STAR_PCT }} && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
+    else if (a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Projectn'; cls = 'dp-prof-up'; }
+    else if (proven && c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }}) { label = 'Safe'; cls = 'dp-prof-safe'; }
+    else if (c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }}) { label = 'Likely'; cls = 'dp-prof-safe'; }
+    else if (bust >= {{ pres.PROFILE_LEGACY_LOTTERY_PCT }}) { label = 'Lottery'; cls = 'dp-prof-lot'; }
+    else if (c >= {{ pres.PROFILE_LEGACY_STEADY_PCT }} && a >= {{ pres.PROFILE_LEGACY_UPSIDE_STAR_PCT }}) { label = 'Upside'; cls = 'dp-prof-up'; }
+    else if (c >= {{ pres.PROFILE_LEGACY_STEADY_PCT }}) { label = 'Steady'; cls = 'dp-prof-steady'; }
+    else { label = 'Lottery'; cls = 'dp-prof-lot'; }
+    return '<span class="draft-pill ' + cls + '">' + label + '</span>';
+  }
+  // Hitters (shared distribution, FV-ladder thresholds). Each cutoff states its claim:
+  //   Star odds   >= 25%  one in four reaches an FV 60+ role (Upside tier: >= 10%)
+  //   Regular odds >= 50% more likely than not to become an FV 50+ regular (Safe / Likely)
+  //   Lottery     bust >= 50%  the most likely outcome is never a big-league part-timer
+  if (proven && r >= {{ pres.PROFILE_REGULAR_PCT }} && a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Safe Star'; cls = 'dp-prof-star'; }
+  else if (!proven && a >= {{ pres.PROFILE_STAR_PCT }} && bust >= {{ pres.PROFILE_BOOM_BUST_PCT }}) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
+  else if (a >= {{ pres.PROFILE_STAR_PCT }} && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
+  else if (a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Projectn'; cls = 'dp-prof-up'; }
+  else if (proven && r >= {{ pres.PROFILE_REGULAR_PCT }}) { label = 'Safe'; cls = 'dp-prof-safe'; }
+  else if (r >= {{ pres.PROFILE_REGULAR_PCT }}) { label = 'Likely'; cls = 'dp-prof-safe'; }
+  else if (bust >= {{ pres.PROFILE_LOTTERY_PCT }}) { label = 'Lottery'; cls = 'dp-prof-lot'; }
+  else if (a >= {{ pres.PROFILE_UPSIDE_STAR_PCT }}) { label = 'Upside'; cls = 'dp-prof-up'; }
+  else { label = 'Steady'; cls = 'dp-prof-steady'; }
   return '<span class="draft-pill ' + cls + '">' + label + '</span>';
 }
-function bustPct(oc) {
-  if (!oc || !oc.thresholds) return '-';
+function bustPct(oc, p) {
+  if (!oc || !oc.thresholds) return (p && p.outcome_note) ? '<span title="' + p.outcome_note + '">-</span>' : '-';
   return (100 - Math.round((oc.thresholds.Contributor||0)*100)) + '%';
 }
 
@@ -1841,12 +1866,6 @@ var _dsSettings = null;  // current settings state
 var _dsPresets = null;   // preset definitions from API
 
 var DS_SLIDER_CONFIG = [
-  {key: 'upside', label: 'Upside vs Safety', left: 'Safe', right: 'Upside',
-   values: ['Very Safe', 'Safe', 'Balanced', 'Upside', 'Max Upside'],
-   tooltip: 'Controls how much the board favors high-ceiling players over predictable outcomes. Higher = prefer players who could be stars but may not pan out. Lower = prefer players with a clearer path to the majors, even if their ceiling is lower.'},
-  {key: 'risk_tolerance', label: 'Risk Tolerance', left: 'Cautious', right: 'Aggressive',
-   values: ['Very Cautious', 'Cautious', 'Moderate', 'Aggressive', 'Very Aggressive'],
-   tooltip: 'Controls how much the board penalizes players with high bust probability. Aggressive = treat risky players the same as safe bets. Cautious = significantly downgrade players with Extreme or High risk labels.'},
   {key: 'balance', label: 'Pitcher/Hitter Mix', left: 'More Bats', right: 'More Arms',
    values: ['Heavy Bats', 'More Bats', 'Balanced', 'More Arms', 'Heavy Arms'],
    tooltip: 'Sets the target ratio of pitchers to hitters in your draft class. The board will give a slight boost to the underrepresented group as picks are made to stay near your target. Center = roughly even split.'},
@@ -1856,9 +1875,6 @@ var DS_SLIDER_CONFIG = [
 ];
 
 var DS_ADVANCED_CONFIG = [
-  {key: 'rp_discount', label: 'Reliever Penalty', left: 'Heavy', right: 'None',
-   values: ['Very Heavy', 'Heavy', 'Default', 'Light', 'None'],
-   tooltip: 'Controls how much relief pitchers are penalized relative to starters. Heavy = relievers are significantly discounted (fungible). None = relievers are valued equally to starters at the same FV.'},
   {key: 'acc_penalty', label: 'Scouting Accuracy', left: 'Penalize', right: 'Ignore',
    values: ['Heavy Penalty', 'Penalize', 'Default', 'Light', 'Ignore'],
    tooltip: 'Controls how much the board penalizes players with low scouting accuracy (Acc=L or VL). Penalize = significantly downgrade players whose grades are uncertain. Ignore = treat all players the same regardless of scouting confidence.'},
@@ -2128,7 +2144,7 @@ function updateGroupBounds(idx, newStart, newEnd) {
 
 function _defaultSliderSettings() {
   return {upside: 0.5, risk_tolerance: 0.5, balance: 0.5, need: 0.5,
-          rp_discount: 0.5, acc_penalty: 0.5, survival: 0.5,
+          acc_penalty: 0.5, survival: 0.5,
           personality: 0.5, arsenal: 0.5, contact_floor: 0.5, balance_strength: 0.5};
 }
 
@@ -2313,7 +2329,7 @@ function renderDraftBoard(view) {
       '<th data-sort="num">SCR</th><th data-sort="num">KC</th><th data-sort="num">KN</th><th data-sort="num">#P</th>' +
       '<th data-sort="str" class="col-sep">W/E</th><th data-sort="str">Lead</th><th data-sort="str">Int</th></tr>';
   } else {
-    thead.innerHTML = '<tr>' + base + '<th data-sort="str">Bat</th><th data-sort="str">Thr</th><th data-sort="num" class="col-sep" title="P(Contributor)">C%</th><th data-sort="num" title="P(Regular)">R%</th><th data-sort="num" title="P(All-Star)">AS%</th><th data-sort="num" title="Bust probability (1 - P(Contributor))">Bust%</th><th data-sort="str">Profile</th><th data-sort="num" class="col-sep" title="Expected draft round based on POT rank">ExpRd</th><th data-sort="str" title="Value gap vs other GMs">ADP</th></tr>';
+    thead.innerHTML = '<tr>' + base + '<th data-sort="str">Bat</th><th data-sort="str">Thr</th><th data-sort="num" class="col-sep" title="P(Contributor): peaks at an FV 40+ role (0.5+ WAR)">C%</th><th data-sort="num" title="P(Regular): peaks at an FV 50+ role (2.0+ WAR)">R%</th><th data-sort="num" title="P(Star): peaks at an FV 60+ role (about 4.2+ WAR). -- = none of his outcomes reaches the star line (FV 60).">Star%</th><th data-sort="num" title="Bust: peaks below an FV 40 role (under 0.5 WAR)">Bust%</th><th data-sort="num" title="Upside: 1 in 10 chance he reaches this grade or better (never below his FV), on FV&#39;s 5-point grade, with the risk label (how far Upside sits above FV: Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14+)">Upside</th><th data-sort="str" title="His outcomes by grade: Bust red, the grades holding half or more of his outcomes bright, the rest dim; the diamond is FV, the gold tick Upside">Range</th><th data-sort="str">Profile</th><th data-sort="num" class="col-sep" title="Expected draft round based on POT rank">ExpRd</th><th data-sort="str" title="Value gap vs other GMs">ADP</th></tr>';
   }
   applyDraftFilters();
   initDraftSort();
@@ -2324,7 +2340,7 @@ var DRAFT_SORT_MAP = {
   'Rk': 'rank', 'Pos': 'pos', 'Name': 'name', 'Age': 'age', 'Lvl': 'type',
   'Ovr': 'ovr', 'Pot': 'pot', 'FV': 'fv', '$Val': 'surplus', 'Acc': 'acc',
   'ExpRd': 'exp_round',
-  'C%': 'contrib_pct', 'R%': 'regular_pct', 'AS%': 'allstar_pct', 'Bust%': 'bust_pct'
+  'C%': 'contrib_pct', 'R%': 'regular_pct', 'Star%': 'allstar_pct', 'Bust%': 'bust_pct', 'Upside': 'upper_tail'
 };
 
 function _draftSortVal(p, key) {
@@ -2338,8 +2354,9 @@ function _draftSortVal(p, key) {
     case 'exp_round': return (p.adp && p.adp.exp_round) || 99;
     case 'contrib_pct': return p.outcome && p.outcome.thresholds ? (p.outcome.thresholds.Contributor || 0) : 0;
     case 'regular_pct': return p.outcome && p.outcome.thresholds ? (p.outcome.thresholds.Regular || 0) : 0;
-    case 'allstar_pct': return p.outcome && p.outcome.thresholds ? (p.outcome.thresholds['All-Star'] || 0) : 0;
+    case 'allstar_pct': return p.outcome && p.outcome.thresholds ? (p.outcome.thresholds.Star || 0) : 0;
     case 'bust_pct': return p.outcome && p.outcome.thresholds ? (1 - (p.outcome.thresholds.Contributor || 0)) : 1;
+    case 'upper_tail': return p.fv_if_works != null ? p.fv_if_works : 0;
     default: return 0;
   }
 }
@@ -2436,6 +2453,10 @@ function applyDraftFilters() {
       if (sk === 'pos') return sd * (a.pos || '').localeCompare(b.pos || '');
       if (sk === 'type') return sd * (a.type || '').localeCompare(b.type || '');
       if (sk === 'acc') return sd * (a.acc || '').localeCompare(b.acc || '');
+      if (sk === 'allstar_pct') {   // "--" (ceiling below the star line) sorts below every number
+        var ca = a.outcome && a.outcome.star_capped, cb = b.outcome && b.outcome.star_capped;
+        if (ca !== cb) return ca ? 1 : -1;
+      }
       return (_draftSortVal(a, sk) - _draftSortVal(b, sk)) * sd;
     });
   }
@@ -2454,11 +2475,13 @@ function applyDraftFilters() {
     tr += '<td>' + p.pos + posNote + '</td>';
     var flags = '';
     if (p.acc === 'L') flags += ' <span class="draft-flag draft-flag-acc" title="Low accuracy — development uncertain">⚠</span>';
-    if (p.risk === 'Extreme') flags += ' <span class="draft-flag draft-flag-risk" title="Extreme bust risk">☠</span>';
+    if (p.bust_pct != null) {
+      if (p.bust_pct >= {{ pres.BUST_FLAG_PCT }} && p.fv >= {{ pres.BUST_FLAG_MIN_FV }}) flags += ' <span class="draft-flag draft-flag-risk" title="Bust risk: ' + Math.round(p.bust_pct) + '% chance he never becomes a big-league part-timer (flag: {{ pres.BUST_FLAG_PCT }}%+ on a prospect graded FV {{ pres.BUST_FLAG_MIN_FV }} or better)">☠</span>';
+    }
     tr += '<td class="left"><a class="player-link" href="/player/' + p.pid + '">' + p.name + '</a>' + flags + '</td>';
     tr += '<td>' + p.age + '</td><td>' + lvlPill(p.type) + '</td>';
     tr += gtd(p.ovr) + gtd(p.pot) + '<td>' + fvPill(p.fv_str) + '</td>';
-    tr += '<td class="text-dim" style="font-size:12px" data-sort-value="' + (p.surplus || 0) + '" title="Adj: ' + fmtSurplus(p.surplus) + ' · Ceiling: ' + fmtSurplus(p.raw_surplus) + '">' + fmtSurplus(p.surplus) + '</td>';
+    tr += '<td class="text-dim" style="font-size:12px" data-sort-value="' + (p.surplus || 0) + '" title="Adj: ' + fmtSurplus(p.surplus) + ' · Upside: ' + fmtSurplus(p.raw_surplus) + '">' + fmtSurplus(p.surplus) + '</td>';
     tr += '<td>' + charPill(p.acc) + '</td>';
     if (view === 'hit' && !isPit) {
       var t = p.tools;
@@ -2496,8 +2519,13 @@ function applyDraftFilters() {
       var oc = p.outcome && p.outcome.thresholds || {};
       tr += '<td class="col-sep">' + (oc.Contributor ? Math.round(oc.Contributor*100) + '%' : '-') + '</td>';
       tr += '<td>' + (oc.Regular ? Math.round(oc.Regular*100) + '%' : '-') + '</td>';
-      tr += '<td>' + (oc['All-Star'] ? Math.round(oc['All-Star']*100) + '%' : '-') + '</td>';
-      tr += '<td>' + bustPct(p.outcome) + '</td>';
+      var starCapped = p.outcome && p.outcome.star_capped;
+      tr += '<td' + (starCapped ? ' title="-- = none of his outcomes reaches the star line (FV 60)."' : '') + '>' + (starCapped ? '--' : (oc.Star ? Math.round(oc.Star*100) + '%' : '-')) + '</td>';
+      tr += '<td>' + bustPct(p.outcome, p) + '</td>';
+      tr += (p.fv_if_works != null)
+        ? '<td data-sort-value="' + p.fv_if_works + '" title="Upside ' + upside5(p) + ': 1 in 10 chance he reaches this grade or better' + (p.upside ? ' · ' + p.upside + ' risk' : '') + '">' + upside5(p) + (p.upside ? ' <span class="text-dim" style="font-size:10px">' + p.upside + '</span>' : '') + '</td>'
+        : '<td>-</td>';
+      tr += '<td>' + chipHTML(p.chip) + '</td>';
       tr += '<td>' + profilePill(p.outcome, p) + '</td>';
       var adp = p.adp || {};
       tr += '<td class="col-sep" data-sort-value="' + (adp.exp_round || 99) + '">' + (adp.exp_round ? 'Rd' + adp.exp_round : '-') + '</td>';
@@ -2896,11 +2924,11 @@ document.querySelector('[data-tab="waivers"]').addEventListener('click', () => {
         let statsStr = '-';
         if (p.bat_stats) statsStr = `${p.bat_stats.year}: ${p.bat_stats.pa} PA, ${p.bat_stats.war} WAR`;
         else if (p.pit_stats) statsStr = `${p.pit_stats.year}: ${p.pit_stats.ip} IP, ${p.pit_stats.era} ERA`;
-        let salStr = p.salary ? '$' + (p.salary >= 1e6 ? (p.salary/1e6).toFixed(1)+'M' : Math.round(p.salary/1e3)+'K') : '-';
+        let salStr = p.salary ? spFmtMoney(p.salary) : '-';
         let notes = [];
         if (p.was_dfa) notes.push('DFA');
         if (p.injured) notes.push('🏥');
-        if (p.risk) notes.push(p.risk.charAt(0));
+        if (p.bust_pct != null) notes.push(Math.round(p.bust_pct) + '% bust');
         html += '<tr>';
         html += `<td class="left"><a href="/player/${p.player_id}">${p.name}</a></td>`;
         html += `<td>${p.pos}</td>`;

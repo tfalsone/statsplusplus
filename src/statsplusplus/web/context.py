@@ -66,6 +66,28 @@ def get_cfg() -> Any:
     return LeagueConfig()
 
 
+def get_eval_ctx() -> Any:
+    """EvaluationContext for the current request's league, loaded once per request."""
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    if has_request_context():
+        ctx = getattr(g, "eval_ctx", None)
+        if ctx is None:
+            ctx = g.eval_ctx = load_evaluation_context(get_cfg().league_dir)
+        return ctx
+    return load_evaluation_context(get_cfg().league_dir)
+
+
+def get_eval_env(conn: Any = None) -> Any:
+    """League-wide inputs of ``evaluation.service.evaluate`` (stat history etc.), built once per request."""
+    from statsplusplus.evaluation.service import build_env
+    if has_request_context():
+        env = getattr(g, "eval_env", None)
+        if env is None:
+            env = g.eval_env = build_env(conn if conn is not None else get_conn(), get_eval_ctx())
+        return env
+    return build_env(conn if conn is not None else get_conn(), get_eval_ctx())
+
+
 def get_state() -> dict[str, Any]:
     """Get the current game state (game_date, year), cached per request.
 
@@ -104,8 +126,8 @@ def get_eval_date() -> Optional[str]:
         return g._eval_date_cache
 
     conn = get_conn()
-    row = conn.execute("SELECT MAX(eval_date) FROM player_surplus").fetchone()
-    eval_date = row[0] if row else None
+    from statsplusplus.data import evaluation_store
+    eval_date = evaluation_store.latest_surplus_date(conn)
 
     if has_request_context():
         g._eval_date_cache = eval_date

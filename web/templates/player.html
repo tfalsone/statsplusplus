@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_prospect_macros.html" as pm %}
 
 {# Grade bar: label chip (darkened tier color) + current fill + potential fill #}
 {% macro grade(cur, fut=None) %}
@@ -9,6 +10,23 @@
 <span class="grade" data-g="{{ cur }}"><span class="grade-label-chip" data-g="{{ cur }}">{% if pot > cur %}<strong>{{ cur }}</strong><span style="opacity:0.6">/{{ pot }}</span>{% else %}<strong>{{ cur }}</strong>{% endif %}</span><span class="grade-track"><span class="grade-pot" data-g="{{ pot }}" style="width:{{ pot_pct }}%"></span><span class="grade-cur" data-g="{{ cur }}" style="width:{{ cur_pct }}%"></span></span></span>
 {% else %}-{% endif %}
 {% endmacro %}
+
+{# Rated row (§7b, variant D; §6z8 one style for every row): today's level as the full-height grade bar and the faint bar to
+   potential's level; beyond today an inset rail of two segments: the middle 50% of outcomes (brighter) and from there to the 1-in-10
+   level (upside, fainter), with a white notch on the median outcome. Every edge sits on a 5-point level. No numbers beside the
+   bar: the hover reads the stored zones, one text per level (tools: the chance of ending there; pitches values only).
+   Without a stored projection: the plain bar. #}
+{% macro rail_row(label, cur, fut, key, kind) %}
+{% if cur %}
+{% set pot = fut if fut and fut > cur else cur %}
+{% set tp = p.tool_proj.get(key) if p.tool_proj else none %}
+{% set cur_pct = ((cur - 20) / 60 * 100) if cur > 20 else 2 %}
+{% set pot_pct = ((pot - 20) / 60 * 100) if pot > 20 else 2 %}
+<span class="grade{% if tp %} tp-row{% endif %}" data-g="{{ cur }}"{% if tp %} tabindex="0" data-kind="{{ kind }}" data-lab="{{ label }}" data-cur="{{ tp.cur }}" data-pot="{{ tp.pot }}" data-hover='{{ tp.hover }}'{% endif %}><span class="grade-label-chip" data-g="{{ cur }}">{% if pot > cur %}<strong>{{ cur }}</strong><span style="opacity:0.6">/{{ pot }}</span>{% else %}<strong>{{ cur }}</strong>{% endif %}</span><span class="grade-track"><span class="grade-pot" data-g="{{ pot }}" style="width:{{ '%.2f'|format(pot_pct) }}%"></span><span class="grade-cur" data-g="{{ cur }}" style="width:{{ '%.2f'|format(cur_pct) }}%"></span>{% if tp %}{% for s in tp.segments %}<span class="tp-seg" style="left:{{ s.left }}%; width:{{ s.width }}%; background:{{ s.bg }}; border:1px solid {{ s.border }}"></span>{% endfor %}{% if tp.notch is not none %}<span class="tp-notch" style="left:{{ tp.notch }}%"></span>{% endif %}<span class="tp-cursor"></span>{% endif %}</span></span>
+{% else %}-{% endif %}
+{% endmacro %}
+{% macro tool(label, cur, fut, key) %}{{ rail_row(label, cur, fut, key, "tool") }}{% endmacro %}
+{% macro pitch_row(label, cur, fut, key) %}{{ rail_row(label, cur, fut, key, "pitch") }}{% endmacro %}
 
 {# Percentile grid macro #}
 {% macro pctile_grid(stats, css_class="") %}
@@ -36,11 +54,11 @@
   </h2>
   <table class="grade-table split-overall">
     <tbody>
-      <tr><td>Stuff</td><td>{{ grade(r.stuff[0], r.stuff[1]) }}</td></tr>
-      <tr><td>Movement</td><td>{{ grade(r.movement[0], r.movement[1]) }}</td></tr>
-      {% if r.hra is defined and r.hra %}<tr class="grade-sub"><td>HR Allow</td><td>{{ grade(r.hra[0], r.hra[1]) }}</td></tr>{% endif %}
-      {% if r.pbabip is defined and r.pbabip %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ grade(r.pbabip[0], r.pbabip[1]) }}</td></tr>{% endif %}
-      <tr><td>Control</td><td>{{ grade(r.control[0], r.control[1]) }}</td></tr>
+      <tr><td>Stuff</td><td>{{ tool("Stuff", r.stuff[0], r.stuff[1], "stuff") }}</td></tr>
+      <tr><td>Movement</td><td>{{ tool("Movement", r.movement[0], r.movement[1], "movement") }}</td></tr>
+      {% if r.hra is defined and r.hra %}<tr class="grade-sub"><td>HR Allow</td><td>{{ tool("HR Allow", r.hra[0], r.hra[1], "hra") }}</td></tr>{% endif %}
+      {% if r.pbabip is defined and r.pbabip %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ tool("BABIP Allow", r.pbabip[0], r.pbabip[1], "pbabip") }}</td></tr>{% endif %}
+      <tr><td>Control</td><td>{{ tool("Control", r.control[0], r.control[1], "control") }}</td></tr>
       <tr><td>Stamina</td><td>{{ grade(r.stamina) }}</td></tr>
       {% if r.gb is defined %}<tr><td>GB%</td><td style="text-align:left; padding-left:4px; font-weight:600; font-size:12px">{{ r.gb }}% <span style="font-weight:400; font-size:11px; color:var(--text-dim); margin-left:6px">{{ r.gb_label }}</span></td></tr>{% endif %}
     </tbody>
@@ -49,11 +67,11 @@
   <table class="grade-table split-lr" style="display:none">
     <thead><tr><th></th><th>vs L</th><th>vs R</th></tr></thead>
     <tbody>
-      <tr><td>Stuff</td><td>{{ grade(r.splits.stuff[0]) }}</td><td>{{ grade(r.splits.stuff[1]) }}</td></tr>
-      <tr><td>Movement</td><td>{{ grade(r.splits.movement[0]) }}</td><td>{{ grade(r.splits.movement[1]) }}</td></tr>
-      {% if r.splits.hra is defined %}<tr class="grade-sub"><td>HR Allow</td><td>{{ grade(r.splits.hra[0]) }}</td><td>{{ grade(r.splits.hra[1]) }}</td></tr>{% endif %}
-      {% if r.splits.pbabip is defined %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ grade(r.splits.pbabip[0]) }}</td><td>{{ grade(r.splits.pbabip[1]) }}</td></tr>{% endif %}
-      <tr><td>Control</td><td>{{ grade(r.splits.control[0]) }}</td><td>{{ grade(r.splits.control[1]) }}</td></tr>
+      <tr><td>Stuff</td><td>{{ grade(r.splits.stuff[0], r.stuff[1]) }}</td><td>{{ grade(r.splits.stuff[1], r.stuff[1]) }}</td></tr>
+      <tr><td>Movement</td><td>{{ grade(r.splits.movement[0], r.movement[1]) }}</td><td>{{ grade(r.splits.movement[1], r.movement[1]) }}</td></tr>
+      {% if r.splits.hra is defined %}<tr class="grade-sub"><td>HR Allow</td><td>{{ grade(r.splits.hra[0], (r.hra[1] if r.hra else none)) }}</td><td>{{ grade(r.splits.hra[1], (r.hra[1] if r.hra else none)) }}</td></tr>{% endif %}
+      {% if r.splits.pbabip is defined %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ grade(r.splits.pbabip[0], (r.pbabip[1] if r.pbabip else none)) }}</td><td>{{ grade(r.splits.pbabip[1], (r.pbabip[1] if r.pbabip else none)) }}</td></tr>{% endif %}
+      <tr><td>Control</td><td>{{ grade(r.splits.control[0], r.control[1]) }}</td><td>{{ grade(r.splits.control[1], r.control[1]) }}</td></tr>
       <tr><td>Stamina</td><td colspan="2">{{ grade(r.stamina) }}</td></tr>
       {% if r.gb is defined %}<tr><td>GB%</td><td colspan="2" style="text-align:left; padding-left:4px; font-weight:600; font-size:12px">{{ r.gb }}% <span style="font-weight:400; font-size:11px; color:var(--text-dim); margin-left:6px">{{ r.gb_label }}</span></td></tr>{% endif %}
     </tbody>
@@ -65,7 +83,7 @@
   <table class="grade-table">
     <tbody>
       {% for pitch in r.pitches %}
-      <tr><td>{{ pitch.name }}</td><td>{{ grade(pitch.cur, pitch.fut) }}</td></tr>
+      <tr><td>{{ pitch.name }}</td><td>{{ pitch_row(pitch.name, pitch.cur, pitch.fut, "pitch:" ~ pitch.key) }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -83,24 +101,24 @@
   </h2>
   <table class="grade-table split-overall">
     <tbody>
-      <tr><td>Hit</td><td>{{ grade(r.hit[0], r.hit[1]) }}</td></tr>
-      {% if r.babip is defined and r.babip %}<tr class="grade-sub"><td>BABIP</td><td>{{ grade(r.babip[0], r.babip[1]) }}</td></tr>{% endif %}
-      <tr class="grade-sub"><td>Avoid K's</td><td>{{ grade(r.krate[0], r.krate[1]) }}</td></tr>
-      <tr><td>Gap</td><td>{{ grade(r.gap[0], r.gap[1]) }}</td></tr>
-      <tr><td>Power</td><td>{{ grade(r.power[0], r.power[1]) }}</td></tr>
-      <tr><td>Eye</td><td>{{ grade(r.eye[0], r.eye[1]) }}</td></tr>
+      <tr><td>Hit</td><td>{{ tool("Hit", r.hit[0], r.hit[1], "hit") }}</td></tr>
+      {% if r.babip is defined and r.babip %}<tr class="grade-sub"><td>BABIP</td><td>{{ tool("BABIP", r.babip[0], r.babip[1], "babip") }}</td></tr>{% endif %}
+      <tr class="grade-sub"><td>Avoid K's</td><td>{{ tool("Avoid K's", r.krate[0], r.krate[1], "krate") }}</td></tr>
+      <tr><td>Gap</td><td>{{ tool("Gap", r.gap[0], r.gap[1], "gap") }}</td></tr>
+      <tr><td>Power</td><td>{{ tool("Power", r.power[0], r.power[1], "power") }}</td></tr>
+      <tr><td>Eye</td><td>{{ tool("Eye", r.eye[0], r.eye[1], "eye") }}</td></tr>
     </tbody>
   </table>
   {% if r.splits %}
   <table class="grade-table split-lr" style="display:none">
     <thead><tr><th></th><th>vs L</th><th>vs R</th></tr></thead>
     <tbody>
-      <tr><td>Hit</td><td>{{ grade(r.splits.hit[0]) }}</td><td>{{ grade(r.splits.hit[1]) }}</td></tr>
-      {% if r.splits.babip is defined %}<tr class="grade-sub"><td>BABIP</td><td>{{ grade(r.splits.babip[0]) }}</td><td>{{ grade(r.splits.babip[1]) }}</td></tr>{% endif %}
-      <tr class="grade-sub"><td>Avoid K's</td><td>{{ grade(r.splits.krate[0]) }}</td><td>{{ grade(r.splits.krate[1]) }}</td></tr>
-      <tr><td>Gap</td><td>{{ grade(r.splits.gap[0]) }}</td><td>{{ grade(r.splits.gap[1]) }}</td></tr>
-      <tr><td>Power</td><td>{{ grade(r.splits.power[0]) }}</td><td>{{ grade(r.splits.power[1]) }}</td></tr>
-      <tr><td>Eye</td><td>{{ grade(r.splits.eye[0]) }}</td><td>{{ grade(r.splits.eye[1]) }}</td></tr>
+      <tr><td>Hit</td><td>{{ grade(r.splits.hit[0], r.hit[1]) }}</td><td>{{ grade(r.splits.hit[1], r.hit[1]) }}</td></tr>
+      {% if r.splits.babip is defined %}<tr class="grade-sub"><td>BABIP</td><td>{{ grade(r.splits.babip[0], (r.babip[1] if r.babip else none)) }}</td><td>{{ grade(r.splits.babip[1], (r.babip[1] if r.babip else none)) }}</td></tr>{% endif %}
+      <tr class="grade-sub"><td>Avoid K's</td><td>{{ grade(r.splits.krate[0], r.krate[1]) }}</td><td>{{ grade(r.splits.krate[1], r.krate[1]) }}</td></tr>
+      <tr><td>Gap</td><td>{{ grade(r.splits.gap[0], r.gap[1]) }}</td><td>{{ grade(r.splits.gap[1], r.gap[1]) }}</td></tr>
+      <tr><td>Power</td><td>{{ grade(r.splits.power[0], r.power[1]) }}</td><td>{{ grade(r.splits.power[1], r.power[1]) }}</td></tr>
+      <tr><td>Eye</td><td>{{ grade(r.splits.eye[0], r.eye[1]) }}</td><td>{{ grade(r.splits.eye[1], r.eye[1]) }}</td></tr>
     </tbody>
   </table>
   {% endif %}
@@ -148,7 +166,20 @@
 {% endif %}
 {% endmacro %}
 
+{% macro tool_view_style() %}
+<style>
+  .tp-seg { position:absolute; top:20%; bottom:20%; box-sizing:border-box; border-radius:1px; }
+  .tp-notch { position:absolute; top:12%; bottom:12%; width:4px; margin-left:-2px; background:#fff; border:1px solid #0b1530; border-radius:1px; z-index:6; pointer-events:none; }
+  .tp-cursor { position:absolute; top:0; bottom:0; width:1px; background:#fff; opacity:.9; z-index:8; display:none; pointer-events:none; }
+  .tp-row { outline:none; border-radius:3px; cursor:crosshair; }
+  .tp-row:focus-visible { box-shadow:0 0 0 2px #ffd166; }
+  #tp-tip { position:fixed; z-index:50; display:none; background:#0b1530; border:1px solid #324c77; border-radius:4px; padding:5px 9px;
+    font-size:11.5px; color:#e0e0e0; white-space:nowrap; box-shadow:0 4px 12px rgba(0,0,0,.5); pointer-events:none; }
+</style>
+{% endmacro %}
+
 {% macro ratings_panel() %}
+{{ tool_view_style() }}
 {% if p.is_two_way %}
 <div class="tw-pit">{{ ratings_panel_pit(p.ratings) }}</div>
 <div class="tw-hit" style="display:none">{{ ratings_panel_hit(p.hit_ratings) }}</div>
@@ -409,72 +440,116 @@
 {% endif %}
 {% endmacro %}
 
-{# Career outcome probability chart #}
-{% macro outcome_panel() %}
-{% if p.outcome_probs %}
-{% set oc = p.outcome_probs %}
+{# Outlook (finalization §6z): one panel. A prospect: the FV grade buckets (Bust red, the half-or-more run bright), each
+   with its WAR a season, the FV diamond and Upside tick, scouted potential as one faint end marker, one summary sentence
+   from the same bucket edges, the middle half. Only a player with an outcome distribution has the tab (§7l). #}
+{% macro outlook_panel() %}
+{% set ol = p.outlook %}
+{% if ol %}
+<div class="panel ol-panel">
+  <h2>Outlook</h2>
+  <div class="ol-sum">{{ ol.sentence }}</div>
+  {% set mx = [ol.bars|map(attribute='prob')|max, 0.0001]|max %}
+  <div class="fv-bars">
+    {% for b in ol.bars %}
+    <div class="fv-col">
+      <div class="fv-pct">{% if b.prob >= 0.005 %}{{ b.pct }}%{% endif %}</div>
+      <div class="fv-track"><div class="fv-bar fv-{{ b.kind }}" style="height:{{ (b.prob / mx * 100)|round(1) }}%" title="{{ b.label }}: {{ b.pct }}% of his outcomes"></div></div>
+      <div class="fv-lab">{{ b.label }}</div>
+      <div class="fv-war">{{ b.war }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="fv-axis">
+    <span class="fv-diamond" style="left:{{ (ol.fv_x * 100)|round(1) }}%" title="FV: his expected grade, counting the chance he doesn't make it">&#9670;</span>
+    <span class="fv-upside" style="left:{{ (ol.upside_x * 100)|round(1) }}%" title="Upside: 1 in 10 chance he reaches this grade or better"></span>
+    {% if ol.pot %}<span class="ol-pot" style="left:{{ (ol.pot.x * 100)|round(1) }}%" title="Chance his peak lands at or near the grade his scouted potentials add up to"></span>{% endif %}
+  </div>
+  <div class="fv-keys">
+    <span title="FV: his expected grade, counting the chance he doesn't make it"><span class="fv-key-diamond">&#9670;</span> FV {{ ol.fv }}</span>
+    <span title="Upside: 1 in 10 chance he reaches this grade or better"><span class="fv-key-upside"></span> Upside {{ ol.upside }}</span>
+    {% if ol.pot %}<span class="ol-potkey" title="Chance his peak lands at or near the grade his scouted potentials add up to"><span class="ol-potdot"></span>Scouted potential {{ ol.pot.grade }}: {{ ol.pot.odds }}</span>{% endif %}
+  </div>
+  {% if ol.mid and ol.mid|length == 2 %}<div class="ol-mid">Middle 50% of outcomes: <strong>{{ ol.mid[0] }}–{{ ol.mid[1] }} WAR a season</strong></div>{% endif %}
+  <div class="ol-legend">Brighter bars hold half or more of his outcomes; red is never a regular.</div>
+</div>
+{% elif p.odds_note %}
 <div class="panel">
-  <h2>Career Outcome Probabilities</h2>
-  <div class="outcome-thresholds">
-    {% for name, prob in oc.thresholds.items() %}
-    <span class="outcome-thresh">{{ name }} <strong>{{ (prob * 100)|round|int }}%</strong></span>
-    {% endfor %}
-  </div>
-  <div class="outcome-likely">Most likely: <strong>{{ oc.likely_range[0] }}–{{ oc.likely_range[1] }} WAR</strong></div>
-  <div class="outcome-chart">
-    {% set ns = namespace(last_label='') %}
-    {% for t in oc.tiers %}
-    <div class="outcome-row{% if t.war == t.war|int and t.war > 0 %} outcome-major{% endif %}">
-      <span class="outcome-war">{% if loop.first %}&gt;0{% elif t.war == t.war|int %}{{ t.war|int }}{% else %}&nbsp;{% endif %}</span>
-      <div class="outcome-track">
-        <div class="outcome-bar{% if t.zone == 'mid' %} bar-mid{% endif %}{% if oc.pos_avg_war and (t.war - [oc.pos_avg_war, oc.tiers[-1].war]|min)|abs < 0.07 %} bar-pos-avg{% endif %}" style="width:{{ (t.prob * 100)|round|int }}%"></div>
-      </div>
-      <span class="outcome-pct">{% if loop.first or t.war == t.war|int %}{{ (t.prob * 100)|round|int }}%{% else %}&nbsp;{% endif %}</span>
-    </div>
-    {% endfor %}
-  </div>
-  <div class="outcome-axis">
-    <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
-  </div>
-  <div class="outcome-meta">
-    <span class="outcome-ylabel">Prime WAR / Season</span>
-    <span class="outcome-xlabel">Probability of Achieving</span>
-  </div>
-  <div class="confidence-meter" title="Projection confidence: {{ (oc.confidence * 100)|round|int }}%">
-    <span style="font-size:11px; color:var(--text-dim)">Confidence</span>
-    <div class="confidence-track">
-      <div class="confidence-fill" style="width:{{ (oc.confidence * 100)|round|int }}%"></div>
-    </div>
-  </div>
+  <h2>Outlook</h2>
+  <div style="color:var(--text-dim)">{{ p.odds_note }}.</div>
 </div>
 {% endif %}
+<style>
+  .ol-sum { font-size:12px; font-weight:600; margin-bottom:10px; }
+  .fv-bars { display:flex; gap:4px; align-items:flex-end; }
+  .fv-col { flex:1; display:flex; flex-direction:column; align-items:center; min-width:0; }
+  .fv-pct { height:14px; font-size:10px; color:var(--text-dim); }
+  .fv-track { width:100%; height:120px; display:flex; align-items:flex-end; }
+  .fv-bar { width:100%; border-radius:2px 2px 0 0; }
+  .fv-bust { background:#e94560; }
+  .fv-run { background:#4ecca3; }
+  .fv-other { background:#4f7a6d; }
+  .fv-lab { font-size:11px; color:#e0e0e0; margin-top:3px; white-space:nowrap; }
+  .fv-war { font-size:9.5px; color:var(--text-dim); white-space:nowrap; }
+  .fv-axis { position:relative; height:16px; border-top:1px solid var(--border); margin-top:4px; }
+  .fv-diamond { position:absolute; top:-1px; transform:translateX(-50%); color:#ffffff; font-size:13px; line-height:13px; }
+  .fv-upside { position:absolute; top:0; width:2px; height:12px; background:#d4ac0d; transform:translateX(-50%); }
+  .ol-pot { position:absolute; top:2px; width:9px; height:9px; border-radius:50%; border:1.5px dashed #f3e3b0; opacity:.55; transform:translateX(-50%); cursor:help; }
+  .fv-keys { display:flex; gap:14px; font-size:11px; color:#e0e0e0; margin-top:2px; flex-wrap:wrap; align-items:center; }
+  .fv-key-diamond { color:#ffffff; }
+  .fv-key-upside { display:inline-block; width:2px; height:10px; background:#d4ac0d; vertical-align:middle; margin-right:2px; }
+  .ol-potkey { color:#cfc7a8; opacity:.85; cursor:help; }
+  .ol-potdot { display:inline-block; width:8px; height:8px; border-radius:50%; border:1.5px dashed #f3e3b0; opacity:.6; margin-right:4px; }
+  .ol-mid { font-size:11px; color:var(--text-dim); margin-top:8px; }
+  .ol-mid strong { color:var(--text); }
+  .ol-legend { font-size:11px; color:var(--text-dim); margin-top:4px; }
+</style>
 {% endmacro %}
 
-{# Prospect MLB comps panel #}
+{# Comps (finalization §6z, V6 option B): three named markers on a WAR-a-season scale for 1 in 10 / Median / If he stalls;
+   each marker and name links to the player; a hollow marker where no comp is close. #}
 {% macro comps_panel() %}
-{% if p.prospect_comps %}
+{% set pc = p.prospect_comps %}
+{% if pc and pc.markers %}
 <div class="panel">
   <h2>MLB Comps</h2>
-  {% if p.comp_stats %}
-  <div class="comp-stats-summary" style="margin-bottom:1em;padding:0.6em 0.8em;background:var(--bg-alt,#1a1a2e);border-radius:4px;font-size:0.9em;">
-    <strong>Ceiling Profile:</strong> MLB players with similar potential tools ({{ p.comp_stats.n }} seasons) produce
-    median {{ "%.1f"|format(p.comp_stats.median) }} WAR/yr
-    (P25–P75: {{ "%.1f"|format(p.comp_stats.p25) }}–{{ "%.1f"|format(p.comp_stats.p75) }})
-    <span style="opacity:0.6;font-size:0.85em;" title="Matches prospect's potential ratings against current MLB player ratings. Shows what this ceiling looks like if fully realized. Does not account for development probability — see Career Outcomes for that.">ⓘ</span>
-  </div>
-  {% endif %}
-  <div class="comps-grid">
-    {% for c in p.prospect_comps %}
-    <div class="comp-card comp-{{ c.tier|lower }}" data-pid="{{ c.pid }}">
-      <div class="comp-tier">{{ c.tier }} <span class="comp-pct">{{ c.pct }}%</span></div>
-      <div class="comp-name"><a class="player-link" href="/player/{{ c.pid }}">{{ c.name }}</a></div>
-      <div class="comp-meta">{{ c.team }} · Age {{ c.age }} · <span class="ovr-color" data-g="{{ c.ovr }}">{{ c.ovr }} Ovr</span></div>
-      {% if c.line %}<div class="comp-stats">{{ c.line }}</div>{% endif %}
-      <div class="comp-detail" style="display:none"></div>
-    </div>
+  <div class="cm-sub">WAR a season</div>
+  <div class="cm">
+    <div class="cm-ax"></div>
+    {% for t in pc.markers.ticks %}<span class="cm-t" style="left:{{ t.x }}%">{{ t.label }}</span>{% endfor %}
+    {% for m in pc.markers.markers %}
+    {% if m.comp %}
+    <a class="cm-mk lv{{ m.level }} tip-{{ m.tip_side }}" href="/player/{{ m.comp.pid }}" style="left:{{ m.x }}%; --c:{{ m.color }}"><i class="cm-dm"></i><span class="cm-lab"><b style="color:{{ m.color }}">{{ m.label }}</b><u>{{ m.comp.name }}</u></span><span class="cm-tip">{{ m.comp.team }} · age {{ m.comp.age }} · {{ "%.1f"|format(m.comp.war) }} WAR a season<br>Matches his {{ m.label|lower }} outcome: {{ "%.1f"|format(m.war) }} WAR<br>{{ m.why }}</span></a>
+    {% else %}
+    <span class="cm-mk cm-none lv{{ m.level }}" style="left:{{ m.x }}%; --c:{{ m.color }}"><i class="cm-dm cm-hol"></i><span class="cm-lab"><b style="color:{{ m.color }}">{{ m.label }}</b><u>No close match</u></span></span>
+    {% endif %}
     {% endfor %}
   </div>
+  {% if pc.summary_war is not none %}<div class="cm-line">Players like his 1-in-10 outcome produce about <strong>{{ "%.1f"|format(pc.summary_war) }} WAR a season</strong></div>{% endif %}
 </div>
+<style>
+  .cm-sub { font-size:11px; color:var(--text-dim); margin:2px 0 6px; }
+  .cm { position:relative; height:128px; margin:0 4px; }
+  .cm-ax { position:absolute; left:0; right:0; top:60px; height:2px; background:#324c77; }
+  .cm-t { position:absolute; top:70px; transform:translateX(-50%); font-size:9px; color:#6a6a7a; }
+  .cm-mk { position:absolute; top:55px; width:12px; height:12px; margin-left:-6px; text-decoration:none; color:#e0e0e0; display:block; border-radius:3px; outline:none; }
+  .cm-dm { position:absolute; inset:1px; background:var(--c); transform:rotate(45deg); display:block; }
+  .cm-dm.cm-hol { background:transparent; border:1.5px dashed var(--c); opacity:.8; }
+  .cm-lab { position:absolute; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; white-space:nowrap; line-height:1.25; }
+  .cm-lab b { font-size:9.5px; font-weight:600; }
+  .cm-lab u { text-decoration:none; font-size:11.5px; font-weight:600; }
+  .cm-none .cm-lab u { color:#8a8a9a; font-weight:400; }
+  .lv0 .cm-lab { top:38px; } .lv1 .cm-lab { bottom:22px; }
+  a.cm-mk { cursor:pointer; } a.cm-mk:hover u, a.cm-mk:focus u { text-decoration:underline; color:#fff; }
+  a.cm-mk:focus-visible, a.cm-mk:focus { box-shadow:0 0 0 2px #16213e, 0 0 0 4px #ffd166; z-index:9; }
+  a.cm-mk:hover, a.cm-mk:focus { z-index:9; }
+  .cm-tip { display:none; position:absolute; left:50%; transform:translateX(-50%); z-index:10; background:#0b1530; border:1px solid #324c77; border-radius:4px; padding:6px 9px; font-size:11px; line-height:1.5; white-space:nowrap; font-weight:400; text-align:left; box-shadow:0 4px 12px rgba(0,0,0,.5); }
+  .cm-tip { bottom:20px; color:#e0e0e0; }   /* opens upward: below the axis it would cover the summary line */
+  .tip-l .cm-tip { left:-6px; transform:none; } .tip-r .cm-tip { left:auto; right:-6px; transform:none; }
+  a.cm-mk:hover .cm-tip, a.cm-mk:focus .cm-tip { display:block; }
+  .cm-line { font-size:12px; color:var(--text-dim); margin-top:2px; }
+  .cm-line strong { color:var(--text); }
+</style>
 {% endif %}
 {% endmacro %}
 
@@ -513,7 +588,7 @@
       {% endfor %}
     </tbody>
     <tfoot>
-      {% if p.surplus_detail.discount_note %}
+      {% if p.surplus_detail.raw_total is defined %}
       <tr style="font-size:11px; color:var(--text-dim)">
         <td></td><td></td><td></td><td></td>
         <td style="text-align:right">Raw Total</td>
@@ -521,13 +596,19 @@
       </tr>
       <tr>
         <td></td><td></td><td></td><td></td>
-        <td style="text-align:right; color:var(--text-dim)">Adjusted <span class="info-tip" title="Risk-adjusted trade value. Raw surplus discounted for: development probability (age vs level), certainty (how close to ceiling), and positional scarcity. Represents what this prospect is worth in a trade given the chance they don't fully develop.">ⓘ</span></td>
+        <td style="text-align:right; color:var(--text-dim)">Adjusted <span class="info-tip" title="Risk-adjusted trade value. The raw surplus is multiplied by his development probability (age vs level), certainty (how close he is to his ceiling) and positional scarcity, and young prospects with room to grow get an upside premium. A prospect's total is never below $0 (he can be released); a player on guaranteed money can be negative.">ⓘ</span></td>
+        <td class="{% if p.surplus_detail.total.base > 0 %}pos{% elif p.surplus_detail.total.base < 0 %}neg{% endif %}" style="font-weight:600">{{ p.surplus_detail.total.base|money }}</td>
+      </tr>
+      {% elif p.surplus_detail.distribution %}
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td style="text-align:right; color:var(--text-dim)">Total <span class="info-tip" title="His value above salary, averaged over his range of outcomes. Outcomes where he wouldn't stick count as $0, not as a loss, so a year's Surplus can differ from Value minus Salary.">ⓘ</span></td>
         <td class="{% if p.surplus_detail.total.base > 0 %}pos{% elif p.surplus_detail.total.base < 0 %}neg{% endif %}" style="font-weight:600">{{ p.surplus_detail.total.base|money }}</td>
       </tr>
       {% else %}
       <tr>
         <td></td><td></td><td></td><td></td>
-        <td style="text-align:right; color:var(--text-dim)">Total</td>
+        <td style="text-align:right; color:var(--text-dim)">Total{% if p.surplus_detail.total.base < 0 %} <span class="info-tip" title="Owed more than he is worth: the guaranteed money left on his contract is more than his projected play is worth. Only guaranteed years count against him; an arbitration year or a team option he would not be kept for costs nothing (a declined option costs its buyout).">ⓘ</span>{% endif %}</td>
         <td class="{% if p.surplus_detail.total.base > 0 %}pos{% elif p.surplus_detail.total.base < 0 %}neg{% endif %}" style="font-weight:600">{{ p.surplus_detail.total.base|money }}</td>
       </tr>
       {% endif %}
@@ -573,9 +654,9 @@
   </div>
   {% endif %}
   {% if p.composite_score %}
-  <div class="summary-item" title="Tool-weighted player grade on the 20-80 scouting scale. Composite reflects current tools; Ceiling reflects maximum potential if all tools develop.">
-    <span class="label">Comp / Ceil</span>
-    <span class="value"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span>{% if p.tool_only_score and p.tool_only_score != p.composite_score %} <span style="font-size:11px; font-weight:400; color:#999" title="Pure tool grade (no stat blend)">({{ p.tool_only_score }})</span>{% endif %} / <span class="ovr-color" data-g="{{ p.true_ceiling or p.ceiling_score }}">{{ p.true_ceiling or p.ceiling_score }}</span></span>
+  <div class="summary-item" title="Tool-weighted player grade on the 20-80 scouting scale: how good he is today.">
+    <span class="label">Comp</span>
+    <span class="value"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span></span>
   </div>
   {% endif %}
   {% if p.ratings and (p.ratings.ovr or p.ratings.pot) %}
@@ -586,9 +667,9 @@
   {% endif %}
   {% if p.valuation %}
   {% if p.valuation.type == "prospect" %}
-  <div class="summary-item" title="Future Value — ceiling quality relative to MLB positional median. Risk label indicates development probability (Low/Medium/High/Extreme).">
+  <div class="summary-item" title="Future Value: the expected big-league role grade. {% if p.valuation.get('bust_pct') is not none %}FV is his expected grade, counting the chance he doesn't make it. Upside: 1 in 10 chance he reaches this grade or better (never below FV); the risk label is how far Upside sits above FV. Bust is the chance he never becomes a big-league part-timer.{% else %}Risk label indicates development probability (Low/Medium/High/Extreme).{% endif %}">
     <span class="label">FV</span>
-    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.risk %} <span style="font-size:11px; font-weight:400; color:{% if p.valuation.risk == 'Low' %}#4caf50{% elif p.valuation.risk == 'Medium' %}#ffc107{% elif p.valuation.risk == 'High' %}#ff9800{% else %}#f44336{% endif %}">{{ p.valuation.risk }}</span>{% endif %}</span>
+    <span class="value">{{ p.valuation.fv_str }}{% if p.valuation.get('bust_pct') is not none %} <span style="font-size:11px; font-weight:400; color:var(--text-dim)">· Upside {{ pm.grade5(p.valuation.fv_if_works) }}{% set ur = pres.upside_risk(p.valuation.get('fv_if_works'), p.valuation.get('fv_continuous')) %}{% if ur %} ({{ ur }} risk){% endif %}</span> <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation) }}</span>{% elif p.valuation.risk %} <span style="font-size:11px; font-weight:400">{{ pm.risk_tag(p.valuation, word=True) }}</span>{% endif %}</span>
   </div>
   {% endif %}
   {% if p.dev_speed and p.dev_speed.available %}
@@ -601,7 +682,7 @@
   {% endif %}
   <div class="summary-item" title="Projected on-field value minus salary cost over remaining team control. Positive = player worth more than they cost.">
     <span class="label">Surplus</span>
-    <span class="value {% if p.valuation.surplus > 0 %}pos{% elif p.valuation.surplus < 0 %}neg{% endif %}">${{ p.valuation.surplus }}M</span>
+    <span class="value {% if p.valuation.surplus > 0 %}pos{% elif p.valuation.surplus < 0 %}neg{% endif %}">{{ p.valuation.surplus|surplus }}</span>
   </div>
   {% if p.pap is not none %}
   <div class="summary-item" title="Payroll Adjusted Performance">
@@ -609,6 +690,12 @@
     <span class="value {% if p.pap >= 7 %}pos{% elif p.pap < 4 %}neg{% endif %}">{{ "%.1f"|format(p.pap) }}</span>
   </div>
   {% endif %}
+  {% endif %}
+  {% if not p.valuation and p.not_evaluated %}
+  <div class="summary-item" title="The evaluation model only covers players in this league's organizations, free agents and draft amateurs.">
+    <span class="label">Valuation</span>
+    <span class="value" style="font-size:12px; font-weight:400; color:var(--text-dim)">Not evaluated &mdash; {{ p.not_evaluated }}</span>
+  </div>
   {% endif %}
   {% if p.percentiles %}
   {% set ns = namespace(gap_sum=0, gap_n=0) %}
@@ -634,74 +721,22 @@
 <div class="panel">
   <h2>Player Evaluation</h2>
 
-  {# ── Now / Ceiling + positional bell curve (merged into the chart) ── #}
-  {% set bk = p.valuation.bucket if p.valuation else '' %}
-  {% set has_curve = p.mlb_context and p.mlb_context.curve and p.mlb_context.curve.cur_x is defined %}
-  {% set ceil_val = p.true_ceiling or p.ceiling_score %}
+  {# ── The positional bell of MLB players at his position (finalization §6z, V1 option a) ── #}
   <div style="background:var(--surface); border-radius:8px; padding:14px 16px; margin-bottom:16px">
-    {% if has_curve %}
-    {% set cv = p.mlb_context.curve %}
-    {% set ctx = p.mlb_context %}
-    <div style="font-size:10px; color:var(--text-dim); text-transform:uppercase; letter-spacing:1px; margin-bottom:2px">
-      Evaluation vs MLB {{ bk }}s
-    </div>
-    <svg viewBox="0 0 {{ cv.vb_w }} {{ cv.vb_h }}" width="100%" style="display:block; height:auto">
-      {# fills: solid green up to NOW (the field he beats), gold NOW→CEILING, empty beyond #}
-      <polygon points="{{ cv.fill_now }}" fill="#4caf50" opacity="0.30"/>
-      {% if cv.gap %}<polygon points="{{ cv.gap }}" fill="#e9c46a" opacity="0.20"/>{% endif %}
-      {# value-labeled gridlines (composite scale), solid at avg #}
-      {% for g in cv.grid %}
-      <line x1="{{ g.x }}" y1="{{ cv.top_y }}" x2="{{ g.x }}" y2="{{ cv.base_y }}"
-            stroke="var(--border)" stroke-width="{% if g.avg %}1{% else %}0.75{% endif %}"
-            {% if not g.avg %}stroke-dasharray="3 3"{% endif %}/>
-      <text x="{{ g.x }}" y="{{ cv.vb_h - 1 }}" fill="var(--text-dim)" font-size="8" text-anchor="middle">{{ g.label }}</text>
-      {% endfor %}
-      {# bell outline + baseline #}
-      <polyline points="{{ cv.line }}" fill="none" stroke="#5aa9e6" stroke-width="2"/>
-      <line x1="0" y1="{{ cv.base_y }}" x2="{{ cv.vb_w }}" y2="{{ cv.base_y }}" stroke="var(--border)" stroke-width="1"/>
-      {# ceiling marker (hollow gold); value label sits in the top band so it never
-         clips. The SOLID marker line spans only curve-point → baseline (never
-         above the curve); a faint dotted leader links the top-band label to the dot. #}
-      {% if cv.ceil_x is defined %}
-      {% set clx = [[cv.ceil_x, 388]|min, 12]|max %}
-      <line x1="{{ cv.ceil_x }}" y1="25" x2="{{ cv.ceil_x }}" y2="{{ cv.ceil_y }}" stroke="#e9c46a" stroke-width="1" stroke-dasharray="2 2" opacity="0.5"/>
-      <line x1="{{ cv.ceil_x }}" y1="{{ cv.ceil_y }}" x2="{{ cv.ceil_x }}" y2="{{ cv.base_y }}" stroke="#e9c46a" stroke-width="2"/>
-      <circle cx="{{ cv.ceil_x }}" cy="{{ cv.ceil_y }}" r="4" fill="var(--surface)" stroke="#e9c46a" stroke-width="2"/>
-      <text x="{{ clx }}" y="9" fill="#e9c46a" font-size="7" text-anchor="middle" opacity="0.85">CEIL</text>
-      <text x="{{ clx }}" y="22" fill="#e9c46a" font-size="14" font-weight="700" text-anchor="middle">{{ ceil_val }}</text>
-      {% endif %}
-      {# current marker (solid green) #}
-      {% set cnx = [[cv.cur_x, 388]|min, 12]|max %}
-      <line x1="{{ cv.cur_x }}" y1="25" x2="{{ cv.cur_x }}" y2="{{ cv.cur_y }}" stroke="#4caf50" stroke-width="1" stroke-dasharray="2 2" opacity="0.5"/>
-      <line x1="{{ cv.cur_x }}" y1="{{ cv.cur_y }}" x2="{{ cv.cur_x }}" y2="{{ cv.base_y }}" stroke="#4caf50" stroke-width="2"/>
-      <circle cx="{{ cv.cur_x }}" cy="{{ cv.cur_y }}" r="4" fill="#4caf50"/>
-      <text x="{{ cnx }}" y="9" fill="#4caf50" font-size="7" text-anchor="middle" opacity="0.85">NOW</text>
-      <text x="{{ cnx }}" y="22" fill="#4caf50" font-size="14" font-weight="700" text-anchor="middle">{{ p.composite_score }}</text>
-    </svg>
-    <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-dim); margin-top:4px">
-      <span><span style="color:#4caf50">Now</span> #{{ ctx.comp_rank }}/{{ ctx.n }} · {{ ctx.comp_tier }}{% if not cv.same %} · better than ~{{ cv.cur_pct }}%{% endif %}</span>
-      {% if cv.ceil_x is defined %}<span><span style="color:#e9c46a">Ceiling</span> #{{ ctx.ceil_rank }} · {{ ctx.ceil_tier }}</span>{% endif %}
-    </div>
-    {% if p.two_way_scores %}
-    <div style="font-size:11px; margin-top:2px; color:var(--text-dim)">Two-way: P {{ p.two_way_scores.pitcher_composite }} · H {{ p.two_way_scores.hitter_composite }} · Combined <span style="color:var(--text); font-weight:600">{{ p.two_way_scores.combined_value }}</span></div>
-    {% endif %}
+    {% if p.bell %}
+    <div class="bell-pool">{{ p.bell.pool }}</div>
+    {{ p.bell.svg|safe }}
     {% else %}
-    {# Fallback (no MLB-context pool, e.g. thin position): plain Now/Ceiling numbers #}
-    <div style="display:flex; gap:24px">
-      <div style="flex:1; text-align:center">
-        <div style="color:#4caf50; font-size:11px; text-transform:uppercase; letter-spacing:1px">Now</div>
-        <div style="font-size:30px; font-weight:700"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span></div>
-      </div>
-      <div style="flex:1; text-align:center">
-        <div style="color:#e9c46a; font-size:11px; text-transform:uppercase; letter-spacing:1px">Ceiling</div>
-        <div style="font-size:30px; font-weight:700"><span class="ovr-color" data-g="{{ ceil_val }}">{{ ceil_val }}</span></div>
-      </div>
+    <div style="text-align:center">
+      <div style="color:#4caf50; font-size:11px; text-transform:uppercase; letter-spacing:1px">Now</div>
+      <div style="font-size:30px; font-weight:700"><span class="ovr-color" data-g="{{ p.composite_score }}">{{ p.composite_score }}</span></div>
     </div>
-    {% if p.two_way_scores %}
-    <div style="font-size:11px; margin-top:6px; color:var(--text-dim); text-align:center">Two-way: P {{ p.two_way_scores.pitcher_composite }} · H {{ p.two_way_scores.hitter_composite }} · Combined <span style="color:var(--text); font-weight:600">{{ p.two_way_scores.combined_value }}</span></div>
     {% endif %}
+    {% if p.two_way_scores %}
+    <div style="font-size:11px; margin-top:4px; color:var(--text-dim)">Two-way: P {{ p.two_way_scores.pitcher_composite }} · H {{ p.two_way_scores.hitter_composite }} · Combined <span style="color:var(--text); font-weight:600">{{ p.two_way_scores.combined_value }}</span></div>
     {% endif %}
   </div>
+  <style>.bell-pool { font-size:10px; color:var(--text-dim); margin-bottom:2px; }</style>
 
   {# ── Component bars ── #}
   {% if p.offensive_grade %}
@@ -723,10 +758,10 @@
     </div>
     {% endmacro %}
     {% if p.is_pitcher %}
-      {{ comp_bar("Pitching", p.offensive_grade|round|int, p.offensive_ceiling|round|int if p.offensive_ceiling else none) }}
+      {{ comp_bar("Pitching", p.offensive_grade|round|int, none) }}
       {% if p.durability_score %}{{ comp_bar("Durability", p.durability_score|round|int, none) }}{% endif %}
     {% else %}
-      {{ comp_bar("Offense", p.offensive_grade|round|int, p.offensive_ceiling|round|int if p.offensive_ceiling else none) }}
+      {{ comp_bar("Offense", p.offensive_grade|round|int, none) }}
       {% if p.baserunning_value is not none %}{{ comp_bar("Baserunning", p.baserunning_value|round|int, none) }}{% endif %}
       {% if p.defensive_value is not none %}{{ comp_bar("Defense", p.defensive_value|round|int, none) }}{% endif %}
     {% endif %}
@@ -744,52 +779,33 @@
   </div>
   {% endif %}
 
-  {# ── MiLB Performance Context (Scout vs Performance) ── #}
+  {# ── MiLB performance vs ratings: last season's line at the level he played most (display only) ── #}
   {% if p.milb_perf %}
   {% set mp = p.milb_perf %}
   <div style="background:var(--surface); border-radius:6px; padding:10px; margin-bottom:12px; font-size:12px">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
-      <span style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px">Performance vs Scouting — {{ mp.level_name }}</span>
-      {% if mp.promo_ready %}<span style="background:#2e7d32; color:#fff; padding:2px 6px; border-radius:3px; font-size:10px; font-weight:600">↑ PROMOTION READY</span>{% endif %}
-    </div>
-    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center">
-      {# Composite divergence #}
-      <div>
-        <span style="color:var(--text-dim)">Production:</span>
-        <span class="ovr-color" data-g="{{ mp.stat_2080|round|int }}">{{ mp.stat_2080|round|int }}</span>
-        <span style="color:var(--text-dim)">vs Tools:</span>
-        <span class="ovr-color" data-g="{{ mp.tool_only }}">{{ mp.tool_only }}</span>
-        {% if mp.delta > 3 %}<span style="color:#4caf50; font-weight:600">(+{{ mp.delta|round|int }} overperforming)</span>
-        {% elif mp.delta < -3 %}<span style="color:#f44336; font-weight:600">({{ mp.delta|round|int }} underperforming)</span>
-        {% else %}<span style="color:var(--text-dim)">({{ "%+d"|format(mp.delta|round|int) }})</span>{% endif %}
-      </div>
-      {# Ceiling adjustment #}
-      {% if mp.pac_delta != 0 %}
-      <div>
-        <span style="color:var(--text-dim)">Ceiling adj:</span>
-        <span style="{% if mp.pac_delta > 0 %}color:#4caf50{% elif mp.pac_delta < 0 %}color:#f44336{% endif %}; font-weight:600">{{ "%+d"|format(mp.pac_delta) }}</span>
-        <span style="color:var(--text-dim)">({{ mp.raw_ceiling }}→{{ mp.pac }})</span>
-      </div>
+    <div style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px">Performance vs ratings — {{ mp.level_name }}{% if mp.season %} {{ mp.season }}{% endif %}</div>
+    <div>
+      {% if mp.metric == "FIP" %}
+      {% set good, bad = mp.resid > 0.25, mp.resid < -0.25 %}
+      <span style="color:var(--text-dim)">FIP:</span>
+      <span style="{% if good %}color:#4caf50{% elif bad %}color:#f44336{% endif %}; font-weight:600">{{ "%.1f"|format(mp.resid|abs) }} runs / 9 {{ "better" if mp.resid >= 0 else "worse" }}</span>
+      {% else %}
+      {% set good, bad = mp.resid > 0.030, mp.resid < -0.030 %}
+      <span style="color:var(--text-dim)">OPS:</span>
+      <span style="{% if good %}color:#4caf50{% elif bad %}color:#f44336{% endif %}; font-weight:600">{{ ("%.3f"|format(mp.resid|abs)).lstrip("0") }} {{ "better" if mp.resid >= 0 else "worse" }}</span>
       {% endif %}
+      <span style="color:var(--text-dim)">than his ratings predict over {{ mp.sample }} {{ mp.sample_unit }} (not in his grade)</span>
     </div>
-    {% if mp.age_vs_level != 0 or mp.ops_plus %}
-    <div style="margin-top:4px; font-size:11px; color:var(--text-dim)">
-      {% if mp.age_vs_level > 0 %}Young for level ({{ mp.age_vs_level }}yr under norm){% elif mp.age_vs_level < 0 %}Old for level ({{ (-mp.age_vs_level) }}yr over norm){% endif %}
-      {% if mp.ops_plus %}{% if mp.age_vs_level != 0 %} · {% endif %}OPS+ {{ mp.ops_plus }} at {{ mp.level_name }}{% endif %}
-    </div>
-    {% endif %}
   </div>
   {% endif %}
 
   {# ── vs. Game Rating ── #}
   {% if p.ratings and p.ratings.ovr and p.composite_score %}
   {% set comp_diff = p.composite_score - p.ratings.ovr %}
-  {% set ceil_diff = ((p.true_ceiling or p.ceiling_score) - p.ratings.pot) if p.ratings.pot else none %}
   <div style="background:var(--surface); border-radius:6px; padding:10px; margin-bottom:12px; font-size:12px">
     <div style="color:var(--text-dim); font-size:10px; text-transform:uppercase; letter-spacing:1px; margin-bottom:4px">vs. Game Rating</div>
     <div style="display:flex; gap:16px; flex-wrap:wrap">
       <span>Comp {{ p.composite_score }} vs OVR {{ p.ratings.ovr }} <span class="{% if comp_diff > 3 %}pos{% elif comp_diff < -3 %}neg{% endif %}" style="font-weight:600">{{ "%+d"|format(comp_diff) }}</span></span>
-      {% if ceil_diff is not none %}<span>Ceil {{ p.true_ceiling or p.ceiling_score }} vs POT {{ p.ratings.pot }} <span class="{% if ceil_diff > 3 %}pos{% elif ceil_diff < -3 %}neg{% endif %}" style="font-weight:600">{{ "%+d"|format(ceil_diff) }}</span></span>{% endif %}
     </div>
   </div>
   {% endif %}
@@ -806,7 +822,11 @@
     {% endif %}
   </div>
   {% endif %}
+  {% if p.outlook %}
+  <div class="eval-link">What he could become &rarr; <a href="#outlook" onclick="openPlayerTab('outlook'); return false">Outlook</a></div>
+  {% endif %}
 </div>
+<style>.eval-link { font-size:12px; border-top:1px solid var(--border); padding-top:8px; margin-top:4px; } .eval-link a { color:var(--green, #4ecca3); }</style>
 {% endif %}
 {% endmacro %}
 
@@ -829,6 +849,8 @@
   .dev-chart-line { fill:none; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
   .dev-chart-dot { stroke:var(--bg); stroke-width:2; cursor:pointer; }
   .dev-chart-dot:hover { r:6; }
+  .dev-chart-line-prior { stroke-opacity:0.35; stroke-dasharray:5,4; }
+  .dev-chart-dot-prior { stroke-width:2; opacity:0.35; }
   .dev-chart-info { height:20px; font-size:11px; color:var(--text-dim); margin-bottom:4px; display:flex; align-items:center; gap:12px; }
   .dev-chart-info-item { display:flex; align-items:center; gap:3px; }
   .dev-chart-info-swatch { width:8px; height:8px; border-radius:50%; }
@@ -851,7 +873,7 @@
   {% set chart_id = "devchart_" ~ loop.index0 %}
   <div class="dev-chart-panel-content{% if loop.first %} active{% endif %}" data-panel-idx="{{ loop.index0 }}">
     <div class="dev-chart-info" id="info-{{ chart_id }}">
-      {% for series in panel.series %}
+      {% for series in panel.series if series.legend is not defined or series.legend %}
       <span class="dev-chart-info-item"><span class="dev-chart-info-swatch" style="background:{{ series.color }}"></span>{{ series.label }}</span>
       {% endfor %}
     </div>
@@ -880,28 +902,44 @@
         <text x="{{ x }}" y="{{ h - 4 }}" class="dev-chart-date-label">{{ charts.date_labels[i] }}</text>
         {% endfor %}
 
-        {# Data lines #}
+        {# Model update lines: earlier-model grades sit left of the line; nothing joins points across it #}
+        {% for bx in panel.model_breaks or [] %}
+        {% set x = pad_l + bx * plot_w %}
+        <g class="dev-chart-model-break"><title>Grades left of this line come from the earlier model. Compare points on the same side; a jump across the line is not development.</title>
+          <line x1="{{ x }}" y1="{{ pad_t + 13 }}" x2="{{ x }}" y2="{{ pad_t + plot_h }}" stroke="var(--text-dim)" stroke-width="1" stroke-dasharray="4,3"/>
+          <rect x="{{ x - 32 }}" y="{{ pad_t }}" width="64" height="{{ plot_h }}" fill="transparent"/>
+          <text x="{{ x }}" y="{{ pad_t + 9 }}" class="dev-chart-axis-label" text-anchor="middle">Model update</text>
+        </g>
+        {% endfor %}
+
+        {# Data lines (an earlier model's run: same colour, dimmed and dashed) #}
         {% for series in panel.series %}
         {% if series.points|length >= 2 %}
-        <polyline class="dev-chart-line" stroke="{{ series.color }}" points="{% for pt in series.points %}{{ pad_l + pt.x * plot_w }},{{ pad_t + plot_h - (pt.y - y_min) / (y_max - y_min) * plot_h }} {% endfor %}"/>
+        <polyline class="dev-chart-line{% if series.prior_model %} dev-chart-line-prior{% endif %}" stroke="{{ series.color }}" points="{% for pt in series.points %}{{ pad_l + pt.x * plot_w }},{{ pad_t + plot_h - (pt.y - y_min) / (y_max - y_min) * plot_h }} {% endfor %}"/>
         {% endif %}
         {% endfor %}
 
-        {# Dots (rendered after lines so they appear on top) #}
+        {# Dots (rendered after lines so they appear on top); an earlier model's dots are hollow and dimmed #}
         {% for series in panel.series %}
         {% for pt in series.points %}
         {% set cx = pad_l + pt.x * plot_w %}
         {% set cy = pad_t + plot_h - (pt.y - y_min) / (y_max - y_min) * plot_h + (pt.get('nudge', 0)) %}
+        {% if series.prior_model %}
+        <circle cx="{{ cx }}" cy="{{ cy }}" r="4.5" style="fill:var(--bg); stroke:{{ series.color }}"
+                class="dev-chart-dot dev-chart-dot-prior" data-chart="{{ chart_id }}"
+                data-label="{{ series.label }} (earlier model)" data-value="{{ pt.y }}" data-date="{{ pt.date }}" data-color="{{ series.color }}"/>
+        {% else %}
         <circle cx="{{ cx }}" cy="{{ cy }}" r="4.5" fill="{{ series.color }}"
                 class="dev-chart-dot" data-chart="{{ chart_id }}"
                 data-label="{{ series.label }}" data-value="{{ pt.y }}" data-date="{{ pt.date }}" data-color="{{ series.color }}"/>
+        {% endif %}
         {% endfor %}
         {% endfor %}
       </svg>
     </div>
     {# Legend below #}
     <div class="dev-chart-legend">
-      {% for series in panel.series %}
+      {% for series in panel.series if series.legend is not defined or series.legend %}
       <span class="dev-chart-legend-item"><span class="dev-chart-legend-swatch" style="background:{{ series.color }}"></span>{{ series.label }}</span>
       {% endfor %}
     </div>
@@ -964,7 +1002,13 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
     .dh-table .dh-pot { font-size:10px; opacity:0.6; }
     .dh-table tr:not(:last-child) td { border-bottom:1px solid var(--border); }
     .dh-table .dh-delta-row td { border-top:2px solid var(--border); font-weight:600; font-size:11px; }
+    .dh-table .dh-prior-grade { color:var(--text-dim); }
+    .dh-table .dh-model-row td { padding:1px 6px; font-size:9px; color:var(--text-dim); text-align:left;
+      border-top:1px dashed var(--text-dim); border-bottom:none; cursor:help; }
   </style>
+  {% if p.dev_history.prior_model_points %}
+  <div class="dh-model-note" style="font-size:11px; color:var(--text-dim); margin-bottom:6px">Dimmed grades come from the earlier model; compare points on the same side of the Model update line.</div>
+  {% endif %}
   <div style="overflow-x:auto">
   <table class="dh-table">
     <thead>
@@ -978,14 +1022,21 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
       </tr>
     </thead>
     <tbody>
+      {% set model_tip = "Grades left of this line come from the earlier model. Compare points on the same side; a jump across the line is not development." %}
       {% for snap in p.dev_history.snapshots|reverse %}
-      <tr>
+      {% if not loop.first and loop.previtem.model_break %}
+      <tr class="dh-model-row" title="{{ model_tip }}">
+        <td colspan="{{ 3 + p.dev_history.tool_pairs|length }}">Model update</td>
+      </tr>
+      {% endif %}
+      <tr{% if snap.prior_model %} class="dh-prior"{% endif %}>
         <td class="dh-date-cell">
           {{ snap.date_short }}
           {% if snap.days_since_prev %}<span class="dh-interval">+{{ snap.days_since_prev }}d</span>{% endif %}
         </td>
-        <td>{% if snap.composite %}<span class="ovr-color" data-g="{{ snap.composite }}">{{ snap.composite }}</span>{% else %}—{% endif %}</td>
-        <td>{% if snap.ceiling %}<span class="ovr-color" data-g="{{ snap.ceiling }}">{{ snap.ceiling }}</span>{% else %}—{% endif %}</td>
+        {% for v in (snap.composite, snap.ceiling) %}
+        <td>{% if v and snap.prior_model %}<span class="dh-prior-grade" title="{{ model_tip }}">{{ v }}</span>{% elif v %}<span class="ovr-color" data-g="{{ v }}">{{ v }}</span>{% else %}—{% endif %}</td>
+        {% endfor %}
         {% for cur_key, pot_key, label in p.dev_history.tool_pairs %}
           {% set cur_val = snap.tools.get(cur_key) %}
           {% set pot_val = snap.tools.get(pot_key) if pot_key else none %}
@@ -998,20 +1049,16 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
       {# Delta row #}
       <tr class="dh-delta-row">
         <td class="dh-date-cell">Δ</td>
-        {# Composite delta #}
-        {% set ns_comp = namespace(first=none, last=none) %}
-        {% for snap in p.dev_history.snapshots %}
-          {% if snap.composite and ns_comp.first is none %}{% set ns_comp.first = snap.composite %}{% endif %}
-          {% if snap.composite %}{% set ns_comp.last = snap.composite %}{% endif %}
+        {# Comp / Ceil change: the current model's points only (blank below two; earlier grades are another scale) #}
+        {% for dv in (p.dev_history.comp_delta, p.dev_history.ceil_delta) %}
+        {% if dv is none %}
+        <td class="dh-delta-blank"{% if p.dev_history.prior_model_points %} title="{{ model_tip }}"{% endif %}></td>
+        {% elif dv %}
+        <td><span class="{% if dv > 0 %}pos{% else %}neg{% endif %}">{{ "%+d"|format(dv) }}</span></td>
+        {% else %}
+        <td>0</td>
+        {% endif %}
         {% endfor %}
-        <td>{% if ns_comp.first and ns_comp.last and ns_comp.first != ns_comp.last %}<span class="{% if ns_comp.last > ns_comp.first %}pos{% elif ns_comp.last < ns_comp.first %}neg{% endif %}">{{ "%+d"|format(ns_comp.last - ns_comp.first) }}</span>{% else %}0{% endif %}</td>
-        {# Ceiling delta #}
-        {% set ns_ceil = namespace(first=none, last=none) %}
-        {% for snap in p.dev_history.snapshots %}
-          {% if snap.ceiling and ns_ceil.first is none %}{% set ns_ceil.first = snap.ceiling %}{% endif %}
-          {% if snap.ceiling %}{% set ns_ceil.last = snap.ceiling %}{% endif %}
-        {% endfor %}
-        <td>{% if ns_ceil.first and ns_ceil.last and ns_ceil.first != ns_ceil.last %}<span class="{% if ns_ceil.last > ns_ceil.first %}pos{% elif ns_ceil.last < ns_ceil.first %}neg{% endif %}">{{ "%+d"|format(ns_ceil.last - ns_ceil.first) }}</span>{% else %}0{% endif %}</td>
         {# Tool deltas #}
         {% for cur_key, pot_key, label in p.dev_history.tool_pairs %}
           {% set ns_t = namespace(first=none, last=none) %}
@@ -1045,8 +1092,8 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   <button class="tab active" data-tab="overview">Overview</button>
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}<button class="tab" data-tab="stats">Stats</button>{% endif %}
   {% if p.pctile_history_all %}<button class="tab" data-tab="advanced">Advanced</button>{% endif %}
-  {% if p.dev_history and p.dev_history.snapshots|length >= 2 %}<button class="tab" data-tab="development">Development</button>{% endif %}
-  {% if p.prospect_comps or p.outcome_probs %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
+  {% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}<button class="tab" data-tab="development">Development</button>{% endif %}
+  {% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}<button class="tab" data-tab="valuation">Valuation</button>{% endif %}
 </div>
 
@@ -1233,9 +1280,19 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.dev_history and p.dev_history.snapshots|length >= 2 %}
-{# ══ Development tab (MLB) ══ #}
+{% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}
+{# ══ Development tab ══ #}
 <div class="tab-content" id="tab-development">
+  {% if p.fan or p.no_development %}
+  <div class="panel" style="margin-bottom:16px">
+    <h2>Development Path</h2>
+    {% if p.no_development %}<div style="color:var(--text-dim); margin-bottom:6px">No further development projected.</div>{% endif %}
+    {% if p.fan %}
+    <div style="max-width:780px">{{ p.fan.svg|safe }}</div>
+    {% if p.fan.dimmed %}<div style="font-size:11px; color:var(--text-dim); margin-top:4px">Dimmed points come from the earlier model.</div>{% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
   {% if p.dev_speed %}
   {% set d = p.dev_speed %}
   {% set _dc = {'rising':'#4caf50','onpace':'var(--text-dim)','watch':'#ffc107','stalled':'#f44336','regressing':'#ff9800','none':'var(--text-dim)'} %}
@@ -1304,16 +1361,12 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.prospect_comps or p.outcome_probs %}
-{# ══ Outlook tab ══ #}
+{% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}
+{# ══ Outlook tab ══ (finalization §6z: one panel, the comps below) #}
 <div class="tab-content" id="tab-outlook">
-  <div class="columns">
-    <div class="panel-stack">
-      {{ outcome_panel() }}
-    </div>
-    <div class="panel-stack">
-      {{ comps_panel() }}
-    </div>
+  <div class="panel-stack" style="max-width:760px">
+    {{ outlook_panel() }}
+    {{ comps_panel() }}
   </div>
 </div>
 {% endif %}
@@ -2010,66 +2063,46 @@ document.querySelectorAll('.tab-bar .tab').forEach(function(btn) {
     document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
   });
 });
-
-// Comp card inline expand (side-panel style with grade bars)
-(function() {
-  var cache = {};
-
-  function gradeBar(cur, fut) {
-    if (!cur) return '\u2014';
-    var pot = (fut && fut > cur) ? fut : cur;
-    var curPct = cur > 20 ? Math.round((cur - 20) / 60 * 100) : 5;
-    var potPct = pot > 20 ? Math.round((pot - 20) / 60 * 100) : 5;
-    var label = pot > cur ? cur + '/' + pot : '' + cur;
-    return '<span class="grade" data-g="' + cur + '"><span class="grade-label-chip" data-g="' + cur + '">' + label + '</span><span class="grade-track"><span class="grade-pot" data-g="' + pot + '" style="width:' + potPct + '%"></span><span class="grade-cur" data-g="' + cur + '" style="width:' + curPct + '%"></span></span></span>';
+// Rated-row hover (finalization §6z8): a mouse-following readout from the row's stored zones ([from, to, text] on the
+// 20-80 axis; values already on the 5-point scale).
+(function(){
+  var rows = document.querySelectorAll('.tp-row');
+  if (!rows.length) return;
+  var tip = document.createElement('div'); tip.id = 'tp-tip'; document.body.appendChild(tip);
+  function pc(v){ return (v - 20) / 60 * 100; }
+  function zoneAt(zs, v){
+    for (var i = 0; i < zs.length; i++) { if (v >= zs[i][0] - 1e-9 && v <= zs[i][1] + 1e-9) return zs[i][2]; }
+    return null;
   }
-
-  function toolTable(items, sub) {
-    var h = '<table class="grade-table panel-grade-table"><tbody>';
-    items.forEach(function(t) {
-      h += '<tr' + (t.sub ? ' class="grade-sub"' : '') + '><td>' + (t.name || t.pos) + '</td><td>' + gradeBar(t.cur, t.fut) + '</td></tr>';
+  function show(row, v, x, y){
+    var zs = row._zs || (row._zs = JSON.parse(row.dataset.hover)), t = zoneAt(zs, v), g = row.querySelector('.tp-cursor');
+    if (t === null) { hide(row); return; }
+    g.style.left = pc(Math.max(v, +row.dataset.cur)) + '%'; g.style.display = 'block';
+    tip.textContent = row.dataset.lab + ' ' + t; tip.style.display = 'block';
+    var w = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, x - w / 2)) + 'px'; tip.style.top = (y - 34) + 'px';
+  }
+  function hide(row){ row.querySelector('.tp-cursor').style.display = 'none'; tip.style.display = 'none'; }
+  rows.forEach(function(row){
+    var tr = row.querySelector('.grade-track');
+    row.addEventListener('mousemove', function(ev){
+      var r = tr.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right) { hide(row); return; }
+      show(row, 20 + (ev.clientX - r.left) / r.width * 60, ev.clientX, r.top);
     });
-    return h + '</tbody></table>';
-  }
-
-  function render(d) {
-    var h = '';
-    if (d.tools && d.tools.length) {
-      var tools = d.tools.filter(function(t) { return t.name !== 'Speed'; });
-      h += '<div class="panel-tools"><div class="panel-section-title">Tools</div>' + toolTable(tools) + '</div>';
-    }
-    if (d.pitches && d.pitches.length) {
-      h += '<div class="panel-tools"><div class="panel-section-title">Pitches' +
-        (d.velocity ? ' <span class="panel-vel">' + d.velocity + '</span>' : '') + '</div>' + toolTable(d.pitches) + '</div>';
-    }
-    if (d.defense && d.defense.length) {
-      h += '<div class="panel-tools"><div class="panel-section-title">Defense</div>' + toolTable(d.defense) + '</div>';
-    }
-    return h;
-  }
-
-  document.querySelectorAll('.comp-card').forEach(function(card) {
-    card.style.cursor = 'pointer';
-    card.addEventListener('click', function(e) {
-      if (e.target.closest('a')) return;
-      var detail = card.querySelector('.comp-detail');
-      var wasOpen = detail.style.display !== 'none';
-      document.querySelectorAll('.comp-detail').forEach(function(d) { d.style.display = 'none'; });
-      if (wasOpen) return;
-      var pid = card.dataset.pid;
-      if (cache[pid]) {
-        detail.innerHTML = render(cache[pid]);
-        detail.style.display = '';
-        return;
-      }
-      detail.innerHTML = '<span style="color:var(--text-dim);font-size:12px">Loading\u2026</span>';
-      detail.style.display = '';
-      fetch('/api/player-card/' + pid).then(function(r) { return r.json(); }).then(function(d) {
-        cache[pid] = d;
-        detail.innerHTML = render(d);
-      });
+    row.addEventListener('mouseleave', function(){ hide(row); });
+    row.addEventListener('keydown', function(ev){
+      if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return; ev.preventDefault();
+      var cur = +row.dataset.cur, pot = +row.dataset.pot, v = (row._v === undefined ? cur : row._v) + (ev.key === 'ArrowRight' ? 5 : -5);   // one 5-point level per key
+      v = Math.max(cur, Math.min(pot, v)); row._v = v;
+      var r = tr.getBoundingClientRect(); show(row, v, r.left + r.width * pc(v) / 100, r.top);
     });
+    row.addEventListener('focus', function(){ var r = tr.getBoundingClientRect(); show(row, +row.dataset.cur, r.left + r.width * pc(+row.dataset.cur) / 100, r.top); });
+    row.addEventListener('blur', function(){ row._v = undefined; hide(row); });
   });
 })();
+function openPlayerTab(name) {
+  var b = document.querySelector('.tab-bar .tab[data-tab="' + name + '"]');
+  if (b) { b.click(); window.scrollTo({top: b.getBoundingClientRect().top + window.scrollY - 60}); }
+}
+
 </script>
 {% endblock %}

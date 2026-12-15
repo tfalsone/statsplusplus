@@ -202,10 +202,9 @@ def test_proj_war_matches_player_value(q):
     """Board Proj WAR == the shared compute_player_value breakdown year-1 WAR
     (single source of truth, not a re-derived approximation)."""
     from statsplusplus.evaluation.player_value import compute_player_value
-    from statsplusplus.evaluation.constants import load_model_weights
-    from statsplusplus.config.league_config import dollars_per_war, league_minimum
+    from statsplusplus.config.evaluation_context import load_evaluation_context
     from statsplusplus.config.league_context import get_league_dir
-    ld = get_league_dir(_SLUG)
+    ectx = load_evaluation_context(get_league_dir(_SLUG))
 
     board = {p["name"]: p for p in q.get_market_board(TEAM_ID, limit=100)}
     frank = board["Frank Freeagent"]
@@ -213,8 +212,8 @@ def test_proj_war_matches_player_value(q):
         fv_continuous=0.0, bucket="1B", age=29, level="MLB",
         composite=58, ceiling=58, career_pa=500, career_ip=0.0, stat_war=3.0,
         years_control=1, salaries=None,
-        dpw=dollars_per_war(ld), min_sal=league_minimum(ld),
-        weights=load_model_weights(ld))
+        dpw=ectx.dollars_per_war, min_sal=ectx.league_minimum,
+        weights=ectx.weights)
     assert frank["proj_war"] == round(res["breakdown"][0]["war"], 1)
 
 
@@ -417,6 +416,37 @@ def test_arb_board_includes_min_salary_eligible_player(q):
     # svc 521 days = 3 completed years → arb_year 1 → first-arb curve, which
     # (prior == min) floors inert, so the projection exceeds the minimum.
     assert board["Danny Haas"]["proj_salary"] > 720_000
+
+
+def _set_arb_path(conn, pid, surplus_total, years):
+    """Store a surplus total and a per-year path (list of year surpluses) for an arb-board player."""
+    conn.execute("UPDATE player_evaluation SET surplus=? WHERE player_id=?", (surplus_total, pid))
+    conn.execute("DELETE FROM player_value_path WHERE player_id=?", (pid,))
+    for i, s in enumerate(years):
+        conn.execute("INSERT INTO player_value_path (player_id, eval_date, year_index, season, age, war, salary, "
+                     "value, surplus, war_rate) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (pid, EVAL_DATE, i, YEAR + i, 27 + i, 1.0, 0, 0, s, 1.0))
+    conn.commit()
+
+
+def test_negative_surplus_on_a_signed_year_does_not_mean_non_tender(q):
+    """§6f: the stored surplus holds the signed current season, which can be negative (owed money). The tender
+    label reads the arbitration years still to come, so a negative total alone must not say 'Consider non-tender'."""
+    conn = q.get_db()
+    _set_arb_path(conn, 410, -3_000_000, [-9_000_000, 4_000_000, 2_000_000])
+    board = {a["name"]: a for a in q.get_arbitration(TEAM_ID)}
+    assert board["Danny Haas"]["surplus"] == -3_000_000
+    assert board["Danny Haas"]["rec"].startswith("Tender")
+
+
+def test_non_tender_when_no_arbitration_year_is_worth_its_salary(q):
+    conn = q.get_db()
+    _set_arb_path(conn, 410, -9_000_000, [-9_000_000, 0, 0])
+    board = {a["name"]: a for a in q.get_arbitration(TEAM_ID)}
+    assert board["Danny Haas"]["rec"] == "Consider non-tender"
+    _set_arb_path(conn, 410, 4_000_000, [])      # restore the fixture's stored row for later tests
+    conn.execute("DELETE FROM player_value_path WHERE player_id=410")
+    conn.commit()
 
 
 def test_arb_board_excludes_free_agent_eligible(q):
@@ -1049,13 +1079,13 @@ def test_spring_delta_sign_tracks_improvement(q):
 # ---------------------------------------------------------------------------
 
 def test_spring_slot_war_strips_native_positional_value_at_dh():
-    """A SS (+0.7 native) shown at DH (-1.7) loses exactly 2.4 WAR."""
+    """A SS (+0.56 native) shown at DH (-1.05) loses exactly 1.61 WAR."""
     import offseason_queries as osq
     from statsplusplus.utils.positions import POSITIONAL_WAR_ADJUSTMENTS as PA
     ss = {"bucket": "SS", "war_proj": 3.7}
     at_dh = osq._spring_slot_war(ss, "DH")
     assert abs(at_dh - (3.7 - PA["SS"] + PA["DH"])) < 1e-9
-    assert abs(at_dh - 1.3) < 1e-9  # 3.7 - 0.7 + (-1.7)
+    assert abs(at_dh - 2.09) < 1e-9  # 3.7 - 0.56 + (-1.05)
 
 
 def test_spring_slot_war_corner_slots_use_cof_adjustment():
@@ -1064,7 +1094,7 @@ def test_spring_slot_war_corner_slots_use_cof_adjustment():
     from statsplusplus.utils.positions import POSITIONAL_WAR_ADJUSTMENTS as PA
     cf = {"bucket": "CF", "war_proj": 3.0}
     at_lf = osq._spring_slot_war(cf, "LF")
-    # CF (+0.25) moved to a corner (COF -0.7): loses 0.95.
+    # CF (+0.16) moved to a corner (COF -0.51): loses 0.67.
     assert abs(at_lf - (3.0 - PA["CF"] + PA["COF"])) < 1e-9
 
 
@@ -1737,19 +1767,65 @@ def test_spring_bullpen_handedness_warning(q):
         "an all-right-handed bullpen should flag the missing lefty"
 
 
-def test_spring_pitcher_valued_by_role_not_native_workload(q):
-    """A pitcher's role-based value scales with the role he FILLS: a given arm's
-    contribution over a full rotation slot (more IP) exceeds his contribution
-    over a bullpen slot (fewer IP). Confirms the role-based-valuation fix — a
-    starter isn't credited a starter's full-season WAR when used in relief."""
-    _seed_spring_pool(q.get_db())
-    pool = q._spring_pool(q.get_db(), TEAM_ID, q._eval_date(q.get_db()))
-    sp = next((p for p in pool if p["is_pitcher"] and p["bucket"] == "SP"
-               and "RP" in p.get("eligible", [])), None)
-    if sp is not None:
-        # The pool exposes both role valuations; SP-role value > RP-role value
-        # for the same arm (a full rotation workload beats a bullpen workload).
-        assert sp["sp_war"] >= sp["rp_war"]
+def _stub_role_eval(monkeypatch, q, war_by_role, mean_ip=None):
+    """Stub the evaluation the spring role re-price reads: ``evaluate`` with a bucket override returns a path whose
+    spring-season ``war_rate`` is ``war_by_role[role]``; the spine's role-mean innings are ``mean_ip``."""
+    from types import SimpleNamespace as NS
+    from statsplusplus.evaluation import service
+    calls = []
+
+    def fake_evaluate(conn, pids, ctx, ov=None, env=None):
+        calls.append((tuple(pids), ov.bucket))
+        return {pid: NS(path=[NS(season=YEAR, war_rate=war_by_role[ov.bucket])], peak_war=war_by_role[ov.bucket])
+                for pid in pids}
+    ip = mean_ip or {"SP": 180.0, "RP": 60.0}
+    monkeypatch.setattr(service, "evaluate", fake_evaluate)
+    monkeypatch.setattr(service, "pitcher_run_space",
+                        lambda ctx: NS(ip={r: NS(mean_ip=v) for r, v in ip.items()}))
+    monkeypatch.setattr(q, "get_eval_env", lambda conn=None: None)
+    return calls
+
+
+def test_spring_role_war_reprices_the_other_role(q, monkeypatch):
+    """One pitcher-role valuation (pitcher evaluation step 8): a starter's bullpen value is his evaluation re-priced as
+    a reliever (no starter offset carried into relief innings), his rotation value is his own war_proj; each is scaled
+    from the spine's role-mean innings to the spring slot's innings."""
+    calls = _stub_role_eval(monkeypatch, q, {"SP": 9.9, "RP": 0.6})
+    sp = {"player_id": 1, "bucket": "SP", "level": "MLB", "age": 27, "war_proj": 3.0}
+    rp = {"player_id": 2, "bucket": "RP", "level": "MLB", "age": 27, "war_proj": 1.0}
+    q._spring_role_war(None, None, [sp, rp], YEAR, sp_slot_ip=162.0, rp_slot_ip=66.0)
+    assert sorted(calls) == [((1,), "RP"), ((2,), "SP")]
+    assert sp["_role_war"]["SP"] == pytest.approx(3.0 * 162.0 / 180.0)     # native: war_proj at the slot's innings
+    assert sp["_role_war"]["RP"] == pytest.approx(0.6 * 66.0 / 60.0)       # re-priced as a reliever
+    assert rp["_role_war"]["RP"] == pytest.approx(1.0 * 66.0 / 60.0)
+    assert rp["_role_war"]["SP"] == pytest.approx(9.9 * 162.0 / 180.0)
+    assert (sp["sp_war"], sp["rp_war"]) == (round(3.0 * 0.9, 1), round(0.66, 1))
+
+
+def test_spring_role_war_minor_leaguer_ages_the_repriced_peak(q, monkeypatch):
+    """A minor leaguer has no spring season on his path: the re-priced peak is aged to now and discounted by
+    readiness, as his native value is."""
+    from statsplusplus.evaluation import service
+    _stub_role_eval(monkeypatch, q, {"SP": 2.0, "RP": 1.0}, {"SP": 100.0, "RP": 50.0})
+    monkeypatch.setattr(service, "aging_multiplier", lambda ctx, age, bucket: 0.5)
+    sp = {"player_id": 3, "bucket": "SP", "level": "AAA", "age": 23, "war_proj": 1.2}
+    q._spring_role_war(None, None, [sp], YEAR + 1, sp_slot_ip=100.0, rp_slot_ip=50.0)
+    assert sp["_role_war"]["RP"] == pytest.approx(1.0 * 0.5 * q._SPRING_READINESS["AAA"])
+    assert sp["_role_war"]["SP"] == pytest.approx(1.2)
+
+
+def test_spring_contributions_price_each_role_from_the_role_war(q):
+    """The rotation and bullpen contributions read the arm's role WAR (``_role_war``), not his native projection
+    re-scaled by innings: the same arm in the pen is worth his relief value per relief inning."""
+    arm = {"player_id": 5, "name": "Arm", "bucket": "SP", "is_pitcher": True, "war_proj": 3.0,
+           "_role_war": {"SP": 2.7, "RP": 0.4}}
+    pool = [arm]
+    _c, rot, _o = q._spring_contributions(pool, {"lineup": {}, "rotation": [5], "bullpen": []}, (800.0, 600.0))
+    _c, pen, _o = q._spring_contributions(pool, {"lineup": {}, "rotation": [], "bullpen": [5]}, (800.0, 600.0))
+    assert rot["rotation"][0]["war"] == 2.7
+    assert pen["bullpen"][0]["war"] == 0.4
+    assert pen["bullpen"][0]["contrib_war"] == pytest.approx(
+        0.4 / (600.0 / q._SPRING_RP_SLOTS) * pen["bullpen"][0]["proj_ip"], abs=0.06)
 
 
 def test_spring_bench_view_carries_rate_and_contribution(q):
@@ -2016,3 +2092,46 @@ def test_spring_pool_prefers_stored_proj_woba(q):
     assert abs(after[714]["stats"]["woba"] - stored) < 1e-6  # uses stored value
     # A hitter still lacking a stored value keeps the estimate (unchanged).
     assert after[711]["stats"]["woba"] == before[711]["stats"]["woba"]
+
+
+def test_spring_staff_ip_is_the_depth_chart_source(q, monkeypatch):
+    """One staff-innings source (pitcher evaluation step 8 review): the spring builder reads the depth chart's
+    last-two-complete-seasons innings, and the generic split only without them."""
+    import team_queries
+    monkeypatch.setattr(team_queries, "_depth_chart_staff_ip", lambda conn, key: (901.0, 402.0))
+    assert q._spring_staff_ip(q.get_db()) == (901.0, 402.0)
+    monkeypatch.setattr(team_queries, "_depth_chart_staff_ip", lambda conn, key: None)
+    assert q._spring_staff_ip(q.get_db()) == (q._SPRING_SP_TOTAL_IP_DEFAULT, q._SPRING_RP_TOTAL_IP_DEFAULT)
+
+
+def test_spring_caches_key_on_league_and_evaluation_date(q, monkeypatch):
+    """The spring calibration cache keys on the league directory and evaluation date, not id(conn): the same
+    connection object seen under another league (or after a refresh) is a new entry."""
+    from types import SimpleNamespace as NS
+    from statsplusplus.evaluation import service
+    calls = []
+    monkeypatch.setattr(service, "projection_calibration", lambda conn, pyth: calls.append(pyth) or len(calls))
+    monkeypatch.setattr(q, "_SPRING_CALIB_CACHE", {})
+    conn = q.get_db()
+    monkeypatch.setattr(q, "get_cfg", lambda: NS(league_dir="/a"))
+    monkeypatch.setattr(q, "_eval_date", lambda c: "2033-07-01")
+    assert q._spring_calibration(conn, 1.83) == 1 and q._spring_calibration(conn, 1.83) == 1
+    monkeypatch.setattr(q, "get_cfg", lambda: NS(league_dir="/b"))
+    assert q._spring_calibration(conn, 1.83) == 2
+    monkeypatch.setattr(q, "_eval_date", lambda c: "2033-08-01")
+    assert q._spring_calibration(conn, 1.83) == 3
+
+
+def test_rule5_fv_upside_is_normalised_within_role():
+    """Phase 5: the Rule 5 upside term is the FV's percentile within the target's role (SP, RP, hitters), so the best
+    reliever in the pool gets the same FV credit as the best starter although relievers top out lower on the ladder."""
+    import offseason_queries as oq
+    ts = [{"bucket": "RP", "fv_c": 40.3}, {"bucket": "RP", "fv_c": 38.4}, {"bucket": "SP", "fv_c": 53.5},
+          {"bucket": "SP", "fv_c": 45.0}, {"bucket": "SS", "fv_c": 50.0}, {"bucket": "COF", "fv_c": 50.0}]
+    oq._rule5_fv_within_role(ts)
+    assert ts[0]["fv_role"] == ts[2]["fv_role"] == 0.75          # top of a two-player role
+    assert ts[1]["fv_role"] == ts[3]["fv_role"] == 0.25
+    assert ts[4]["fv_role"] == ts[5]["fv_role"] == 0.5           # hitters share one group; ties share the mean rank
+    s_rp = oq._rule5_target_score(ts[0]["fv_role"], 23, 0.5)
+    s_sp = oq._rule5_target_score(ts[2]["fv_role"], 23, 0.5)
+    assert s_rp == s_sp

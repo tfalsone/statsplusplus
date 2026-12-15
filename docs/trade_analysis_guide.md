@@ -118,7 +118,7 @@ Sum across all remaining contract years for total surplus.
 
 ### 2e — Sensitivity range
 
-Run three scenarios using WAR multipliers of 0.85× (pessimistic), 1.0× (base), and 1.15× (optimistic) applied to the entire projection. Report all three in output.
+Run three scenarios using WAR multipliers of 0.85× (pessimistic), 1.0× (base), and 1.15× (optimistic) applied to the entire projection. Report all three in output. The calculator applies the multiplier to a positive surplus only. A player owed more than he is worth (negative surplus on guaranteed money) counts the same in all three scenarios, so taking a bad contract costs a sweetener in every scenario (`surplus.scenario_surplus`).
 
 ### 2f — Flag contract features
 
@@ -151,6 +151,8 @@ Use the player's most recent FV from `history/prospect_history.json`. If not pre
 | 40 | 0.5 |
 
 *These represent the player's projected WAR if they reach the majors and contribute at their projected level. Development risk is handled separately via the development discount (below), not baked into the WAR values.*
+
+> **Hitter prospects (outcome-distribution model):** FV already includes the bust risk, and stored surplus is the expectation over the player's outcome distribution (FV tables are the ladder above at every position). The development discount, certainty multiplier and option value below apply to pitchers and to the hand calculation only. For a hitter, read FV with *Upside* (a 1-in-10 outcome) and Bust %.
 
 ### 3c — Development discount
 
@@ -199,7 +201,7 @@ Arbitration years (years 4–6): Ovr-based raise model calibrated to OOTP arb ou
 
 OOTP arb pays ~20-33% of FA market rate — much lower than real-world MLB (~45-80%). The model was calibrated against 7 Angels players with known game arb estimates (MAE $0.53M/yr).
 
-For MLB players on 1yr contracts, `contract_value.py` estimates remaining team control via `_estimate_control()`:
+For MLB players on 1yr contracts, the evaluation estimates remaining team control via `arb.estimate_control()` (shown by `contract_value.py`):
 - Salary = $825K → pre-arb. Remaining = 6 - qualifying seasons (AB≥300 or IP≥100).
 - Salary > $825K, age < 30 → arb. Service floor = 3 (or 4 if salary > $5.5M).
 - Age ≥ 30, salary > $825K → 1yr FA deal (no control extension).
@@ -218,18 +220,18 @@ Where `projected_WAR[year]` applies the aging curve starting from the estimated 
 
 ### 3f — Positional adjustment for cross-position comparisons
 
-When comparing prospects at different positions in the same trade, apply the positional adjustment (runs/year converted to WAR: divide by 10) to the market value calculation:
+When comparing prospects at different positions in the same trade, apply the positional adjustment (`POSITIONAL_WAR_ADJUSTMENTS`, WAR per 600 PA, measured from OOTP WAR) to the market value calculation:
 
 | Position bucket | WAR adjustment/year |
 |---|---|
-| C | +1.2 |
-| SS | +0.7 |
-| 2B | +0.3 |
-| CF | +0.25 |
-| 3B | +0.2 |
-| COF (RF/LF) | -0.7 |
-| 1B | -1.2 |
-| DH | -1.7 |
+| C | +0.71 |
+| SS | +0.56 |
+| 2B | +0.29 |
+| CF | +0.16 |
+| 3B | +0.09 |
+| COF (RF/LF) | -0.51 |
+| 1B | -0.80 |
+| DH | -1.05 |
 | SP | 0 (baseline) |
 | RP | -1.0 |
 
@@ -343,9 +345,8 @@ Run in this order for any trade analysis:
 1. Read `config/state.json` — confirm game date
 2. Confirm data is current (ratings, contracts, prospect history)
 3. Run `python3 scripts/trade_calculator.py --trade "[JSON trade definition]"` — produces output per Step 4c
-4. For extension analysis: `python3 scripts/contract_value.py --player [ID] --extension "[JSON offer]"`
-5. For payroll projection: `python3 scripts/contract_value.py --payroll --years 4`
-6. Interpret output in context — the scripts quantify value; the agent applies judgment on non-financial factors (positional need, timeline fit, win-now context)
+4. For a contract breakdown: `python3 scripts/contract_value.py [ID or name] [--retention 0.25]`
+5. Interpret output in context — the scripts quantify value; the agent applies judgment on non-financial factors (positional need, timeline fit, win-now context)
 
 ---
 

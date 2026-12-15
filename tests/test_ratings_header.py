@@ -182,3 +182,49 @@ def test_start_ratings_export_raises_on_long_cooldown(monkeypatch):
     with pytest.raises(client.RateLimitedError) as ei:
         client.start_ratings_export()
     assert ei.value.seconds == 240
+
+
+# The 2026-12 exports (§5s refresh logs: "new columns: [...]" over the closest known layout, nothing removed).
+_LOGGED = {
+    118: (113, ["ArmSlot", "FBType", "G/F", "GBType", "PotVel"]),
+    128: (127, ["G/F"]),
+    131: (127, ["G/F", "Ovr", "Pot", "Prone"]),
+}
+
+
+def _logged_header(count: int, shuffle: bool = False) -> list[str]:
+    base, added = _LOGGED[count]
+    cols = list(client._RATINGS_KNOWN_FORMATS[base]) + added
+    return list(reversed(cols)) if shuffle else cols
+
+
+def test_logged_2026_12_exports_are_known_without_a_warning(caplog):
+    import logging
+    for count in _LOGGED:
+        for shuffle in (False, True):                       # the logs give the columns, not their order
+            cols = _logged_header(count, shuffle)
+            assert len(cols) == count
+            with caplog.at_level(logging.WARNING, logger="statspp.client"):
+                caplog.clear()
+                assert _header_after(cols) == cols           # passes through unchanged
+            assert not [r for r in caplog.records if "Ratings CSV header" in r.getMessage()], count
+
+
+def test_a_renamed_column_in_a_new_export_still_warns(caplog):
+    import logging
+    cols = _logged_header(131)
+    cols[cols.index("Ovr")] = "Overall"                      # same count, one column renamed
+    with caplog.at_level(logging.WARNING, logger="statspp.client"):
+        _header_after(cols)
+    assert any("Ratings CSV header changed" in r.getMessage() for r in caplog.records)
+
+
+def test_new_export_rows_are_read_by_column_name():
+    """Rows are parsed by header name, so the added columns (anywhere in the header) do not move the others."""
+    import csv
+    import io
+    cols = _logged_header(118, shuffle=True)
+    row = {c: str(i) for i, c in enumerate(cols)}
+    text = client._fix_ratings_header(",".join(cols) + "\n" + ",".join(row[c] for c in cols))
+    (parsed,) = list(csv.DictReader(io.StringIO(text)))
+    assert parsed["ID"] == row["ID"] and parsed["Ctrl"] == row["Ctrl"] and parsed["G/F"] == row["G/F"]

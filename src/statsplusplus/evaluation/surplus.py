@@ -3,7 +3,6 @@
 Pure functions for computing dollar surplus value. No DB access.
 
 Public API:
-    prospect_surplus(fv, age, level, bucket, ...) -> dict
     peak_war_from_fv(fv, bucket, weights) -> float
     scarcity_multiplier(ceiling, bucket, def_rating) -> float
     age_adjusted_discount(level, age, ovr) -> float
@@ -12,24 +11,18 @@ Public API:
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
-from statsplusplus.evaluation.arb import arb_salary, arb_salary_perpetual
 from statsplusplus.evaluation.constants import (
     FV_TO_PEAK_WAR_DEFAULT,
-    FV_TO_PEAK_WAR_RP_DEFAULT,
     FV_SUB40_WAR_LADDER,
-    PROSPECT_DISCOUNT_RATE,
-    PROSPECT_WAR_RAMP,
     SCARCITY_MULT_DEFAULT,
     ModelWeights,
 )
-from statsplusplus.evaluation.war import aging_mult, peak_war_from_score
+from statsplusplus.evaluation.war import peak_war_from_score  # noqa: F401  (re-exported)
 from statsplusplus.utils.positions import (
     DEVELOPMENT_DISCOUNT,
     LEVEL_NORM_AGE,
-    YEARS_TO_MLB,
-    POSITIONAL_WAR_ADJUSTMENTS,
 )
 
 
@@ -51,6 +44,46 @@ def _interp_dict(tbl: dict[int, float], value: float) -> float:
     return tbl[pts[0]]
 
 
+LADDER_MIN_STEP: float = 0.05    # smallest WAR gap between two rungs of the sub-40 ladder
+
+
+def sub40_rungs(war_floor: Optional[float] = None) -> dict[int, float]:
+    """WAR of the FV 20 / 25 / 30 / 35 rungs, strictly increasing at any league floor.
+
+    The documented rungs are 35 = 0.0, 30 = -0.6, 25 = -1.2 WAR and FV 20 = the league's floor (``war_floor``, default
+    -2.0). A floor above the FV-25 rung (vMLB -1.0, PPL -1.06) used to run the ladder backwards; the rungs are now pushed up
+    in order so each stays at least ``LADDER_MIN_STEP`` above the one below, and a floor too close to the FV-40 rung is
+    capped so FV 35 stays under it. Floors under -1.2 leave the documented rungs untouched.
+    """
+    top = _peak_war_ladder(40.0, "")
+    rungs = {20: float(FV_SUB40_WAR_LADDER[20] if war_floor is None else war_floor), 25: FV_SUB40_WAR_LADDER[25],
+             30: FV_SUB40_WAR_LADDER[30], 35: FV_SUB40_WAR_LADDER[35]}
+    rungs[20] = min(rungs[20], top - 4 * LADDER_MIN_STEP - 1e-9)
+    prev = rungs[20]
+    for fv in (25, 30, 35):
+        rungs[fv] = max(rungs[fv], prev + LADDER_MIN_STEP)
+        prev = rungs[fv]
+    return rungs
+
+
+_LADDER_MEMO: dict[tuple[Any, ...], tuple[tuple[float, float], ...]] = {}
+
+
+def _ladder_points(bucket: str, weights: Optional[ModelWeights], war_floor: Optional[float]) -> list[tuple[float, float]]:
+    """(FV, WAR) of the whole ladder, ascending in both.
+
+    The ladder depends only on ``war_floor`` and the two ladder constants (``bucket`` and ``weights`` are not read, see
+    ``_peak_war_ladder``), so it is kept per that key (finalization STATUS 4c: fv_calc reads it about 160 000 times). The
+    key holds the constants' contents, so a changed table builds a new ladder."""
+    key = (war_floor, tuple(FV_TO_PEAK_WAR_DEFAULT.items()), tuple(FV_SUB40_WAR_LADDER.items()))
+    pts = _LADDER_MEMO.get(key)
+    if pts is None:
+        built = [(float(fv), w) for fv, w in sub40_rungs(war_floor).items()]
+        built += [(float(fv), _peak_war_ladder(float(fv), bucket, weights)) for fv in (40, 45, 50, 55, 60, 65, 70, 80)]
+        pts = _LADDER_MEMO[key] = tuple(sorted(built))
+    return list(pts)
+
+
 def peak_war_from_fv(
     fv: float,
     bucket: str,
@@ -59,9 +92,11 @@ def peak_war_from_fv(
 ) -> float:
     """Map FV grade to expected peak WAR/year.
 
-    Uses position-specific tables when calibrated (SP, RP, per-hitter-bucket).
-    Below FV 40 the calibrated ladder is extended with FV_SUB40_WAR_LADDER
-    (35 AAAA, 30 org, 25/20 fringe), the exact inverse of fv_from_peak_war.
+    One documented ladder (FV_TO_PEAK_WAR_DEFAULT) for every bucket, hitters and
+    pitchers (pitcher evaluation step 8 retired the per-league SP / RP tables).
+    Below FV 40 the ladder is extended with the sub-40 rungs (``sub40_rungs``:
+    35 AAAA, 30 org, 25 / 20 fringe, FV 20 at the league floor), the exact inverse of
+    fv_from_peak_war and monotone at any floor.
 
     Args:
         fv: FV grade (continuous, supports interpolation).
@@ -73,13 +108,13 @@ def peak_war_from_fv(
     Returns:
         Expected peak WAR per season at this FV.
     """
-    if fv < 40:
-        tbl = dict(FV_SUB40_WAR_LADDER)
-        if war_floor is not None:
-            tbl[20] = war_floor
-        tbl[40] = _peak_war_ladder(40.0, bucket, weights)
-        return _interp_dict(tbl, fv)
-    return _peak_war_ladder(fv, bucket, weights)
+    pts = _ladder_points(bucket, weights, war_floor)
+    if fv <= pts[0][0]:
+        return pts[0][1]
+    for (f0, w0), (f1, w1) in zip(pts, pts[1:]):
+        if f0 <= fv <= f1:
+            return w0 + (fv - f0) / (f1 - f0) * (w1 - w0)
+    return pts[-1][1]
 
 
 def _peak_war_ladder(
@@ -87,21 +122,10 @@ def _peak_war_ladder(
     bucket: str,
     weights: Optional[ModelWeights] = None,
 ) -> float:
-    """Calibrated (40+) FV→WAR ladder lookup; clamps below its first point."""
-    if weights is not None:
-        if bucket == "RP":
-            return _interp_dict(weights.fv_to_peak_war_rp, fv)
-        elif bucket == "SP":
-            return _interp_dict(weights.fv_to_peak_war_sp, fv)
-        else:
-            by_pos = weights.fv_to_peak_war_by_pos
-            if by_pos and bucket in by_pos:
-                return _interp_dict(by_pos[bucket], fv)
-            return _interp_dict(weights.fv_to_peak_war, fv)
-
-    # Defaults
-    if bucket == "RP":
-        return _interp_dict(FV_TO_PEAK_WAR_RP_DEFAULT, fv)
+    """The (40+) FV→WAR ladder; clamps below its first point. One absolute ladder for every bucket (D9): hitters since
+    Phase 4a, starters and relievers since pitcher evaluation step 8, which retired the per-league SP / RP tables
+    (``FV_TO_PEAK_WAR_SP`` / ``_RP``; an older ``model_weights.json`` that still carries them is ignored). ``bucket`` and
+    ``weights`` are kept for the callers' signature."""
     return _interp_dict(FV_TO_PEAK_WAR_DEFAULT, fv)
 
 
@@ -114,44 +138,29 @@ def fv_from_peak_war(
     """Invert the FV→peak-WAR ladder: map a projected peak WAR to a continuous FV.
 
     The inverse of peak_war_from_fv, used by the ceiling-anchored FV grade (which
-    projects a WAR from potential ratings and reads off the grade). Builds the
-    per-position FV→WAR ladder (40..70/80) and extends it below 40 with the
-    industry role ladder (FV_SUB40_WAR_LADDER: 35 AAAA, 30 org, 25/20 fringe) so
-    below-replacement talent grades 35/30/25/20 instead of flooring at 40.
+    projects a WAR from potential ratings and reads off the grade). The ladder is the
+    upper table (40..80) plus the sub-40 rungs (``sub40_rungs``: 35 AAAA, 30 org,
+    25 / 20 fringe), strictly increasing at any floor, so a WAR at or below the
+    FV-20 rung grades 20 and the grade never runs backwards.
 
     Args:
         peak_war: Projected (already risk-discounted + saturated) peak WAR.
         bucket: Positional bucket.
         weights: Calibrated model weights (per-position FV→WAR tables).
-        war_floor: Optional WAR corresponding to the FV-20 floor (per-league
-            run-space saturation bottom cap). Overrides the default 20-anchor.
+        war_floor: Optional WAR corresponding to the FV-20 floor (per-league run-space
+            saturation bottom cap). Overrides the default 20-anchor.
 
     Returns:
         Continuous FV grade (interpolated), clamped to [20, 80].
     """
-    # Upper ladder (40+) from the calibrated per-position table.
-    pts: list[tuple[float, float]] = []
-    for fv in (40, 45, 50, 55, 60, 65, 70, 80):
-        pts.append((float(fv), _peak_war_ladder(float(fv), bucket, weights)))
-    # Sub-40 role ladder (industry role scale), with an optional per-league floor.
-    for fv, war in FV_SUB40_WAR_LADDER.items():
-        w = war
-        if fv == 20 and war_floor is not None:
-            w = war_floor
-        pts.append((float(fv), float(w)))
-    # Sort ascending by WAR and interpolate FV from the WAR axis.
-    pts.sort(key=lambda t: t[1])
-    war = max(pts[0][1], min(pts[-1][1], peak_war))
-    if war <= pts[0][1]:
+    pts = _ladder_points(bucket, weights, war_floor)
+    if peak_war <= pts[0][1]:
         return pts[0][0]
-    if war >= pts[-1][1]:
+    if peak_war >= pts[-1][1]:
         return pts[-1][0]
-    for i in range(len(pts) - 1):
-        f0, w0 = pts[i]
-        f1, w1 = pts[i + 1]
-        if w0 <= war <= w1:
-            t = (war - w0) / (w1 - w0) if w1 > w0 else 0.0
-            return max(20.0, min(80.0, f0 + t * (f1 - f0)))
+    for (f0, w0), (f1, w1) in zip(pts, pts[1:]):
+        if w0 <= peak_war <= w1:
+            return max(20.0, min(80.0, f0 + (peak_war - w0) / (w1 - w0) * (f1 - f0)))
     return pts[0][0]
 
 
@@ -267,6 +276,18 @@ def certainty_multiplier(ovr: int, pot: int) -> float:
     return max(0.85, min(1.0, 0.8 + 0.4 * realization))
 
 
+def market_dollars_per_war(salaries: Mapping[int, int], wars: Mapping[int, float]) -> Optional[tuple[int, int, int, float]]:
+    """League dollars per WAR from market contracts: sum of current-year salary / sum of the model's expected
+    full-season year-0 WAR, over the players that have both. Returns ``(rate, n, salary, war)``; None when no player
+    has both or the WAR sums to zero or less (the caller keeps its existing rate)."""
+    pids = [p for p in salaries if p in wars]
+    sal = sum(int(salaries[p]) for p in pids)
+    war = sum(float(wars[p]) for p in pids)
+    if not pids or war <= 0:
+        return None
+    return round(sal / war), len(pids), sal, war
+
+
 def market_value(war: float, dpw: int, min_sal: int) -> float:
     """Smooth market value: linear ramp from min_sal at 0 WAR to war×dpw at 1.0 WAR.
 
@@ -283,133 +304,6 @@ def market_value(war: float, dpw: int, min_sal: int) -> float:
 # ---------------------------------------------------------------------------
 # Main prospect surplus calculation
 # ---------------------------------------------------------------------------
-
-def prospect_surplus(
-    fv: float,
-    age: int,
-    level: str,
-    bucket: str,
-    dpw: int,
-    min_sal: int,
-    ovr: Optional[int] = None,
-    pot: Optional[int] = None,
-    def_rating: Optional[int] = None,
-    positional_adjust: bool = False,
-    perpetual_arb: bool = False,
-    perp_model: Optional[dict[str, Any]] = None,
-    weights: Optional[ModelWeights] = None,
-    scarcity_table: Optional[dict[int, float]] = None,
-) -> dict[str, Any]:
-    """Compute surplus value for a prospect over their 6-year control period.
-
-    Args:
-        fv: Continuous FV grade (supports fractional for interpolation).
-        age: Player's current age.
-        level: Current level string (e.g., "AAA", "AA").
-        bucket: Positional bucket.
-        dpw: Dollars per WAR.
-        min_sal: League minimum salary.
-        ovr: Current composite score (optional, for realization blend).
-        pot: Ceiling score (optional, for scarcity).
-        def_rating: Defensive rating (optional, for scarcity adjustment).
-        positional_adjust: Whether to add positional WAR adjustment.
-        perpetual_arb: Whether this is a perpetual arb league.
-        perp_model: Perpetual arb model parameters.
-        weights: Calibrated model weights.
-        scarcity_table: Override scarcity table.
-
-    Returns:
-        Dict with total_surplus, breakdown, and component multipliers.
-    """
-    # Determine years to MLB
-    effective_level = level
-    if level.lower() in ("draft", "dsl", "intl", "college", "hs") and ovr is not None:
-        if ovr >= 50:
-            effective_level = "AAA"
-        elif ovr >= 42:
-            effective_level = "AA"
-        elif ovr >= 35:
-            effective_level = "A"
-        else:
-            effective_level = "A-Short"
-
-    ytm_key = _LEVEL_ALIAS.get(effective_level.lower(), effective_level)
-    years_out = YEARS_TO_MLB.get(ytm_key.lower(), 3.5)
-    debut_age = age + years_out
-
-    pw = peak_war_from_fv(fv, bucket, weights)
-    pos_adj = POSITIONAL_WAR_ADJUSTMENTS.get(bucket, 0.0) if positional_adjust else 0.0
-
-    # Near-maxed prospect blend
-    if ovr and pot and pot > 0:
-        realization = ovr / pot
-        ovr_war = peak_war_from_score(ovr, bucket, weights)
-        if realization > 0.7 and ovr_war < pw:
-            blend_w = max(0.0, (realization - 0.7) / 0.3) ** 2
-            pw = pw * (1 - blend_w) + ovr_war * blend_w
-
-    rows: list[dict[str, Any]] = []
-    total_surplus = 0.0
-    dev_discount = age_adjusted_discount(level, age, ovr=ovr)
-
-    for yr in range(6):
-        ctrl_year = yr + 1
-        player_age = debut_age + yr
-        discount = (1 - PROSPECT_DISCOUNT_RATE) ** (years_out + yr)
-        ramp = PROSPECT_WAR_RAMP.get(ctrl_year, 1.0)
-
-        war = (pw + pos_adj) * aging_mult(player_age, bucket) * ramp
-        mkt_val = market_value(war, dpw, min_sal) * discount
-
-        # Salary projection
-        if perpetual_arb:
-            cum_war = sum(r["war"] for r in rows) + war
-            salary = arb_salary_perpetual(
-                int(player_age), war, dpw, min_sal,
-                career_war=cum_war, model=perp_model,
-            )
-        elif ctrl_year <= 3:
-            salary = min_sal
-        else:
-            arb_yr = ctrl_year - 3
-            arb_ovr = max(40, min(75, int((pw + pos_adj) / 0.19 + 50)))
-            if arb_yr == 1:
-                salary = arb_salary(arb_ovr, bucket, 1, min_sal, min_sal)
-            else:
-                prior_sal = rows[-1]["salary"]
-                salary = arb_salary(arb_ovr, bucket, arb_yr, prior_sal, min_sal)
-
-        surplus = mkt_val - salary * discount
-        total_surplus += surplus
-
-        rows.append({
-            "control_year": ctrl_year,
-            "player_age": round(player_age, 1),
-            "war": round(war, 2),
-            "market_value": round(mkt_val),
-            "salary": round(salary),
-            "surplus": round(surplus),
-        })
-
-    cert_mult = certainty_multiplier(ovr or 0, pot or 0)
-    scar_mult = scarcity_multiplier(
-        float(pot) if pot else fv, bucket=bucket,
-        def_rating=def_rating, scarcity_table=scarcity_table,
-    )
-    combined = dev_discount * cert_mult * scar_mult
-    base_surplus = max(0, round(total_surplus * combined))
-
-    for r in rows:
-        r["surplus"] = round(r["surplus"] * combined)
-
-    return {
-        "fv": fv, "bucket": bucket, "level": level, "age": age,
-        "years_to_mlb": years_out, "debut_age": round(debut_age, 1),
-        "dev_discount": dev_discount, "certainty_mult": cert_mult,
-        "scarcity_mult": scar_mult,
-        "total_surplus": base_surplus, "breakdown": rows,
-    }
-
 
 def calc_pap(
     war: float | None,
@@ -440,3 +334,13 @@ def calc_pap(
     annualized = war * (162 / team_games)
     surplus = annualized * dpw - salary
     return round(5 + 5 * tanh(surplus / pap_scale), 2)
+
+
+def scenario_surplus(base: float, mult: float) -> int:
+    """A trade scenario's surplus (pessimistic 0.85 / base 1.00 / optimistic 1.15 of the stored value).
+
+    The scenario scales the positive part only. A negative surplus is guaranteed money owed more than the player is
+    worth: it is certain, so it is the same in every scenario (scaling it by 0.85 would make a bad contract look better
+    in the pessimistic case). A prospect's stored surplus is never negative, so he is scaled as before.
+    """
+    return round(mult * max(base, 0.0) + min(base, 0.0))

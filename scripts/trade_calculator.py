@@ -22,21 +22,21 @@ Trade JSON format:
   Legacy keys "angels_send"/"angels_receive" are also accepted.
 """
 
-import argparse, json, os, sys
+import argparse, json, os, sqlite3, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
-from statsplusplus.config.league_config import LeagueConfig, dollars_per_war, league_minimum
+from statsplusplus.config.evaluation_context import load_evaluation_context
+from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
-from statsplusplus.evaluation.player_value import compute_player_value, stat_confidence
-from statsplusplus.evaluation.war import stat_peak_war
-from statsplusplus.evaluation.constants import load_model_weights
+from statsplusplus.presentation import grade5
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
-_weights = load_model_weights(league_dir)
-_dpw = dollars_per_war(league_dir)
-_min_sal = league_minimum(league_dir)
+_ctx = load_evaluation_context(league_dir)
+_weights = _ctx.weights
+_dpw = _ctx.dollars_per_war
+_min_sal = _ctx.league_minimum
 
 def _get_conn():
     return get_connection(league_dir)
@@ -79,11 +79,20 @@ def parse_player_list(arg):
 
 def value_player(spec):
     """
-    Given a trade spec entry, return a valuation dict using the unified model.
-    Supports overrides for fv, age, level, bucket (for hypothetical scenarios).
+    Given a trade spec entry, return a valuation dict.
+
+    No overrides: the stored evaluation (``data.evaluation_store``), with salary
+    retention added as retained salary over the remaining years. Overrides (fv, age,
+    level, bucket): ``evaluate(..., Overrides)`` — the same model as the batch, with
+    the what-if applied (hitter prospects re-price their outcome distribution; an FV
+    override prices that one FV).
     """
+    from statsplusplus.data import evaluation_store as store
+    from statsplusplus.evaluation.service import Overrides, evaluate, scenario_surplus
+
     pid = spec["player_id"]
     retention = spec.get("retention", 0.0)
+    SENSITIVITY = {"pessimistic": 0.85, "base": 1.00, "optimistic": 1.15}
 
     conn = _get_conn()
 
@@ -99,42 +108,24 @@ def value_player(spec):
 
     # Get ratings
     rr = conn.execute(
-        "SELECT ovr, pot, composite_score, true_ceiling, ceiling_score, "
-        "pot_cf, pot_ss, pot_c, pot_second_b, pot_third_b "
-        "FROM ratings WHERE player_id=? ORDER BY snapshot_date DESC LIMIT 1",
+        "SELECT ovr, composite_score FROM ratings WHERE player_id=? ORDER BY snapshot_date DESC LIMIT 1",
         (pid,)
     ).fetchone()
     if not rr:
         conn.close()
         return {"type": "unknown", "player_id": pid, "error": f"No ratings for {name}"}
-
     composite = rr["composite_score"] or rr["ovr"] or 0
-    ceiling = rr["true_ceiling"] or rr["ceiling_score"] or rr["pot"] or 0
 
-    # Get pre-computed FV from player_evaluation (most accurate — includes MiLB context)
-    pe = conn.execute(
-        "SELECT fv, fv_str, fv_continuous, level, bucket, risk, surplus, "
-        "stat_confidence, peak_war, years_control, ctrl_type "
-        "FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
-        (pid,)
-    ).fetchone()
-
-    # Determine values — use pre-computed if no overrides, recompute if overrides given
+    pe = store.get_evaluation(conn, pid)
     has_overrides = any(spec.get(k) for k in ("fv", "level", "bucket", "age"))
 
     if pe and not has_overrides:
-        # Fast path: use pre-computed unified values
-        fv_int = pe["fv"]
-        fv_continuous = pe["fv_continuous"] if pe["fv_continuous"] else (float(fv_int) if fv_int is not None else 0.0)
-        level_str = pe["level"]
-        bucket = pe["bucket"]
-        risk = pe["risk"]
-
-        SENSITIVITY = {"pessimistic": 0.85, "base": 1.00, "optimistic": 1.15}
-        base_surplus = pe["surplus"]
+        # Fast path: the stored evaluation
+        fv_int = pe.fv
+        base_surplus = pe.surplus
 
         # Apply retention (reduces salary cost — increases surplus)
-        if retention > 0 and pe["stat_confidence"] and pe["stat_confidence"] >= 0.5:
+        if retention > 0 and pe.stat_confidence and pe.stat_confidence >= 0.5:
             # Retention adds value proportional to remaining salary cost
             # Rough: retention_pct × annual_salary × years_remaining
             c = conn.execute("SELECT salary_0, years, current_year FROM contracts WHERE player_id=?", (pid,)).fetchone()
@@ -143,108 +134,43 @@ def value_player(spec):
                 retention_value = int(retention * c["salary_0"] * remaining_yrs)
                 base_surplus += retention_value
 
-        total_surplus = {s: max(0, round(base_surplus * mult)) for s, mult in SENSITIVITY.items()}
-        years_left = pe["years_control"] or 1
-
+        total_surplus = {s: scenario_surplus(base_surplus, mult) for s, mult in SENSITIVITY.items()}
         conn.close()
 
-        val_type = "contract" if (pe["stat_confidence"] or 0) >= 0.75 else "prospect"
+        val_type = "contract" if (pe.stat_confidence or 0) >= 0.75 else "prospect"
         return {"type": val_type, "data": {
-            "player_id": pid, "name": name, "bucket": bucket,
+            "player_id": pid, "name": name, "bucket": pe.bucket,
             "age": age, "ovr": composite,
-            "fv": fv_int, "fv_display": pe["fv_str"] or str(fv_int),
-            "level": level_str, "risk": risk,
-            "years_left": years_left,
+            "fv": fv_int, "fv_display": pe.fv_str or str(fv_int),
+            # fv_if_works = Upside (the P90 grade of the outcome distribution, never below FV); the stored risk
+            # label is no longer sent (Phase 5).
+            "level": pe.level,
+            "fv_if_works": pe.fv_if_works, "bust_pct": pe.bust_pct,
+            "years_left": pe.years_control or 1,
             "total_surplus": total_surplus,
             "retention_pct": retention,
             "flags": [],
         }}
 
-    # Slow path: recompute with overrides or when pre-computed not available
-    # Resolve bucket
-    from statsplusplus.utils.positions import assign_bucket
-    role_map = {str(k): v for k, v in _cfg.role_map.items()}
-    p = {"_role": role_map.get(str(rr.get("role") if hasattr(rr, "keys") else 0), "position_player"),
-         "Pos": str(player.get("pos") if hasattr(player, "keys") else ""),
-         "Ovr": composite, "Pot": ceiling}
-    p["_is_pitcher"] = (p["Pos"] == "P" or p["_role"] in ("starter", "reliever", "closer"))
-    bucket = spec.get("bucket") or (pe["bucket"] if pe else None) or assign_bucket(p)
-    level_str = spec.get("level") or (pe["level"] if pe else ("MLB" if player["level"] == 1 else "AAA"))
-    fv_continuous = float(spec.get("fv") or (pe["fv_continuous"] if pe else None) or
-                          min(ceiling - 3, composite + (ceiling - composite) * 0.4))
-    fv_int = int(spec.get("fv") or (pe["fv"] if pe else round(fv_continuous / 5) * 5))
-
-    # Career stats for stat_confidence
-    career_pa = conn.execute(
-        "SELECT COALESCE(SUM(ab + COALESCE(bb,0) + COALESCE(hbp,0) + COALESCE(sf,0)), 0) "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)
-    ).fetchone()[0]
-    career_ip = conn.execute(
-        "SELECT COALESCE(SUM(ip), 0) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1", (pid,)
-    ).fetchone()[0]
-
-    # Stat WAR
-    import json as _json
-    state = _json.loads((league_dir / "config" / "state.json").read_text())
-    from statsplusplus.evaluation.war import load_stat_history as _lsh
-    bat_hist, pit_hist, two_way = _lsh(conn, state["game_date"],
-                                        dh_rule=_cfg.settings.get("dh_rule", "Universal DH"))
-    sw = stat_peak_war(pid, bucket, bat_hist, pit_hist, two_way=two_way)
-
-    # Control estimation
-    career_ab = conn.execute(
-        "SELECT COALESCE(SUM(ab), 0) FROM mlb_batting_stats WHERE player_id=? AND split_id=1", (pid,)
-    ).fetchone()[0]
-    if career_ab < 130 and career_ip < 50:
-        years_ctrl = 6
-    else:
-        c = conn.execute("SELECT years, current_year, salary_0 FROM contracts WHERE player_id=?", (pid,)).fetchone()
-        if c and c[0]:
-            yrs_left = max(1, c[0] - (c[1] or 0))
-            if yrs_left == 1 and (c[2] or 0) <= _min_sal * 1.1:
-                from statsplusplus.evaluation.arb import service_time as _svc
-                svc_years = _svc(conn, pid).completed_years
-                years_ctrl = max(1, 6 - svc_years)
-            else:
-                years_ctrl = yrs_left
-        else:
-            years_ctrl = 3
-
-    # Get salary schedule
-    salaries = None
-    c = conn.execute("SELECT * FROM contracts WHERE player_id=?", (pid,)).fetchone()
-    if c and c["years"]:
-        sals = []
-        for i in range(c["current_year"] or 0, c["years"]):
-            sals.append(c[f"salary_{i}"] or _min_sal)
-        if len(sals) >= years_ctrl:
-            salaries = sals[:years_ctrl]
-        # Apply retention
-        if retention > 0 and salaries:
-            salaries = [max(0, int(s * (1 - retention))) for s in salaries]
-
+    # What-if: the batch model with the overrides applied. A missing bucket comes from the
+    # player's own evaluation (stored row or the inputs loader), as in the batch.
+    ev = evaluate(conn, [pid], _ctx, Overrides(
+        age=spec.get("age") or None, level=spec.get("level") or None, bucket=spec.get("bucket") or None,
+        fv_continuous=float(spec["fv"]) if spec.get("fv") else None,
+        salary_retention=retention or 0.0)).get(pid)
     conn.close()
+    if ev is None:
+        return {"type": "unknown", "player_id": pid, "error": f"{name} cannot be valued (no evaluation inputs)"}
 
-    result = compute_player_value(
-        fv_continuous=fv_continuous, bucket=bucket, age=age, level=level_str,
-        composite=composite, ceiling=ceiling,
-        career_pa=career_pa, career_ip=career_ip, stat_war=sw,
-        years_control=years_ctrl, salaries=salaries,
-        dpw=_dpw, min_sal=_min_sal,
-        perpetual_arb=_cfg.perpetual_arb,
-        weights=_weights,
-    )
-
-    SENSITIVITY = {"pessimistic": 0.85, "base": 1.00, "optimistic": 1.15}
-    total_surplus = {s: max(0, round(result["surplus"] * mult)) for s, mult in SENSITIVITY.items()}
-
-    val_type = "contract" if result["stat_confidence"] >= 0.75 else "prospect"
+    total_surplus = {s: scenario_surplus(ev.surplus, mult) for s, mult in SENSITIVITY.items()}
+    fv_int = int(spec["fv"]) if spec.get("fv") else ev.fv
+    val_type = "contract" if ev.stat_confidence >= 0.75 else "prospect"
     return {"type": val_type, "data": {
-        "player_id": pid, "name": name, "bucket": bucket,
+        "player_id": pid, "name": name, "bucket": ev.bucket,
         "age": age, "ovr": composite,
-        "fv": fv_int, "fv_display": str(fv_int),
-        "level": level_str, "risk": pe["risk"] if pe else None,
-        "years_left": years_ctrl,
+        "fv": fv_int, "fv_display": str(fv_int) if fv_int is not None else "—",
+        "level": ev.level,
+        "years_left": ev.years_control,
         "total_surplus": total_surplus,
         "retention_pct": retention,
         "flags": [],
@@ -316,7 +242,9 @@ def player_summary_line(v):
         t = d["total_surplus"]
         fv_str = d.get("fv_display", d["fv"])
         surplus_str = f"base {fmt_millions(t['base'])} | pessimistic {fmt_millions(t['pessimistic'])} | optimistic {fmt_millions(t['optimistic'])}"
-        return f"  {d['name']:25s} | {d['bucket']:4s} | FV {fv_str} | {d['level']} | Age {d['age']}\n    Surplus: {surplus_str}"
+        dist = (f" (Upside {grade5(d['fv_if_works'])}, {d['bust_pct']:.0f}% bust)"
+                if d.get("bust_pct") is not None and d.get("fv_if_works") is not None else "")
+        return f"  {d['name']:25s} | {d['bucket']:4s} | FV {fv_str}{dist} | {d['level']} | Age {d['age']}\n    Surplus: {surplus_str}"
     else:
         return f"  [ERROR] Player {v['player_id']}: {v.get('error', 'unknown error')}"
 

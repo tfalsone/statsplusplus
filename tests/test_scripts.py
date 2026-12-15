@@ -182,61 +182,6 @@ class TestFvCalcHelpers:
                 return  # correctly skipped
         pytest.fail("Should have been skipped")
 
-    def test_fv_tier_discrepancy_no_warning_when_no_defensive_value(self, caplog):
-        """No warning when _defensive_value is not set."""
-        import logging
-        from statsplusplus.data.fv_calc import _check_fv_tier_discrepancy
-        p = {"ID": 100, "Ovr": 55, "Pot": 65, "Age": 21,
-             "_is_pitcher": False, "_bucket": "SS", "_norm_age": 24, "_level": "aa"}
-        with caplog.at_level(logging.WARNING, logger="fv_calc"):
-            _check_fv_tier_discrepancy(p, 45, "Medium")
-        assert "FV tier discrepancy" not in caplog.text
-
-    def test_fv_tier_discrepancy_no_warning_within_one_tier(self, caplog):
-        """No warning when component-based and raw-tool-based FV are within one tier."""
-        import logging
-        from statsplusplus.data.fv_calc import _check_fv_tier_discrepancy
-        p = {"ID": 101, "Ovr": 55, "Pot": 65, "Age": 21,
-             "_is_pitcher": False, "_bucket": "SS", "_norm_age": 24, "_level": "aa",
-             "_defensive_value": 60, "_mlb_median": 48,
-             "IFR": 130, "IFE": 120, "IFA": 120, "TDP": 120,
-             "PotSS": 160, "SS": 160, "WrkEthic": "N", "Acc": "N",
-             "PotCntct": 130, "Cntct_L": 0, "Cntct_R": 0}
-        from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-        fv_base, fv_risk = calc_fv(p)
-        with caplog.at_level(logging.WARNING, logger="fv_calc"):
-            _check_fv_tier_discrepancy(p, fv_base, fv_risk)
-        assert "FV tier discrepancy" not in caplog.text
-
-    def test_fv_tier_discrepancy_warning_when_exceeds_one_tier(self, caplog):
-        """Warning logged when component-based FV differs from raw-tool by >5 points."""
-        import logging
-        from statsplusplus.data.fv_calc import _check_fv_tier_discrepancy
-        # Set _defensive_value very high (80) but raw defensive tools very low
-        # This should create a large discrepancy in the defensive bonus
-        p = {"ID": 102, "Ovr": 50, "Pot": 65, "Age": 20,
-             "_is_pitcher": False, "_bucket": "SS", "_norm_age": 24, "_level": "aa",
-             "_defensive_value": 80,
-             "IFR": 20, "IFE": 20, "IFA": 20, "TDP": 20,
-             "PotSS": 160, "SS": 160, "WrkEthic": "N", "Acc": "N",
-             "PotCntct": 130, "Cntct_L": 0, "Cntct_R": 0}
-        from statsplusplus.evaluation.fv import calc_fv_from_dict as calc_fv
-        # Compute FV with _defensive_value (component-based path)
-        fv_new, plus_new = calc_fv(p)
-        # Compute FV without _defensive_value (old path)
-        p_old = dict(p)
-        del p_old["_defensive_value"]
-        fv_old, plus_old = calc_fv(p_old)
-        # Verify there IS a discrepancy > 5 for this test to be meaningful
-        new_eff = fv_new + (2.5 if plus_new else 0)
-        old_eff = fv_old + (2.5 if plus_old else 0)
-        if abs(new_eff - old_eff) <= 5:
-            pytest.skip("Test data doesn't produce sufficient discrepancy")
-        with caplog.at_level(logging.WARNING, logger="fv_calc"):
-            _check_fv_tier_discrepancy(p, fv_new, plus_new)
-        assert "FV tier discrepancy" in caplog.text
-        assert "102" in caplog.text
-
 
 # ---------------------------------------------------------------------------
 # FV integration — defensive_value component usage (Task 7.5)
@@ -655,10 +600,10 @@ class TestCalibrateCarryingTools:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class TestDraftSettings:
-    """Unit tests for scripts/draft_settings.py."""
+    """Unit tests for statsplusplus.config.draft_settings."""
 
     def test_snap_to_discrete_rounds_correctly(self):
-        from draft_settings import _snap_to_discrete
+        from statsplusplus.config.draft_settings import _snap_to_discrete
         assert _snap_to_discrete(0.0) == 0.0
         assert _snap_to_discrete(0.1) == 0.0
         assert _snap_to_discrete(0.13) == 0.25
@@ -671,14 +616,14 @@ class TestDraftSettings:
         assert _snap_to_discrete(1.0) == 1.0
 
     def test_snap_handles_invalid_input(self):
-        from draft_settings import _snap_to_discrete
+        from statsplusplus.config.draft_settings import _snap_to_discrete
         assert _snap_to_discrete(None) == 0.5
         assert _snap_to_discrete("abc") == 0.5
         assert _snap_to_discrete(-1.0) == 0.0
         assert _snap_to_discrete(5.0) == 1.0
 
     def test_validate_rejects_overlapping_groups(self):
-        from draft_settings import _validate_and_normalize
+        from statsplusplus.config.draft_settings import _validate_and_normalize
         import pytest
         data = {
             "round_groups": [
@@ -690,7 +635,7 @@ class TestDraftSettings:
             _validate_and_normalize(data)
 
     def test_validate_enforces_catch_all_on_last_group(self):
-        from draft_settings import _validate_and_normalize
+        from statsplusplus.config.draft_settings import _validate_and_normalize
         data = {
             "round_groups": [
                 {"start": 1, "end": 3, "settings": {}},
@@ -702,7 +647,7 @@ class TestDraftSettings:
         assert result["round_groups"][-1]["end"] is None
 
     def test_validate_rejects_null_end_on_non_last_group(self):
-        from draft_settings import _validate_and_normalize
+        from statsplusplus.config.draft_settings import _validate_and_normalize
         import pytest
         data = {
             "round_groups": [
@@ -714,7 +659,7 @@ class TestDraftSettings:
             _validate_and_normalize(data)
 
     def test_validate_fills_missing_keys_with_default(self):
-        from draft_settings import _validate_and_normalize, SETTING_KEYS
+        from statsplusplus.config.draft_settings import _validate_and_normalize, SETTING_KEYS
         data = {
             "round_groups": [
                 {"start": 1, "end": None, "settings": {"upside": 0.75}},
@@ -731,9 +676,9 @@ class TestDraftSettings:
         assert settings["risk_tolerance"] == 0.5
 
     def test_map_to_params_midpoint_matches_defaults(self):
-        from draft_settings import map_to_params, DEFAULT_PARAMS
+        from statsplusplus.config.draft_settings import map_to_params, DEFAULT_PARAMS
         midpoint = {k: 0.5 for k in ("upside", "risk_tolerance", "balance", "need",
-                                       "rp_discount", "acc_penalty", "survival",
+                                       "acc_penalty", "survival",
                                        "personality", "arsenal", "contact_floor",
                                        "balance_strength")}
         result = map_to_params(midpoint)
@@ -741,48 +686,47 @@ class TestDraftSettings:
             assert abs(result[key] - expected) < 0.001, f"{key}: {result[key]} != {expected}"
 
     def test_map_to_params_extremes(self):
-        from draft_settings import map_to_params
+        from statsplusplus.config.draft_settings import map_to_params
         # All sliders at 0 — max safety
         zeros = {k: 0.0 for k in ("upside", "risk_tolerance", "balance", "need",
-                                    "rp_discount", "acc_penalty", "survival",
+                                    "acc_penalty", "survival",
                                     "personality", "arsenal", "contact_floor",
                                     "balance_strength")}
         result = map_to_params(zeros)
-        assert result["ceiling_weight"] == 0.0
+        assert "ceiling_weight" not in result          # Phase 5: no ceiling bonus, the upside setting is ignored
         assert result["risk_scale"] == 2.0
         assert result["need_scale"] == 0.0
 
         # All sliders at 1 — max aggression
         ones = {k: 1.0 for k in zeros}
         result = map_to_params(ones)
-        assert result["ceiling_weight"] == 0.4
         assert result["risk_scale"] == 0.0
         assert result["need_scale"] == 3.0
 
     def test_resolve_for_round_selects_correct_group(self):
-        from draft_settings import resolve_for_round, DEFAULT_SETTINGS
+        from statsplusplus.config.draft_settings import resolve_for_round, DEFAULT_SETTINGS
         import copy
         settings = copy.deepcopy(DEFAULT_SETTINGS)
         # Group 1: rounds 1-3, upside=0.5 (default)
         # Group 2: rounds 4+, upside=0.5 (default)
-        settings["round_groups"][0]["settings"]["upside"] = 1.0
-        settings["round_groups"][1]["settings"]["upside"] = 0.0
+        settings["round_groups"][0]["settings"]["need"] = 1.0
+        settings["round_groups"][1]["settings"]["need"] = 0.0
 
         params_rd1 = resolve_for_round(settings, 1)
         params_rd5 = resolve_for_round(settings, 5)
-        # Round 1 should use group 0 (upside=1.0 → ceiling_weight=0.4)
-        assert params_rd1["ceiling_weight"] == 0.4
-        # Round 5 should use group 1 (upside=0.0 → ceiling_weight=0.0)
-        assert params_rd5["ceiling_weight"] == 0.0
+        # Round 1 should use group 0 (need=1.0 → need_scale=3.0)
+        assert params_rd1["need_scale"] == 3.0
+        # Round 5 should use group 1 (need=0.0 → need_scale=0.0)
+        assert params_rd5["need_scale"] == 0.0
 
     def test_load_settings_returns_defaults_for_missing_file(self, tmp_path):
-        from draft_settings import load_settings, DEFAULT_SETTINGS
+        from statsplusplus.config.draft_settings import load_settings, DEFAULT_SETTINGS
         result = load_settings(tmp_path)
         assert result["version"] == DEFAULT_SETTINGS["version"]
         assert len(result["round_groups"]) == len(DEFAULT_SETTINGS["round_groups"])
 
     def test_save_and_load_roundtrip(self, tmp_path):
-        from draft_settings import load_settings, save_settings
+        from statsplusplus.config.draft_settings import load_settings, save_settings
         settings = load_settings(tmp_path)
         settings["round_groups"][0]["settings"]["upside"] = 0.75
         save_settings(tmp_path, settings)
@@ -790,7 +734,7 @@ class TestDraftSettings:
         assert loaded["round_groups"][0]["settings"]["upside"] == 0.75
 
     def test_copy_settings_between_dirs(self, tmp_path):
-        from draft_settings import load_settings, save_settings, copy_settings
+        from statsplusplus.config.draft_settings import load_settings, save_settings, copy_settings
         src = tmp_path / "league_a"
         dst = tmp_path / "league_b"
         src.mkdir()
@@ -834,7 +778,7 @@ class TestComputeOrgNeeds:
             CREATE TABLE prospect_fv (
                 player_id INTEGER, eval_date TEXT, fv INTEGER, fv_str TEXT,
                 level TEXT, bucket TEXT, prospect_surplus INTEGER, risk TEXT,
-                fv_continuous REAL,
+                fv_continuous REAL, fv_if_works REAL, bust_pct REAL, star_pct REAL, peak_war REAL,
                 PRIMARY KEY (player_id, eval_date)
             );
             CREATE TABLE contracts (
@@ -852,7 +796,8 @@ class TestComputeOrgNeeds:
     def _add_prospect(self, conn, pid, parent_team_id, bucket, fv, date="2033-06-01"):
         conn.execute("INSERT INTO players (player_id,name,age,team_id,parent_team_id,level,pos,role) VALUES (?,?,?,?,?,?,?,?)",
                      (pid, f"Prospect{pid}", 20, parent_team_id + 100, parent_team_id, "4", 6, 0))
-        conn.execute("INSERT INTO prospect_fv VALUES (?,?,?,?,?,?,?,?,?)",
+        conn.execute("INSERT INTO prospect_fv (player_id, eval_date, fv, fv_str, level, bucket, "
+                     "prospect_surplus, risk, fv_continuous) VALUES (?,?,?,?,?,?,?,?,?)",
                      (pid, date, fv, f"{fv}", "aa", bucket, 5000000, "Medium", float(fv)))
 
     def test_weakness_detects_below_median_no_farm(self):
@@ -868,7 +813,7 @@ class TestComputeOrgNeeds:
             self._add_mlb_player(conn, 100 + i, 10 + i, 6, 0, 55)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         # SS should be a need (gap = 55 - 45 = 10 ≥ 5, no farm)
@@ -890,7 +835,7 @@ class TestComputeOrgNeeds:
         self._add_prospect(conn, 500, 1, "SS", 50)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         # With farm help and gap=10, should still get +1 (gap >= 8 rule)
@@ -908,7 +853,7 @@ class TestComputeOrgNeeds:
             self._add_mlb_player(conn, 100 + i, 10 + i, 6, 0, 55)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         assert "SS" not in needs
@@ -928,7 +873,7 @@ class TestComputeOrgNeeds:
                 self._add_mlb_player(conn, 100 + i*10 + j, 10 + i, 0, 11, 55)
 
         conn.commit()
-        from draft_board import _compute_org_needs_weakness
+        from statsplusplus.draft.board import _compute_org_needs_weakness
         needs = _compute_org_needs_weakness(conn, my_team=1)
 
         # 3rd SP gap = 55 - 40 = 15 ≥ 5, no farm → need
@@ -946,7 +891,7 @@ class TestComputeOrgNeeds:
         conn.execute("INSERT INTO contracts VALUES (?,?,?,?)", (1, 1, 2, 2))
 
         conn.commit()
-        from draft_board import _compute_org_needs_departures
+        from statsplusplus.draft.board import _compute_org_needs_departures
         needs = _compute_org_needs_departures(conn, my_team=1)
 
         # SS leaving with 0 farm FV 45+ → need
@@ -968,7 +913,7 @@ class TestComputeOrgNeeds:
             self._add_prospect(conn, 500 + i, 1, "SS", 45)
 
         conn.commit()
-        from draft_board import _compute_org_needs_departures
+        from statsplusplus.draft.board import _compute_org_needs_departures
         needs = _compute_org_needs_departures(conn, my_team=1)
 
         # 4 farm prospects → no need

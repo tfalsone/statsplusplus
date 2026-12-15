@@ -1,7 +1,7 @@
 # Value Grade Research — Findings
 
-> **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/analyze_grade_divergence.py`, `scripts/proto_value_grade.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 113 (sub-40 `peak_war_from_fv` fix)
+> **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/research/analyze_grade_divergence.py`, `scripts/research/proto_value_grade.py`)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
 
 Research into whether composite/ceiling grades mislead users on non-prospect
 players, and whether a separate WAR-anchored "value grade" should be added.
@@ -9,8 +9,8 @@ Prompted by the concern that an established player can show a high ceiling (e.g.
 55) while his true value is a 40-45 player — and because established players show
 no FV, the user has no corrective lens. Read-only analysis, no model changes.
 
-Scripts: `scripts/analyze_grade_divergence.py` (quantifies the gap),
-`scripts/proto_value_grade.py` (prototypes the value grade).
+Scripts: `scripts/research/analyze_grade_divergence.py` (quantifies the gap),
+`scripts/research/proto_value_grade.py` (prototypes the value grade).
 
 ---
 
@@ -125,8 +125,11 @@ The grade should read like an FV that keeps going after prospect status, not lik
 a universal WAR number.
 
 Consequence: a value grade must **never** be presented as a cross-position
-absolute ("80 = elite, period"). It is read within a position, like FV and like
-OOTP's own ratings.
+absolute ("80 = elite, period"). It is read within a position, like OOTP's own ratings.
+
+**Update (pitcher evaluation step 4, decision P7).** The *prospect FV* no longer works this way for pitchers: starters and
+relievers are graded on the one absolute ladder of the hitters (FV 50 = 2.0 WAR), so relievers mostly grade 40-45. The
+decision above is about the *value grade*, which stays position-relative; it is not changed by step 4.
 
 ---
 
@@ -141,7 +144,9 @@ OOTP's own ratings.
 2. **The honest number already exists.** `peak_war` (stored per player in
    `player_evaluation`) is tool-based for prospects and stat-dominated for
    veterans. A value grade is `fv_from_peak_war(peak_war, bucket)` — it needs no
-   new model, only surfacing.
+   new model, only surfacing. (Since Session 115 hitters use the one documented
+   ladder `FV_TO_PEAK_WAR_DEFAULT` at every position; run-space WAR already
+   includes positional value.)
 
 3. **Scope and framing (if surfaced):**
    - Works cleanly today for **established / graduated hitters** — the target
@@ -166,6 +171,6 @@ OOTP's own ratings.
 - **Not yet decided:** whether to surface the value grade (and where — player page,
   roster, prospect lists) or keep it internal. Tracked in `task_list.md`.
 - Both scripts retained as validation tools:
-  - `scripts/analyze_grade_divergence.py` — re-run to measure the ceiling-flatters
+  - `scripts/research/analyze_grade_divergence.py` — re-run to measure the ceiling-flatters
     gap after any ceiling/surplus change (success = Cohort 1 median gap → ~0).
-  - `scripts/proto_value_grade.py` — prototype the value grade per bucket/class.
+  - `scripts/research/proto_value_grade.py` — prototype the value grade per bucket/class.

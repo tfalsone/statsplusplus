@@ -48,14 +48,17 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 markers = [
     "real_web: drive the live Flask app against an on-disk fixture (skips the mocked web-context patch)",
     "live_api: hits the real StatsPlus API (needs credentials; deselected in CI via -m 'not live_api')",
+    "frozen_data: needs the page harness's frozen league copies under data/baselines/ (skips when absent, e.g. in CI)",
 ]
 
 [tool.mypy]
-packages = ["statsplusplus.models", "statsplusplus.evaluation", "statsplusplus.config", "statsplusplus.utils", "statsplusplus.data", "statsplusplus.client"]
+packages = ["statsplusplus.models", "statsplusplus.evaluation", "statsplusplus.config", "statsplusplus.utils", "statsplusplus.data", "statsplusplus.client", "statsplusplus.draft"]
+modules = ["statsplusplus.projections", "statsplusplus.presentation"]
+mypy_path = "src"
 strict = true
 
 [[tool.mypy.overrides]]

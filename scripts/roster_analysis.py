@@ -11,7 +11,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from statsplusplus.config.league_context import get_league_dir, get_active_league_slug
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm as _norm_pkg, norm_floor as _norm_floor_pkg
+from statsplusplus.data import evaluation_store as store
 from statsplusplus.data.db import get_connection
+from statsplusplus.evaluation import service as svc
 from statsplusplus.utils.formatting import height_str, fmt_table
 from statsplusplus.utils.positions import PITCH_FIELDS, PITCH_NAMES
 
@@ -285,7 +287,7 @@ def load_notes():
 # Player card
 # ---------------------------------------------------------------------------
 
-def player_card(p, role_str, bucket, bat_stats, pit_stats, contracts_by_pid, notes, lg, game_year=None):
+def player_card(p, role_str, bucket, bat_stats, pit_stats, contracts_by_pid, notes, lg, game_year=None, epoch=0):
     pid  = p["ID"]
     name = p["Name"]
     age  = p["Age"]
@@ -334,6 +336,10 @@ def player_card(p, role_str, bucket, bat_stats, pit_stats, contracts_by_pid, not
             reasons.append(f"Ovr moved {'+' if ovr_delta>0 else ''}{ovr_delta}")
         if game_year and note.get("last_year") and game_year != note["last_year"]:
             reasons.append(f"new season ({note['last_year']} → {game_year})")
+        # A note written under another model epoch (unstamped = 0) was written against other grades.
+        note_epoch = svc.history_entry_epoch(note)
+        if note_epoch != epoch:
+            reasons.append(svc.model_change_note(note_epoch, epoch))
         if reasons:
             signal = f"[EXISTING SUMMARY — {', '.join(reasons)}, consider rewrite]"
         else:
@@ -384,6 +390,7 @@ def main():
     role_map  = {str(k): v for k, v in _cfg.role_map.items()}
 
     conn = _get_conn()
+    epoch = store.stored_model_epoch(conn)   # the model epoch of the stored grades this scaffold reads
 
     # MLB roster: level=1, my org, exclude intl complex (league_id < 0)
     roster_rows = conn.execute("""
@@ -521,19 +528,19 @@ def main():
 
     for p, role_str, bucket in hitters:
         out.append(player_card(p, role_str, bucket, bat_stats, pit_stats,
-                               contracts_by_pid, notes, lg, year))
+                               contracts_by_pid, notes, lg, year, epoch))
         out.append("\n---\n")
 
     out.append("# Section 2 — Starting Rotation\n")
     for p, role_str, bucket in starters:
         out.append(player_card(p, role_str, bucket, bat_stats, pit_stats,
-                               contracts_by_pid, notes, lg, year))
+                               contracts_by_pid, notes, lg, year, epoch))
         out.append("\n---\n")
 
     out.append("# Section 3 — Bullpen\n")
     for p, role_str, bucket in relievers:
         out.append(player_card(p, role_str, bucket, bat_stats, pit_stats,
-                               contracts_by_pid, notes, lg, year))
+                               contracts_by_pid, notes, lg, year, epoch))
         out.append("\n---\n")
 
     out.append("# Section 4 — Contract Health\n")

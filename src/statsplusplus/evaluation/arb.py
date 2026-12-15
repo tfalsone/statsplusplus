@@ -26,6 +26,7 @@ from statsplusplus.evaluation.constants import (
     DEFAULT_MINIMUM_SALARY,
     SERVICE_DAYS_PER_YEAR,
     FREE_AGENCY_SERVICE_YEARS,
+    ARB_ELIGIBILITY_SERVICE_YEARS,
     SERVICE_GAMES_HITTER,
     SERVICE_STARTS_SP,
     SERVICE_GAMES_RP,
@@ -104,7 +105,8 @@ def arb_salary_perpetual(
 
     Model: salary = min(growth, ceiling), floored at league minimum.
       growth  = min_sal + k × max(0, career_WAR - discount)^exp
-      ceiling = ceiling_pct × current_WAR × $/WAR
+      ceiling = ceiling_dpw × current_WAR   (measured $/WAR; no market rate)
+      (a model without ceiling_dpw falls back to ceiling_pct × current_WAR × $/WAR)
 
     Args:
         age: Player age for the projected year.
@@ -112,7 +114,7 @@ def arb_salary_perpetual(
         dpw: League dollars-per-WAR.
         min_sal: League minimum salary.
         career_war: Cumulative career WAR entering this year.
-        model: Calibrated model dict (k, exp, discount, ceiling_pct).
+        model: Calibrated model dict (k, exp, discount, ceiling_dpw or ceiling_pct).
 
     Returns:
         Projected salary as integer.
@@ -132,8 +134,10 @@ def arb_salary_perpetual(
     effective_war = max(0.0, career_war - discount)
     growth_sal = min_sal + k * (effective_war ** exp) if effective_war > 0 else min_sal
 
-    # Ceiling: can't exceed ceiling_pct of current market value
-    ceiling_sal = ceiling_pct * projected_war * dpw if projected_war > 0 else float(min_sal)
+    # Ceiling: measured dollars per WAR, or the older share of the market rate
+    ceiling_dpw = model.get("ceiling_dpw") if model else None
+    per_war = ceiling_dpw if ceiling_dpw else ceiling_pct * dpw
+    ceiling_sal = per_war * projected_war if projected_war > 0 else float(min_sal)
 
     salary = max(min_sal, min(growth_sal, ceiling_sal))
     return int(round(salary))
@@ -299,6 +303,19 @@ def _estimate_service_time_from_games(conn: Any, player_id: int) -> float:
     return total
 
 
+def pre_arb_years_left(svc_years: int) -> int:
+    """Seasons left at the league minimum before arbitration, from completed MLB service years (0 once
+    arbitration-eligible). The one rule for the batch's control period and ``estimate_control``."""
+    return max(0, ARB_ELIGIBILITY_SERVICE_YEARS - int(svc_years))
+
+
+def arb_year_offset(svc_years: int) -> int:
+    """``compute_player_value``'s ``pre_arb_years`` for a player with ``svc_years`` completed service: 3 minus
+    service. Positive = minimum seasons left; 0 or negative = already arbitration-eligible, so path year y is
+    arbitration year (service - 3) + y + 1 (§5y; Super Two not modeled)."""
+    return ARB_ELIGIBILITY_SERVICE_YEARS - int(svc_years)
+
+
 def estimate_control(
     conn: Any,
     player_id: int,
@@ -345,8 +362,7 @@ def estimate_control(
         if age >= 30 or (age >= 28 and svc_years >= 3) or svc_years >= FREE_AGENCY_SERVICE_YEARS:
             return None, None, None  # type: ignore[return-value]
         remaining = max(1, FREE_AGENCY_SERVICE_YEARS - svc_years)
-        pre_arb_left = max(0, 3 - svc_years)
-        return remaining, [None] * remaining, pre_arb_left
+        return remaining, [None] * remaining, pre_arb_years_left(svc_years)
 
     if age >= 30:
         return None, None, None  # type: ignore[return-value]

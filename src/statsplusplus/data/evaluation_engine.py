@@ -24,7 +24,7 @@ Public API (re-exported from evaluation package):
 
 Pipeline-specific:
     run(league_dir, conn) — batch evaluation with DB I/O
-    load_tool_weights(league_dir) -> dict
+    resolve_tool_weights(raw) -> dict
     validate_tool_weights(weights) -> bool
     detect_divergence, classify_archetype, identify_carrying_tools
 """
@@ -39,7 +39,7 @@ import statistics
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Mapping, Optional, cast
 
 # Project root on path for statsplus.client (used indirectly via refresh)
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
@@ -318,143 +318,6 @@ def _validate_carrying_tool_config(config: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Carrying tool bonus computation
-# ---------------------------------------------------------------------------
-
-# Only these offensive tools can qualify for the carrying tool bonus.
-# Speed and all defensive tools are excluded.
-_CARRYING_TOOL_ELIGIBLE = frozenset({"contact", "gap", "power", "eye"})
-
-# Minimum tool grade to qualify for a carrying tool bonus.
-# Used as fallback when config doesn't specify a calibrated threshold.
-_CARRYING_TOOL_GRADE_THRESHOLD = 65
-
-
-def _scarcity_multiplier(tool_grade: int, schedule: list[dict]) -> float:
-    """Compute the scarcity multiplier for a tool grade via linear interpolation.
-
-    The *schedule* is a sorted list of ``{"threshold": int, "multiplier": float}``
-    breakpoints.  For grades between breakpoints the multiplier is linearly
-    interpolated.  Grades at or below the first breakpoint get the first
-    multiplier; grades at or above the last breakpoint get the last multiplier.
-    """
-    if not schedule:
-        return 1.0
-
-    # Below or at the first breakpoint
-    if tool_grade <= schedule[0]["threshold"]:
-        return float(schedule[0]["multiplier"])
-
-    # Above or at the last breakpoint
-    if tool_grade >= schedule[-1]["threshold"]:
-        return float(schedule[-1]["multiplier"])
-
-    # Find the surrounding breakpoints and interpolate
-    for i in range(len(schedule) - 1):
-        lo = schedule[i]
-        hi = schedule[i + 1]
-        if lo["threshold"] <= tool_grade <= hi["threshold"]:
-            span = hi["threshold"] - lo["threshold"]
-            if span == 0:
-                return float(lo["multiplier"])
-            frac = (tool_grade - lo["threshold"]) / span
-            return float(lo["multiplier"] + frac * (hi["multiplier"] - lo["multiplier"]))
-
-    # Fallback (should not be reached with a well-formed schedule)
-    return float(schedule[-1]["multiplier"])
-
-
-def compute_carrying_tool_bonus(
-    tools: dict[str, float | int | None],
-    position: str,
-    config: dict,
-) -> tuple[float, list[dict]]:
-    """Compute the additive carrying tool bonus for a hitter.
-
-    For each offensive tool grading 65+, checks if the tool/position
-    combination is defined as a carrying tool in the config.  If so,
-    computes:
-
-        bonus = war_premium_factor × (tool_grade − 60) × scarcity_multiplier(tool_grade)
-
-    Args:
-        tools: Tool ratings dict with keys like ``"contact"``, ``"gap"``,
-            ``"power"``, ``"eye"`` (values may be ``None``).
-        position: Position bucket (e.g. ``"SS"``, ``"C"``, ``"CF"``).
-        config: Carrying tool config dict (as returned by
-            ``load_carrying_tool_config``).
-
-    Returns:
-        ``(total_bonus, breakdown)`` where *total_bonus* is the sum of
-        individual tool bonuses and *breakdown* is a list of dicts, each
-        with keys ``"tool"``, ``"grade"``, ``"bonus"``.
-    """
-    positions = config.get("positions", {})
-    pos_data = positions.get(position)
-    if pos_data is None:
-        return 0.0, []
-
-    carrying_tools_cfg = pos_data.get("carrying_tools", {})
-    schedule = config.get("scarcity_schedule", [])
-
-    total_bonus = 0.0
-    breakdown: list[dict] = []
-
-    for tool_name in _CARRYING_TOOL_ELIGIBLE:
-        grade = tools.get(tool_name)
-        if grade is None:
-            continue
-
-        tool_cfg = carrying_tools_cfg.get(tool_name)
-        if tool_cfg is None:
-            continue
-
-        # Use calibrated threshold if available, else default
-        threshold = tool_cfg.get("_calibration", {}).get(
-            "threshold", _CARRYING_TOOL_GRADE_THRESHOLD
-        )
-        if grade < threshold:
-            continue
-
-        wpf = tool_cfg.get("war_premium_factor", 0.0)
-        scarcity = _scarcity_multiplier(int(grade), schedule)
-        bonus = wpf * (grade - threshold) * scarcity
-
-        if bonus > 0:
-            total_bonus += bonus
-            breakdown.append({"tool": tool_name, "grade": grade, "bonus": bonus})
-
-    return total_bonus, breakdown
-
-
-def apply_carrying_tool_bonus(
-    base_offensive_grade: float,
-    tools: dict[str, float | int | None],
-    position: str,
-    config: dict,
-) -> tuple[int, float, list[dict]]:
-    """Apply carrying tool bonus to a base offensive grade.
-
-    Computes the bonus via ``compute_carrying_tool_bonus``, adds it to
-    *base_offensive_grade*, and clamps the result to [20, 80].
-
-    Args:
-        base_offensive_grade: The unclamped offensive grade from
-            ``offensive_grade_raw()``.
-        tools: Tool ratings dict.
-        position: Position bucket.
-        config: Carrying tool config dict.
-
-    Returns:
-        ``(enhanced_grade, bonus_amount, breakdown)`` where
-        *enhanced_grade* is an ``int`` on the 20-80 scale.
-    """
-    bonus, breakdown = compute_carrying_tool_bonus(tools, position, config)
-    enhanced = max(20, min(80, round(base_offensive_grade + bonus)))
-    return enhanced, bonus, breakdown
-
-
-# ---------------------------------------------------------------------------
 # Positional median / percentile helpers
 # ---------------------------------------------------------------------------
 
@@ -529,35 +392,26 @@ def compute_positional_percentile(
     return count_le / len(grades) * 100.0
 
 
-def load_tool_weights(league_dir: Path) -> dict:
-    """Load tool weights from a league's config directory.
+def resolve_tool_weights(raw: Optional[Mapping[str, Any]]) -> dict:
+    """Validated tool weights from the parsed ``tool_weights.json``.
 
-    Reads ``data/<league>/config/tool_weights.json``. Falls back to
-    ``DEFAULT_TOOL_WEIGHTS`` when the file is missing, unreadable, or invalid.
+    Falls back to ``DEFAULT_TOOL_WEIGHTS`` when the file is missing or unreadable
+    (``raw`` is None) or fails validation.
 
     Args:
-        league_dir: Path to the league data directory (e.g. ``data/emlb``).
+        raw: ``EvaluationContext.tool_weights``.
 
     Returns:
         A validated tool-weights dict matching the ``DEFAULT_TOOL_WEIGHTS``
         schema.
     """
-    config_path = league_dir / "config" / "tool_weights.json"
-    if not config_path.exists():
-        log.info("No tool_weights.json found at %s — using default weights", config_path)
+    if raw is None:
+        log.info("No usable tool_weights.json — using default weights")
         return dict(DEFAULT_TOOL_WEIGHTS)
 
-    try:
-        with open(config_path) as f:
-            weights: dict = json.load(f)
-    except (json.JSONDecodeError, OSError) as exc:
-        log.warning("Failed to read tool_weights.json at %s (%s) — using default weights",
-                     config_path, exc)
-        return dict(DEFAULT_TOOL_WEIGHTS)
-
+    weights = dict(raw)
     if not validate_tool_weights(weights):
-        log.warning("Invalid tool_weights.json at %s (validation failed) — using default weights",
-                     config_path)
+        log.warning("Invalid tool_weights.json (validation failed) — using default weights")
         return dict(DEFAULT_TOOL_WEIGHTS)
 
     return weights
@@ -678,16 +532,22 @@ def _observed_career_facets(conn, player_id, run_space):
     sc = run_space.get("woba_scale", 1.28)
     if not wwts:
         return None
+    # One row per season (stints summed, rates recomputed from the sums); a
+    # season's weight is its recency weight times its PA, so a small stint
+    # cannot outweigh a full season.
     seasons = conn.execute(
-        "SELECT year, pa, ubr, ab, h, d, t, hr, bb, ibb, hbp, sf "
-        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1 AND pa>=100 "
+        "SELECT year, SUM(pa) AS pa, SUM(ubr) AS ubr, SUM(ab) AS ab, SUM(h) AS h, "
+        "SUM(d) AS d, SUM(t) AS t, SUM(hr) AS hr, SUM(bb) AS bb, SUM(ibb) AS ibb, "
+        "SUM(hbp) AS hbp, SUM(sf) AS sf "
+        "FROM mlb_batting_stats WHERE player_id=? AND split_id=1 "
+        "GROUP BY year HAVING SUM(pa)>=100 "
         "ORDER BY year DESC LIMIT 4", (player_id,)).fetchall()
     if not seasons:
         return None
     wts = [3.0, 3.0, 2.0, 1.0]
     num_bat = num_ubr = tot_pa = tw = 0.0
     for i, s in enumerate(seasons):
-        w = wts[i] if i < len(wts) else 1.0
+        w = (wts[i] if i < len(wts) else 1.0) * s["pa"]
         wo = _pw(dict(s), wwts)
         if wo is None:
             continue
@@ -698,10 +558,15 @@ def _observed_career_facets(conn, player_id, run_space):
         tw += w
     if tw == 0:
         return None
+    # Fielding: positions and stints summed per season, weight = recency x IP.
     zrs = conn.execute(
-        "SELECT zr, ip FROM fielding_stats WHERE player_id=? AND zr IS NOT NULL "
-        "AND ip>=100 ORDER BY year DESC LIMIT 3", (player_id,)).fetchall()
-    fld_runs = (sum(z["zr"] for z in zrs) / len(zrs)) if zrs else None
+        "SELECT SUM(zr) AS zr, SUM(ip) AS ip FROM fielding_stats "
+        "WHERE player_id=? AND zr IS NOT NULL "
+        "GROUP BY year HAVING SUM(ip)>=100 ORDER BY year DESC LIMIT 3",
+        (player_id,)).fetchall()
+    fld_tw = sum(wts[i] * z["ip"] for i, z in enumerate(zrs))
+    fld_runs = (sum(wts[i] * z["ip"] * z["zr"] for i, z in enumerate(zrs)) / fld_tw
+                if zrs else None)
     fld_ip = sum(z["ip"] for z in zrs) if zrs else 0.0
     return {
         "bat_runs": num_bat / tw, "bat_pa": tot_pa,
@@ -712,8 +577,8 @@ def _observed_career_facets(conn, player_id, run_space):
 
 # NOTE: The former MiLB per-facet composite blend (`_observed_milb_facets` +
 # `_MILB_LEVEL_DISCOUNT`) was removed. A prospect's composite is now TOOL-ONLY —
-# MiLB production informs only the age-gated ceiling (PAC) and risk label, not
-# current-ability composite. See the `elif _run_space_hitter: pass` branch in the
+# MiLB production does not enter the current-ability composite (the age-gated ceiling and
+# risk-label adjustments that once read it were inert and are removed). See the `elif _run_space_hitter: pass` branch in the
 # hitter evaluation path for the rationale.
 
 
@@ -787,8 +652,9 @@ def is_two_way_player(
     pitching_stats: list | None = None,
     stat_two_way_set: set | None = None,
     player_id: int | None = None,
+    dh_rule: str | None = None,
 ) -> bool:
-    """Determine whether a player qualifies as a two-way player.
+    """Determine whether a player qualifies as a two-way player (``dh_rule``: the league's, from its settings).
 
     Uses a tiered approach:
 
@@ -845,8 +711,7 @@ def is_two_way_player(
         # In no-DH leagues, all pitchers accumulate AB from batting in their
         # lineup spot. Require much higher AB threshold to distinguish true
         # two-way players from pitchers who simply bat because there's no DH.
-        from statsplusplus.config.league_config import LeagueConfig; _cfg = LeagueConfig()
-        ab_threshold = 250 if _cfg.settings.get("dh_rule") == "No DH" and is_pitcher else 130
+        ab_threshold = 250 if dh_rule == "No DH" and is_pitcher else 130
         batting_years = {s.get("year") for s in batting_stats if s.get("ab", 0) >= ab_threshold}
         pitching_years = {s.get("year") for s in pitching_stats if s.get("ip", 0) >= 40}
         if batting_years & pitching_years:
@@ -1145,6 +1010,12 @@ def identify_red_flag_tools(tools: dict, composite: int) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+_MODEL_SCORE_KEYS = frozenset({
+    "composite_score", "ceiling_score", "offensive_grade", "baserunning_value", "defensive_value",
+    "durability_score", "offensive_ceiling",
+})
+
+
 def compute_snapshot_deltas(
     current: dict[str, int | None],
     previous: dict[str, int | None],
@@ -1181,18 +1052,29 @@ def compute_snapshot_deltas(
         - ``"top_component_change"``: str — name of the component with the
           largest absolute delta ("offensive", "baserunning", or "defensive").
           Empty string if all component deltas are 0.
+        - ``"model_change"``: ``(previous epoch, current epoch)`` when the two snapshots' ``model_epoch`` differ
+          (missing = 0), else None. Across epochs every model-score delta (composite, ceiling, components) is 0 and
+          neither flag is raised; tool deltas are unaffected.
     """
     # Compute tool-level deltas for all shared non-None keys
     tool_deltas: dict[str, int] = {}
     # Exclude meta keys and component score keys — only compute deltas for tool keys
-    _meta_keys = {"player_id", "snapshot_date"}
+    _meta_keys = {"player_id", "snapshot_date", "model_epoch"}
+    # Model scores (composite, ceiling, components) written under different model epochs are not comparable: their
+    # deltas are 0 and no riser / reduced-ceiling flag is raised; tool deltas are game ratings and stay.
+    from statsplusplus.evaluation.history import entry_epoch
+    epochs = (entry_epoch(previous), entry_epoch(current))
+    if epochs[0] != epochs[1]:
+        current = {k: v for k, v in current.items() if k not in _MODEL_SCORE_KEYS}
+        previous = {k: v for k, v in previous.items() if k not in _MODEL_SCORE_KEYS}
     _component_keys = {"offensive_grade", "baserunning_value", "defensive_value"}
     for key in current:
         if key in _meta_keys or key in _component_keys:
             continue
         cur_val = current.get(key)
         prev_val = previous.get(key)
-        if cur_val is not None and prev_val is not None:
+        # Numeric ratings only: text columns (e.g. ``prone``) raised here and the player page dropped every delta
+        if isinstance(cur_val, (int, float)) and isinstance(prev_val, (int, float)):
             tool_deltas[key] = cur_val - prev_val
 
     # Composite and ceiling deltas
@@ -1236,6 +1118,7 @@ def compute_snapshot_deltas(
         "baserunning_delta": baserunning_delta,
         "defensive_delta": defensive_delta,
         "top_component_change": top_component_change,
+        "model_change": epochs if epochs[0] != epochs[1] else None,
     }
 
 
@@ -1783,134 +1666,6 @@ def _load_qualifying_stat_seasons(
         return result
 
 
-def _load_milb_stat_seasons(
-    conn: sqlite3.Connection,
-    player_id: int,
-    is_pitcher: bool,
-    milb_averages: dict,
-) -> list[dict]:
-    """Load MiLB stat seasons for a player, normalized to level-relative OPS+/ERA-.
-
-    Args:
-        conn: DB connection.
-        player_id: Player ID.
-        is_pitcher: Whether to load pitching or batting stats.
-        milb_averages: Dict mapping league_id → {batting_avg: {obp, slg}, pitching_avg: {era}}.
-            Loaded from league_settings.json.
-
-    Returns:
-        List of dicts, each containing:
-            year: Season year
-            league_id: The MiLB league ID
-            level: Integer level (2=AAA, 3=AA, 4=A, 6=Rookie)
-            ops_plus/era_minus_inv: Level-relative production (100 = average at level)
-            pa/ip: Sample size
-            stat_2080: The production value converted to 20-80 scale
-    """
-    if is_pitcher:
-        rows = conn.execute("""
-            SELECT year, league_id, SUM(ip) as ip, SUM(er) as er, SUM(outs) as outs,
-                   SUM(k) as k, SUM(bb) as bb, SUM(hra) as hra, SUM(g) as g, SUM(gs) as gs
-            FROM pitching_stats
-            WHERE player_id = ? AND split_id = 1 AND league_id IS NOT NULL
-            GROUP BY year, league_id
-            HAVING SUM(ip) >= 20
-            ORDER BY year DESC
-        """, (player_id,)).fetchall()
-    else:
-        rows = conn.execute("""
-            SELECT year, league_id, SUM(pa) as pa, SUM(ab) as ab,
-                   SUM(h) as h, SUM(d) as d, SUM(t) as t, SUM(hr) as hr,
-                   SUM(bb) as bb, SUM(hbp) as hbp
-            FROM batting_stats
-            WHERE player_id = ? AND split_id = 1 AND league_id IS NOT NULL
-            GROUP BY year, league_id
-            HAVING SUM(pa) >= 50
-            ORDER BY year DESC
-        """, (player_id,)).fetchall()
-
-    results = []
-    for row in rows:
-        lid = row["league_id"]
-        lg_info = milb_averages.get(lid)
-        if not lg_info:
-            continue
-
-        if is_pitcher:
-            lg_era = (lg_info.get("pitching_avg") or {}).get("era")
-            if not lg_era or lg_era <= 0:
-                continue
-            outs = row["outs"] or 0
-            er = row["er"] or 0
-            ip = row["ip"] or 0
-            if outs <= 0:
-                continue
-            era = er * 27.0 / outs
-            era_minus = (era / lg_era) * 100.0
-            # Invert: lower ERA = better, so 200 - era_minus gives higher=better
-            stat_plus = 200.0 - era_minus
-            stat_2080 = pitcher_stat_to_2080(stat_plus)
-            results.append({
-                "year": row["year"],
-                "league_id": lid,
-                "level": lg_info.get("level", 0),
-                "era_minus_inv": stat_plus,
-                "ip": ip,
-                "stat_2080": stat_2080,
-            })
-        else:
-            lg_obp = (lg_info.get("batting_avg") or {}).get("obp")
-            lg_slg = (lg_info.get("batting_avg") or {}).get("slg")
-            if not lg_obp or not lg_slg or lg_obp <= 0 or lg_slg <= 0:
-                continue
-            pa = row["pa"] or 0
-            ab = row["ab"] or 0
-            h = row["h"] or 0
-            bb = row["bb"] or 0
-            hbp = row["hbp"] or 0
-            d = row["d"] or 0
-            t = row["t"] or 0
-            hr = row["hr"] or 0
-            if pa <= 0 or ab <= 0:
-                continue
-            obp = (h + bb + hbp) / pa
-            slg = (h + d + 2 * t + 3 * hr) / ab
-            ops_plus = 100.0 * (obp / lg_obp + slg / lg_slg - 1.0)
-            stat_2080 = stat_to_2080(ops_plus)
-            results.append({
-                "year": row["year"],
-                "league_id": lid,
-                "level": lg_info.get("level", 0),
-                "ops_plus": ops_plus,
-                "pa": pa,
-                "stat_2080": stat_2080,
-            })
-
-    return results
-
-
-def _load_milb_averages(league_dir: Path) -> dict:
-    """Load MiLB league averages from league_settings.json.
-
-    Returns dict mapping league_id → {batting_avg: {...}, pitching_avg: {...}, level: int}.
-    """
-    settings_path = league_dir / "config" / "league_settings.json"
-    if not settings_path.exists():
-        return {}
-    try:
-        s = json.load(open(settings_path))
-        result = {}
-        for ml in s.get("minor_leagues", []):
-            result[ml["lid"]] = {
-                "batting_avg": ml.get("batting_avg"),
-                "pitching_avg": ml.get("pitching_avg"),
-                "level": ml.get("level", 0),
-            }
-        return result
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
 def _compute_stat_signal(
     stat_seasons: list[dict],
     is_pitcher: bool,
@@ -1918,8 +1673,13 @@ def _compute_stat_signal(
     lg_slg: float,
     lg_era: float,
     current_year: int | None = None,
+    volumes_out: list[float] | None = None,
 ) -> list[float]:
     """Convert qualifying stat seasons to 20-80 scale values.
+
+    ``volumes_out``, when given, receives each kept season's IP (pitchers) in
+    the same order as the returned values; the caller passes it to
+    ``compute_composite_mlb(volumes=...)`` to weight seasons by innings.
 
     Hitters: OPS+ = 100 × (OBP/lgOBP + SLG/lgSLG - 1) → stat_to_2080()
     Pitchers: ERA- = ERA / lgERA × 100, inverted (200 - ERA-) → pitcher_stat_to_2080()
@@ -1959,6 +1719,8 @@ def _compute_stat_signal(
             decay = max(0.0, 1.0 - years_ago * STAT_STALE_DECAY_PER_YEAR)
             val = 50.0 + (val - 50.0) * decay
         result.append(val)
+        if volumes_out is not None:
+            volumes_out.append(float(season.get("ip") or 0.0))
     return result
 
 
@@ -2031,17 +1793,21 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     from statsplusplus.config.ratings import norm as _norm_display_pkg
     from statsplusplus.utils.positions import assign_bucket as _assign_bucket
     from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS
+    from statsplusplus.evaluation.pitcher_role import pitcher_role as _pitcher_role
+    from statsplusplus.data.player_inputs import load_pitcher_usage
     from statsplusplus.config.league_config import LeagueConfig as _LC
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    ctx = load_evaluation_context(league_dir)
+    _usage = load_pitcher_usage(conn)
     _lc = _LC(base_dir=league_dir)
-    _scale = _lc.ratings_scale
+    _scale = ctx.ratings_scale
     _primary_lid = _lc.primary_league_id  # None → single-top-league DB (no scoping)
     def _norm(val): return _norm_pkg(val, _scale)
     def _norm_display(val): return _norm_display_pkg(val, _scale)
 
     # Apply league-calibrated model parameters to composite module constants
     import statsplusplus.evaluation.constants as _constants
-    from statsplusplus.evaluation.constants import load_model_weights as _load_mw
-    _mw = _load_mw(league_dir)
+    _mw = ctx.weights
     import statsplusplus.evaluation.composite as _comp_mod
     setattr(_comp_mod, "HITTER_IMBALANCE_SPREAD_THRESHOLD", int(_mw.get_param(
         "HITTER_IMBALANCE_SPREAD_THRESHOLD", _constants.HITTER_IMBALANCE_SPREAD_THRESHOLD)))
@@ -2049,7 +1815,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
         "PITCHER_IMBALANCE_SPREAD_THRESHOLD", _constants.PITCHER_IMBALANCE_SPREAD_THRESHOLD)))
 
     # -- Load tool weights --
-    weights = load_tool_weights(league_dir)
+    weights = resolve_tool_weights(ctx.tool_weights)
     hitter_weights = weights.get("hitter", DEFAULT_TOOL_WEIGHTS["hitter"])
     pitcher_weights = weights.get("pitcher", DEFAULT_TOOL_WEIGHTS["pitcher"])
 
@@ -2064,7 +1830,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     #    the hitter composite falls back to the grade-space blend (legacy). --
     _run_space = weights.get("run_space") or None
     from statsplusplus.utils.positions import load_positional_models as _lpm
-    _positional_models = _lpm(league_dir)
+    _positional_models = _lpm(ctx.weights)
 
 
     # -- Load carrying tool config --
@@ -2081,26 +1847,12 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
         _cy_row = conn.execute("SELECT MAX(year) FROM mlb_batting_stats").fetchone()
         current_year = (_cy_row[0] if _cy_row and _cy_row[0] else 0)
 
-    # -- Load MiLB averages and level discounts for unified stat blending --
-    milb_averages = _load_milb_averages(league_dir)
-    milb_discounts: dict[str, dict[Any, Any]] = {"hitter": {}, "pitcher": {}}
-    milb_norm_ages: dict[Any, Any] = {}
-    try:
-        mw_path = league_dir / "config" / "model_weights.json"
-        if mw_path.exists():
-            _mw_data = json.load(open(mw_path))
-            milb_discounts = _mw_data.get("MILB_LEVEL_DISCOUNTS", milb_discounts)
-            milb_norm_ages = _mw_data.get("MILB_NORM_AGES", milb_norm_ages)
-    except (json.JSONDecodeError, OSError):
-        pass
-
     # -- Load stat-based two-way set from war_model --
     # This is the ground truth for players with qualifying seasons in both
     # batting and pitching. Falls back to empty set if unavailable.
     stat_two_way: set = set()
     try:
-        from statsplusplus.config.league_config import LeagueConfig; _lc = LeagueConfig()
-        game_date = _lc.game_date
+        game_date = _lc.game_date    # _lc is this league's config (built with base_dir=league_dir above)
         if game_date:
             from statsplusplus.evaluation.war import load_stat_history as _load_stat_history
             _, _, stat_two_way = _load_stat_history(conn, game_date)
@@ -2151,11 +1903,15 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             or p.get("_role") in ("starter", "reliever", "closer")
         )
 
-        # Determine bucket
-        try:
-            bucket = _assign_bucket(p, use_pot=False)
-        except Exception:
-            bucket = "COF" if not is_pitcher else "SP"
+        # Determine bucket: pitchers by pitcher_role (usage, else the game label, else the listed position; never stamina),
+        # position players by the shared assign_bucket.
+        if is_pitcher:
+            bucket = _pitcher_role(p.get("_role"), _usage.get(player_id), row_dict.get("pos"), row_dict.get("role"))
+        else:
+            try:
+                bucket = _assign_bucket(p, use_pot=False)
+            except Exception:
+                bucket = "COF"
 
         # Extract tools
         hitter_tools = _extract_hitter_tools(row_dict, _norm)
@@ -2211,6 +1967,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             is_pitcher=is_pitcher,
             stat_two_way_set=stat_two_way,
             player_id=player_id,
+            dh_rule=_lc.settings.get("dh_rule"),
         )
 
         # -- Compute scores --
@@ -2518,9 +2275,11 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
         elif is_mlb:
             stat_seasons = _load_qualifying_stat_seasons(conn, player_id, is_pitcher)
             if stat_seasons:
+                _ip_vols: list[float] = []
                 mlb_stat_2080_values = _compute_stat_signal(
                     stat_seasons, is_pitcher, lg_obp, lg_slg, lg_era,
                     current_year=current_year,
+                    volumes_out=_ip_vols if is_pitcher else None,
                 )
                 if mlb_stat_2080_values:
                     peak_age = 27 if is_pitcher else 28
@@ -2530,6 +2289,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
                         peak_age=peak_age, player_age=player_age,
                         is_pitcher=is_pitcher,
                         bucket=bucket,
+                        volumes=_ip_vols if is_pitcher else None,
                     )
         elif _run_space_hitter:
             # Prospect (non-MLB) composite stays TOOL-ONLY by design.
@@ -2545,75 +2305,16 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             # prospects moved up), which pushed prospects above actual MLB
             # regulars on current-ability rankings.
             #
-            # The MiLB performance signal instead flows ONLY through the FV path,
-            # where it belongs: the age-gated Performance-Adjusted Ceiling (PAC,
-            # `compute_performance_adjusted_ceiling`) credits a YOUNG outperformer
-            # with more upside and penalizes an over-scouted non-producer, and the
-            # stat-risk modifier adjusts the risk label. Both are age-weighted and
-            # bounded — verified to cover BOTH the upward (young masher) and
-            # downward (over-scouted bust) cases the old composite blend targeted.
+            # The MiLB performance signal does not enter the composite. The former
+            # performance-adjusted ceiling and stat-risk modifier read a weights key
+            # no code writes and were inert; they were removed (finalization Phase 4).
+            # Whether a hitter performance modifier belongs in the model is decided
+            # by the held-out test, as for pitchers.
             #
             # (The MLB branch above DOES blend observed CAREER facet runs into the
             # composite — a real MLB track record IS valid current-ability
             # evidence; AA stats are not the same kind of evidence.)
             pass
-
-        # Step 2: MiLB stat blending (additive for all players with MiLB data)
-        # Only applies when MLB stat blending hasn't already provided a strong signal.
-        # The MiLB contribution is scaled DOWN as MLB sample grows.
-        # Skip for run-space hitters — their MiLB signal is already folded in per
-        # facet (Step 1) at the run level; the OPS+ blend here would double-count.
-        if milb_averages and not _run_space_hitter:
-            milb_seasons = _load_milb_stat_seasons(conn, player_id, is_pitcher, milb_averages)
-            if milb_seasons:
-                disc_key = "pitcher" if is_pitcher else "hitter"
-                milb_weighted_sum = 0.0
-                milb_total_weight = 0.0
-                # Determine current year for recency decay
-                _cur_year = milb_seasons[0].get("year", 2034) if milb_seasons else 2034
-                for ms in milb_seasons[:3]:
-                    lv = str(ms.get("level", 0))
-                    discount = float(milb_discounts.get(disc_key, {}).get(lv, 0.0))
-                    if discount <= 0:
-                        continue
-                    pa = ms.get("pa", 0) if not is_pitcher else ms.get("ip", 0) * 4.3
-                    # Recency decay: current year = 1.0, -1yr = 0.7, -2yr = 0.4
-                    years_ago = _cur_year - ms.get("year", _cur_year)
-                    recency = max(0.2, 1.0 - years_ago * 0.3)
-                    weight = pa * discount * recency
-                    milb_weighted_sum += ms["stat_2080"] * weight
-                    milb_total_weight += weight
-
-                if milb_total_weight > 0:
-                    milb_signal = milb_weighted_sum / milb_total_weight
-                    milb_effective_pa = milb_total_weight
-
-                    # MiLB blend weight: scales with sample, capped at 25% for MiLB alone
-                    # (MLB can already do up to 60% via compute_composite_mlb)
-                    milb_blend = min(0.25, milb_effective_pa / 800.0)
-
-                    # Fade MiLB as MLB sample grows: if MLB already blended heavily,
-                    # reduce MiLB contribution to avoid double-counting
-                    mlb_seasons_count = len(mlb_stat_2080_values)
-                    if mlb_seasons_count >= 3:
-                        milb_blend *= 0.10  # MLB dominates — MiLB nearly irrelevant
-                    elif mlb_seasons_count == 2:
-                        milb_blend *= 0.35  # MLB moderate — MiLB still contributes
-                    elif mlb_seasons_count == 1:
-                        milb_blend *= 0.65  # MLB limited — MiLB is important context
-
-                    # Young player discount for negative MiLB signal
-                    player_age = row_dict.get("age") or 28
-                    peak_age = 27 if is_pitcher else 28
-                    if player_age < peak_age and tool_only_score > milb_signal:
-                        age_factor = max(0.3, 1.0 - (peak_age - player_age) * 0.12)
-                        milb_blend *= age_factor
-
-                    # Apply MiLB blend on top of whatever composite we have
-                    if milb_blend >= 0.01:
-                        composite_score = max(20, min(80, round(
-                            composite_score * (1.0 - milb_blend) + milb_signal * milb_blend
-                        )))
 
         # Ensure ceiling >= composite after stat blending. Both ceiling_score
         # (display) and true_ceiling (drives FV/surplus via fv_calc's Pot) must
@@ -2745,25 +2446,33 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     # the development chart is always recomputed on the current model and equals
     # the header value. (Within-month tool drift is ~4% of players; writing the
     # current composite onto the month's row reflects their most-current grade.)
-    try:
-        hist_cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings_history)").fetchall()}
-        if "composite_score" in hist_cols:
-            latest_hist_date = dict(conn.execute(
-                "SELECT player_id, MAX(snapshot_date) FROM ratings_history GROUP BY player_id"
-            ).fetchall())
-            remapped = [
-                hu[:-1] + (latest_hist_date[hu[-2]],)
-                for hu in history_updates
-                if hu[-2] in latest_hist_date
-            ]
-            conn.executemany("""
-                UPDATE ratings_history
-                SET composite_score = ?, ceiling_score = ?,
-                    offensive_grade = ?, baserunning_value = ?, defensive_value = ?,
-                    durability_score = ?, offensive_ceiling = ?
-                WHERE player_id = ? AND snapshot_date = ?
-            """, remapped)
-    except Exception:
-        pass  # ratings_history may not exist or may not have the columns yet
+    # Only the column guard stays: a missing table or column (an old DB before its migration) skips the write; any other
+    # failure raises (a swallowed error here once hid a dead write for a whole model generation).
+    hist_cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings_history)").fetchall()}
+    if "composite_score" in hist_cols:
+        latest_hist_date = dict(conn.execute(
+            "SELECT player_id, MAX(snapshot_date) FROM ratings_history GROUP BY player_id"
+        ).fetchall())
+        remapped = [
+            hu[:-1] + (latest_hist_date[hu[-2]],)
+            for hu in history_updates
+            if hu[-2] in latest_hist_date
+        ]
+        # The row is stamped with the model epoch its scores were computed under, so the dev-history timeline
+        # never compares composites across a model change (older rows keep theirs; unstamped = epoch 0).
+        from statsplusplus.evaluation.constants import MODEL_EPOCH
+        epoch_sql = ", model_epoch = ?" if "model_epoch" in hist_cols else ""
+        if epoch_sql:
+            remapped = [hu[:-2] + (MODEL_EPOCH,) + hu[-2:] for hu in remapped]
+        cur = conn.executemany(f"""
+            UPDATE ratings_history
+            SET composite_score = ?, ceiling_score = ?,
+                offensive_grade = ?, baserunning_value = ?, defensive_value = ?,
+                durability_score = ?, offensive_ceiling = ?{epoch_sql}
+            WHERE player_id = ? AND snapshot_date = ?
+        """, remapped)
+        if cur.rowcount == 0 and history_updates:
+            log.warning("ratings_history write matched no rows (%d updates built): the dev-history timeline is stale",
+                           len(history_updates))
 
     conn.commit()
