@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l)
+> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n)
 
 ## Purpose
 
@@ -384,7 +384,7 @@ anchor, runs→composite map, tool→wOBA fit, wOBA weights). Offensive tools re
 against per-player **wOBA** (`evaluation/woba.py`), not total WAR, fixing the
 positional confound (power now correctly dominant over gap). MLB hitters blend
 observed career wRAA/UBR/ZR per facet by stabilization confidence (bat slow,
-baserunning fast, fielding slowest), replacing the OPS+ `compute_composite_mlb`
+baserunning fast, fielding slowest; one row per season, each weighted by recency x PA or IP, §7n), replacing the OPS+ `compute_composite_mlb`
 blend so composite and WAR share one run total; prospects blend level-relative
 MiLB wRAA/UBR (defense tool-only). `compute_composite_hitter` falls back to the
 grade-space blend when `run_space` is absent (backward compatible). Pitchers
