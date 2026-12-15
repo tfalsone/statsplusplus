@@ -1673,8 +1673,13 @@ def _compute_stat_signal(
     lg_slg: float,
     lg_era: float,
     current_year: int | None = None,
+    volumes_out: list[float] | None = None,
 ) -> list[float]:
     """Convert qualifying stat seasons to 20-80 scale values.
+
+    ``volumes_out``, when given, receives each kept season's IP (pitchers) in
+    the same order as the returned values; the caller passes it to
+    ``compute_composite_mlb(volumes=...)`` to weight seasons by innings.
 
     Hitters: OPS+ = 100 × (OBP/lgOBP + SLG/lgSLG - 1) → stat_to_2080()
     Pitchers: ERA- = ERA / lgERA × 100, inverted (200 - ERA-) → pitcher_stat_to_2080()
@@ -1714,6 +1719,8 @@ def _compute_stat_signal(
             decay = max(0.0, 1.0 - years_ago * STAT_STALE_DECAY_PER_YEAR)
             val = 50.0 + (val - 50.0) * decay
         result.append(val)
+        if volumes_out is not None:
+            volumes_out.append(float(season.get("ip") or 0.0))
     return result
 
 
@@ -2268,9 +2275,11 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
         elif is_mlb:
             stat_seasons = _load_qualifying_stat_seasons(conn, player_id, is_pitcher)
             if stat_seasons:
+                _ip_vols: list[float] = []
                 mlb_stat_2080_values = _compute_stat_signal(
                     stat_seasons, is_pitcher, lg_obp, lg_slg, lg_era,
                     current_year=current_year,
+                    volumes_out=_ip_vols if is_pitcher else None,
                 )
                 if mlb_stat_2080_values:
                     peak_age = 27 if is_pitcher else 28
@@ -2280,6 +2289,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
                         peak_age=peak_age, player_age=player_age,
                         is_pitcher=is_pitcher,
                         bucket=bucket,
+                        volumes=_ip_vols if is_pitcher else None,
                     )
         elif _run_space_hitter:
             # Prospect (non-MLB) composite stays TOOL-ONLY by design.
