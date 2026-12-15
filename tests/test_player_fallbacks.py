@@ -78,4 +78,4 @@ def test_player_page_values_a_minor_leaguer_without_a_stored_row(db_conn, untrac
     val = page["valuation"]
     assert val.get("type") == "prospect" and val.get("surplus") not in (None, 0)
     assert page["surplus_detail"]["rows"]
-    assert page["surplus_detail"]["total"]["base"] == pytest.approx(val["surplus"] * 1e6, rel=0.01, abs=1e5)
+    assert page["surplus_detail"]["total"]["base"] == pytest.approx(val["surplus"], rel=0.01, abs=1e5)

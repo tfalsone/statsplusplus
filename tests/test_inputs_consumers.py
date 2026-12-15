@@ -58,7 +58,7 @@ def test_player_page_shows_the_stored_value_path_for_a_minor_league_veteran(db_c
         det = d["surplus_detail"]
         assert det is not None and [r["year"] for r in det["rows"]] == [2034, 2035, 2036]
         assert det["total"]["base"] == 3_000_000 == sum(r["surplus"] for r in det["rows"])
-        assert d["valuation"]["surplus"] == 3.0
+        assert d["valuation"]["surplus"] == 3_000_000
     finally:
         for t in ("player_value_path", "player_evaluation", "ratings", "players"):
             db_conn.execute(f"DELETE FROM {t} WHERE player_id=?", (pid,))
