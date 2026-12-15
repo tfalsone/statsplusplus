@@ -521,6 +521,7 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
         else:       # §7l: no stored projection and nothing left to develop: say so, keep every row's hover
             out["tool_proj"] = _svc.no_development_rails(tools)
             out["no_development"] = bool(out["tool_proj"])
+    path = store.get_path(conn, pid) if unified_row is not None and not prospect else []
     if view is not None and unified_row is not None and unified_row.fv_continuous:
         out["outlook"] = _svc.outlook_panel(view, unified_row.fv_continuous, unified_row.fv)   # potential marker: detail
     # Fan chart: composite history (dated snapshots -> age), then the stored bands or the aging line.
