@@ -8,7 +8,7 @@ _LOG = logging.getLogger("statspp")
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
-from statsplusplus.utils.formatting import height_str as _height_str
+from statsplusplus.utils.formatting import height_str as _height_str, fmt_surplus as _fmt_surplus, money_unit as _money_unit
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.evaluation import service as _svc
 from statsplusplus.utils.positions import ROLE_MAP
@@ -499,29 +499,30 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
     (``player_outcome_view``) or the stored value path; without them each view shows today's values only.
 
     Returns ``bell`` (Player Evaluation), ``tool_proj`` (Ratings panel rails by rating key), ``fan`` (Development),
-    ``outlook`` (the prospect's one Outlook panel) and ``outlook_line`` (an established player's one line)."""
+    ``outlook`` (the prospect's one Outlook panel; an established player has no Outlook tab)."""
     detail = view.detail if view is not None else None
     prospect = bool(detail) and unified_row is not None and bool(unified_row.fv_continuous)
     # A developing player without an FV (§6z5) has a stored detail too: his tool rails, fan chart and bell read it, while
-    # the Outlook panel stays the established player's one line.
+    # there is no Outlook panel for him.
     developing = bool(detail) and unified_row is not None
-    out = {"bell": None, "tool_proj": {}, "fan": None, "outlook": None, "outlook_line": None, "projected": prospect}
+    out = {"bell": None, "tool_proj": {}, "fan": None, "outlook": None, "projected": prospect, "no_development": False}
     potential = float(unified_row.ceiling) if unified_row is not None and unified_row.ceiling is not None else None
     if mlb_ctx and composite is not None and bucket:
         out["bell"] = _svc.peer_bell(mlb_ctx["vals"], float(composite), bucket=bucket,
                                      detail=detail if developing else None, potential=potential,
                                      war_pool=mlb_ctx.get("war_vals") if is_pitcher else None)
-    if developing and ratings:
+    if ratings and unified_row is not None:
         keys = _TOOL_KEYS_PIT if is_pitcher else _TOOL_KEYS_HIT
         tools = {k: ratings[k] for k in keys if isinstance(ratings.get(k), (tuple, list)) and len(ratings[k]) == 2}
         if is_pitcher:
             tools.update({"pitch:" + x["key"]: (x["cur"], x["fut"]) for x in ratings.get("pitches") or []})
-        out["tool_proj"] = _svc.tool_projections(detail, tools)
-    path = store.get_path(conn, pid) if unified_row is not None and not prospect else []
+        if developing:
+            out["tool_proj"] = _svc.tool_projections(detail, tools)
+        else:       # §7l: no stored projection and nothing left to develop: say so, keep every row's hover
+            out["tool_proj"] = _svc.no_development_rails(tools)
+            out["no_development"] = bool(out["tool_proj"])
     if view is not None and unified_row is not None and unified_row.fv_continuous:
         out["outlook"] = _svc.outlook_panel(view, unified_row.fv_continuous, unified_row.fv)   # potential marker: detail
-    elif unified_row is not None and unified_row.fv is None and path:
-        out["outlook_line"] = _svc.established_outlook(path)
     # Fan chart: composite history (dated snapshots -> age), then the stored bands or the aging line.
     hist = []
     snaps = (dev_history or {}).get("snapshots") or []
@@ -859,7 +860,7 @@ def get_player(pid):
         valuation["fv_if_works"] = unified_row.fv_if_works
         valuation["bust_pct"] = unified_row.bust_pct
         valuation["star_pct"] = unified_row.star_pct
-        valuation["surplus"] = round(unified_row.surplus / 1e6, 1) if unified_row.surplus else 0
+        valuation["surplus"] = round(unified_row.surplus) if unified_row.surplus else 0
         valuation["ovr"] = unified_row.composite
         valuation["pot"] = unified_row.ceiling
         valuation["level"] = unified_row.level
@@ -880,7 +881,7 @@ def get_player(pid):
         valuation["bucket"] = _display_pos(prospect_row.bucket)
         valuation["fv"] = prospect_row.fv
         valuation["fv_str"] = prospect_row.fv_str
-        valuation["surplus"] = round(prospect_row.prospect_surplus / 1e6, 1) if prospect_row.prospect_surplus else 0
+        valuation["surplus"] = round(prospect_row.prospect_surplus) if prospect_row.prospect_surplus else 0
         valuation["type"] = "prospect"
         valuation["level"] = prospect_row.level
         valuation["fv_continuous"] = prospect_row.fv_continuous
@@ -891,14 +892,14 @@ def get_player(pid):
     elif surplus_row:
         valuation["bucket"] = _display_pos(surplus_row.bucket)
         valuation["ovr"] = surplus_row.ovr
-        valuation["surplus"] = round(surplus_row.surplus / 1e6, 1) if surplus_row.surplus else 0
+        valuation["surplus"] = round(surplus_row.surplus) if surplus_row.surplus else 0
         valuation["fv_str"] = surplus_row.fv_str
         valuation["type"] = "MLB"
     elif prospect_row:
         valuation["bucket"] = _display_pos(prospect_row.bucket)
         valuation["fv"] = prospect_row.fv
         valuation["fv_str"] = prospect_row.fv_str
-        valuation["surplus"] = round(prospect_row.prospect_surplus / 1e6, 1) if prospect_row.prospect_surplus else 0
+        valuation["surplus"] = round(prospect_row.prospect_surplus) if prospect_row.prospect_surplus else 0
         valuation["type"] = "prospect"
         valuation["level"] = prospect_row.level
         valuation["fv_continuous"] = prospect_row.fv_continuous
@@ -938,17 +939,22 @@ def get_player(pid):
             "next_vesting_option": c[17], "next_option_buyout": c[18],
             "incentives": {},
         }
+        _unit = _money_unit(get_eval_ctx().league_minimum)
+
+        def _inc(v):
+            return _fmt_surplus(v, _unit)
+
         # Collect non-zero incentives
         if c[19]:  # minimum_pa
-            contract["incentives"]["PA bonus"] = f"{c[19]} PA → ${c[20]/1e6:.1f}M" if c[20] else f"{c[19]} PA"
+            contract["incentives"]["PA bonus"] = f"{c[19]} PA → {_inc(c[20])}" if c[20] else f"{c[19]} PA"
         if c[21]:  # minimum_ip
-            contract["incentives"]["IP bonus"] = f"{c[21]} IP → ${c[22]/1e6:.1f}M" if c[22] else f"{c[21]} IP"
+            contract["incentives"]["IP bonus"] = f"{c[21]} IP → {_inc(c[22])}" if c[22] else f"{c[21]} IP"
         if c[23]:  # mvp_bonus
-            contract["incentives"]["MVP"] = f"${c[23]/1e6:.1f}M"
+            contract["incentives"]["MVP"] = _inc(c[23])
         if c[24]:  # cyyoung_bonus
-            contract["incentives"]["Cy Young"] = f"${c[24]/1e6:.1f}M"
+            contract["incentives"]["Cy Young"] = _inc(c[24])
         if c[25]:  # allstar_bonus
-            contract["incentives"]["All-Star"] = f"${c[25]/1e6:.1f}M"
+            contract["incentives"]["All-Star"] = _inc(c[25])
         # Pending extension
         try:
             ext = conn.execute("SELECT years, salary_0, salary_1, salary_2, salary_3, salary_4, salary_5, salary_6, salary_7, salary_8, salary_9, salary_10, salary_11, salary_12, salary_13, salary_14, no_trade, last_year_team_option, last_year_player_option FROM contract_extensions WHERE player_id=?", (pid,)).fetchone()
@@ -1587,7 +1593,7 @@ def get_player(pid):
             if _ev is not None and _ps is not None:
                 valuation = {"type": "prospect", "bucket": _display_pos(_ev.bucket), "fv": _ev.fv,
                              "fv_str": _ev.fv_str, "fv_continuous": _ev.fv_continuous,
-                             "ovr": _ev.composite, "pot": _ev.ceiling, "surplus": round(_ps[0] / 1e6, 1),
+                             "ovr": _ev.composite, "pot": _ev.ceiling, "surplus": round(_ps[0]),
                              "level": _ev.level}
                 surplus_detail = _ps[1]
     except Exception:
@@ -1759,7 +1765,8 @@ def get_player(pid):
             pass
 
     # Projection views (finalization §6z): stored outcome view detail / value path only.
-    proj = {"bell": None, "tool_proj": {}, "fan": None, "outlook": None, "outlook_line": None, "projected": False}
+    proj = {"bell": None, "tool_proj": {}, "fan": None, "outlook": None, "projected": False,
+            "no_development": False}
     try:
         _pb = "COF" if _ctx_bucket == "OF" else _ctx_bucket
         proj = _projection_views(conn, pid, view=_view, unified_row=unified_row, mlb_ctx=mlb_ctx, bucket=_pb,
@@ -2062,7 +2069,7 @@ def get_player(pid):
         "surplus_detail": surplus_detail, "outcome_probs": outcome_probs, "odds_note": odds_note,
         "outcome_chart": outcome_chart,
         "bell": proj["bell"], "tool_proj": proj["tool_proj"], "fan": proj["fan"], "outlook": proj["outlook"],
-        "outlook_line": proj["outlook_line"], "projected": proj["projected"],
+        "projected": proj["projected"], "no_development": proj["no_development"],
         "percentiles": percentiles,
         "pctile_splits": pctile_splits, "fielding_stats": fielding_stats, "fielding_career": fielding_career,
         "fielding_pctiles": fielding_pctiles, "fld_pctile_years": fld_pctile_years,
@@ -2270,7 +2277,7 @@ def get_player_popup(pid):
         "bats": r["bats"] if r else None, "throws": r["throws"] if r else None,
         "stats": stats, "bat_stats": bat_stats, "ratings": ratings,
         "is_two_way": bat_stats is not None,
-        "surplus": round(sur.surplus / 1e6, 1) if sur and sur.surplus else None,
+        "surplus": round(sur.surplus) if sur and sur.surplus else None,
         "pap": _pap,
         "bucket": (sur.bucket if sur else fv_row.bucket if fv_row else None),
         "fv": fv_row.fv_str if fv_row else None,

@@ -15,6 +15,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
+from statsplusplus.utils.formatting import money_unit
 from statsplusplus.config.ratings import norm as _norm_raw, norm_floor as _norm_floor_raw
 from web_league_context import get_db, get_cfg, team_abbr_map, team_names_map, pos_order, year, mlb_team_ids, level_map, get_eval_ctx
 from statsplusplus.utils.positions import ROLE_MAP
@@ -143,7 +144,7 @@ def get_top_prospects(n=100):
              "fv": r[3], "fv_str": r[4],
              "bucket": _display_pos(r[5], r[8]), "level": r[6],
              "pos_order": _po.get(_display_pos(r[5], r[8]), 99),
-             "surplus": round(r[7] / 1e6, 1) if r[7] else 0,
+             "surplus": round(r[7]) if r[7] else 0,
              "pid": r[9],
              "eta": _calc_eta(r[6], r[13], r[14]),
              "height": fmt_ht(r[10]),
@@ -339,6 +340,8 @@ def get_scatter_data(yr=None):
     # one row with full-season totals, not one row per team). Rates are recomputed
     # from the summed components, not averaged across stints.
     _POS = {1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF', 10: 'DH'}
+    # The Surplus axis reads in the league's unit (millions, thousands or dollars).
+    _surplus_div = {"M": 1e6, "K": 1e3, "D": 1}[money_unit(get_eval_ctx().league_minimum)]
     hrows = conn.execute("""
         SELECT b.player_id, p.name, p.team_id, p.pos,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) AS org,
@@ -380,7 +383,7 @@ def get_scatter_data(yr=None):
             "K%": round(100 * (r["k"] or 0) / pa, 1),
             "WAR": round(r["war"] or 0, 1),
             "Comp": r["composite"],
-            "Surplus": round((r["surplus"] or 0) / 1e6, 1) if r["surplus"] is not None else None,
+            "Surplus": round(r["surplus"] / _surplus_div, 1) if r["surplus"] is not None else None,
             # Current tool ratings, normalized to 20-80 (None when unrated).
             "Contact": _rt(r["cntct"]), "Power": _rt(r["pow"]), "Eye": _rt(r["eye"]),
             "Gap": _rt(r["gap"]), "Speed": _rt(r["speed"]),
@@ -552,7 +555,7 @@ def get_all_prospects():
              "fv": r[3], "fv_str": r[4],
              "bucket": _display_pos(r[5], r[8]), "level": r[6],
              "pos_order": _po.get(_display_pos(r[5], r[8]), 99),
-             "surplus": round(r[7] / 1e6, 1) if r[7] else 0,
+             "surplus": round(r[7]) if r[7] else 0,
              "pid": r[9],
              "eta": _calc_eta(r[6], r[13], r[14]),
              "height": fmt_ht(r[10]),
@@ -597,7 +600,7 @@ def get_prospect_summary(pid):
         "pid": pid, "name": name, "age": age, "bucket": bucket, "level": level,
         "team": TEAM_ABBR.get(tid, "FA"), "team_name": TEAM_NAMES.get(tid, ""),
         "fv": fv, "fv_str": fv_str,
-        "surplus": round(surplus / 1e6, 1) if surplus else 0,
+        "surplus": round(surplus) if surplus else 0,
         "eta": _calc_eta(level, ovr_val, pot_val),
         "ovr": ovr_val, "pot": pot_val,
         "composite_score": rd.get("composite_score"),
@@ -796,7 +799,7 @@ def _fmt_ht(cm):
     return f"{ft}'{inch}\""
 
 
-_COMP_POINTS = (("1 in 10", 0.9), ("Middle", 0.5), ("If he stalls", 0.25))   # outcome points, as stored (QS)
+_COMP_POINTS = (("1 in 10", 0.9), ("Median", 0.5), ("If he stalls", 0.25))   # outcome points, as stored (QS)
 _COMP_CLOSE_WAR, _COMP_CLOSE_TOOLS = 1.0, 9.5        # a comp within 1 WAR a season and ~9.5 tool points (20-80, rms)
 _HIT_TOOL_NAMES = ("contact", "gap", "power", "eye", "avoid K", "speed", "defense")
 _PIT_TOOL_NAMES = ("stuff", "movement", "control")
@@ -1191,7 +1194,7 @@ def get_draft_pool():
             else:
                 entry["outcome_note"] = _svc.odds_refresh_note(conn, p["ID"])
             surplus_val = pf_surplus or 0
-            entry["surplus"] = round(surplus_val / 1e6, 3) if surplus_val else 0
+            entry["surplus"] = round(surplus_val) if surplus_val else 0
             # Prospects: Bust % and the Upper tail grade (stored as fv_if_works, same distribution).
             entry["bust_pct"] = pf_bust
             entry["fv_if_works"] = pf_iiw
@@ -1204,7 +1207,7 @@ def get_draft_pool():
                     level=_oc_level, composite=_ovr, ceiling=_pot or _ovr, conn=conn)
                 if _raw_result and _raw_result.get("breakdown"):
                     raw_total = sum(b["market_value"] - b["salary"] for b in _raw_result["breakdown"])
-                    entry["raw_surplus"] = max(entry["surplus"], round(max(0, raw_total) / 1e6, 3))
+                    entry["raw_surplus"] = max(entry["surplus"], round(max(0, raw_total)))
                 else:
                     entry["raw_surplus"] = entry["surplus"]
             else:
@@ -1521,7 +1524,7 @@ def get_positional_rankings():
                     "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"],
                     "upside": _pres.upside_risk(r["fv_if_works"], r["fv_continuous"]),
                     "ceiling": r["true_ceiling"],
-                    "surplus": round(r["prospect_surplus"] / 1e6, 1) if r["prospect_surplus"] else 0,
+                    "surplus": round(r["prospect_surplus"]) if r["prospect_surplus"] else 0,
                     "dev": _dev_cell(r, 12),
                     "rank": len(group["prospects"]) + 1,
                 })

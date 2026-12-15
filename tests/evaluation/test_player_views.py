@@ -97,7 +97,7 @@ def test_tool_hover_one_text_per_level_with_per_level_odds():
         assert lo % 5 == 0 and hi % 5 == 0
     assert len({z[2] for z in zs}) == len(zs)                                          # each level its own text
     assert zs[0][2].startswith("40 today · ends here ")
-    assert _text_at(t, 48) == "50 · his middle outcome · ends here 21%"
+    assert _text_at(t, 48) == "50 · median outcome · ends here 21%"
     assert _text_at(t, 42) == "45 · ends here 22%"
     assert _text_at(t, 68) == "70 · ends here 4%"                                       # percent at every size
     assert _text_at(t, 75) == "75 · scouted potential · ends here 3%"
@@ -152,7 +152,7 @@ def test_band_collapse_and_no_rail():
 def test_pitcher_tool_fallback_switch_reads_at_least():
     t = pv.tool_projection(40, 75, SHARE, CURVE, 0.0069, at_least=True)
     assert _text_at(t, 30) == "40 today"
-    assert _text_at(t, 48).startswith("50 · his middle outcome · he gets this far ")
+    assert _text_at(t, 48).startswith("50 · median outcome · he gets this far ")
     assert _text_at(t, 75).startswith("75 · scouted potential · he gets this far ")
     assert "1 in" not in _text_at(t, 75).replace("1 in 10", "")
     assert pv.PITCHER_TOOLS_AT_LEAST is False                                          # measured: per-level odds stay
@@ -191,7 +191,7 @@ def test_fan_chart_prospect_bands_labels_and_every_age():
     for a in range(20, 26):                                   # history starts at 19.2: the first whole age is 20
         assert f">{a}</text>" in svg                          # every age on the x axis
     assert ">50</text>" in svg                               # the 50 tick
-    assert "Middle half" in svg and "legend" not in svg.lower()
+    assert "Middle 50%" in svg and "legend" not in svg.lower()
 
 
 def test_fan_chart_established_aging_line_no_bands():
@@ -223,12 +223,6 @@ def test_outlook_sentence_uses_the_bars_bucket_edges():
     small = (0.002, 0.3, 0.3, 0.2, 0.1, 0.098, 0.0)
     assert "under 1% never a regular" in pv.outlook_panel(_chart(small), small, [], None, None)["sentence"]
     assert pv.outlook_panel(_chart(small), small, [], None, None)["pot"] is None
-
-
-def test_established_line():
-    assert pv.established_line([(28, 2.1), (29, 2.0), (30, 1.8)]) == "Projects about 2.1 WAR a season through age 30"
-    assert pv.established_line([(31, 3.0), (32, 2.4), (33, 1.9)]) == "Projects about 3.0 WAR a season now, about 1.9 by age 33"
-    assert pv.established_line([]) is None
 
 
 def test_comp_markers_place_named_and_hollow_markers_on_the_war_scale():
@@ -363,9 +357,9 @@ def test_pitch_rail_has_two_segments_a_notch_and_values_only():
     assert not any("%" in x or "1 in 1" in x.replace("1 in 10", "") for x in texts)      # values only, no odds
     # §7i: one line per level, the tools' frame; the stretch (g-5, g] names g (levels 40..75, a 45, n 50, b 55, c 60)
     assert _text_at(t, 39) == "40 today" and _text_at(t, 40) == "40 today"
-    assert _text_at(t, 42) == "45 · short of his middle outcomes" and _text_at(t, 45) == "45 · short of his middle outcomes"
-    assert _text_at(t, 48) == "50 · his middle outcome"
-    assert _text_at(t, 52) == "55 · within his middle outcomes"
+    assert _text_at(t, 42) == "45 · short of the middle 50% of outcomes" and _text_at(t, 45) == "45 · short of the middle 50% of outcomes"
+    assert _text_at(t, 48) == "50 · median outcome"
+    assert _text_at(t, 52) == "55 · within the middle 50% of outcomes"
     assert _text_at(t, 58) == "60 · 1 in 10 gets this far"
     assert _text_at(t, 62) == "65 · above his 1 in 10" and _text_at(t, 68) == "70 · above his 1 in 10"
     assert _text_at(t, 75) == "75 · scouted potential"
@@ -412,7 +406,7 @@ def test_hitter_rails_read_each_tools_own_marks_with_the_shared_share_as_fallbac
 def test_pitch_levels_beyond_the_middle_half_and_potential_that_is_the_one_in_ten_end():
     t = pv.pitch_projection(40, 75, [0.05, 0.3, 0.5], 0.2)
     wide = pv.pitch_projection(40, 75, [0.1, 0.3, 0.9])           # v10 71.5 -> c 70: levels 60, 65 beyond, 70 the end
-    assert _text_at(wide, 58) == "60 · beyond his middle outcomes" and _text_at(wide, 68) == "70 · 1 in 10 gets this far"
+    assert _text_at(wide, 58) == "60 · beyond the middle 50% of outcomes (upside, to 1 in 10)" and _text_at(wide, 68) == "70 · 1 in 10 gets this far"
     cap = pv.pitch_projection(40, 60, [0.1, 0.3, 1.0])            # 1 in 10 end == potential: reads scouted potential
     assert _text_at(cap, 59) == "60 · scouted potential" and t is not None
 
@@ -420,8 +414,8 @@ def test_pitch_levels_beyond_the_middle_half_and_potential_that_is_the_one_in_te
 def test_pitch_stretch_above_today_names_the_next_level_not_today():
     t = pv.pitch_projection(40, 75, [0.3, 0.5, 0.7])              # v75 50.5 -> the middle half starts at 50 (levels 45 below it)
     assert (t["a"], t["lo"] if "lo" in t else t["cur"]) == (50, 40)
-    assert _text_at(t, 41) == "45 · short of his middle outcomes"                       # 40-45 stretch names 45, not today
-    assert _text_at(t, 45) == "45 · short of his middle outcomes" and _text_at(t, 40) == "40 today"
+    assert _text_at(t, 41) == "45 · short of the middle 50% of outcomes"                       # 40-45 stretch names 45, not today
+    assert _text_at(t, 45) == "45 · short of the middle 50% of outcomes" and _text_at(t, 40) == "40 today"
 
 
 def test_no_development_row_keeps_the_row_with_one_hover():

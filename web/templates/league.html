@@ -112,8 +112,8 @@
               <td>{{ r.l10 }}</td>
               <td class="{{ 'streak-w' if r.streak.startswith('W') else 'streak-l' if r.streak.startswith('L') else '' }}">{{ r.streak }}</td>
               <td>{{ "%+.2f"|format(r.rdpg) }}</td>
-              <td>${{ r.mlb_surplus }}M</td>
-              <td>${{ r.farm_surplus }}M</td>
+              <td>{{ r.mlb_surplus|surplus }}</td>
+              <td>{{ r.farm_surplus|surplus }}</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -318,10 +318,10 @@
     <div>
       <h3>Prospects — {{ group.label }}</h3>
       <table class="pointed sortable">
-        <thead><tr><th>#</th><th class="left">Name</th><th>Age</th><th>Org</th><th>FV</th><th title="Upside: 1 in 10 chance he reaches this grade or better (never below his FV)">Upside</th><th title="Risk label: how far Upside sits above FV (Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14+)">Risk</th><th title="Chance he never becomes a big-league part-timer (peaks below an FV 40 role)">Bust</th><th title="His outcomes by grade: Bust red, the grades holding half or more of his outcomes bright, the rest dim; the diamond is FV, the gold tick Upside">Range</th><th title="Development pace vs same-position/age peers (⚡ rising · ⚠ stalled). Dimmed = low confidence.">Dev</th><th>Ceil</th><th>$M</th></tr></thead>
+        <thead><tr><th>#</th><th class="left">Name</th><th>Age</th><th>Org</th><th>FV</th><th title="Upside: 1 in 10 chance he reaches this grade or better (never below his FV)">Upside</th><th title="Risk label: how far Upside sits above FV (Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14+)">Risk</th><th title="Chance he never becomes a big-league part-timer (peaks below an FV 40 role)">Bust</th><th title="His outcomes by grade: Bust red, the grades holding half or more of his outcomes bright, the rest dim; the diamond is FV, the gold tick Upside">Range</th><th title="Development pace vs same-position/age peers (⚡ rising · ⚠ stalled). Dimmed = low confidence.">Dev</th><th>Ceil</th><th>${{ money_unit if money_unit != "D" else "" }}</th></tr></thead>
         <tbody>
         {% for p in group.prospects %}
-        <tr{% if p.team == my_abbr %} class="highlight"{% endif %}><td>{{ p.rank }}</td><td class="left"><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td><td>{{ p.age }}</td><td>{{ p.team }}</td><td>{{ p.fv_str }}</td><td>{% if p.bust_pct is not none %}{{ pm.grade5(p.fv_if_works) }}{% endif %}</td><td>{{ p.upside or '' }}</td><td>{% if p.bust_pct is not none %}{{ p.bust_pct|round|int }}%{% else %}<span class="text-dim" title="Run a refresh to compute odds">—</span>{% endif %}</td><td>{{ pm.chip(p) }}</td><td>{% if p.dev %}<span class="dev-{{ p.dev.css_class }}"{% if p.dev.dim %} style="opacity:0.5"{% endif %} title="{{ p.dev.label }} ({{ p.dev.z }} SD · {{ p.dev.confidence }} conf)">{{ p.dev.icon }}</span>{% endif %}</td><td>{{ p.ceiling or '-' }}</td><td>{{ p.surplus }}</td></tr>
+        <tr{% if p.team == my_abbr %} class="highlight"{% endif %}><td>{{ p.rank }}</td><td class="left"><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td><td>{{ p.age }}</td><td>{{ p.team }}</td><td>{{ p.fv_str }}</td><td>{% if p.bust_pct is not none %}{{ pm.grade5(p.fv_if_works) }}{% endif %}</td><td>{{ p.upside or '' }}</td><td>{% if p.bust_pct is not none %}{{ p.bust_pct|round|int }}%{% else %}<span class="text-dim" title="Run a refresh to compute odds">—</span>{% endif %}</td><td>{{ pm.chip(p) }}</td><td>{% if p.dev %}<span class="dev-{{ p.dev.css_class }}"{% if p.dev.dim %} style="opacity:0.5"{% endif %} title="{{ p.dev.label }} ({{ p.dev.z }} SD · {{ p.dev.confidence }} conf)">{{ p.dev.icon }}</span>{% endif %}</td><td>{{ p.ceiling or '-' }}</td><td>{{ p.surplus|surplus_n }}</td></tr>
         {% endfor %}
         {% if not group.prospects %}<tr><td colspan="10" style="color:var(--text-dim)">No prospects</td></tr>{% endif %}
         </tbody>
@@ -763,7 +763,7 @@
           {% set cls = 'needs-ok' if d.ratio >= 1.2 else ('needs-thin' if d.ratio >= 0.6 else 'needs-gap') %}
           <button class="draft-pos-btn draft-needs-btn {{ cls }}" data-pos="{{ pos }}"
             onclick="setDraftPosFilter(this, '{{ pos }}')"
-            title="{{ pos }}: MLB ${{ d.mlb }}M · Farm ${{ d.farm }}M · Total ${{ d.total }}M ({{ (d.ratio * 100)|int }}% of league avg)">{{ pos }}</button>
+            title="{{ pos }}: MLB {{ d.mlb|surplus }} · Farm {{ d.farm|surplus }} · Total {{ d.total|surplus }} ({{ (d.ratio * 100)|int }}% of league avg)">{{ pos }}</button>
           {% endfor %}
           <button class="split-btn" id="draft-hide-picked-btn" onclick="toggleHideDrafted()" style="margin-left:8px">Hide Drafted</button>
         </div>
@@ -1088,7 +1088,7 @@ function renderProspects(list, maxRows, singleTeam) {
   const rows = maxRows ? list.slice(0, maxRows) : list;
   const mode = currentMode;
   const useOrigRank = mode === 'top100';
-  const maxSurplus = Math.max(...rows.map(p => p.surplus || 0), 1);
+  const maxSurplus = Math.max(...rows.map(p => p.surplus || 0), MONEY_UNIT === 'M' ? 1e6 : 1);
   document.getElementById('prospect-tbody').innerHTML = rows.map((p, i) => {
     const hl = (!singleTeam && p.team === MY_ABBR) ? ' class="highlight"' : '';
     const rank = useOrigRank && p.rank ? p.rank : i + 1;
@@ -1110,7 +1110,7 @@ function renderProspects(list, maxRows, singleTeam) {
     c += `<td>${chipHTML(p.chip)}</td>`;
     c += `<td>${devCell(p.dev)}</td>`;
     c += `<td>${p.composite_score || '—'}</td>`;
-    c += `<td class="surplus-cell"><span class="surplus-track"><span class="surplus-bar" style="width:${surpPct}%"></span><span class="surplus-val">$${p.surplus}M</span></span></td>`;
+    c += `<td class="surplus-cell"><span class="surplus-track"><span class="surplus-bar" style="width:${surpPct}%"></span><span class="surplus-val">${spFmtUnit(p.surplus)}</span></span></td>`;
     return `<tr${hl}>${c}</tr>`;
   }).join('');
 }
@@ -1357,7 +1357,9 @@ function rebuildOrgDropdowns() {
   });
 }
 
-function fmtM(n) { return (n >= 0 ? '+$' : '-$') + (Math.abs(n)/1e6).toFixed(1) + 'M'; }
+function fmtM(n) { return spFmtSigned(n); }
+// A trade balance within this many dollars reads as even: $1M, or the same share of a smaller scale.
+var TRADE_EVEN = {M: 1e6, K: 1e3, D: 1}[MONEY_UNIT] || 1e6;
 function surplusClass(n) { return n >= 0 ? 'surplus-pos' : 'surplus-neg'; }
 
 function fvBadgeClass(fv) {
@@ -1614,7 +1616,7 @@ function renderBalance() {
   const abbrB = TRADE_ORGS.find(t => t.tid === b.teamId)?.abbr || '—';
   const nb = netA.base, np = netA.pessimistic, no_ = netA.optimistic;
   let verdict;
-  if (Math.abs(nb) < 1e6) verdict = 'Even trade in base scenario';
+  if (Math.abs(nb) < TRADE_EVEN) verdict = 'Even trade in base scenario';
   else if (nb > 0 && np > 0) verdict = `${abbrA} wins in all scenarios`;
   else if (nb > 0) verdict = `${abbrA} wins in base/optimistic`;
   else if (nb < 0 && no_ < 0) verdict = `${abbrB} wins in all scenarios`;
@@ -1623,7 +1625,7 @@ function renderBalance() {
 
   document.getElementById('trade-verdict').innerHTML = verdict;
   document.getElementById('trade-verdict').className = 'trade-verdict ' +
-    (nb > 1e6 ? 'surplus-pos' : nb < -1e6 ? 'surplus-neg' : '');
+    (nb > TRADE_EVEN ? 'surplus-pos' : nb < -TRADE_EVEN ? 'surplus-neg' : '');
 }
 
 /* ── Draft Tab ── */
@@ -1662,15 +1664,7 @@ function saveDraftPicks() {
 }
 saveDraftPicks();
 
-function fmtSurplus(val) {
-  if (!val || val <= 0) return '—';
-  if (val >= 100) return '$' + val.toFixed(0) + 'M';
-  if (val >= 10) return '$' + val.toFixed(1) + 'M';
-  if (val >= 1) return '$' + val.toFixed(1) + 'M';
-  if (val >= 0.1) return '$' + Math.round(val * 1000) + 'K';
-  if (val >= 0.01) return '$' + Math.round(val * 1000) + 'K';
-  return '$' + (val * 1000).toFixed(1) + 'K';
-}
+function fmtSurplus(val) { return spFmtDraft(val); }
 
 function gradeClr(v) {
   if (v >= 70) return 'dg-elite';
@@ -2930,7 +2924,7 @@ document.querySelector('[data-tab="waivers"]').addEventListener('click', () => {
         let statsStr = '-';
         if (p.bat_stats) statsStr = `${p.bat_stats.year}: ${p.bat_stats.pa} PA, ${p.bat_stats.war} WAR`;
         else if (p.pit_stats) statsStr = `${p.pit_stats.year}: ${p.pit_stats.ip} IP, ${p.pit_stats.era} ERA`;
-        let salStr = p.salary ? '$' + (p.salary >= 1e6 ? (p.salary/1e6).toFixed(1)+'M' : Math.round(p.salary/1e3)+'K') : '-';
+        let salStr = p.salary ? spFmtMoney(p.salary) : '-';
         let notes = [];
         if (p.was_dfa) notes.push('DFA');
         if (p.injured) notes.push('🏥');

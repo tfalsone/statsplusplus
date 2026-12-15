@@ -12,8 +12,8 @@
 {% endmacro %}
 
 {# Rated row (§7b, variant D; §6z8 one style for every row): today's level as the full-height grade bar and the faint bar to
-   potential's level; beyond today an inset rail of two segments: his middle half (brighter) and from there to the 1-in-10
-   level (fainter), with a white notch on his middle outcome. Every edge sits on a 5-point level. No numbers beside the
+   potential's level; beyond today an inset rail of two segments: the middle 50% of outcomes (brighter) and from there to the 1-in-10
+   level (upside, fainter), with a white notch on the median outcome. Every edge sits on a 5-point level. No numbers beside the
    bar: the hover reads the stored zones, one text per level (tools: the chance of ending there; pitches values only).
    Without a stored projection: the plain bar. #}
 {% macro rail_row(label, cur, fut, key, kind) %}
@@ -442,7 +442,7 @@
 
 {# Outlook (finalization §6z): one panel. A prospect: the FV grade buckets (Bust red, the half-or-more run bright), each
    with its WAR a season, the FV diamond and Upside tick, scouted potential as one faint end marker, one summary sentence
-   from the same bucket edges, the middle half. An established player: one line. #}
+   from the same bucket edges, the middle half. Only a player with an outcome distribution has the tab (§7l). #}
 {% macro outlook_panel() %}
 {% set ol = p.outlook %}
 {% if ol %}
@@ -470,13 +470,8 @@
     <span title="Upside: 1 in 10 chance he reaches this grade or better"><span class="fv-key-upside"></span> Upside {{ ol.upside }}</span>
     {% if ol.pot %}<span class="ol-potkey" title="Chance his peak lands at or near the grade his scouted potentials add up to"><span class="ol-potdot"></span>Scouted potential {{ ol.pot.grade }}: {{ ol.pot.odds }}</span>{% endif %}
   </div>
-  {% if ol.mid and ol.mid|length == 2 %}<div class="ol-mid">Middle half: <strong>{{ ol.mid[0] }}–{{ ol.mid[1] }} WAR a season</strong></div>{% endif %}
+  {% if ol.mid and ol.mid|length == 2 %}<div class="ol-mid">Middle 50% of outcomes: <strong>{{ ol.mid[0] }}–{{ ol.mid[1] }} WAR a season</strong></div>{% endif %}
   <div class="ol-legend">Brighter bars hold half or more of his outcomes; red is never a regular.</div>
-</div>
-{% elif p.outlook_line %}
-<div class="panel ol-panel">
-  <h2>Outlook</h2>
-  <div class="ol-sum" style="margin-bottom:0">{{ p.outlook_line }}</div>
 </div>
 {% elif p.odds_note %}
 <div class="panel">
@@ -511,7 +506,7 @@
 </style>
 {% endmacro %}
 
-{# Comps (finalization §6z, V6 option B): three named markers on a WAR-a-season scale for 1 in 10 / Middle / If he stalls;
+{# Comps (finalization §6z, V6 option B): three named markers on a WAR-a-season scale for 1 in 10 / Median / If he stalls;
    each marker and name links to the player; a hollow marker where no comp is close. #}
 {% macro comps_panel() %}
 {% set pc = p.prospect_comps %}
@@ -687,7 +682,7 @@
   {% endif %}
   <div class="summary-item" title="Projected on-field value minus salary cost over remaining team control. Positive = player worth more than they cost.">
     <span class="label">Surplus</span>
-    <span class="value {% if p.valuation.surplus > 0 %}pos{% elif p.valuation.surplus < 0 %}neg{% endif %}">${{ p.valuation.surplus }}M</span>
+    <span class="value {% if p.valuation.surplus > 0 %}pos{% elif p.valuation.surplus < 0 %}neg{% endif %}">{{ p.valuation.surplus|surplus }}</span>
   </div>
   {% if p.pap is not none %}
   <div class="summary-item" title="Payroll Adjusted Performance">
@@ -827,8 +822,8 @@
     {% endif %}
   </div>
   {% endif %}
-  {% if p.outlook or p.outlook_line %}
-  <div class="eval-link">{% if p.projected %}What he could become{% else %}Seasons ahead{% endif %} &rarr; <a href="#outlook" onclick="openPlayerTab('outlook'); return false">Outlook</a></div>
+  {% if p.outlook %}
+  <div class="eval-link">What he could become &rarr; <a href="#outlook" onclick="openPlayerTab('outlook'); return false">Outlook</a></div>
   {% endif %}
 </div>
 <style>.eval-link { font-size:12px; border-top:1px solid var(--border); padding-top:8px; margin-top:4px; } .eval-link a { color:var(--green, #4ecca3); }</style>
@@ -1097,8 +1092,8 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   <button class="tab active" data-tab="overview">Overview</button>
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}<button class="tab" data-tab="stats">Stats</button>{% endif %}
   {% if p.pctile_history_all %}<button class="tab" data-tab="advanced">Advanced</button>{% endif %}
-  {% if p.fan or (p.dev_history and p.dev_history.snapshots|length >= 2) %}<button class="tab" data-tab="development">Development</button>{% endif %}
-  {% if p.outlook or p.outlook_line or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
+  {% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}<button class="tab" data-tab="development">Development</button>{% endif %}
+  {% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}<button class="tab" data-tab="valuation">Valuation</button>{% endif %}
 </div>
 
@@ -1285,14 +1280,17 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.fan or (p.dev_history and p.dev_history.snapshots|length >= 2) %}
+{% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}
 {# ══ Development tab ══ #}
 <div class="tab-content" id="tab-development">
-  {% if p.fan %}
+  {% if p.fan or p.no_development %}
   <div class="panel" style="margin-bottom:16px">
     <h2>Development Path</h2>
+    {% if p.no_development %}<div style="color:var(--text-dim); margin-bottom:6px">No further development projected.</div>{% endif %}
+    {% if p.fan %}
     <div style="max-width:780px">{{ p.fan.svg|safe }}</div>
     {% if p.fan.dimmed %}<div style="font-size:11px; color:var(--text-dim); margin-top:4px">Dimmed points come from the earlier model.</div>{% endif %}
+    {% endif %}
   </div>
   {% endif %}
   {% if p.dev_speed %}
@@ -1363,7 +1361,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-{% if p.outlook or p.outlook_line or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}
+{% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}
 {# ══ Outlook tab ══ (finalization §6z: one panel, the comps below) #}
 <div class="tab-content" id="tab-outlook">
   <div class="panel-stack" style="max-width:760px">

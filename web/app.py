@@ -15,6 +15,8 @@ for _p in (_SRC, _PROJECT_ROOT):
         sys.path.insert(0, _p)
 
 from flask import Flask, render_template, redirect, request, g, session
+from jinja2 import pass_context
+from statsplusplus.utils import formatting as fmt
 import werkzeug.exceptions
 import queries
 from statsplusplus.config.league_config import LeagueConfig
@@ -198,7 +200,16 @@ def _inject_globals():
         "active_league_slug": g.league_slug if hasattr(g, "league_slug") else "",
         "league_ready": getattr(g, "league_ready", False),
         "offseason_mode": offseason_mode,
+        "money_unit": _money_unit(),
     }
+
+
+def _money_unit():
+    """Display unit for summed values in the active league (M, K or D), from its minimum salary."""
+    if getattr(g, "league_dir", None):
+        from statsplusplus.config.league_config import league_minimum
+        return fmt.money_unit(league_minimum(Path(g.league_dir)))
+    return fmt.MONEY_UNIT_M
 
 
 # ── Template filters ──
@@ -230,20 +241,24 @@ def _short_name(name):
 app.jinja_env.filters["short"] = _short_name
 
 
-def _fmt_money(val):
-    """Format a dollar amount: $1.2M for millions, $150K for thousands."""
-    if val is None:
-        return "—"
-    if isinstance(val, str):
-        return val
-    if abs(val) >= 1_000_000:
-        return f"${val / 1e6:.1f}M"
-    if abs(val) >= 1_000:
-        return f"${val / 1e3:.0f}K"
-    return f"${val:,.0f}"
+app.jinja_env.filters["money"] = fmt.fmt_money
 
 
-app.jinja_env.filters["money"] = _fmt_money
+@pass_context
+def _fmt_surplus(ctx, val):
+    """Dollars to the league's unit (M, K or whole dollars)."""
+    return fmt.fmt_surplus(val, ctx.get("money_unit", fmt.MONEY_UNIT_M))
+
+
+app.jinja_env.filters["surplus"] = _fmt_surplus
+
+
+@pass_context
+def _fmt_surplus_num(ctx, val):
+    return fmt.fmt_surplus_num(val, ctx.get("money_unit", fmt.MONEY_UNIT_M))
+
+
+app.jinja_env.filters["surplus_n"] = _fmt_surplus_num
 
 
 # ── Page routes ──

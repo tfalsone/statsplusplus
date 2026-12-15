@@ -8,6 +8,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/style.css">
+  <script>window.MONEY_UNIT = {{ money_unit|default("M")|tojson }};</script>
+  <script src="/static/money.js"></script>
   <script src="/static/sort.js" defer></script>
 </head>
 <body>
@@ -320,7 +322,7 @@
       }
       if (d.surplus != null) {
         var cls = d.surplus > 0 ? 'pos' : d.surplus < 0 ? 'neg' : '';
-        h += '<div class="pp-surplus"><span class="' + cls + '">$' + d.surplus + 'M surplus</span>';
+        h += '<div class="pp-surplus"><span class="' + cls + '">' + spFmtUnit(d.surplus) + ' surplus</span>';
         if (d.pap != null) {
           var pcls = d.pap >= 7 ? 'pos' : d.pap < 4 ? 'neg' : '';
           h += ' · <span class="' + pcls + '">' + d.pap.toFixed(1) + ' PAP</span>';

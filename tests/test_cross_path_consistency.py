@@ -168,7 +168,7 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
                   (round(100 * sum(probs[3:])), round(100 * (probs[5] + probs[6])), round(100 * probs[0])))
             for want in (ol.get("sentence", "<no sentence>"),
                          f"FV {ev.fv}</span>", f"Upside {int(round(view.upside / 5) * 5)}</span>",
-                         f"Middle half: <strong>{oc.get('likely_range', ('', ''))[0]}–{oc.get('likely_range', ('', ''))[1]} WAR a season",
+                         f"Middle 50% of outcomes: <strong>{oc.get('likely_range', ('', ''))[0]}–{oc.get('likely_range', ('', ''))[1]} WAR a season",
                          "Brighter bars hold half or more of his outcomes;"):
                 check("rendered page", pid, want, want in html, True)
             for gone in ("Career Outcome Probabilities", "FV Outcomes", "Most likely", "Ceiling Profile", "Confidence"):
@@ -479,7 +479,7 @@ def _developing_checks(synthetic_league, store, get_connection, flask_app, playe
     with flask_app.test_request_context("/player/305"):
         flask_app.preprocess_request()
         page = player_queries.get_player(305)
-    assert not page["projected"] and page["outlook"] is None and page["outlook_line"]
+    assert not page["projected"] and page["outlook"] is None
     assert page["tool_proj"] and {"pitch:fst", "pitch:sld"} <= set(page["tool_proj"])
     assert page["fan"] and page["fan"]["prospect"] and page["outcome_chart"] and page["outcome_chart"]["current"]
     assert ppage["tool_proj"]
@@ -545,9 +545,8 @@ def _projection_checks(synthetic_league, store, get_connection, load_evaluation_
         for pick, q in zip(comps["picks"], (0.9, 0.5, 0.25)):
             assert pick["war"] == pytest.approx(round(hv.detail["peak_war"][hv.detail["qs"].index(q)], 2))
     assert ppage["projected"] and set(ppage["tool_proj"]) <= {"stuff", "movement", "control", "pitch:fst", "pitch:sld"} and ppage["tool_proj"]
-    assert not epage["projected"] and epage["outlook"] is None            # no FV: the Outlook panel stays one line
+    assert not epage["projected"] and epage["outlook"] is None            # no FV: no Outlook panel
     assert bool(epage["tool_proj"]) == bool(store.get_outcome_view(get_connection(synthetic_league), est).detail)
-    assert epage["outlook_line"] and epage["outlook_line"].startswith("Projects about ")
     _developing_checks(synthetic_league, store, get_connection, flask_app, player_queries, ppage)
     html = client.get(f"/player/{hit}").get_data(as_text=True)
     for want in ("grade tp-row\"", "fan-chart", "ol-panel", 'class="label">Comp</span>', "What he could become"):

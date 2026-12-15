@@ -677,6 +677,13 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, An
     return _t(detail, tools)
 
 
+def no_development_rails(tools: Any) -> dict[str, Any]:
+    """The rails of a player whose tools are all at potential and who has no stored projection
+    (``player_views.no_development_rails``)."""
+    from statsplusplus.evaluation.player_views import no_development_rails as _n
+    return _n(tools)
+
+
 def fan_chart(history: Any, *, age: float, now: float, bucket: str, pos_avg: Optional[float],
               detail: Optional[Mapping[str, Any]] = None, potential: Optional[float] = None,
               aging: Any = None) -> Optional[dict[str, Any]]:
@@ -696,13 +703,6 @@ def outlook_panel(view: Any, fv_continuous: float, fv_grade: Optional[int] = Non
     if fv_grade is not None:
         ch["fv"] = int(fv_grade)
     return _o(ch, view.probs, (view.panel or {}).get("likely_range") or [], detail, pot_x)
-
-
-def established_outlook(path: Any) -> Optional[str]:
-    """An established player's Outlook line from his stored value path (``YearValue`` rows: talent WAR rate by age)."""
-    from statsplusplus.evaluation.player_views import established_line
-    rows = [(float(y.age), float(y.war_rate if y.war_rate is not None else y.war)) for y in path if y.age is not None]
-    return established_line(rows)
 
 
 def aging_composites(ctx: EvaluationContext, path: Any, bucket: str) -> list[tuple[float, float]]:

@@ -218,7 +218,7 @@ def peer_bell(pool: Sequence[float], now: float, *, bucket: str, peak: Optional[
         rng = (f"{shares['a']:.0f}–{shares['z']:.0f}%" if round(shares["a"]) != round(shares["z"])
                else f"{shares['a']:.0f}%")
         bands.append({"x": X((a + z) / 2), "txt": rng, "col": BANDC, "wt": 700, "op": 1,
-                      "tip": f"Peak, middle half: better than {rng} of {who}",
+                      "tip": f"Peak, middle 50% of outcomes: better than {rng} of {who}",
                       "marks": [(X((a + z) / 2), tops[BANDC] - 4, BANDC)]})
         if above:
             mk.append((ABOVE_POT, X(u), shares["u"], UPC, "u", 700, 1))
@@ -366,9 +366,9 @@ def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: 
 
     With ``chance`` (tools: rating -> chance of reaching it) each level gives the chance of ending there ("50 · ends here
     23%"; values sum to 100), or with ``at_least`` the chance of getting at least that far ("50 · he gets this
-    far 41%"); the mark level adds "his middle outcome", potential's level "scouted potential". Without
-    ``chance`` (pitches) values only, one line per level in the tools' frame (§7i): today, potential, the mark ("his middle
-    outcome"), "within his middle outcomes", "short of" / "beyond his middle outcomes", the outer segment's end
+    far 41%"); the mark level adds "median outcome", potential's level "scouted potential". Without
+    ``chance`` (pitches) values only, one line per level in the tools' frame (§7i): today, potential, the mark ("median
+    outcome"), "within the middle 50% of outcomes", "short of" / "beyond the middle 50% of outcomes", the outer segment's end
     ("1 in 10 gets this far"), "above his 1 in 10"."""
     lo, hi, a, b, c, n = geom["lo"], geom["hi"], geom["a"], geom["b"], geom["c"], geom["n"]
     levels = list(range(lo, hi + 1, LEVEL))
@@ -382,7 +382,7 @@ def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: 
             if g == hi:
                 parts.append("scouted potential")
             if g == n:
-                parts.append("his middle outcome")
+                parts.append("median outcome")
             if at_least:
                 p, shown, verb = reach[i], int(round(100 * reach[i])), "he gets this far"
             else:
@@ -397,13 +397,13 @@ def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: 
             elif g == hi:
                 t = f"{g} · scouted potential"
             elif g == n:
-                t = f"{g} · his middle outcome"
+                t = f"{g} · median outcome"
             elif geom["mid"] and a < g <= b:
-                t = f"{g} · within his middle outcomes"
+                t = f"{g} · within the middle 50% of outcomes"
             elif g <= b:
-                t = f"{g} · short of his middle outcomes"
+                t = f"{g} · short of the middle 50% of outcomes"
             elif g < c:
-                t = f"{g} · beyond his middle outcomes"
+                t = f"{g} · beyond the middle 50% of outcomes (upside, to 1 in 10)"
             elif g == c:
                 t = f"{g} · 1 in 10 gets this far"
             else:
@@ -420,7 +420,7 @@ def rail_hover(geom: Mapping[str, Any], chance: Optional[Any] = None, at_least: 
 def two_segment_rail(cur: float, pot: float, v75: float, v50: Optional[float], v25: float, v10: float, *,
                      chance: Optional[Any] = None, at_least: bool = False) -> Optional[dict[str, Any]]:
     """One rated row's rail (§7b, variant D): today's solid bar to today's 5-point level, the middle half (brighter) and
-    from there to the 1-in-10 level (fainter), a white notch on the 1-in-2 level ("his middle outcome"), and the faint bar
+    from there to the 1-in-10 level (fainter), a white notch on the 1-in-2 level ("median outcome"), and the faint bar
     to potential's level the panel draws; every edge on a 5-point level (``rail_geometry``). ``hover`` is ``rail_hover``'s
     zones (JSON); ``cur`` / ``pot`` are the levels. None when nothing is left to draw."""
     geom = rail_geometry(float(cur), float(pot), v75, v50, v25, v10)
@@ -477,6 +477,17 @@ def no_development(cur: float) -> dict[str, Any]:
     return {"cur": lv, "pot": lv, "segments": [], "notch": None, "a": lv, "n": None, "b": lv, "c": lv, "hover": hover}
 
 
+def no_development_rails(tools: Mapping[str, tuple[Any, Any]]) -> dict[str, dict[str, Any]]:
+    """§7l: a player with no stored projection whose tools are all at potential (to the 5-point level) has no development to
+    draw: every rated row (tools and pitches, ``pitch:`` keys) reads "no development projected". Pitches do not count for
+    the test (the model's ceiling ignores them). Empty when any tool still has a gap or there are no tools."""
+    rows = {k: (float(c), float(f)) for k, (c, f) in tools.items() if c is not None and f is not None}
+    own = [(c, f) for k, (c, f) in rows.items() if not k.startswith("pitch:")]
+    if not own or any(g5(f) > g5(c) for c, f in own):
+        return {}
+    return {k: no_development(c) for k, (c, f) in rows.items()}
+
+
 def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tuple[Any, Any]]
                      ) -> dict[str, dict[str, Any]]:
     """The tool rails of every rating ``tools`` names (key -> (today, potential) as the panel shows them). Hitters: one
@@ -517,14 +528,41 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
 
 # ---------------------------------------------------------------------------- the fan chart (§6r V4)
 
+FAN_MIN_SPAN = 20.0          # §7l: the fan's y-axis spans at least this many composite points
+FAN_PAD = 3.0
+
+
+def _grade_scale(v: float) -> float:
+    return min(80.0, max(20.0, float(v)))
+
+
+def _fan_axis(lo: float, hi: float) -> tuple[float, float]:
+    """The fan's y-axis: the data with a small pad, widened to ``FAN_MIN_SPAN`` around its centre, kept inside 20..80."""
+    y0, y1 = lo - FAN_PAD, hi + FAN_PAD
+    if y1 - y0 < FAN_MIN_SPAN:
+        mid = (y0 + y1) / 2.0
+        y0, y1 = mid - FAN_MIN_SPAN / 2.0, mid + FAN_MIN_SPAN / 2.0
+        if y0 < 20.0:
+            y0, y1 = 20.0, 20.0 + FAN_MIN_SPAN
+        elif y1 > 80.0:
+            y0, y1 = 80.0 - FAN_MIN_SPAN, 80.0
+    return y0, y1
+
+
 def fan_chart(history: Sequence[Mapping[str, Any]], *, age: float, now: float, bucket: str, pos_avg: Optional[float],
               detail: Optional[Mapping[str, Any]] = None, potential: Optional[float] = None,
               aging: Optional[Sequence[tuple[float, float]]] = None) -> Optional[dict[str, Any]]:
     """Composite history (``{age, comp, cur}``; earlier-model points dimmed), then for a prospect the stored bands by age
     to his peak age (middle half darker; out to 1 in 10 either side lighter) and the full-closure path to scouted
     potential; for an established player the aging projection line (``aging``: (age, composite))."""
-    hist = [h for h in sorted(history, key=lambda h: h["age"]) if h.get("comp") and h["comp"] > 20]
-    years = list(detail["years"]) if detail else []
+    # The chart reads the 20-80 grade scale: a stored display value outside it (a pitcher's WAR-to-composite line runs
+    # below 20 for a weak arm) is drawn and labelled at the scale's end.
+    now = _grade_scale(now)
+    pos_avg = _grade_scale(pos_avg) if pos_avg is not None else None
+    potential = _grade_scale(potential) if potential is not None else None
+    hist = [dict(h, comp=_grade_scale(h["comp"])) for h in sorted(history, key=lambda h: h["age"])
+            if h.get("comp") and h["comp"] > 20]
+    years = [dict(y, comp=[_grade_scale(c) for c in y["comp"]]) for y in detail["years"]] if detail else []
     prospect = bool(years) and potential is not None
     if not prospect and not aging and len(hist) < 2:
         return None
@@ -537,11 +575,11 @@ def fan_chart(history: Sequence[Mapping[str, Any]], *, age: float, now: float, b
         ys += [years[-1]["comp"][0], years[-1]["comp"][4], float(potential)]   # type: ignore[arg-type]
     elif aging:
         xs += [a for a, _ in aging]
-        ys += [c for _, c in aging]
+        ys += [_grade_scale(c) for _, c in aging]
     x0, x1 = min(xs), max(xs)
     if x1 - x0 < 1:
         x1 = x0 + 1
-    y0, y1 = min(ys) - 3, max(ys) + 3
+    y0, y1 = _fan_axis(min(ys), max(ys))
 
     def X(a: float) -> float:
         return L + (a - x0) / (x1 - x0) * (W - L - R)
@@ -550,8 +588,7 @@ def fan_chart(history: Sequence[Mapping[str, Any]], *, age: float, now: float, b
         return T + (1 - (v - y0) / (y1 - y0)) * (H - T - B)
     s = [f'<svg viewBox="0 0 {W:.0f} {H:.0f}" width="100%" style="display:block;height:auto" class="fan-chart">']
     s.append(f'<text x="4" y="{T - 9}" fill="#8a8a9a" font-size="9.5">Composite</text>')
-    for v in sorted({t for t in (int(math.ceil((y0 + 2) / 10.0)) * 10, int(math.floor((y1 - 2) / 10.0)) * 10, 50)
-                     if y0 <= t <= y1}):
+    for v in range(int(math.ceil(y0 / 10.0)) * 10, int(math.floor(y1 / 10.0)) * 10 + 1, 10):
         s.append(f'<line x1="{L}" y1="{Y(v):.1f}" x2="{W - R}" y2="{Y(v):.1f}" stroke="#0f3460" stroke-width="0.6"/>')
         s.append(f'<text x="{L - 6}" y="{Y(v) + 3:.1f}" fill="#6a6a7a" font-size="9" text-anchor="end">{v}</text>')
     for a in range(int(math.ceil(x0 - 1e-9)), int(math.floor(x1 + 1e-9)) + 1):
@@ -586,11 +623,11 @@ def fan_chart(history: Sequence[Mapping[str, Any]], *, age: float, now: float, b
         last = years[-1]["comp"]
         ends = [(Y(float(potential)), f"Scouted potential {round(potential)} · {pct_text(float(detail.get('pot_odds') or 0.0))}", POTC, 0.85),
                 (Y(last[4]), f"1 in 10 above {round(last[4])}", UPC, 1.0),
-                (Y(last[2]), f"Middle half {round(last[1])}–{round(last[3])}", BANDC, 1.0),
+                (Y(last[2]), f"Middle 50% {round(last[1])}–{round(last[3])}", BANDC, 1.0),
                 (Y(last[0]), f"1 in 10 below {round(last[0])}", UPC, 0.7)]
     elif aging:
         sh = float(now) - aging[0][1]
-        ln = [(a, c + sh) for a, c in aging]
+        ln = [(a, _grade_scale(c + sh)) for a, c in aging]
         s.append('<polyline points="' + " ".join(f"{X(a):.1f},{Y(v):.1f}" for a, v in [(float(age), float(now))] + ln)
                  + f'" fill="none" stroke="{BANDC}" stroke-width="2" stroke-dasharray="5 3"/>')
         ends = [(Y(ln[-1][1]), f"Projected {round(ln[-1][1])} at {int(ln[-1][0])}", BANDC, 1.0)]
@@ -653,16 +690,6 @@ def outlook_panel(chart: Mapping[str, Any], probs: Sequence[float], likely_range
     return {"bars": bars, "fv": chart["fv"], "fv_x": chart["fv_x"], "upside": chart["upside"],
             "upside_x": chart["upside_x"], "sentence": sentence, "mid": list(likely_range), "pot": pot,
             "nums": (round(regular * 100), round(star * 100), round(bust * 100))}
-
-
-def established_line(path: Sequence[tuple[float, float]]) -> Optional[str]:
-    """An established player's one Outlook line from his stored path ``(age, WAR a season)``."""
-    if not path:
-        return None
-    a, b, end_age = path[0][1], path[-1][1], int(path[-1][0])
-    if abs(a - b) < 0.5:
-        return f"Projects about {a:.1f} WAR a season through age {end_age}"
-    return f"Projects about {a:.1f} WAR a season now, about {b:.1f} by age {end_age}"
 
 
 # ---------------------------------------------------------------------------- the comps (§6r V6 option B)

@@ -105,8 +105,8 @@ def get_summary(team_id=None):
 
     return {
         "game_date": state["game_date"], "year": state["year"], "phase": phase,
-        "mlb_surplus": round(mlb_surplus / 1e6, 1),
-        "farm_surplus": round(farm_surplus / 1e6, 1),
+        "mlb_surplus": round(mlb_surplus),
+        "farm_surplus": round(farm_surplus),
         "fv50_count": fv50,
     }
 
@@ -189,8 +189,8 @@ def get_power_rankings():
             "rdpg": rdpg[t],
             "l10": f"{l10w}-{l10l}" if has_games else "-",
             "streak": streak_map.get(t, "-"),
-            "mlb_surplus": round(surplus_map.get(t, 0) / 1e6, 1),
-            "farm_surplus": round(farm_map.get(t, 0) / 1e6, 1),
+            "mlb_surplus": round(surplus_map.get(t, 0)),
+            "farm_surplus": round(farm_map.get(t, 0)),
             "score": round(score * 100, 1),
             "is_mine": r["is_mine"],
         })
@@ -350,7 +350,7 @@ def get_roster(team_id=None):
     for pid, name, age, pos, role, ovr, surplus, bucket, comp_score in players:
         _display_ovr = comp_score if comp_score is not None else (ovr or 0)
         base = {"pid": pid, "name": name, "age": age, "ovr": _display_ovr,
-                "surplus": round(surplus / 1e6, 1) if surplus else 0}
+                "surplus": round(surplus) if surplus else 0}
         if role in (11, 12, 13):
             s = pit.get(pid, (None, None, None, None))
             role_str = ROLE_MAP.get(role, "P")
@@ -469,7 +469,7 @@ def get_roster_hitters(team_id=None):
             "pid": pid, "name": p["name"], "age": p["age"],
             "ovr": _display_ovr, "pos": pos,
             "pos_order": pos_order().get(pos, 99),
-            "surplus": round(p["surplus_yr1"] / 1e6, 1) if p["surplus_yr1"] else 0,
+            "surplus": round(p["surplus_yr1"]) if p["surplus_yr1"] else 0,
             "pap": _svc.payroll_adjusted_performance(get_eval_ctx(), war, salaries.get(pid, 0), team_g),
             "is_two_way": pid in twp_pids,
             "status": "DL" if (p["is_on_dl"] or p["is_on_dl60"]) else
@@ -562,7 +562,7 @@ def get_roster_pitchers(team_id=None):
             "pid": pid, "name": p["name"], "age": p["age"],
             "ovr": _display_ovr, "role": role_str,
             "role_order": pos_order().get(role_str, 99),
-            "surplus": round(p["surplus_yr1"] / 1e6, 1) if p["surplus_yr1"] else 0,
+            "surplus": round(p["surplus_yr1"]) if p["surplus_yr1"] else 0,
             "pap": _svc.payroll_adjusted_performance(get_eval_ctx(), war, salaries.get(pid, 0), team_g),
             "is_two_way": pid in twp_pids,
             "status": "DL" if (p["is_on_dl"] or p["is_on_dl60"]) else
@@ -612,7 +612,7 @@ def get_farm(team_id=None):
              "fv": r[3], "fv_str": r[4],
              "bucket": _display_pos(r[5], r[8]),
              "pos_order": pos_order().get(_display_pos(r[5], r[8]), 99),
-             "surplus": round(r[6] / 1e6, 1) if r[6] else 0,
+             "surplus": round(r[6]) if r[6] else 0,
              "pid": r[7],
              "composite_score": r[9], "ceiling_score": r[10],
              "fv_continuous": r[11], "bust_pct": r[18], "fv_if_works": r[19],
@@ -697,7 +697,7 @@ def get_contracts(team_id):
             "pid": pid, "name": name,
             "salary": cur_sal, "years_left": yrs_left, "total_left": total_left,
             "ntc": ntc, "to": to, "po": po,
-            "surplus": round(surplus / 1e6, 1) if surplus else 0,
+            "surplus": round(surplus) if surplus else 0,
             "is_major": is_major,
         })
 
@@ -844,7 +844,7 @@ def get_upcoming_fa(team_id):
             "pid": pid, "name": name, "age": age,
             "pos": _display_pos(bucket) if bucket else "?",
             "yrs_left": yrs_left, "salary": sal,
-            "surplus": round(surplus / 1e6, 1) if surplus else 0,
+            "surplus": round(surplus) if surplus else 0,
             "ovr": ovr or 0,
         })
     out.sort(key=lambda x: (-x["ovr"], x["yrs_left"]))
@@ -873,7 +873,7 @@ def get_surplus_leaders(team_id):
             continue
         combined.append({"pid": pid, "name": name,
                          "pos": _display_pos(bucket) if bucket else "?",
-                         "surplus": round(surplus / 1e6, 1), "src": src})
+                         "surplus": round(surplus), "src": src})
     combined.sort(key=lambda x: -x["surplus"])
     return combined[:15]
 
@@ -1196,7 +1196,7 @@ def get_farm_depth(team_id):
     lg_avg = sum(lg_vals) / len(lg_vals) if lg_vals else 0
     lg_rank = next((i + 1 for i, v in enumerate(lg_vals) if v <= team_surplus), len(lg_vals))
 
-    buckets = [{"bucket": _display_pos(b), "count": c, "surplus": round(s / 1e6, 1)}
+    buckets = [{"bucket": _display_pos(b), "count": c, "surplus": round(s)}
                for b, c, s in sorted(by_bucket, key=lambda x: -x[2])]
 
     level_order = {"AAA": 1, "AA": 2, "A": 3, "A-Short": 4, "Rookie": 5, "Intl": 6}
@@ -1205,8 +1205,8 @@ def get_farm_depth(team_id):
 
     return {
         "buckets": buckets, "levels": levels,
-        "total_surplus": round(team_surplus / 1e6, 1),
-        "lg_avg": round(lg_avg / 1e6, 1),
+        "total_surplus": round(team_surplus),
+        "lg_avg": round(lg_avg),
         "lg_rank": lg_rank, "lg_n": len(lg_vals),
     }
 
@@ -1337,7 +1337,7 @@ def get_draft_org_depth(team_id):
         # Collapse COF/LF/RF into LF/RF display key
         key = "LF/RF" if bucket in ("COF", "LF", "RF") else ("CF" if bucket == "CF" else _display_pos(bucket))
         if key in result:
-            result[key]["mlb"] += (r[1] or 0) / 1e6
+            result[key]["mlb"] += (r[1] or 0)
 
     # Farm: positive prospect_surplus by bucket
     for r in store.positive_prospect_surplus_by_bucket(conn, ed_f, team_id):
@@ -1346,7 +1346,7 @@ def get_draft_org_depth(team_id):
             continue
         key = "LF/RF" if bucket in ("COF", "LF", "RF") else ("CF" if bucket == "CF" else _display_pos(bucket))
         if key in result:
-            result[key]["farm"] += (r[1] or 0) / 1e6
+            result[key]["farm"] += (r[1] or 0)
 
     # Compute league average per position for relative thresholds.
     # Use the request-scoped mlb_team_ids() (web_league_context), not the raw
@@ -1363,7 +1363,7 @@ def get_draft_org_depth(team_id):
             continue
         key = "LF/RF" if bucket in ("COF", "LF", "RF") else ("CF" if bucket == "CF" else _display_pos(bucket))
         if key in league_avg:
-            league_avg[key] += (r[1] or 0) / 1e6 / num_teams
+            league_avg[key] += (r[1] or 0) / num_teams
 
     for r in store.positive_prospect_surplus_by_bucket(conn, ed_f):
         bucket = r[0]
@@ -1371,14 +1371,14 @@ def get_draft_org_depth(team_id):
             continue
         key = "LF/RF" if bucket in ("COF", "LF", "RF") else ("CF" if bucket == "CF" else _display_pos(bucket))
         if key in league_avg:
-            league_avg[key] += (r[1] or 0) / 1e6 / num_teams
+            league_avg[key] += (r[1] or 0) / num_teams
 
     # Round and add total with league-relative indicator
     out = {}
     for pos in POS_ORDER:
-        mlb = round(result[pos]["mlb"], 1)
-        farm = round(result[pos]["farm"], 1)
-        total = round(mlb + farm, 1)
+        mlb = round(result[pos]["mlb"])
+        farm = round(result[pos]["farm"])
+        total = round(mlb + farm)
         avg = league_avg.get(pos, 0)
         # Relative: >1.2× avg = ok, 0.6-1.2× = thin, <0.6× = gap
         ratio = total / avg if avg > 0 else (2.0 if total > 0 else 0.0)
@@ -1935,7 +1935,7 @@ def get_org_overview(team_id):
         w = r[war_key]
         return {"pid": r["player_id"], "name": r["name"], "ovr": r["ovr"] or 0,
                 "war": round(w, 1) if w else 0, "age": r["age"],
-                "surplus": round(r["surplus"] / 1e6, 1) if r["surplus"] else 0}
+                "surplus": round(r["surplus"]) if r["surplus"] else 0}
 
     # ── Position depth: MLB starters per position ──
     mlb_by_pos = defaultdict(list)  # pos_label -> [entries] sorted by WAR
@@ -2015,7 +2015,7 @@ def get_org_overview(team_id):
             # Bust % and the Upper tail for the depth chart's risk_tag (Phase 5; the stored risk is not read).
             "bust_pct": r["bust_pct"], "fv_if_works": r["fv_if_works"], "fv_continuous": r["fv_continuous"],
             "level": r["level"], "age": r["age"], "bucket": bucket,
-            "surplus": round(r["prospect_surplus"] / 1e6, 1) if r["prospect_surplus"] else 0,
+            "surplus": round(r["prospect_surplus"]) if r["prospect_surplus"] else 0,
         })
 
     for _lst in prospect_by_pos.values():
@@ -2110,7 +2110,7 @@ def get_org_overview(team_id):
         retention.append({
             "pid": r["player_id"], "name": r["name"], "age": r["age"],
             "pos": pos, "ovr": r["ovr"] or 0,
-            "surplus": round(surplus / 1e6, 1), "yrs_left": total_ctrl,
+            "surplus": round(surplus), "yrs_left": total_ctrl,
         })
     retention.sort(key=lambda x: -x["surplus"])
 
@@ -2131,13 +2131,13 @@ def get_org_overview(team_id):
             continue
         pos = _display_pos(r["bucket"]) if r["bucket"] else ROLE_MAP.get(r["role"], "?")
         all_surplus.append({"pid": r["player_id"], "name": r["name"], "pos": pos,
-                            "surplus": round(r["surplus"] / 1e6, 1), "level": "MLB"})
+                            "surplus": round(r["surplus"]), "level": "MLB"})
     for r in farm_surp:
         if not r["prospect_surplus"]:
             continue
         pos = _display_pos(r["bucket"]) if r["bucket"] else ROLE_MAP.get(r["role"], "?")
         all_surplus.append({"pid": r["player_id"], "name": r["name"], "pos": pos,
-                            "surplus": round(r["prospect_surplus"] / 1e6, 1), "level": r["level"]})
+                            "surplus": round(r["prospect_surplus"]), "level": r["level"]})
     all_surplus.sort(key=lambda x: -x["surplus"])
 
     return {
@@ -2322,7 +2322,7 @@ def get_minor_league_roster(team_id):
             "composite": composite, "ceiling": ceiling,
             "fv": fv, "fv_str": fv_str, "fv_continuous": fv_continuous,
             "bust_pct": bust_pct, "fv_if_works": fv_if_works,
-            "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
+            "surplus": round(prospect_surplus) if prospect_surplus else None,
         }
 
         if is_pitcher:
@@ -2467,7 +2467,7 @@ def get_org_minor_league_roster(parent_team_id):
             "composite": composite, "ceiling": ceiling,
             "fv": fv, "fv_str": fv_str, "fv_continuous": fv_continuous,
             "bust_pct": bust_pct, "fv_if_works": fv_if_works,
-            "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
+            "surplus": round(prospect_surplus) if prospect_surplus else None,
             "on_40man": bool(on_40man),
         }
 
@@ -2606,7 +2606,7 @@ def get_minor_league_notables(team_id):
             "composite": composite, "ceiling": ceiling,
             "fv": fv, "fv_str": fv_str, "fv_continuous": fv_continuous,
             "bust_pct": bust_pct, "fv_if_works": fv_if_works,
-            "surplus": round(prospect_surplus / 1e6, 1) if prospect_surplus else None,
+            "surplus": round(prospect_surplus) if prospect_surplus else None,
             "tools": tools, "tags": tags,
             "young_by": age_norm - age if age and age < age_norm else 0,
             "eta": _eta_map.get(str(team_level), 3.5),
