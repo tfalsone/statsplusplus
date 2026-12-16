@@ -1,0 +1,100 @@
+# Frontend Design & Maintainability Guide
+
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 124 (wf-kit adoption)
+> Design tokens, shared templates/macros, modular UI architecture rules, and browser verification workflow. Verify when UI tokens, shared primitives, or frontend standards change.
+
+## 1. Stack & Layout Shell
+
+- **Stack:** Flask + Jinja2 server-rendered templates (`web/templates/`), vanilla CSS (`web/static/style.css`), vanilla JS (`web/static/*.js`). No CSS or JS frameworks.
+- **Layout shell:** Every page extends `web/templates/base.html`, which renders the dark-theme header/nav (league switcher, My Team, Teams dropdown, League, optional Offseason, Settings, Update badge, global player search, Refresh button, StatsPlus session panel), injects `window.MONEY_UNIT`, and loads `/static/style.css`, `/static/money.js`, and `/static/sort.js` (`defer`).
+- **Read-only web boundary:** Routes read through `web/*_queries.py` (`queries.py`, `team_queries.py`, `player_queries.py`, `percentiles.py`, `trade_queries.py`, `offseason_queries.py`) and never embed business logic or direct DB writes in templates/routes.
+
+---
+
+## 2. Design Tokens (`web/static/style.css`)
+
+Single source of truth for theme colors lives in `:root` at `web/static/style.css:1-11`:
+
+| Token | Hex | Role |
+|---|---|---|
+| `--bg` | `#1a1a2e` | Primary page canvas and input/dropdown backgrounds |
+| `--surface` | `#16213e` | Header, cards, panels, modals |
+| `--border` | `#0f3460` | Dividers, table borders, control outlines |
+| `--text` | `#e0e0e0` | Primary foreground text and default links |
+| `--text-dim` | `#8a8a9a` | Secondary metadata, dim labels, placeholders, nav links |
+| `--accent` | `#e94560` | Brand `++` mark, primary CTA highlights, focus accents |
+| `--highlight` | `#0f3460` | Active row / hover / selected-state surface highlight |
+| `--green` | `#4ecca3` | Positive surplus, link hover, favorable signals |
+| `--red` | `#e94560` | Negative surplus, alerts, unfavorable signals |
+
+**Token rules:**
+- Always reference these custom properties (`var(--surface)`, `var(--text-dim)`, etc.) in new CSS. Do not hardcode raw hex/rgb theme colors in feature CSS or inline `style="..."` attributes.
+- **Data-visualization exception:** Outcome and risk color ramps (Bust % bands `#4caf50` / `#ffc107` / `#ff9800` / `#f44336`, Risk label colors, league division palette dots) live in `src/statsplusplus/presentation.py` (`BUST_COLOR_BANDS`, `RISK_COLORS`) rather than ad-hoc hex scattered across templates.
+- Use `--text-dim` for muted text (note: legacy `.form-grid label` references undefined `--dim`; do not copy that typo).
+
+---
+
+## 3. Typography, Alignment & Responsive Breakpoints
+
+- **Font stack:** `"SF Mono", "Consolas", "Monaco", monospace` at `13px`, `line-height: 1.5` (`body` in `web/static/style.css`).
+- **Table & dashboard ergonomics:**
+  - Left-align text columns (Name, Team, Pos, Role); right-align numeric columns.
+  - Use `font-variant-numeric: tabular-nums` on new numeric tables and metric readouts.
+  - Reserve `--green`, `--red`, and `--accent` for meaningful signals (e.g., positive/negative surplus), not decoration.
+  - Do not rely solely on hover-only `title=` attributes for critical new UI context; prefer accessible disclosures or visible labels.
+- **Existing responsive breakpoints (`web/static/style.css`):**
+  - `@media (max-width: 1100px)` — collapses `.league-main` to 1 column and wraps `.standings-grid` with `repeat(auto-fit, minmax(200px, 1fr))`.
+  - `@media (max-width: 800px)` — stacks `.dc-layout` / `.dc-sidebar` vertically and collapses `.settings-page` to 1 column.
+  - Prefer intrinsic responsive CSS (`grid-template-columns: repeat(auto-fit, minmax(...))`, `flex-wrap`) in new panels over fragile magic pixel breakpoints.
+
+---
+
+## 4. Shared Macros, Partials, Presentation Adapter & JS
+
+### Jinja Macros & Partials (`web/templates/`)
+- **`_prospect_macros.html`** — shared prospect outcome display primitives:
+  - `grade5(v)` — delegates to `pres.grade5(v)` (half-up 5-point rounding).
+  - `bust_color(b)` — delegates to `pres.bust_color(b)`.
+  - `risk_tag(p, word=False)` — renders compact `"18% bust"` or full `"Upside 60 High · 18% bust"` (or `"Run a refresh to compute odds"` when `bust_pct` is absent).
+  - `if_works(p)` — renders `"Upside <grade5>"` with risk-band tooltip.
+  - `chip(p)` — renders the 7-cell outcome range chip (Chip C: Bust + 40–65+ cells, FV diamond, Upside tick, run label) from stored `p.chip`.
+- **`_structure_editor.html`** — reusable interactive league/division drag-and-drop editor included by `settings.html` and `onboard.html` (expects `leagues`, `all_mlb_teams`, optional `cfg`). *Legacy note:* its inline `<script>` uses Jinja `| tojson`; do not copy that inline-script pattern for new partials.
+
+### Jinja Globals & Filters (`web/app.py`)
+- **Global `pres`** (`src/statsplusplus/presentation.py`) — single adapter shared by web templates and CLI tools for display thresholds and labels (`grade5`, `bust_flag`, `bust_color`, `risk_color`, `upside_risk`, `BUST_FLAG_*`, `PROFILE_*` draft pill cutoffs).
+- **Filters:** `fmt_ip` (true decimal innings → `33.1`), `short` (`F. Last`), `money` (scale-free `$1.2M` / `$150K` / `$825`), `surplus` / `surplus_dash` / `surplus_n` (league-unit aware via `money_unit`).
+
+### Shared Client-Side JS (`web/static/`)
+- **`sort.js`** — binds click sorting to `th[data-sort]` (`num`, `pos`, or text), reads `data-sort-value` and `data-sort-best="low"`, smartly renumbers a leading `#` rank column, exposes `initSort(table)` for dynamically replaced `<thead>` elements, and provides `exportTableCSV(tableId, filename)`.
+- **`money.js`** — reads `window.MONEY_UNIT` (`"M"` or `"K"`, set by `base.html`) and exposes `spFmtMoney`, `spFmtUnit`, `spFmtSigned`, and `spFmtDraft`, mirroring `statsplusplus.utils.formatting`.
+
+---
+
+## 5. Modular UI Rules for New Features
+
+Every non-trivial UI addition must follow these architectural rules so new panels stay maintainable and never break sibling pages:
+
+1. **Mockups before code:** For any change with open visual or interaction choices, produce 2–3 self-contained HTML mockup options under `.kiro/specs/<slug>/mockups/` using the real `:root` tokens above. Save the user-chosen option as `.kiro/specs/<slug>/mockup.html` (and delete unchosen drafts before PR). Define all applicable UI states in the spec: **populated** (including dense/long-name edge cases), **empty**, **loading/pending**, **error/degraded** (missing extended ratings or unrefreshed league), **narrow viewport**, and **keyboard/focus** (`Tab` order, visible focus indicator, `Escape` closes modals/popovers).
+2. **Partials & macros over mega-templates:** Do not dump new UI features into existing large page templates (`league.html`, `offseason.html`, `player.html`, `team.html`). Extract focused Jinja partials (`web/templates/_<feature>.html`) or macros with explicit inputs.
+3. **Scoped CSS (no global cascade leaks):** Never add unprefixed element or generic class overrides (e.g., `.card`, `table td`, `.btn`) that alter unrelated pages. Prefix all new feature classes (e.g., `.pf-table`, `.pf-toolbar`), wrap new feature stylesheets in CSS `@layer` where helpful, and prefer separate `web/static/<feature>.css` files over growing `style.css`.
+4. **External JS + structured data (no new Jinja-interpolated JS):** Place new JavaScript in external files under `web/static/`. **Never interpolate `{{ ... }}` inside executable `<script>` blocks** in new code — pass server data cleanly via:
+   - `<script type="application/json" id="...">` data islands parsed with `JSON.parse`, OR
+   - `data-*` attributes on DOM elements, OR
+   - JSON API endpoints under `web/api_routes.py`.
+   Existing legacy inline `<script>` blocks are syntax-checked by `tests/web/test_template_js_syntax.py` (`node --check`), which must remain green and shrink-only.
+5. **Accessible patterns:** Follow W3C WAI-ARIA APG and WCAG 2.1/2.2 AA (≥ 4.5:1 normal text contrast, ≥ 3:1 large text & UI controls, semantic landmarks, keyboard-operable controls).
+
+---
+
+## 6. Verification Gate (Playwright + `axe-core` + Golden Check)
+
+Unit tests alone do not prove layouts render cleanly, JS mounts without runtime errors, or sibling pages remain intact. For any UI or shared-layout/style/route change:
+
+1. **Isolated fixture server:** Boot `python3 web/app.py` on loopback port `5055` (configured as `frontend.preview_port` in `.wf/profile.md`) backed strictly by a fixture or test database — **never** live `data/<league>/league.db`.
+2. **Multi-route Playwright health sweep:** Visit every changed route **plus** all `frontend.smoke_routes` (`/`, `/league`, `/team/1`, `/team/1/minors`, `/player/100`, `/offseason`, `/settings`, `/changelog`) and assert:
+   - HTTP status `< 400`
+   - Zero `console.error` messages and zero uncaught `pageerror` exceptions
+   - Zero failed local static asset requests (`/static/*`)
+   - No unintended document-level horizontal overflow at desktop and narrow widths
+3. **Accessibility (`axe-core`) ratchet:** Run `axe-core` WCAG AA checks across visited routes (`frontend.axe_gate: true`) and assert **zero new `critical` or `serious` violations**.
+4. **Visual evidence & golden gate:** Capture and visually inspect screenshots (≤ 2000px edge) covering key states (plus recordings/state frames for hover/focus/multi-step flows). For refactors that should not alter untouched pages, run `python3 scripts/research/page_golden.py` against frozen copies and report the diff.
