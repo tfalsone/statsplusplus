@@ -13,7 +13,8 @@ from pathlib import Path
 from flask import Blueprint, g, jsonify, request, session
 
 from statsplusplus.config.league_context import (
-    APP_CONFIG_PATH,
+    get_app_config_path,
+    get_data_dir,
     get_statsplus_token,
     set_statsplus_token,
 )
@@ -83,8 +84,7 @@ def api_whats_new_dismiss():
 
 def _log_path():
     """Resolve the app log file path (data/logs/statspp.log)."""
-    root = Path(__file__).resolve().parent.parent
-    return root / "data" / "logs" / "statspp.log"
+    return get_data_dir() / "logs" / "statspp.log"
 
 
 @api_bp.route("/api/log")
@@ -416,10 +416,14 @@ def api_wipe_league():
 
     data = request.get_json(silent=True) or {}
     slug = data.get("slug")
-    data_dir = APP_CONFIG_PATH.parent
+    data_dir = get_data_dir()
+    app_cfg_path = get_app_config_path()
 
-    existing = [d.name for d in sorted(data_dir.iterdir())
-                if d.is_dir() and (d / "config" / "league_settings.json").exists()]
+    existing = (
+        [d.name for d in sorted(data_dir.iterdir())
+         if d.is_dir() and (d / "config" / "league_settings.json").exists()]
+        if data_dir.is_dir() else []
+    )
 
     targets = [slug] if slug else list(existing)
     if slug and slug not in existing:
@@ -428,17 +432,21 @@ def api_wipe_league():
     for s in targets:
         shutil.rmtree(data_dir / s, ignore_errors=True)
 
-    remaining = [d.name for d in sorted(data_dir.iterdir())
-                 if d.is_dir() and (d / "config" / "league_settings.json").exists()]
+    remaining = (
+        [d.name for d in sorted(data_dir.iterdir())
+         if d.is_dir() and (d / "config" / "league_settings.json").exists()]
+        if data_dir.is_dir() else []
+    )
 
-    app_cfg = json.loads(APP_CONFIG_PATH.read_text()) if APP_CONFIG_PATH.exists() else {}
+    app_cfg = json.loads(app_cfg_path.read_text()) if app_cfg_path.exists() else {}
     if remaining:
         app_cfg["active_league"] = remaining[0]
         redirect_to = "/"
     else:
         app_cfg.pop("active_league", None)
         redirect_to = "/onboard"
-    APP_CONFIG_PATH.write_text(json.dumps(app_cfg, indent=2) + "\n")
+    app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    app_cfg_path.write_text(json.dumps(app_cfg, indent=2) + "\n")
 
     # Clear session if it pointed to a deleted league
     if session.get("active_league") in targets:
@@ -837,7 +845,7 @@ def api_draft_settings_copy():
     try:
         from statsplusplus.config.draft_settings import copy_settings
 
-        source_dir = Path("data") / from_league
+        source_dir = get_data_dir() / from_league
         if not source_dir.exists():
             return jsonify({"ok": False, "error": f"League '{from_league}' not found"}), 404
 

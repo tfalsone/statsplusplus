@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from statsplusplus.config.league_context import APP_CONFIG_PATH
+from statsplusplus.config.league_context import get_app_config_path
 from statsplusplus.version import current_version, is_newer
 
 _RELEASES_API = "https://api.github.com/repos/tfalsone/statsplusplus/releases/latest"
@@ -37,9 +37,10 @@ _WHATS_NEW_PATH = Path(__file__).resolve().parent.parent.parent / "docs" / "what
 
 
 def _read_config() -> dict:
-    if APP_CONFIG_PATH.exists():
+    cfg_path = get_app_config_path()
+    if cfg_path.exists():
         try:
-            data = json.loads(APP_CONFIG_PATH.read_text())
+            data = json.loads(cfg_path.read_text())
             return data if isinstance(data, dict) else {}
         except (json.JSONDecodeError, OSError):
             return {}
@@ -47,8 +48,9 @@ def _read_config() -> dict:
 
 
 def _write_config(cfg: dict) -> None:
-    APP_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    APP_CONFIG_PATH.write_text(json.dumps(cfg, indent=2) + "\n")
+    cfg_path = get_app_config_path()
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
 
 
 # ── Update check ──

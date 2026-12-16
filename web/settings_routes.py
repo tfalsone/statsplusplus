@@ -15,8 +15,9 @@ from flask import Blueprint, g, jsonify, redirect, render_template, request, ses
 
 from statsplusplus.config.league_config import DEFAULT_MINIMUM_SALARY
 from statsplusplus.config.league_context import (
-    APP_CONFIG_PATH,
     get_active_league_slug,
+    get_app_config_path,
+    get_data_dir,
     get_league_dir,
     get_statsplus_token,
     set_statsplus_token,
@@ -205,10 +206,11 @@ def onboard_step1():
         return _err("An API token is required — grab your per-team token from StatsPlus")
 
     # Persist the token globally so it survives until the league dir exists.
-    APP_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    app_cfg = json.loads(APP_CONFIG_PATH.read_text()) if APP_CONFIG_PATH.exists() else {}
+    app_cfg_path = get_app_config_path()
+    app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    app_cfg = json.loads(app_cfg_path.read_text()) if app_cfg_path.exists() else {}
     app_cfg["statsplus_token"] = token
-    APP_CONFIG_PATH.write_text(json.dumps(app_cfg, indent=2) + "\n")
+    app_cfg_path.write_text(json.dumps(app_cfg, indent=2) + "\n")
 
     try:
         from statsplusplus.client import statsplus as client
@@ -275,7 +277,7 @@ def onboard_start_refresh():
     slug = data.get("slug", "")
     if _onboard_refresh["running"]:
         return jsonify({"status": "already_running"})
-    league_dir = APP_CONFIG_PATH.parent / slug
+    league_dir = get_data_dir() / slug
     config_dir = league_dir / "config"
     config_dir.mkdir(parents=True, exist_ok=True)
     for sub in ("history", "reports", "tmp"):
@@ -300,9 +302,11 @@ def onboard_start_refresh():
     state_path = config_dir / "state.json"
     if not state_path.exists():
         state_path.write_text(json.dumps({"game_date": "", "year": 2033, "my_team_id": 1}, indent=2) + "\n")
-    app_cfg = json.loads(APP_CONFIG_PATH.read_text()) if APP_CONFIG_PATH.exists() else {}
+    app_cfg_path = get_app_config_path()
+    app_cfg = json.loads(app_cfg_path.read_text()) if app_cfg_path.exists() else {}
     app_cfg["active_league"] = slug
-    APP_CONFIG_PATH.write_text(json.dumps(app_cfg, indent=2) + "\n")
+    app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    app_cfg_path.write_text(json.dumps(app_cfg, indent=2) + "\n")
     bootstrap_token = get_statsplus_token(league_dir)
     if bootstrap_token:
         set_statsplus_token(bootstrap_token, league_dir)
@@ -327,7 +331,7 @@ def onboard_refresh_status():
 def onboard_step3():
     slug = request.args.get("slug", "") or request.form.get("slug", "")
     slug = slug.strip()
-    league_dir = APP_CONFIG_PATH.parent / slug
+    league_dir = get_data_dir() / slug
 
     if request.method == "GET":
         from statsplusplus.data import db as _db

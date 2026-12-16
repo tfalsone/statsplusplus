@@ -20,14 +20,19 @@ from statsplusplus.utils import formatting as fmt
 import werkzeug.exceptions
 import queries
 from statsplusplus.config.league_config import LeagueConfig
-from statsplusplus.config.league_context import get_league_dir, get_active_league_slug, APP_CONFIG_PATH
+from statsplusplus.config.league_context import (
+    get_active_league_slug,
+    get_app_config_path,
+    get_data_dir,
+    get_league_dir,
+)
 from statsplusplus.utils.logging import get_logger, setup_logging
 
 # Configure file logging so the web app's own errors land in data/logs/statspp.log
 # (previously only CLI refresh/calibrate wrote the file; web request errors went to
 # the console only). This is what makes the Settings "copy log for a bug report"
 # affordance actually capture web bugs. Idempotent — safe if already configured.
-setup_logging(Path(_PROJECT_ROOT) / "data" / "logs")
+setup_logging(get_data_dir() / "logs")
 
 log = get_logger("web")
 
@@ -89,12 +94,13 @@ app.jinja_env.globals["pres"] = _presentation
 
 # Flask session secret key — generated once, persisted in app_config.json
 import json as _json
-_app_cfg = _json.loads(APP_CONFIG_PATH.read_text()) if APP_CONFIG_PATH.exists() else {}
+_app_cfg_path = get_app_config_path()
+_app_cfg = _json.loads(_app_cfg_path.read_text()) if _app_cfg_path.exists() else {}
 if "flask_secret_key" not in _app_cfg:
     import secrets
     _app_cfg["flask_secret_key"] = secrets.token_hex(32)
-    APP_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    APP_CONFIG_PATH.write_text(_json.dumps(_app_cfg, indent=2) + "\n")
+    _app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    _app_cfg_path.write_text(_json.dumps(_app_cfg, indent=2) + "\n")
 app.secret_key = _app_cfg["flask_secret_key"]
 
 # Register route blueprints
@@ -107,9 +113,11 @@ app.register_blueprint(api_bp)
 # This is idempotent and fast (only ALTERs if columns are absent).
 try:
     from statsplusplus.data import db as _db_mod
-    for _ld in Path(_PROJECT_ROOT, "data").iterdir():
-        if _ld.is_dir() and (_ld / "league.db").exists():
-            _db_mod.init_schema(_ld)
+    _data_dir = get_data_dir()
+    if _data_dir.is_dir():
+        for _ld in _data_dir.iterdir():
+            if _ld.is_dir() and (_ld / "league.db").exists():
+                _db_mod.init_schema(_ld)
 except Exception:
     pass  # non-fatal on startup — queries will fail with clear error if schema is stale
 
@@ -174,11 +182,10 @@ def _get_cfg():
 def _inject_globals():
     cfg = _get_cfg()
     slug = cfg.settings.get("statsplus_slug", "")
-    from statsplusplus.config.league_context import APP_CONFIG_PATH
     import json as _json
-    data_dir = APP_CONFIG_PATH.parent
+    data_dir = get_data_dir()
     league_list = []
-    if data_dir.exists():
+    if data_dir.is_dir():
         for d in sorted(data_dir.iterdir()):
             if d.is_dir() and (d / "config" / "league_settings.json").exists():
                 ls = _json.loads((d / "config" / "league_settings.json").read_text())
