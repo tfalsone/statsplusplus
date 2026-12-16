@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 124 — Adopt `wf-kit` workflow profile, frontend guide & Antigravity skills
+
+- **Workflow onboarding (`AGENTS.md`, `.wf/profile.md`).** Added a 17-line repo-root `AGENTS.md` entry point and a strict-validated `profile_version: 2` `.wf/profile.md` (`kit_version: d7a0b2e`) wiring isolated verification (`PYTHONPATH={worktree}/src`), frontend smoke routes/Playwright/`axe-core` gates, `forbidden_paths`, `needs_human`, and release commands.
+- **Frontend guide, glossary, ADRs & PR template.** Added `docs/frontend_guide.md` (`Status: Guide`, registered in `docs/README.md`) documenting the 9 `:root` CSS tokens, monospace typography/breakpoints, shared macros/JS (`_prospect_macros.html`, `_structure_editor.html`, `pres`, `sort.js`, `money.js`), modular UI rules (partials, scoped CSS, external JS + structured data, banning new Jinja-interpolated JS), and Playwright/`axe-core` verification. Added `GLOSSARY.md`, `docs/adr/{README.md,0000-template.md}`, and `Workflow kit` / `Class` / UI evidence fields in `.github/pull_request_template.md`.
+- **Domain-steering relocation & thin Antigravity skills.** Moved `trade-analyst.md`, `draft-agent.md`, and `beat-reporter.md` from always-loaded `.kiro/steering/` to `.kiro/domain-agents/` (leaving only `dev-agent.md` in `.kiro/steering/`), aligned `.kiro/steering/dev-agent.md` with `AGENTS.md` standing exceptions for `wf` tasks, and added thin `.agents/skills/{trade-analyst,draft-agent,beat-reporter,dev-agent}/SKILL.md` wrappers pointing to the canonical files with zero duplicated prose.
+
 ## Session 123 — Observed stat blend weights seasons by volume (§7n)
 
 - **Hitters (`_observed_career_facets`).** Stints are merged into one row per season (counts summed, rates recomputed). A season's weight is its recency weight (3/3/2/1) times its PA; fielding sums positions and stints per season and weights recency (3/3/2) times IP. Before, each stint counted as a full season, so a 100-PA stint outweighed a full year (the Showalter shape: phantom growth in Now).
