@@ -5,8 +5,11 @@ Provides an in-memory SQLite DB seeded with minimal data and a mock LeagueConfig
 patched into web_league_context so query functions run without a real league on disk.
 """
 
+import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
@@ -16,6 +19,33 @@ import pytest
 BASE = Path(__file__).parent.parent
 sys.path.insert(0, str(BASE / "scripts"))
 sys.path.insert(0, str(BASE / "web"))
+
+# ── Runtime data-dir isolation ───────────────────────────────────────────────
+
+_OWNED_DATA_DIR: Path | None = None
+_PREV_DATA_DIR: str | None = None
+
+
+def pytest_configure(config) -> None:
+    """Isolate runtime data/ writes into a temp dir unless caller set STATSPP_DATA_DIR."""
+    global _OWNED_DATA_DIR, _PREV_DATA_DIR
+    if not os.environ.get("STATSPP_DATA_DIR", "").strip():
+        _PREV_DATA_DIR = os.environ.get("STATSPP_DATA_DIR")
+        _OWNED_DATA_DIR = Path(tempfile.mkdtemp(prefix="statspp-pytest-"))
+        os.environ["STATSPP_DATA_DIR"] = str(_OWNED_DATA_DIR)
+
+
+def pytest_unconfigure(config) -> None:
+    """Clean up only the pytest-owned temp data dir and restore prior env state."""
+    global _OWNED_DATA_DIR, _PREV_DATA_DIR
+    if _OWNED_DATA_DIR is not None:
+        shutil.rmtree(_OWNED_DATA_DIR, ignore_errors=True)
+        _OWNED_DATA_DIR = None
+        if _PREV_DATA_DIR is None:
+            os.environ.pop("STATSPP_DATA_DIR", None)
+        else:
+            os.environ["STATSPP_DATA_DIR"] = _PREV_DATA_DIR
+        _PREV_DATA_DIR = None
 
 # ── Schema (subset of db.SCHEMA needed by web queries) ──────────────────────
 

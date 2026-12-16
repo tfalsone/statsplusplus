@@ -77,27 +77,12 @@ def league_dir(tmp_path):
 @pytest.fixture
 def app(league_dir, monkeypatch):
     """Create a test Flask app pointed at the test league."""
-    import os
     monkeypatch.setenv("STATSPP_LEAGUE", "test_league")
-    # Monkey-patch the league dir resolution to use our tmp dir
-    monkeypatch.setattr(
-        "statsplusplus.config.league_context.APP_CONFIG_PATH",
-        league_dir.parent / "app_config.json",
-    )
+    monkeypatch.setenv("STATSPP_DATA_DIR", str(league_dir.parent))
     # Write app config pointing to our test league
     (league_dir.parent / "app_config.json").write_text(json.dumps({
         "active_league": "test_league",
     }))
-    # Patch _project_root to return the parent of our league dir
-    monkeypatch.setattr(
-        "statsplusplus.config.league_context._project_root",
-        lambda: league_dir.parent,
-    )
-    # Also patch the data.db module's league resolution
-    monkeypatch.setattr(
-        "statsplusplus.data.db.get_league_dir",
-        lambda slug=None: league_dir,
-    )
 
     test_app = create_app(league_dir.parent)
     test_app.config["TESTING"] = True

@@ -8,9 +8,9 @@ exercised against it. Two variants:
   - ``with_ovr=False`` — ovr/pot NULL, composite/ceiling populated (PPL-style
     league that doesn't surface OVR/POT)
 
-Fixtures live under the real ``data/`` dir because league context resolves
-relative to the project root; callers are responsible for cleanup (see
-``build_fixture`` / ``remove_fixture``).
+Fixtures live under the active data dir (``get_data_dir()``, which pytest
+isolates to a temporary directory via ``STATSPP_DATA_DIR``); callers are
+responsible for cleanup (see ``build_fixture`` / ``remove_fixture``).
 """
 
 from __future__ import annotations
@@ -19,10 +19,10 @@ import json
 import shutil
 from pathlib import Path
 
+from statsplusplus.config.league_context import get_data_dir
 from statsplusplus.data.db import get_connection, init_schema
 
 BASE = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE / "data"
 
 YEAR = 2033
 EVAL_DATE = "2033-04-01"
@@ -143,8 +143,8 @@ def _seed(conn, *, with_ovr: bool) -> None:
 
 
 def build_fixture(slug: str, with_ovr: bool) -> Path:
-    """Create data/<slug>/ with config + a seeded DB. Returns the league dir."""
-    league_dir = DATA_DIR / slug
+    """Create <data_dir>/<slug>/ with config + a seeded DB. Returns the league dir."""
+    league_dir = get_data_dir() / slug
     _write_config(league_dir)
     (league_dir / "tmp").mkdir(parents=True, exist_ok=True)
     init_schema(league_dir)
@@ -174,4 +174,4 @@ def build_fixture(slug: str, with_ovr: bool) -> Path:
 
 
 def remove_fixture(slug: str) -> None:
-    shutil.rmtree(DATA_DIR / slug, ignore_errors=True)
+    shutil.rmtree(get_data_dir() / slug, ignore_errors=True)
