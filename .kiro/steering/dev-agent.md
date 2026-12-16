@@ -2,6 +2,7 @@
 
 Stable rules and conventions for developing the Stats++ application.
 Update only when project fundamentals shift, not for incremental feature work.
+For `wf-kit` multi-agent workflow rules, permissions, and verification commands, see `AGENTS.md` and `.wf/profile.md`.
 
 ---
 
@@ -31,7 +32,7 @@ Only load when the task directly involves that area. Use the gate table below.
 
 | Task type | Load these |
 |---|---|
-| Web UI (routes, templates, queries) | `docs/system_overview.md` §Web UI, `.kiro/specs/ui_spec.md` |
+| Web UI (routes, templates, queries) | `docs/frontend_guide.md`, `docs/system_overview.md` §Web UI, `.kiro/specs/ui_spec.md` |
 | Valuation models (FV, surplus, WAR) | `docs/evaluation_system_overview.md`, `docs/valuation_model.md`, `src/statsplusplus/evaluation/constants.py`, `src/statsplusplus/data/calibrate.py` |
 | FV grade calculation | `docs/evaluation_system_overview.md` §5, `src/statsplusplus/evaluation/fv.py` |
 | WAR projection / stat history | `src/statsplusplus/evaluation/{war,player_value}.py` |
@@ -52,7 +53,8 @@ Only load when the task directly involves that area. Use the gate table below.
 | Game history | `.kiro/specs/game_history_spec.md` |
 | End-of-session docs | `docs/changelog.md`, `docs/task_list.md` |
 | Historical context ("when/why did X change?") | `docs/changelog.md` |
-| Beat reporter agent | `.kiro/steering/beat-reporter.md` |
+| Beat reporter agent | `.kiro/domain-agents/beat-reporter.md` |
+| Trade analyst / draft agents | `.kiro/domain-agents/trade-analyst.md`, `.kiro/domain-agents/draft-agent.md` |
 | User-facing setup / troubleshooting | `README.md` |
 
 ---
@@ -134,8 +136,8 @@ Documentation is organized by the doc-status convention in `docs/README.md`
 - SQLite WAL mode for concurrent reads during writes.
 - Web layer is read-only against the DB. All writes go through `data/` pipelines.
 - **New code must pass `mypy`** (blocking in CI). When touching a module listed under `TYPING DEBT` in `pyproject.toml`, add annotations and shrink that list; never add to it.
-- **Do not run tests** unless the user explicitly asks to run them.
-- **Do not push to git** without explicit user permission. Prepare commits but wait for approval before pushing. (Approved release notes count as permission for the two release pushes in step 12, and only those.)
+- **Do not run tests** unless the user explicitly asks to run them. **Standing exception (`AGENTS.md`):** for `wf` tasks, agents may run tests named in the task's Verification and `.wf/profile.md` (`verify.full`), **only** inside an isolated worktree using `verify.env` (never against live `data/`).
+- **Do not push to git** without explicit user permission. Prepare commits but wait for approval before pushing. **Standing exceptions:** (1) for `wf` tasks (`AGENTS.md`), agents may push **only** to their task feature branch (`wf/<slug>`) — never push `main` and never merge PRs; (2) approved release notes count as permission for the two release pushes (`main` and `vX.Y.Z`) in step 12, and only those.
 
 ---
 
@@ -163,6 +165,8 @@ Blended: `(war + ra9war) / 2`. Fall back to `war` alone if `ra9war` is NULL.
 ---
 
 ## Web UI Conventions
+
+See `docs/frontend_guide.md` for design tokens, shared Jinja macros/JS, modular UI rules (partials, scoped CSS, external JS + structured data), and Playwright/`axe-core` verification.
 
 - All DB access through query modules (`queries.py`, `team_queries.py`, `player_queries.py`,
   `percentiles.py`) — no business logic in queries, no direct DB in templates/routes.
