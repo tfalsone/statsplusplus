@@ -48,7 +48,7 @@ frontend:
   guide: docs/frontend_guide.md
   tokens_file: web/static/style.css
   preview_port: 5055
-  dev_server_cmd: "python3 web/app.py"
+  dev_server_cmd: "flask --app web/app.py run --host 127.0.0.1 --port 5055"
   smoke_routes:
     - "/"
     - "/league"

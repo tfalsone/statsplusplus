@@ -43,7 +43,7 @@ ui_change: none
 - **AC-6:** `GLOSSARY.md`, `docs/adr/{README.md,0000-template.md}`, `.github/pull_request_template.md`, `STRUCTURE.md`, `docs/README.md`, and `docs/changelog.md` are updated; `scripts/check_docs.py --strict` and `mypy` pass cleanly on a clean committed tree with zero local machine paths leaked (other than `workspace.agent_clone` using `~/` portable path). — *Verifier:* `verify.full` on clean committed tree.
 
 ## Verification & Gates
-- `python3 /home/thomas/projects/wf-kit/scripts/lint_profile.py --strict .wf/profile.md`
+- `python3 ~/projects/wf-kit/scripts/lint_profile.py --strict .wf/profile.md`
 - Clean committed tree (`git status --porcelain` empty): `python3 scripts/check_docs.py --strict`, `mypy`, and targeted/full pytest check (note: since PR 2 branches from `main` before PR 1 merges, run pytest with explicit `STATSPP_DATA_DIR=/tmp/statspp-pr2-test` or verify no code changed + `test_architecture.py` & `test_template_js_syntax.py` pass without creating `<worktree>/data`).
 
 ## Merge Danger

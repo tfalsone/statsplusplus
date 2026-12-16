@@ -29,7 +29,7 @@ Single source of truth for theme colors lives in `:root` at `web/static/style.cs
 
 **Token rules:**
 - Always reference these custom properties (`var(--surface)`, `var(--text-dim)`, etc.) in new CSS. Do not hardcode raw hex/rgb theme colors in feature CSS or inline `style="..."` attributes.
-- **Data-visualization exception:** Outcome and risk color ramps (Bust % bands `#4caf50` / `#ffc107` / `#ff9800` / `#f44336`, Risk label colors, league division palette dots) live in `src/statsplusplus/presentation.py` (`BUST_COLOR_BANDS`, `RISK_COLORS`) rather than ad-hoc hex scattered across templates.
+- **Data-visualization exception:** Outcome and risk color ramps (Bust % bands `#4caf50` / `#ffc107` / `#ff9800` / `#f44336` and Risk label colors) live in `src/statsplusplus/presentation.py` (`BUST_COLOR_BANDS`, `RISK_COLORS`), while league division palette dots live in `web/templates/_structure_editor.html` (`COLORS`) — avoid scattering ad-hoc hex colors across templates.
 - Use `--text-dim` for muted text (note: legacy `.form-grid label` references undefined `--dim`; do not copy that typo).
 
 ---
@@ -81,7 +81,7 @@ Every non-trivial UI addition must follow these architectural rules so new panel
    - `<script type="application/json" id="...">` data islands parsed with `JSON.parse`, OR
    - `data-*` attributes on DOM elements, OR
    - JSON API endpoints under `web/api_routes.py`.
-   Existing legacy inline `<script>` blocks are syntax-checked by `tests/web/test_template_js_syntax.py` (`node --check`), which must remain green and shrink-only.
+   Existing legacy inline `<script>` blocks are syntax-checked by `tests/web/test_template_js_syntax.py` (`node --check`), which must remain green and shrink-only. *Note:* `tests/web/test_template_js_syntax.py` (`_SCRIPT`) currently sends every non-`src` `<script>` block to `node --check`, so the first PR introducing a `<script type="application/json">` data island must exclude `type="application/json"` in `_SCRIPT`.
 5. **Accessible patterns:** Follow W3C WAI-ARIA APG and WCAG 2.1/2.2 AA (≥ 4.5:1 normal text contrast, ≥ 3:1 large text & UI controls, semantic landmarks, keyboard-operable controls).
 
 ---
@@ -90,7 +90,7 @@ Every non-trivial UI addition must follow these architectural rules so new panel
 
 Unit tests alone do not prove layouts render cleanly, JS mounts without runtime errors, or sibling pages remain intact. For any UI or shared-layout/style/route change:
 
-1. **Isolated fixture server:** Boot `python3 web/app.py` on loopback port `5055` (configured as `frontend.preview_port` in `.wf/profile.md`) backed strictly by a fixture or test database — **never** live `data/<league>/league.db`.
+1. **Isolated fixture server:** Boot `flask --app web/app.py run --host 127.0.0.1 --port 5055` (configured as `frontend.dev_server_cmd` / `frontend.preview_port` in `.wf/profile.md`; note `python3 web/app.py` hardcodes port `5001`) backed strictly by a fixture or test database — **never** live `data/<league>/league.db`.
 2. **Multi-route Playwright health sweep:** Visit every changed route **plus** all `frontend.smoke_routes` (`/`, `/league`, `/team/1`, `/team/1/minors`, `/player/100`, `/offseason`, `/settings`, `/changelog`) and assert:
    - HTTP status `< 400`
    - Zero `console.error` messages and zero uncaught `pageerror` exceptions
