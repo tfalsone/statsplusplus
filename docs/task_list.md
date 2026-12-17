@@ -3,13 +3,13 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (11) and `P2` (23)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#15`–`#48`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (43) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
+- **`P1` (12) and `P2` (27)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#15`–`#47`, `#50`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P3` (47) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
 
-## P1 — Verified Bugs, Data Integrity & Broken Entry Points (11 — GitHub `#15`–`#25`)
+## P1 — Verified Bugs, Data Integrity & Broken Entry Points (12 — GitHub `#15`–`#25`, `#50`)
 
 - [ ] **[#15](https://github.com/tfalsone/statsplusplus/issues/15) — Include pending `contract_extensions` in `player_inputs` and unified evaluation surplus/control** *(`bug` / `data, model` / `Standard`)*
   - **Scope:** `src/statsplusplus/data/player_inputs.py:269-292` (`_fill_history`) builds `ContractTerms` solely from `contracts` and ignores `contract_extensions` (fetched in `refresh.py:308-320`, shown on player page via `web/player_queries.py:961-976`). Players with signed extensions are evaluated as entering arb/FA when the current contract expires, omitting extension years, salaries, and option flags.
@@ -42,12 +42,15 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** `data/evaluation_engine.py:2155-2161` passes `potential_arsenal` into `compute_true_ceiling` (`evaluation/ceiling.py:170-173`, `composite.py:699-715`), whereas `compute_ceiling` (`L2148`) passes current `arsenal` and `pitcher_dist.py` develops only the 3 core tools. Pitchers at potential on all 3 core tools still show `true_ceiling > composite_score` on a pitch-only gap despite zero modeled development path.
   - **Done when:** Unit test for a pitcher with `current_tools == potential_tools` and a pitch gap (`arsenal != potential_arsenal`, including 45/65/70 threshold crossings) asserts `true_ceiling == composite_score`.
 - [ ] **[#25](https://github.com/tfalsone/statsplusplus/issues/25) — Draft board: prevent prior-draft `/draftv2/` picks from greying out current pool returnees and polluting "My Picks"** *(`bug` / `web-ui, data` / `Standard`)*
-  - **Scope:** `web/queries.py:1270-1283` (`get_draft_pool`) detects stale prior-draft picks via an amateur-vs-org check on initial load, but `web/api_routes.py:661-677` (`api_draft_picks`) returns raw `/draftv2/` rows unfiltered. Clicking `"⟳ Update Picks"` (`web/templates/league.html:2880-2897`) merges prior-draft picks into `localStorage`, greying out unsigned returnees in the current pool and showing stale "My Picks".
+  - **Scope:** `web/queries.py:1270-1283` (`get_draft_pool`) detects stale prior-draft picks via an amateur-vs-org check on initial load, but `web/api_routes.py:661-677` (`api_draft_picks`) returns raw `/draftv2/` rows unfiltered. Clicking `"⟳ Update Picks"` (`web/templates/league.html:2880-2897`) merges prior-draft picks into `localStorage`, greying out unsigned returnees in the current pool and showing stale "My Picks". *(Can be simplified via `/draftpool` + `/draftv2/?all=1` in [#53](https://github.com/tfalsone/statsplusplus/issues/53).)*
   - **Done when:** When `client.get_draft()` returns a completed prior draft (drafted players on org rosters + an unsigned returnee in the current pool), `/api/draft-picks` rejects/flags stale picks without greying returnees or polluting "My Picks"; live active-draft picks still update normally; manual "Clear picks" fallback works.
+- [ ] **[#50](https://github.com/tfalsone/statsplusplus/issues/50) — Fix HTTP 401 token-expiry handling and migrate client auth to `Authorization: Bearer` header** *(`bug, api` / `data` / `Standard`)*
+  - **Scope:** Effective 2026-10-19, StatsPlus returns HTTP `401` plain text for expired/unknown tokens (as well as invalid params). `src/statsplusplus/client/statsplus.py:257-273` only catches `429` and re-raises `401` raw, bypassing `_classify_message()` and `TokenExpiredError`. Also migrate `_fetch()` and `tokencheck()` from `?token=` query params to the preferred `Authorization: Bearer <token>` header.
+  - **Done when:** `_fetch()` inspects HTTP `401` bodies via `_classify_message()` (raising `TokenExpiredError` on auth failures and a clear error on invalid params), sends `Authorization: Bearer <token>`, and unit tests in `tests/test_client.py` cover `401` expired token, `401` invalid param, and Bearer header dispatch.
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Audit & Test Gaps (23 — GitHub `#26`–`#48`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (27 — GitHub `#26`–`#47`, `#51`–`#55`)
 
 ### Model & Validation
 
@@ -109,9 +112,9 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** `web/templates/league.html:826-847` has read-only `My Picks` and algorithmic `Auto-Draft List`, but no manual user-curated ranking sidebar with add/remove, reorder, `localStorage` persistence, drafted-player greying, and commissioner/StatsPlus ID export.
   - **Done when:** Playwright test adds 3 prospects, reorders via keyboard/buttons, reloads confirming `localStorage` persistence, greys drafted players, and validates both commissioner and ID-only export formats.
 
-- [ ] **[#40](https://github.com/tfalsone/statsplusplus/issues/40) — Parse, display, and optionally weight OOTP draft Bonus Demand from uploaded draft pool CSV** *(`enhancement` / `draft, web-ui` / `Standard`; UI: `visual-interactive`)*
-  - **Scope:** `web/api_routes.py:685-717` (`api_draft_pool_upload`) parses only player IDs into `config/draft_pool.json`, discarding Bonus Demand. `src/statsplusplus/draft/board.py` has no signability/demand weight.
-  - **Done when:** CSV upload with Bonus Demand parses `$2.5M`/`500K`/`Slot`/blank cleanly into `draft_pool.json` (backward-compatible with ID-only CSVs), renders a sortable `Demand` column, and supports toggling demand weighting in `board.py` + settings modal.
+- [ ] **[#40](https://github.com/tfalsone/statsplusplus/issues/40) — Parse, display, and optionally weight OOTP draft Bonus Demand from draft pool** *(`enhancement` / `draft, web-ui` / `Standard`; UI: `visual-interactive`)*
+  - **Scope:** `web/api_routes.py:685-717` (`api_draft_pool_upload`) parses only player IDs into `config/draft_pool.json`, discarding Bonus Demand, and `src/statsplusplus/draft/board.py` has no signability/demand weight. *(Live `/draftpool/` now exposes the demand column directly with a team token — coordinate with [#53](https://github.com/tfalsone/statsplusplus/issues/53) to pull demands from API with CSV upload fallback.)*
+  - **Done when:** Bonus demands from `/draftpool/` (and uploaded CSV fallback) parse `$2.5M`/`500K`/`Slot`/blank cleanly, render a sortable `Demand` column, and support toggling demand weighting in `board.py` + settings modal.
 
 - [ ] **[#41](https://github.com/tfalsone/statsplusplus/issues/41) — Account for secondary defensive eligibility in draft org-depth needs calculation** *(`bug` / `draft, web-ui` / `Standard`)*
   - **Scope:** `web/team_queries.py:1318-1386` (`get_draft_org_depth`) aggregates `positive_surplus_by_bucket` strictly by primary evaluation bucket, ignoring secondary positions (e.g., SS with 65 `pot_third_b`), producing false-red `needs-gap` indicators on the Draft tab.
@@ -143,13 +146,29 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** Pitcher stat-blending, OVR-less fixtures, and `ratings_history` write invariants (`tests/data/test_history_write.py`) have shipped. Remaining concrete gaps: (1) zero tests for `facet_runs.calibrate_grade_runs_curve(..., center_grade=...)` and `centered_clamp` in `tests/evaluation/test_defensive_runs.py`; (2) zero coverage for `web/team_queries.py:_league_pos_rankings`; (3) `tests/test_team_queries.py:314-332` `get_depth_chart` tests are shape-only without NULL-OVR / missing-eval / future-year behavioral assertions.
   - **Done when:** New behavioral tests fail if centering/clamping, positional ranking, or depth-chart fallback logic is mutated, and pass in hermetic `pytest -m "not live_api"`.
 
-- [ ] **[#48](https://github.com/tfalsone/statsplusplus/issues/48) — Audit available StatsPlus APIs for new endpoints/data enabling new features or simplifying existing ones** *(`api` / `client, data, docs` / `Standard`)*
-  - **Scope:** `docs/statsplus_api_analysis.md` captures the Session-83 API audit (local HTML snapshot removed from `docs/`). New or expanded StatsPlus API endpoints/columns (including `/draftpool`, `/ballparks`, `/ratings?osa=1`, `/players` secondary fields, `/draftv2/`, etc.) may unlock new features or simplify features currently derived indirectly from multiple endpoints/heuristics.
-  - **Done when:** Live StatsPlus API wiki and available endpoints audited against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`; `docs/statsplus_api_analysis.md` updated with diff date, endpoint/column coverage matrix, and concrete follow-up recommendations (new feature opportunities + existing-feature simplifications); `python scripts/check_docs.py --strict` passes.
+- [ ] **[#51](https://github.com/tfalsone/statsplusplus/issues/51) — Implement automatic 90-day token rotation via `POST /tokenrefresh/`** *(`enhancement, api` / `data, ops` / `Standard`)*
+  - **Scope:** Call `POST /tokenrefresh/` with `Authorization: Bearer <token>` at the start of refresh (safe every run: returns `rotated: false` if `<7` days old) and atomically persist the new token to `state.json` / `app_config.json` before subsequent API calls when `rotated: true`.
+  - **Done when:** Unit tests cover `rotated: false`, `rotated: true` atomic persistence + credential update, and `401` expired-token handling (`TokenExpiredError`, no overwrite).
+
+- [ ] **[#52](https://github.com/tfalsone/statsplusplus/issues/52) — Ingest `/finances` (budget, payroll, cash, revenue, market, fan interest) and wire into Offseason/Team pages** *(`enhancement, api` / `data, web-ui` / `Standard`)*
+  - **Scope:** Wrap `/finances/` CSV (`year`/`lid` repeatable up to 25), store authoritative multi-year team finances in SQLite (`team_finances`, non-fatal when disabled), auto-seed Offseason FA budget (keeping manual override), and enrich Team Finances & Division Rival comparison (`#35`).
+  - **Done when:** Client parsing, disabled-finances handling, DB upsert, and Offseason/Team query consumption are tested and live.
+
+- [ ] **[#53](https://github.com/tfalsone/statsplusplus/issues/53) — Add `/draftpool` and `/draftv2/?all=1` support to replace manual draft CSV uploads and power exact draft order** *(`enhancement, api` / `data, web-ui` / `Standard`)*
+  - **Scope:** Wrap `/draftpool/` (remaining undrafted IDs + bonus demands with team token) and `/draftv2/?all=1` (complete draft order including unmade picks). Simplifies `web/queries.py:get_draft_pool`, `#25`, and `#40`, and gives Draft Sim exact upcoming/traded pick slots.
+  - **Done when:** Live `/draftpool` + `/draftv2/?all=1` drive the Draft board automatically when active (with CSV fallback), covered by client and draft-board tests.
+
+- [ ] **[#54](https://github.com/tfalsone/statsplusplus/issues/54) — Build polite historical ratings backfill CLI (`spp-backfill-ratings`) via `/ratings?date=YYYY-MM-DD`** *(`enhancement, api` / `data, model, cli` / `Standard`)*
+  - **Scope:** Add `date=YYYY-MM-DD` support to `start_ratings_export`/`get_ratings` (recognizing the `AsOf` column and past-date plain-text errors) and build a resumable CLI pacing `>=15` min between uncached dates to backfill 5+ years of `ratings_history` (unblocking new-league `dev_speed` and multi-season model research).
+  - **Done when:** Unit tests cover `date=` validation, `AsOf` header repair, 15-min rate-limit backoff, and idempotent resumability across runs.
+
+- [ ] **[#55](https://github.com/tfalsone/statsplusplus/issues/55) — Batch `/player*statsv2` calls (repeatable `year`/`lid`) and use incremental `/gamehistory?start=` in `refresh.py`** *(`perf, api` / `data` / `Standard`)*
+  - **Scope:** Allow sequence `year`/`lid` (chunked `<=25` per request) and `level` on `get_player_*_stats`, plus `start`/`end`/`lid`/repeatable `year` on `get_game_history`. Collapse 30–100+ sequential stat calls in `refresh.py:929-1148` into batched requests and incremental game-history pulls.
+  - **Done when:** Unit tests verify repeated-param URLs, `>25` chunking, HTTP `204` handling, and identical DB upsert rows with dramatically fewer HTTP calls.
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (43)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (47)
 
 ### Web UI Polish & Minor Features
 
@@ -234,6 +253,22 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **Ingest `/ballparks` park factors in refresh, display on team pages, and evaluate stat normalization** *(`api` / `data, web-ui` / `Standard`)*
   - **Scope:** `client/statsplus.py:501-503` (`get_ballparks`) has zero callers. Add `ballparks` table in `db.py`, non-fatal upsert in `refresh.py`, and park-factor display on team pages.
   - **Done when:** Idempotent migration + upsert tests + team-page rendering test + non-fatal refresh error handling.
+
+- [ ] **Ingest `/schedule` for remaining schedule, Strength of Schedule, and season-phase detection** *(`api` / `data, web-ui` / `Standard`)*
+  - **Scope:** Wrap `/schedule/` (`lid`, `all=1`, `tid`, `start`, `end`) to store current-season played + unplayed games, surface remaining schedule & Strength of Schedule on Team/League pages, and assist automatic season-phase detection.
+  - **Done when:** Client + DB upsert tests pass; Team/League views display remaining games and opponent-strength summary gracefully in season and offseason.
+
+- [ ] **Explore `/atbats` Statcast & advanced split integration (`exit_velo`, `launch_angle`, `sprint_speed`, `hit_xy`, BvP)** *(`api, enhancement` / `data, web-ui` / `Standard`)*
+  - **Scope:** `/atbats/` exposes current-season per-PA play-by-play with batted-ball Statcast columns (`sprint_speed` OOTP27+), count/base/leverage splits, batting-order `spot`, and BvP matchups (1 req/60s/team; wiped by OOTP at season rollover). Design compact archiving/aggregation and player-page Statcast/split surfacing.
+  - **Done when:** Design spec settles rollover archiving & storage budget; client handles `"At-bat data has not been imported..."` cleanly; player-page batted-ball/split summary tested.
+
+- [ ] **Ingest `/votes` for player award/HOF history, League Awards, and Offseason Season Review recap** *(`api, enhancement` / `data, web-ui` / `Standard`)*
+  - **Scope:** Wrap `/votes/` (`allstar`, `gg`, `ss`, `mvp`, `cy`, `rookie`, `reliever`, `gm`, `hof`; multi-year JSON, token-only, 10 req/min/team; handles `"Voting is still open..."`) to display award/HOF voting badges on player pages and season-review summaries.
+  - **Done when:** Client handles open-window plain-text responses and all 3 ballot shapes (position, ranked, HOF); stored award results render on player/offseason views with unit tests.
+
+- [ ] **Store newly documented `/players` and `/gamehistory` fields (`college`, `hsc_status`, `nick_name`, `last_team_id`, birth info, `cg0`/`cg1`, pitcher names)** *(`api` / `data` / `S`)*
+  - **Scope:** Add idempotent schema columns and upsert mapping in `src/statsplusplus/data/db.py` and `refresh.py` for the 7 new `/players` columns (`college`, `hsc_status`, `nick_name`, `birth_city`, `birth_state`, `birth_nation`, `second_nation_id`) plus `last_team_id`, and Sept-2026 `/gamehistory` fields (`winning/losing/save/starter0/starter1_name`, `cg0`, `cg1`).
+  - **Done when:** Migration and upsert unit tests verify backward-compatible null handling on older CSVs and populated values on current CSVs.
 
 ### Model Refinements & Calibration Checks
 

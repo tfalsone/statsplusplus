@@ -96,8 +96,8 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 123 (review fix rounds §7a, §7b, §7f) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 123 (review fix rounds §7a, §7b, §7f) |
-| `client_reference.md` | StatsPlus API client and fields | Session 123 (review fix rounds §7a, §7b, §7h) |
-| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 123 (review fix rounds §7a, §7b, §7h) |
+| `client_reference.md` | StatsPlus API client and fields | Session 125 (Dec 2026 live wiki audit, `#48`) |
+| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 125 (Dec 2026 live wiki audit, `#48`) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 123 (review fix rounds §7a, §7b, §7f, §7i, §7l) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix rounds §7a, §7b, §7f) |
 

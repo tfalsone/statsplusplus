@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 125 — Live StatsPlus API audit (`#48`)
+
+- **Synced living API docs with live StatsPlus wiki (Dec 2026).** Audited `wiki.statsplus.net/web-tools/statsplus-api`, `/votes`, and `/draft-help` against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Updated `docs/statsplus_api_analysis.md`, `docs/client_reference.md`, and `docs/README.md` to document the Oct 19, 2026 auth changes (HTTP `401` for expired/invalid tokens, preferred `Authorization: Bearer` header, auth required on almost all endpoints), 5 newly available endpoints (`/tokenrefresh`, `/finances`, `/schedule`, `/atbats` with Statcast exit velo/launch angle/sprint speed, `/votes`), historical ratings backfill (`/ratings?date=YYYY-MM-DD`), full draft order (`/draftv2/?all=1`) + `/draftpool`, repeatable `year`/`lid` batching, and 14 new columns across `/players` and `/gamehistory` (also fixing doc drift where `secondary_service_years` was already stored).
+- **Opened follow-up issues `#50`–`#55` and updated `docs/task_list.md`.** Tracked the HTTP `401` / `Bearer` fix (`#50`, `P1`), `/tokenrefresh` (`#51`), `/finances` (`#52`), `/draftpool` + `/draftv2/?all=1` (`#53`, simplifying `#25` and `#40`), historical ratings backfill (`#54`), and batched stats / incremental game history (`#55`), plus `P3` backlog items for `/schedule`, `/atbats`, `/votes`, and additive `/players`/`/gamehistory` columns.
+
 ## Session 125 — Backlog audit, reprioritization & GitHub Issues migration
 
 - **Full code-verified audit of `docs/task_list.md`.** Verified all 139 previously open items against `v1.26.0+` (`4191a5f`). Pruned 27 items (13 already shipped across Sessions 84–124, 11 superseded by the `v1.26.0` outcome-distribution rebuild, 1 exact duplicate, and 2 closed by product decision: keep overlaid defensive-position bars and keep 5-point tool/rail grades), merged 12 cross-section overlaps, updated drifted problem descriptions with current `file:line` evidence and acceptance checks, and promoted the StatsPlus API audit to `P2`.
