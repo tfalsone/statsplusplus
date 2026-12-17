@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 125 — Backlog audit, reprioritization & GitHub Issues migration
+
+- **Full code-verified audit of `docs/task_list.md`.** Verified all 139 previously open items against `v1.26.0+` (`4191a5f`). Pruned 27 items (13 already shipped across Sessions 84–124, 11 superseded by the `v1.26.0` outcome-distribution rebuild, 1 exact duplicate, and 2 closed by product decision: keep overlaid defensive-position bars and keep 5-point tool/rail grades), merged 12 cross-section overlaps, updated drifted problem descriptions with current `file:line` evidence and acceptance checks, and promoted the StatsPlus API audit to `P2`.
+- **GitHub Issues tracking for active backlog.** Created priority/kind/area labels and opened GitHub Issues `#15`–`#48` for all 11 `P1` and 23 `P2` items. Reworked `docs/task_list.md` to link `P1`/`P2` directly to their GitHub issues while keeping the 43 `P3` and 23 `Future` items cleanly scoped in-repo.
+
 ## Session 124 — Frontend guide, glossary, ADR template & repo cleanup
 
 - **Frontend guide, glossary, ADRs & PR template.** Added `docs/frontend_guide.md` (`Status: Guide`, registered in `docs/README.md`) documenting the 9 `:root` CSS tokens, monospace typography/breakpoints, shared macros/JS (`_prospect_macros.html`, `_structure_editor.html`, `pres`, `sort.js`, `money.js`), modular UI rules (partials, scoped CSS, external JS + structured data, banning new Jinja-interpolated JS), and Playwright/`axe-core` verification. Added `GLOSSARY.md`, `docs/adr/{README.md,0000-template.md}`, and `Class` / UI evidence fields in `.github/pull_request_template.md`.
