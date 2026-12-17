@@ -48,9 +48,8 @@ def test_installed_version_resolves_or_fallbacks():
 
 @pytest.fixture
 def tmp_config(tmp_path, monkeypatch):
-    cfg_path = tmp_path / "app_config.json"
-    monkeypatch.setattr(updates, "APP_CONFIG_PATH", cfg_path)
-    return cfg_path
+    monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+    return tmp_path / "app_config.json"
 
 
 def _read(cfg_path):

@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 124 — `STATSPP_DATA_DIR` runtime redirection & pytest data-dir isolation
+
+- **Single source of truth for data paths (`statsplusplus.config.league_context`).** Added `get_data_dir()` and `get_app_config_path()` (re-exported from `statsplusplus.config`). When `STATSPP_DATA_DIR` is non-empty after stripping whitespace, `get_data_dir()` returns `Path(raw).expanduser()` and `get_league_dir()` resolves `get_data_dir() / slug` directly (skipping the legacy `emlb.db` fallback); when unset or whitespace-only, resolution falls back to `_project_root() / "data"` unchanged. `_read_app_config()` reads `get_app_config_path()` dynamically while keeping `APP_CONFIG_PATH` exported for compatibility.
+- **Dynamic consumer resolution.** Updated `src/statsplusplus/updates.py`, `src/statsplusplus/web/app.py`, `web/app.py` (import-time logging, `flask_secret_key` persistence, guarded `init_schema` loop, league discovery), `web/api_routes.py` (`_log_path`, guarded `/api/wipe-league`, `/api/draft-settings/copy`), and `web/settings_routes.py` to resolve data and config paths via `get_data_dir()` / `get_app_config_path()`.
+- **Automatic pytest isolation.** `tests/conftest.py` (`pytest_configure` / `pytest_unconfigure`) isolates every test run into a temporary `STATSPP_DATA_DIR` unless the caller already provided one, cleans up only the pytest-owned directory on exit, and updates fixture/smoke/updates/context tests so running `pytest` leaves `<repo>/data/` untouched.
+- Tests: `tests/test_data_dir_isolation.py`.
+
 ## Session 123 — Observed stat blend weights seasons by volume (§7n)
 
 - **Hitters (`_observed_career_facets`).** Stints are merged into one row per season (counts summed, rates recomputed). A season's weight is its recency weight (3/3/2/1) times its PA; fielding sums positions and stints per season and weights recency (3/3/2) times IP. Before, each stint counted as a full season, so a 100-PA stint outweighed a full year (the Showalter shape: phantom growth in Now).

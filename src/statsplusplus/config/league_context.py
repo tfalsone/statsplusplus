@@ -32,14 +32,33 @@ def _project_root() -> Path:
     return candidate
 
 
-APP_CONFIG_PATH: Path = _project_root() / "data" / "app_config.json"
+def get_data_dir() -> Path:
+    """Return the root data directory.
+
+    Priority:
+      1. ``STATSPP_DATA_DIR`` environment variable (when non-empty after strip)
+      2. ``_project_root() / "data"``
+    """
+    raw = os.environ.get("STATSPP_DATA_DIR", "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return _project_root() / "data"
+
+
+def get_app_config_path() -> Path:
+    """Return the path to ``app_config.json`` inside the active data directory."""
+    return get_data_dir() / "app_config.json"
+
+
+APP_CONFIG_PATH: Path = get_app_config_path()
 
 
 def _read_app_config() -> dict[str, str]:
     """Read the global app config (active league, token)."""
-    if APP_CONFIG_PATH.exists():
+    cfg_path = get_app_config_path()
+    if cfg_path.exists():
         try:
-            data = json.loads(APP_CONFIG_PATH.read_text())
+            data = json.loads(cfg_path.read_text())
             return {str(k): str(v) for k, v in data.items()}
         except (json.JSONDecodeError, OSError):
             return {}
@@ -96,6 +115,8 @@ def get_league_dir(slug: str | None = None) -> Path:
                     "process-global active league."
                 )
         slug = get_active_league_slug()
+    if os.environ.get("STATSPP_DATA_DIR", "").strip():
+        return get_data_dir() / slug
     root = _project_root()
     league_dir = root / "data" / slug
     if league_dir.exists():

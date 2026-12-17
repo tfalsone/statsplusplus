@@ -61,9 +61,10 @@ def _sample(db: Path, league_dir: Path, *, odds: bool = True) -> dict[str, list[
 def leagues():
     if not all((GOLDEN / lg / "league.db").exists() for lg in LEAGUES):
         pytest.skip(f"no frozen golden copies under {GOLDEN} (prepare with scripts/research/page_golden.py)")
+    from statsplusplus.config.league_context import get_data_dir
     dirs = {}
     for lg in LEAGUES:
-        dst = ROOT / "data" / f"_xp_{lg}"
+        dst = get_data_dir() / f"_xp_{lg}"
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(GOLDEN / lg, dst)
         # Migrate the copy here. The app's import-time scan of data/ would do it, but only when this module is the

@@ -75,12 +75,13 @@ def _run_tool(tool_args, slug):
 def test_free_agents_min_war_reads_the_stored_peak_war(fixture_leagues, slug_key, monkeypatch):
     """Phase 5: --min-war filters on the stored projected peak WAR, not on surplus / $/WAR (surplus is not a WAR rate)."""
     import runpy
+    from statsplusplus.config.league_context import get_data_dir
     from statsplusplus.data import evaluation_store as store
     from statsplusplus.data.db import get_connection
     monkeypatch.setenv("STATSPP_LEAGUE", slug_key)
     ns = runpy.run_path(str(BASE / "scripts" / "free_agents.py"), run_name="fa")
     everyone = ns["upcoming_fas"](None, 3, None, None, False)
-    conn = get_connection(BASE / "data" / slug_key)
+    conn = get_connection(get_data_dir() / slug_key)
     peak = {p: e.peak_war for p, e in store.get_evaluations(conn, [r["pid"] for r in everyone]).items()}
     conn.close()
     for r in everyone:

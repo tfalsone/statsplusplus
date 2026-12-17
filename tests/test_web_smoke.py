@@ -123,7 +123,8 @@ def test_experimental_development_settings_save_and_render(app_client):
     r = client.post("/settings", data={"action": "save_experimental_development", "aging_speed": " Fast ",
                                        "batter_development_speed": "", "other": "x"})
     assert r.status_code == 302
-    saved = json.loads((Path(_ROOT) / "data" / "_web_ovr" / "config" / "league_settings.json").read_text())
+    from statsplusplus.config.league_context import get_data_dir
+    saved = json.loads((get_data_dir() / "_web_ovr" / "config" / "league_settings.json").read_text())
     assert saved["experimental_development"] == {"aging_speed": "Fast"}
     page = client.get("/settings").get_data(as_text=True)
     assert "Experimental: league development settings" in page and 'value="Fast"' in page
