@@ -1,6 +1,6 @@
 # Frontend Design & Maintainability Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 124 (wf-kit adoption)
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 124
 > Design tokens, shared templates/macros, modular UI architecture rules, and browser verification workflow. Verify when UI tokens, shared primitives, or frontend standards change.
 
 ## 1. Stack & Layout Shell
@@ -74,7 +74,7 @@ Single source of truth for theme colors lives in `:root` at `web/static/style.cs
 
 Every non-trivial UI addition must follow these architectural rules so new panels stay maintainable and never break sibling pages:
 
-1. **Mockups before code:** For any change with open visual or interaction choices, produce 2–3 self-contained HTML mockup options under `.kiro/specs/<slug>/mockups/` using the real `:root` tokens above. Save the user-chosen option as `.kiro/specs/<slug>/mockup.html` (and delete unchosen drafts before PR). Define all applicable UI states in the spec: **populated** (including dense/long-name edge cases), **empty**, **loading/pending**, **error/degraded** (missing extended ratings or unrefreshed league), **narrow viewport**, and **keyboard/focus** (`Tab` order, visible focus indicator, `Escape` closes modals/popovers).
+1. **Mockups before code:** For any change with open visual or interaction choices, prototype 2–3 self-contained HTML mockup options using the real `:root` tokens above before editing templates. Define all applicable UI states up front: **populated** (including dense/long-name edge cases), **empty**, **loading/pending**, **error/degraded** (missing extended ratings or unrefreshed league), **narrow viewport**, and **keyboard/focus** (`Tab` order, visible focus indicator, `Escape` closes modals/popovers).
 2. **Partials & macros over mega-templates:** Do not dump new UI features into existing large page templates (`league.html`, `offseason.html`, `player.html`, `team.html`). Extract focused Jinja partials (`web/templates/_<feature>.html`) or macros with explicit inputs.
 3. **Scoped CSS (no global cascade leaks):** Never add unprefixed element or generic class overrides (e.g., `.card`, `table td`, `.btn`) that alter unrelated pages. Prefix all new feature classes (e.g., `.pf-table`, `.pf-toolbar`), wrap new feature stylesheets in CSS `@layer` where helpful, and prefer separate `web/static/<feature>.css` files over growing `style.css`.
 4. **External JS + structured data (no new Jinja-interpolated JS):** Place new JavaScript in external files under `web/static/`. **Never interpolate `{{ ... }}` inside executable `<script>` blocks** in new code — pass server data cleanly via:
@@ -90,11 +90,11 @@ Every non-trivial UI addition must follow these architectural rules so new panel
 
 Unit tests alone do not prove layouts render cleanly, JS mounts without runtime errors, or sibling pages remain intact. For any UI or shared-layout/style/route change:
 
-1. **Isolated fixture server:** Boot `flask --app web/app.py run --host 127.0.0.1 --port 5055` (configured as `frontend.dev_server_cmd` / `frontend.preview_port` in `.wf/profile.md`; note `python3 web/app.py` hardcodes port `5001`) backed strictly by a fixture or test database — **never** live `data/<league>/league.db`.
-2. **Multi-route Playwright health sweep:** Visit every changed route **plus** all `frontend.smoke_routes` (`/`, `/league`, `/team/1`, `/team/1/minors`, `/player/100`, `/offseason`, `/settings`, `/changelog`) and assert:
+1. **Isolated fixture server:** Boot `flask --app web/app.py run --host 127.0.0.1 --port 5055` (note `python3 web/app.py` hardcodes port `5001`) backed strictly by a fixture or test database (via `STATSPP_DATA_DIR`) — **never** live `data/<league>/league.db`.
+2. **Multi-route Playwright health sweep:** Visit every changed route **plus** the core smoke routes (`/`, `/league`, `/team/1`, `/team/1/minors`, `/player/100`, `/offseason`, `/settings`, `/changelog`) and assert:
    - HTTP status `< 400`
    - Zero `console.error` messages and zero uncaught `pageerror` exceptions
    - Zero failed local static asset requests (`/static/*`)
    - No unintended document-level horizontal overflow at desktop and narrow widths
-3. **Accessibility (`axe-core`) ratchet:** Run `axe-core` WCAG AA checks across visited routes (`frontend.axe_gate: true`) and assert **zero new `critical` or `serious` violations**.
+3. **Accessibility (`axe-core`) ratchet:** Run `axe-core` WCAG AA checks across visited routes and assert **zero new `critical` or `serious` violations**.
 4. **Visual evidence & golden gate:** Capture and visually inspect screenshots (≤ 2000px edge) covering key states (plus recordings/state frames for hover/focus/multi-step flows). For refactors that should not alter untouched pages, run `python3 scripts/research/page_golden.py` against frozen copies and report the diff.

@@ -3,7 +3,6 @@
 ## Summary
 
 <!-- What changed and why. The smallest visual that makes it clear: pseudocode, call tree, file tree or a diff sketch. -->
-Workflow kit: `<kit_version>`
 
 ## Evidence
 

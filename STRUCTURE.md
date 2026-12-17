@@ -4,16 +4,12 @@
 statsplusplus/
 ├── pyproject.toml              # Package definition, entry points, pinned deps
 ├── README.md
-├── AGENTS.md                   # Agent entry point & standing permissions (≤30 lines)
 ├── PURPOSE.md                  # Project goals and design principles
 ├── STRUCTURE.md                # This file
 ├── RULES.md                    # Data pull and storage rules
 ├── GLOSSARY.md                 # Canonical domain & documentation vocabulary
 ├── start.sh / start.bat        # Launchers (venv setup, deps, stale-file prune, run app)
 ├── prune_stale.py              # Manifest-based cleanup of stale files on upgrade (zip installs)
-├── .wf/                        # profile.md — harness-agnostic wf-kit project profile
-├── .agents/skills/             # Thin Antigravity SKILL.md wrappers pointing to .kiro/ personas
-├── .kiro/                      # steering/dev-agent.md (always loaded), domain-agents/ (trade-analyst, draft-agent, beat-reporter), specs/
 ├── .github/                    # workflows/: CI (ci.yml — pytest+mypy matrix, check_docs --strict; push to main + PRs) + release (release.yml — tag→zip); pull_request_template.md
 │
 ├── src/statsplusplus/          # Core package (all logic lives here)
@@ -173,8 +169,7 @@ statsplusplus/
 **Doc maintenance:** every living doc carries a status header
 (`Living`/`Guide`/`Historical` + `Last verified against code`). The ownership map
 in `docs/README.md` maps code areas to their owning living doc. `scripts/check_docs.py`
-flags living docs whose owned code changed after the doc. See the end-of-session
-checklist in `.kiro/steering/dev-agent.md`.
+flags living docs whose owned code changed after the doc (enforced in CI with `--strict`).
 
 ## Architecture Layers
 

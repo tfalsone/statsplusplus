@@ -160,5 +160,4 @@ the current system. Each carries a banner pointing at its living replacement.
 4. Run `python3 scripts/check_docs.py` to find living docs whose owned code changed
    after the doc was last touched. The script reports candidates; a human decides.
 
-The end-of-session documentation checklist in `.kiro/steering/dev-agent.md`
-enforces steps 1-3. The staleness script supports step 4.
+CI runs `python3 scripts/check_docs.py --strict` on pull requests and pushes to `main` to enforce steps 1–4.
