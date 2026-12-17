@@ -81,6 +81,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | Trade analysis methodology | `trade_analysis_guide.md`, `trade_target_workflow.md` |
 | Prospect query usage | `prospect_query_guide.md` |
 | Org overview methodology | `org_overview_guide.md` |
+| Frontend design tokens, UI modularity & browser verification | `frontend_guide.md` |
 
 ---
 
@@ -110,6 +111,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `trade_target_workflow.md` | Trade target search |
 | `prospect_query_guide.md` | Prospect query usage |
 | `org_overview_guide.md` | Organizational overview reporting |
+| `frontend_guide.md` | Frontend design tokens, shared UI primitives, modularity rules, and browser verification |
 
 ### Historical — frozen, not maintained (moved to `docs/archive/`)
 
@@ -139,6 +141,8 @@ the current system. Each carries a banner pointing at its living replacement.
 | Document | Role |
 |---|---|
 | `README.md` (this file) | Doc index, status convention, ownership map |
+| `adr/README.md` | Architecture Decision Records index (`adr/0000-template.md`) |
+| `../GLOSSARY.md` | Canonical domain and documentation-class vocabulary |
 | `changelog.md` | Per-session completed work |
 | `task_list.md` | Open backlog |
 
@@ -156,5 +160,4 @@ the current system. Each carries a banner pointing at its living replacement.
 4. Run `python3 scripts/check_docs.py` to find living docs whose owned code changed
    after the doc was last touched. The script reports candidates; a human decides.
 
-The end-of-session documentation checklist in `.kiro/steering/dev-agent.md`
-enforces steps 1-3. The staleness script supports step 4.
+CI runs `python3 scripts/check_docs.py --strict` on pull requests and pushes to `main` to enforce steps 1–4.

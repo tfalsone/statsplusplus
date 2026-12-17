@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 124 — Frontend guide, glossary, ADR template & repo cleanup
+
+- **Frontend guide, glossary, ADRs & PR template.** Added `docs/frontend_guide.md` (`Status: Guide`, registered in `docs/README.md`) documenting the 9 `:root` CSS tokens, monospace typography/breakpoints, shared macros/JS (`_prospect_macros.html`, `_structure_editor.html`, `pres`, `sort.js`, `money.js`), modular UI rules (partials, scoped CSS, external JS + structured data, banning new Jinja-interpolated JS), and Playwright/`axe-core` verification. Added `GLOSSARY.md`, `docs/adr/{README.md,0000-template.md}`, and `Class` / UI evidence fields in `.github/pull_request_template.md`.
+- **Remove personal `.kiro/` files from public repo.** Removed `.kiro/` steering and historical spec files from the public repository so personal AI tooling stays outside the shipped project.
+
 ## Session 124 — `STATSPP_DATA_DIR` runtime redirection & pytest data-dir isolation
 
 - **Single source of truth for data paths (`statsplusplus.config.league_context`).** Added `get_data_dir()` and `get_app_config_path()` (re-exported from `statsplusplus.config`). When `STATSPP_DATA_DIR` is non-empty after stripping whitespace, `get_data_dir()` returns `Path(raw).expanduser()` and `get_league_dir()` resolves `get_data_dir() / slug` directly (skipping the legacy `emlb.db` fallback); when unset or whitespace-only, resolution falls back to `_project_root() / "data"` unchanged. `_read_app_config()` reads `get_app_config_path()` dynamically while keeping `APP_CONFIG_PATH` exported for compatibility.

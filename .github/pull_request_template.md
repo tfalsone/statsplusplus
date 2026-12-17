@@ -8,6 +8,7 @@
 
 - **Before:** <failing test run / output / screenshot, with the command>
 - **After:** <passing run, with the command>
+- **UI & accessibility** *(required for user-visible UI changes)*: <screenshots/recording + browser backend + smoke routes checked with 0 console errors & 0 new `axe-core` critical/serious violations, or N/A>
 - CI run: <link>
 
 ## Verification
@@ -19,6 +20,7 @@
 ## Merge danger
 
 **Door:** one-way | two-way
+**Class:** A-light | B-default | C-high
 **Blast radius:** <one phrase>
 <optional: ramifications; rollback>
 

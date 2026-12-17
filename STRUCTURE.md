@@ -7,6 +7,7 @@ statsplusplus/
 ├── PURPOSE.md                  # Project goals and design principles
 ├── STRUCTURE.md                # This file
 ├── RULES.md                    # Data pull and storage rules
+├── GLOSSARY.md                 # Canonical domain & documentation vocabulary
 ├── start.sh / start.bat        # Launchers (venv setup, deps, stale-file prune, run app)
 ├── prune_stale.py              # Manifest-based cleanup of stale files on upgrade (zip installs)
 ├── .github/                    # workflows/: CI (ci.yml — pytest+mypy matrix, check_docs --strict; push to main + PRs) + release (release.yml — tag→zip); pull_request_template.md
@@ -159,15 +160,16 @@ statsplusplus/
     ├── README.md                     # Doc index + registry + code→doc ownership map
     ├── evaluation_system_overview.md # Evaluation pipeline — single entry point (ASD-STE100)
     ├── system_overview.md            # Architecture, data flow, DB, routes, design decisions
+    ├── frontend_guide.md             # Design tokens, shared macros/JS, UI modularity & Playwright/axe gate (Guide)
     ├── *.md                          # Living + Guide docs (status header on each)
+    ├── adr/                          # Architecture Decision Records (README.md index + 0000-template.md)
     └── archive/                      # Historical/frozen docs (not maintained; banner on each)
 ```
 
 **Doc maintenance:** every living doc carries a status header
 (`Living`/`Guide`/`Historical` + `Last verified against code`). The ownership map
 in `docs/README.md` maps code areas to their owning living doc. `scripts/check_docs.py`
-flags living docs whose owned code changed after the doc. See the end-of-session
-checklist in `.kiro/steering/dev-agent.md`.
+flags living docs whose owned code changed after the doc (enforced in CI with `--strict`).
 
 ## Architecture Layers
 
