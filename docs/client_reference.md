@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7h)
+> **Writing standard:** prose · **Last verified against code:** Session 125 (Dec 2026 live wiki audit, `#48`)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -11,7 +11,7 @@ Import: `from statsplusplus.client import statsplus` (then call `statsplus.get_p
 or import specific helpers: `from statsplusplus.client.statsplus import get_players`.
 The package `__init__` re-exports `configure`, `TokenExpiredError`, and `RateLimitedError`.
 
-Wiki source: https://wiki.statsplus.net/web-tools/statsplus-api (last updated 2026-07-14)
+Wiki source: https://wiki.statsplus.net/web-tools/statsplus-api (audited 2026-12-17)
 
 ---
 
@@ -21,10 +21,9 @@ The per-team **API token** is the only supported auth method — StatsPlus
 discontinued session-cookie authentication. `configure(league_url, token)` sets it
 explicitly; `_resolve_creds()` otherwise resolves it from league context.
 
-**Team token** — `?token=XXXX` query parameter from the league's User Settings
-(Prefs) page on StatsPlus. Valid for one team in one league; expires 90 days after
-creation. Stored per league in `state.json` (`statsplus_token`), with a global
-`app_config.json` fallback.
+**Team token** — per-team API token from the league's User Settings (Prefs) page on StatsPlus. Valid for one team in one league; expires 90 days after creation (can be rotated programmatically via `POST /tokenrefresh/`, tracked in `#51`). Stored per league in `state.json` (`statsplus_token`), with a global `app_config.json` fallback.
+
+*Current client note:* `statsplus.py` still passes `?token=XXXX` on URLs and checks HTTP-200 plain-text auth messages. Effective `2026-10-19`, StatsPlus prefers `Authorization: Bearer <token>` and returns HTTP `401` for expired/invalid tokens (tracked in `#50`).
 
 **Error classes** (raised by `_fetch` via a content-type / human-message guard, and
 re-exported from `statsplusplus.client`):
@@ -83,7 +82,7 @@ stored (marked *not stored*).
 | `pro_service_years` | int | Professional service — completed full years |
 | `pro_service_days` | int | Professional service — cumulative total days |
 | `pro_service_days_this_year` | int | Pro service days this season (*not stored*) |
-| `secondary_service_years` | int | Secondary (MiLB) service — completed full years (*not stored*) |
+| `secondary_service_years` | int | Secondary (MiLB) service — completed full years |
 | `secondary_service_days` | int | Secondary service — cumulative total days (*not stored*) |
 | `secondary_service_days_this_year` | int | Secondary service days this season (*not stored*) |
 | `days_on_waivers` | int | Days spent on waivers |
@@ -98,6 +97,10 @@ stored (marked *not stored*).
 | `injury_is_injured` | int | **Currently injured** |
 | `injury_dl_left` | int | Days left on DL |
 | `injury_left` | int | Days until fully healthy |
+| `college` | str | College name (*not stored*) |
+| `hsc_status` | int | OOTP HS/college status code (*not stored*) |
+| `nick_name` | str | Player nickname (*not stored*) |
+| `birth_city`, `birth_state`, `birth_nation`, `second_nation_id` | str/int | Player birth/nationality info (*not stored*) |
 
 Level values: 1=ML, 2=AAA, 3=AA, 4=A, 5=Short-A, 6=Rookie, 7=Indy, 8=International, 10=College, 11=High School
 
@@ -139,7 +142,8 @@ All major league games since the league started. Includes score, starters, W/L/S
 
 Key fields: `game_id`, `league_id`, `home_team`, `away_team`, `attendance`, `date`, `time`,
 `game_type`, `played`, `dh`, `innings`, `runs0`, `runs1`, `hits0`, `hits1`, `errors0`, `errors1`,
-`winning_pitcher`, `losing_pitcher`, `save_pitcher`, `starter0`, `starter1`, `cup`
+`winning_pitcher`, `losing_pitcher`, `save_pitcher`, `starter0`, `starter1`, `cup`.
+*(Added Sept 2026 on API, not yet stored: `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1`. API also supports `start`, `end`, `lid`, and repeatable `year` — tracked in `#55`.)*
 
 ---
 
@@ -151,8 +155,9 @@ All three stat methods share the same optional parameters:
 |---|---|---|
 | `year` | int | Season year. Defaults to current year (all years if `pid` also set). **Repeatable.** |
 | `pid` | int | Single player ID. Omit for all players |
-| `split` | int | 1=Overall, 2=vsL, 3=vsR, 21=Playoffs. Omit for all splits |
-| `lid` | int | League ID filter. Defaults to primary top-level league. **Repeatable.** |
+| `split` | int | 1=Overall, 2=vsL, 3=vsR, 19=Spring Training, 21=Playoffs. Omit for all splits |
+| `lid` | int | League ID filter. Defaults to primary top-level league. **Repeatable (API up to 25; client scalar today — `#55`).** |
+| `level` | int | *(API supported, not yet exposed in client)* Level code filter (`1`=MLB .. `11`=HS) |
 
 **Important:** The `lid` parameter enables **minor league stats**. Pass the appropriate
 league ID to get stats for that level:
@@ -266,7 +271,9 @@ rather than blocking the refresh.
 - `skip_initial_wait` — skip the first poll delay when the export is already warm
 
 **OSA ratings:** Add `&osa=1` to the initial `/ratings` request to get OSA ratings instead
-of scouted ratings. Not yet implemented in client.
+of scouted ratings (5-min/team limit with token, 15-min/IP anonymous). Not yet implemented in client.
+
+**Historical ratings:** Add `&date=YYYY-MM-DD` (token-only; 1 render / 15 min / team; up to 5+ years back; includes retired players and an extra `AsOf` column). Not yet implemented in client (tracked in `#54`).
 
 The endpoint is async: the initial request returns a poll URL; the client polls until CSV is ready.
 Export takes at least 30 seconds; client handles retries automatically (up to ~5 minutes).
@@ -399,6 +406,7 @@ Response structure:
 
 ### `get_draft(lid: int = None) -> list[dict]`
 Current draft status — players picked so far. Returns full draft results when complete.
+*(The API also supports `?all=1` for full draft order including unmade picks, and `/draftpool/` for remaining undrafted players + bonus demands — tracked in `#53`.)*
 
 Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `Team`,
 `Team ID`, `Position`, `Age`, `College`, `Auto Pick`, `Time (UTC)`
@@ -416,45 +424,50 @@ Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `T
 - ✅ Real standings (W-L-GB) — via `/lgdata` endpoint
 - ✅ Park factors — via `/ballparks` endpoint
 - ✅ Full league hierarchy (minor league IDs) — via `/lgdata` endpoint
-- ✅ Draft history — via `/players` draft fields
+- ✅ Draft history — via `/players` draft fields; live pool + bonus demand via `/draftpool`; full upcoming order via `/draftv2/?all=1`
 - ✅ Contract incentives/options — via expanded `/contract` fields
-- ✅ OSA ratings (in addition to scouted) — via `&osa=1` parameter
+- ✅ OSA ratings (`&osa=1`) and **5+ year historical ratings snapshots** (`&date=YYYY-MM-DD`) — via `/ratings`
+- ✅ Programmatic token rotation — via `POST /tokenrefresh/`
+- ✅ Team finances (budget, payroll, cash, revenue, expenses, market, fan loyalty/interest, attendance) — via `/finances`
+- ✅ Current-season full schedule (played + remaining, incl. MiLB via `all=1`) — via `/schedule`
+- ✅ Per-PA play-by-play & Statcast metrics (`exit_velo`, `launch_angle`, `sprint_speed` on OOTP27+, `hit_xy`, splits, BvP; current season only) — via `/atbats`
+- ✅ GM award & Hall of Fame voting ballots — via `/votes`
 
 ### What is NOT Available
 - ❌ Transaction log / trade history
-- ❌ Game-by-game player stats (box scores)
-- ❌ Advanced Statcast-style data (exit velo, launch angle, etc.)
+- ❌ Traditional multi-season box scores (current-season PA-level play-by-play is available via `/atbats`)
 - ❌ Morale / chemistry data
 - ❌ Scouting reports (text-based)
-- ❌ Minor league game history
+- ❌ Minor league game history (current-season MiLB schedule is available via `/schedule?all=1`)
 
 ### Implementation Status
 
 | Endpoint | Client Method | Stored in DB | Used by Refresh |
 |---|---|---|---|
-| `/players` (core fields) | `get_players()` | ✅ | ✅ |
-| `/players` (extended fields) | `get_players()` | ✅ (most — see field table) | ✅ |
+| `/players` (core + extended fields) | `get_players()` | ✅ (most — see field table) | ✅ |
 | `/teams` | `get_teams()` | ✅ | ✅ |
 | `/date` | `get_date()` | ✅ | ✅ |
+| `/tokencheck` | `tokencheck()` | — | Settings |
+| `/tokenrefresh` | — | ❌ | ❌ (`#51`) |
 | `/exports` | `get_exports()` | ❌ | ❌ |
 | `/gamehistory` | `get_game_history()` | ✅ | ✅ |
-| `/playerbatstatsv2` (MLB) | `get_player_batting_stats()` | ✅ | ✅ |
-| `/playerbatstatsv2` (MiLB via `lid`) | `get_player_batting_stats(lid=…)` | ✅ | ✅ |
-| `/playerpitchstatsv2` (MLB) | `get_player_pitching_stats()` | ✅ | ✅ |
-| `/playerpitchstatsv2` (MiLB via `lid`) | `get_player_pitching_stats(lid=…)` | ✅ | ✅ |
-| `/playerfieldstatsv2` (MLB) | `get_player_fielding_stats()` | ✅ | ✅ |
-| `/playerfieldstatsv2` (MiLB via `lid`) | `get_player_fielding_stats(lid=…)` | ✅ | ✅ |
+| `/schedule` | — | ❌ | ❌ (`P3`) |
+| `/playerbatstatsv2` (MLB & MiLB) | `get_player_batting_stats()` | ✅ | ✅ |
+| `/playerpitchstatsv2` (MLB & MiLB) | `get_player_pitching_stats()` | ✅ | ✅ |
+| `/playerfieldstatsv2` (MLB & MiLB) | `get_player_fielding_stats()` | ✅ | ✅ |
 | `/teambatstats` | `get_team_batting_stats()` | ✅ | ✅ |
 | `/teampitchstats` | `get_team_pitching_stats()` | ✅ | ✅ |
-| `/contract` (core) | `get_contracts()` | ✅ | ✅ |
-| `/contract` (incentives/options) | `get_contracts()` | ✅ | ✅ |
+| `/contract` (core + incentives/options) | `get_contracts()` | ✅ | ✅ |
 | `/contractextension` | `get_contract_extensions()` | ✅ | ✅ |
-| `/ratings` (scouted) | `get_ratings()` | ✅ | ✅ |
-| `/ratings` (OSA via `&osa=1`) | — | ❌ | ❌ |
-| `/draftv2` | `get_draft()` | — (draft-pool flow only) | ❌ |
+| `/finances` | — | ❌ | ❌ (`#52`) |
+| `/atbats` | — | ❌ | ❌ (`P3`) |
+| `/votes` | — | ❌ | ❌ (`P3`) |
+| `/ratings` (current scouted) | `get_ratings()` | ✅ | ✅ |
+| `/ratings` (OSA `&osa=1` / past `&date=`) | — | ❌ | ❌ (`P3` / `#54`) |
+| `/draftv2` (`?all=1` unimplemented) | `get_draft()` | — (draft-pool flow only) | ❌ (`#53`) |
+| `/draftpool` | — | ❌ | ❌ (`#53`) |
 | `/tradeblock` | `get_tradeblock()` | ✅ (`trade_block`) | ✅ |
 | `/lgdata` | `get_lgdata()` | ✅ (`standings`, `league_meta`, settings) | ✅ |
-| `/ballparks` | `get_ballparks()` | ❌ | ❌ |
+| `/ballparks` | `get_ballparks()` | ❌ | ❌ (`P3`) |
 
-**Still not implemented:** OSA ratings (`&osa=1`), ballpark storage. Both are
-backlog items in `task_list.md`.
+See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#50`–`#55`) and `P3` backlog items.
