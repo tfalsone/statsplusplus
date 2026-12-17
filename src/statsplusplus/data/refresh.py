@@ -12,7 +12,8 @@ Targets the active league from data/app_config.json. Year defaults to the
 league's configured year.
 """
 
-import json, os, sys
+import json, os, socket, sys
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,12 @@ BASE = Path(__file__).resolve().parent.parent.parent.parent
 from statsplusplus.client import statsplus as client
 from statsplusplus.data.db import get_connection as _get_connection, init_schema as _init_schema
 from statsplusplus.config.league_config import LeagueConfig
-from statsplusplus.config.league_context import get_league_dir
+from statsplusplus.config.league_context import (
+    get_league_dir,
+    get_statsplus_token,
+    has_persisted_statsplus_token,
+    set_statsplus_token,
+)
 from statsplusplus.utils.fileio import atomic_write_text
 from statsplusplus.utils.logging import get_logger
 
@@ -1690,6 +1696,46 @@ def _run_outcome_validation(league_dir):
     _run_report(league_dir, rates=False)
 
 
+def _maybe_refresh_token(league_dir: Path) -> None:
+    """Silently rotate a persisted StatsPlus token via POST /tokenrefresh/.
+
+    Must run under the per-league refresh lock so concurrent runs cannot race
+    on rotation. Skips env-var-only runs where we cannot persist a rotated
+    token. When ``rotated`` is True, disk persistence runs outside the
+    transient-network try/except so an OSError propagates loudly rather than
+    silently losing the newly minted token.
+    """
+    if not has_persisted_statsplus_token(league_dir):
+        return
+    current_token = get_statsplus_token(league_dir).strip()
+    settings_path = league_dir / "config" / "league_settings.json"
+    slug = ""
+    if settings_path.exists():
+        try:
+            loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                raw_slug = loaded.get("statsplus_slug")
+                if isinstance(raw_slug, str):
+                    slug = raw_slug.strip()
+        except (json.JSONDecodeError, OSError):
+            slug = ""
+    if not current_token or not slug:
+        return
+
+    try:
+        new_token, expires, rotated = client.refresh_token(slug=slug, token=current_token)
+    except client.TokenExpiredError:
+        raise
+    except (urllib.error.URLError, TimeoutError, socket.timeout, ValueError) as e:
+        log.warning("Token refresh skipped (%s) — continuing with current token", e)
+        return
+
+    if rotated:
+        set_statsplus_token(new_token, league_dir=league_dir, expires=expires or None)
+        client.configure(slug, new_token)
+        log.info("StatsPlus API token rotated (expires %s)", expires or "unknown")
+
+
 def main():
     args = sys.argv[1:]
     default_year = _cfg.year
@@ -1742,6 +1788,7 @@ def main():
             return
         log.info("── %s", detail)
         try:
+            _maybe_refresh_token(lock_dir)
             log.info("=== Full pipeline: year=%s, game_date=%s ===", year, game_date)
             _timed("pull", refresh_league, year, game_date=game_date, full=full)
             update_state(game_date, year)

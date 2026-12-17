@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 125 — StatsPlus HTTP 401/Bearer auth hardening & automatic token rotation (`#50`, `#51`)
+
+- **HTTP `401` classification & `Authorization: Bearer` header (`src/statsplusplus/client/statsplus.py`).** `_fetch()` now inspects HTTP `401` response bodies via `_classify_message()`, raising `TokenExpiredError` immediately without retry on expired/invalid/missing token messages while restoring a readable body stream and re-raising `HTTPError` on invalid-parameter `401`s. Migrated `_fetch()` and `tokencheck()` from `?token=` URL parameters to `Authorization: Bearer <token>` headers and redacted any echoed tokens in `tokencheck()` errors.
+- **Automatic 90-day token rotation (`POST /tokenrefresh/`).** Added `statsplus.refresh_token()` (re-exported from `statsplusplus.client`), upgraded `league_context.set_statsplus_token()` to atomic temp-file + `fsync` + `os.replace` writes with `statsplus_token_expires` tracking, added `has_persisted_statsplus_token()` (skipping env-var-only runs), wired `refresh._maybe_refresh_token()` under the per-league refresh lock, and updated `web/settings_routes.py:onboard_step3` to re-read rotated tokens from `state.json` before `client.get_teams()`.
+- Tests: `tests/test_client_auth.py` (25 hermetic unit tests).
+
 ## Session 125 — Live StatsPlus API audit (`#48`)
 
 - **Synced living API docs with live StatsPlus wiki (Dec 2026).** Audited `wiki.statsplus.net/web-tools/statsplus-api`, `/votes`, and `/draft-help` against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Updated `docs/statsplus_api_analysis.md`, `docs/client_reference.md`, and `docs/README.md` to document the Oct 19, 2026 auth changes (HTTP `401` for expired/invalid tokens, preferred `Authorization: Bearer` header, auth required on almost all endpoints), 5 newly available endpoints (`/tokenrefresh`, `/finances`, `/schedule`, `/atbats` with Statcast exit velo/launch angle/sprint speed, `/votes`), historical ratings backfill (`/ratings?date=YYYY-MM-DD`), full draft order (`/draftv2/?all=1`) + `/draftpool`, repeatable `year`/`lid` batching, and 14 new columns across `/players` and `/gamehistory` (also fixing doc drift where `secondary_service_years` was already stored).

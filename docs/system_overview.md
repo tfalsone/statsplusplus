@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 124 (STATSPP_DATA_DIR runtime redirection & pytest data-dir isolation)
+> **Writing standard:** prose · **Last verified against code:** Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`)
 
 ## Purpose
 

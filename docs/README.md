@@ -92,12 +92,12 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | Document | Owns | Last verified |
 |---|---|---|
 | `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 124 (STATSPP_DATA_DIR runtime redirection & pytest data-dir isolation) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 123 (review fix rounds §7a, §7b, §7f) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 123 (review fix rounds §7a, §7b, §7f) |
-| `client_reference.md` | StatsPlus API client and fields | Session 125 (Dec 2026 live wiki audit, `#48`) |
-| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 125 (Dec 2026 live wiki audit, `#48`) |
+| `client_reference.md` | StatsPlus API client and fields | Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`) |
+| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 123 (review fix rounds §7a, §7b, §7f, §7i, §7l) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix rounds §7a, §7b, §7f) |
 

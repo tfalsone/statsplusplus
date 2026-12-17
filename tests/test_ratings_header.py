@@ -108,8 +108,8 @@ def test_fetch_retries_on_wait_message(monkeypatch):
 
 
 
-def test_fetch_uses_token_as_query_param(monkeypatch):
-    """When a token is configured, it's appended to the URL and no Cookie header is sent."""
+def test_fetch_uses_bearer_header_not_query_param(monkeypatch):
+    """When a token is configured, it's sent via Authorization: Bearer and no Cookie header is sent."""
     captured = {}
 
     def fake_urlopen(req, *a, **k):
@@ -120,19 +120,23 @@ def test_fetch_uses_token_as_query_param(monkeypatch):
     monkeypatch.setattr(client, "_resolve_creds", lambda: ("ppl", "TOK123"))
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     client._fetch("https://statsplus.net/ppl/api/players")
-    assert "token=TOK123" in captured["url"]
+    assert "token=" not in captured["url"]
+    assert captured["headers"].get("Authorization") == "Bearer TOK123"
     # urllib title-cases header keys; Cookie must NOT be present when using a token.
     assert "Cookie" not in captured["headers"]
 
 
-def test_fetch_appends_token_with_existing_query(monkeypatch):
+def test_fetch_preserves_existing_query_with_bearer_header(monkeypatch):
     def fake_urlopen(req, *a, **k):
         fake_urlopen.url = req.full_url
+        fake_urlopen.auth = req.get_header("Authorization")
         return _FakeResp("ok", content_type="text/csv")
     monkeypatch.setattr(client, "_resolve_creds", lambda: ("ppl", "TOK"))
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     client._fetch("https://statsplus.net/ppl/api/ratings?year=2034")
-    assert "?year=2034&token=TOK" in fake_urlopen.url
+    assert fake_urlopen.url == "https://statsplus.net/ppl/api/ratings?year=2034"
+    assert "token=" not in fake_urlopen.url
+    assert fake_urlopen.auth == "Bearer TOK"
 
 
 def test_fetch_raises_on_expired_token(monkeypatch):
