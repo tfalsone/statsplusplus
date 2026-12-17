@@ -126,15 +126,15 @@ def create_app(project_root: Path | None = None) -> Flask:
     def _inject_globals() -> dict:
         """Inject global template variables."""
         import json as _json
-        from statsplusplus.config.league_context import APP_CONFIG_PATH
+        from statsplusplus.config.league_context import get_data_dir
 
         cfg = g.league_config if hasattr(g, "league_config") else None
         slug = cfg.settings.get("statsplus_slug", "") if cfg else ""
 
         # Discover all leagues for the switcher
-        data_dir = APP_CONFIG_PATH.parent
+        data_dir = get_data_dir()
         league_list = []
-        if data_dir.exists():
+        if data_dir.is_dir():
             for d in sorted(data_dir.iterdir()):
                 if d.is_dir() and (d / "config" / "league_settings.json").exists():
                     ls = _json.loads((d / "config" / "league_settings.json").read_text())

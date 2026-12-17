@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix)
+> **Writing standard:** prose · **Last verified against code:** Session 124 (STATSPP_DATA_DIR runtime redirection & pytest data-dir isolation)
 
 ## Purpose
 
@@ -398,6 +398,21 @@ unchanged (out of scope v1). Per-facet aging into the projection is deferred.
 **One evaluation context, enforced by tests** — Every league-level input to the evaluation model (calibrated weights, run-space calibration, development rates, $/WAR, minimum salary, perpetual-arb flag, ratings scale, finance settings) loads in one function, `config.evaluation_context.load_evaluation_context(league_dir)`, into one frozen `models.EvaluationContext`. Web handlers cache it per request (`get_eval_ctx()`); CLI scripts load it once at start-up; each batch step loads it on entry because `calibrate` rewrites the weights between steps. No other module opens `model_weights.json`, `tool_weights.json` or `development_rates.json`. `tests/test_architecture.py` scans imports with `ast` and fails the build on a new violation of: evaluation reached only through the facades (`evaluation.service`, `data.evaluation_store`, `config.evaluation_context`), `web/` importing `scripts/`, flask imported under `src/` outside `statsplusplus.web`, or a weight file named outside the loader; and no module of `statsplusplus.evaluation` touches the database (`sqlite3`, `.execute`) outside the `EVAL_DB_ALLOWED` list (the `service.py` facade and, until their SQL moves to `data/`, `arb.py` and `war.py`). `web/` and `scripts/` read the base table and the value path only through `data.evaluation_store` and the views `prospect_fv`, `player_surplus`, `evaluated_player` in their own SQL (rule 6). Today's violations are listed in `tests/architecture_allowlist.py`; a second test pins its length so it only shrinks (Phase R of `.kiro/specs/evaluation-model-finalization/`, target: empty at step R8). Since R8 the rest of the model that pages and production CLIs use (contract projection, outcome odds, point prices, spring slot facets and team projection, ratings-analysis panels, the batch trigger) is reached through functions on `evaluation.service`; the research tier `scripts/research/` is exempt and nothing imports it (rule 7). `config/league_context.py` no longer imports Flask: its request guard checks `sys.modules`.
 
 **Refresh stage durations and what is kept within a run (§7h)** — `refresh.main` logs `stage <name> took <s>s` at INFO for the pull, calibrate, evaluation engine, development rates, `fv_calc` and the validation report. The development rates, the pitcher rows, the hitter rows, the gap cells and both tool splits are measured only when their stored fingerprint or the completed-cycle set changes; an unchanged league logs `development rates current (no new whole cycle): kept` and the rates stage takes about 0.1 s. Within one `fv_calc` run the display pass keeps each tool's sorted progress column, its survival curve and its reach chance per path table (`outcome_detail._SortedCol` in the run cache), so players on the same table do the sort and the scans once. These are speed-ups only: the stored outputs are identical (checked by a full golden diff, first and second run).
+
+**Data directory — `STATSPP_DATA_DIR` override & test isolation** — `statsplusplus.config.league_context.get_data_dir()`
+(re-exported from `statsplusplus.config`) is the single source of truth for the root data directory:
+when `STATSPP_DATA_DIR` is non-empty after stripping whitespace it returns `Path(raw).expanduser()`,
+and otherwise it returns `_project_root() / "data"`. `get_app_config_path()` returns
+`get_data_dir() / "app_config.json"` (while `APP_CONFIG_PATH` remains exported for backwards
+compatibility). When `STATSPP_DATA_DIR` is set, `get_league_dir(slug)` resolves
+`get_data_dir() / slug` directly without falling back to a legacy `<repo>/emlb.db`. Runtime
+consumers — `_read_app_config()`, `statsplusplus.updates`, `src/statsplusplus/web/app.py`,
+`web/app.py` (logging, `flask_secret_key`, guarded `init_schema` startup loop, league switcher
+discovery), `web/api_routes.py` (`_log_path`, guarded `/api/wipe-league`,
+`/api/draft-settings/copy`), and `web/settings_routes.py` — call `get_data_dir()` /
+`get_app_config_path()` dynamically. During tests, `tests/conftest.py` (`pytest_configure` /
+`pytest_unconfigure`) automatically allocates a temporary `STATSPP_DATA_DIR` if the caller did not
+set one, removes only the pytest-owned directory on exit, and leaves `<repo>/data/` untouched.
 
 **Active league — single source of truth per context** — Two league selectors exist by
 design, for two different contexts: the **process-global** default (`app_config.json`
