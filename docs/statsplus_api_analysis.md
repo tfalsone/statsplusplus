@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (additive /players & /gamehistory columns stored in db/refresh)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (local derivation of historical team stats, `#44`)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -119,7 +119,7 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | `/exports` | `get_exports()` | Not stored | Admin/commish utility; low priority |
 | `/gamehistory` | `get_game_history(year=..., start=..., end=..., lid=...)` | `games` table | Incremental `start=`, repeatable `year`, and Sept-2026 cols (`*_name`, `cg0`/`cg1`) stored |
 | `/schedule` | — | — | **NEW:** Full current-season played + remaining schedule (`lid`, `all=1`, `tid`, `start`, `end`). Unlocks Strength of Schedule & season-phase detection (`P3` in `task_list.md`) |
-| `/teambatstats` | `get_team_batting_stats()` | `team_batting_stats` | Render-paced 1/min; 15-yr first-pull bottleneck (`#44`) |
+| `/teambatstats` | `get_team_batting_stats()` | `team_batting_stats` | Render-paced 1/min; fetched only for current & prior year (`hist_years` derived locally from `mlb_batting_stats`, `#44`) |
 | `/teampitchstats` | `get_team_pitching_stats()` | `team_pitching_stats` | Same (`#44`) |
 | `/playerbatstatsv2` | `get_player_batting_stats()` | `batting_stats` | Repeatable `year`/`lid` (chunked `<=25`), `level=`, HTTP `204` shipped (`#55`) |
 | `/playerpitchstatsv2` | `get_player_pitching_stats()` | `pitching_stats` | Same (`#55`) |

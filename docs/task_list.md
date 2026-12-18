@@ -3,7 +3,7 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (3) and `P2` (19)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#44`–`#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P1` (3) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
 - **`P3` (36) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
@@ -23,7 +23,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (19 — GitHub `#26`–`#42`, `#44`–`#45`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (18 — GitHub `#26`–`#42`, `#45`)
 
 ### Model & Validation
 
@@ -98,10 +98,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#42](https://github.com/tfalsone/statsplusplus/issues/42) — Move default user data directory to OS-standard location + Settings "Data Location" display** *(`ops, enhancement` / `config, web-ui` / `Standard`)*
   - **Scope:** PR #13 shipped `get_data_dir()` / `STATSPP_DATA_DIR` (`config/league_context.py:35-53`), but default still points to `<repo>/data`, `scripts/discord_post.py:11` / `cli/discord_post.py:20` still hardcode `BASE / "data"`, `start.sh`/`start.bat` lack first-run migration, and `web/templates/settings.html` has no "Data Location" display. Unblocks Stage 2 in-app upgrade (see Future: Stage 2 in-app upgrade).
   - **Done when:** Tests verify OS defaults (Windows/macOS/Linux), `STATSPP_DATA_DIR` override precedence, non-destructive migration from `<install>/data/`, zero remaining hardcoded `BASE / "data"`, and Settings displays active path + "Open folder".
-
-- [ ] **[#44](https://github.com/tfalsone/statsplusplus/issues/44) — Decouple 15-year historical team-stats backfill from blocking first-refresh wall-clock** *(`perf` / `data, web-ui` / `Standard`)*
-  - **Scope:** `data/refresh.py:964-982` synchronously fetches `/teambatstats` + `/teampitchstats` for up to 15 historical years (`~2 × 62s` render-paced per year = 30+ min), exceeding `web/api_routes.py:881`'s `timeout=600` (10 min) web refresh limit on deep leagues' initial pull.
-  - **Done when:** Initial deep-league refresh does not burn 15×2 render windows on the blocking pull (either derived from unpaced player stats or deferred lazily/async), stays well under the web timeout, and preserves `$/WAR` accuracy.
 
 - [ ] **[#45](https://github.com/tfalsone/statsplusplus/issues/45) — Implement Release Pipeline Stages 2–4: zip artifact boot test, Playwright UI check, and live-API canary** *(`ci` / `.github/workflows` / `Standard`)*
   - **Scope:** Stage 1 CI (`.github/workflows/ci.yml`: 3.10–3.13 pytest, blocking `mypy`, `check_docs --strict`) and CI-gated releases (`.github/workflows/release.yml`) are live. Remaining from `docs/testing_pipeline_design.md`: Stage 2 zip-extract boot validation, Stage 3 headless Playwright fixture check, Stage 4 scheduled/manual `pytest -m live_api` canary.
