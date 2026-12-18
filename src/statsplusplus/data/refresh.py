@@ -420,6 +420,64 @@ def _upsert_fielding(conn, rows, league_id=None, use_row_league_id=False):
     )
 
 
+def _upsert_finances(conn, rows, fetched_date=None):
+    """Store /finances rows in team_finances. Tolerates missing/blank columns."""
+    def _num(r, key):
+        v = r.get(key)
+        if v is None or v == "":
+            return None
+        try:
+            return int(float(v))
+        except (ValueError, TypeError):
+            return None
+
+    def _flt(r, key):
+        v = r.get(key)
+        if v is None or v == "":
+            return None
+        try:
+            return float(v)
+        except (ValueError, TypeError):
+            return None
+
+    valid = []
+    for r in rows:
+        tid = _num(r, "team_id")
+        yr = _num(r, "year")
+        if tid is None or yr is None:
+            continue
+        valid.append((
+            tid, yr, _num(r, "league_id"),
+            r.get("abbr") or None, r.get("name") or None, r.get("nickname") or None,
+            _num(r, "payroll"), _num(r, "budget"), _num(r, "cash"),
+            _num(r, "total_revenue"), _num(r, "total_expenses"),
+            _num(r, "player_expenses"), _num(r, "staff_expenses"),
+            _num(r, "gate_revenue"), _num(r, "season_ticket_revenue"),
+            _num(r, "playoff_revenue"), _num(r, "merchandising_revenue"),
+            _num(r, "media_revenue"), _num(r, "gate_share_gained"),
+            _num(r, "gate_share_lost"), _num(r, "gate_share_net"),
+            _num(r, "revenue_sharing"), _num(r, "luxury_sharing"),
+            _num(r, "market"), _num(r, "fan_loyalty"), _num(r, "fan_interest"),
+            _flt(r, "ticket_price"), _num(r, "attendance"),
+            fetched_date,
+        ))
+    if not valid:
+        return 0
+    conn.executemany(
+        "INSERT OR REPLACE INTO team_finances ("
+        "team_id, year, league_id, abbr, name, nickname, "
+        "payroll, budget, cash, total_revenue, total_expenses, "
+        "player_expenses, staff_expenses, gate_revenue, season_ticket_revenue, "
+        "playoff_revenue, merchandising_revenue, media_revenue, "
+        "gate_share_gained, gate_share_lost, gate_share_net, "
+        "revenue_sharing, luxury_sharing, market, fan_loyalty, fan_interest, "
+        "ticket_price, attendance, fetched_date"
+        ") VALUES (" + ",".join(["?"] * 29) + ")",
+        valid,
+    )
+    return len(valid)
+
+
 def _upsert_games(conn, rows):
     conn.executemany("""
         INSERT OR REPLACE INTO games (game_id, home_team, away_team, date, runs0, runs1, game_type, played, winning_pitcher, losing_pitcher, save_pitcher)
@@ -1189,6 +1247,16 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
         log.warning(f"  MiLB stats failed (non-fatal): {e}")
 
     conn.commit()
+
+    # Team finances — authoritative OOTP payroll, budget, cash, market, fan interest (#52).
+    # Non-fatal: some leagues disable finances or omit historical rows.
+    log.info("── team finances")
+    try:
+        fin_rows = client.get_finances(year=year)
+        n_fin = _upsert_finances(conn, fin_rows, fetched_date=game_date)
+        log.info(f"  {n_fin} team finance rows stored (year={year})")
+    except Exception as e:
+        log.warning(f"  team finances failed (non-fatal): {e}")
 
     # Trade block — players explicitly made available
     log.info("── trade block")

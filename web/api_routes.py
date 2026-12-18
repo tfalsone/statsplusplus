@@ -281,15 +281,32 @@ def api_spring_plan_delete():
 
 
 def finance_payload(team_id):
-    """The finance panel's data: the saved FA/extension budgets (the game's
-    authoritative figures) plus the derived available-for-FA (fa_budget less any
-    cart commitments — 0 until the FA cart exists).
+    """The finance panel's data: saved manual FA/extension budgets (authoritative
+    when set) plus auto-seeded FA budget room from `/finances` (`team_finances`)
+    when no manual override has been saved (#52).
     """
+    import team_queries
     from statsplusplus.config import finance_settings as fin
+
     settings = fin.load_settings(_get_cfg().league_dir)
+    fin_row = None
+    auto_seeded = False
+    try:
+        fin_row = team_queries.get_team_finances(team_id)
+    except Exception:
+        fin_row = None
+    if settings.get("fa_budget") is None and fin_row is not None:
+        budget = fin_row.get("budget")
+        payroll = fin_row.get("payroll")
+        if budget is not None and payroll is not None:
+            settings = dict(settings)
+            settings["fa_budget"] = max(0.0, float(budget) - float(payroll))
+            auto_seeded = True
     return {
         "settings": settings,
         "available": fin.available_for_fa(settings),
+        "finances": fin_row,
+        "auto_seeded": auto_seeded,
     }
 
 
@@ -660,23 +677,58 @@ def api_player_percentile_history(pid):
 
 @api_bp.route("/api/draft-picks")
 def api_draft_picks():
-    """Fetch current draft picks from StatsPlus API."""
+    """Fetch current draft picks from StatsPlus API.
+
+    Filters out completed prior-draft picks via `queries.is_draft_picks_stale` (#25)
+    so clicking "Update Picks" never greys out unsigned returnees in the current
+    pool or pollutes "My Picks". Pass `?all=1` to also return the full upcoming
+    draft order from `/draftv2/?all=1` (#53).
+    """
     try:
+        import queries
         from statsplusplus.client import statsplus as client
+        from web_league_context import get_db
+
         cfg = _get_cfg()
         slug = cfg.settings.get("statsplus_slug", "")
         token = get_statsplus_token(cfg.league_dir)
         if slug and token:
             client.configure(slug, token)
-        raw = client.get_draft()
-        picks = [{"pid": d["ID"], "name": d["Player Name"], "team": d["Team"],
-                  "tid": d["Team ID"], "pos": d["Position"], "age": d["Age"],
-                  "round": d["Round"], "pick": d["Pick In Round"],
-                  "overall": d["Overall"], "college": d["College"]}
-                 for d in raw if d.get("ID")]
-        return jsonify({"picks": picks})
+        include_all = request.args.get("all") in ("1", "true", "yes")
+        raw = client.get_draft(all_picks=include_all)
+        picks = [
+            {
+                "pid": d["ID"], "name": d["Player Name"], "team": d["Team"],
+                "tid": d["Team ID"], "pos": d["Position"], "age": d["Age"],
+                "round": d["Round"], "pick": d["Pick In Round"],
+                "overall": d["Overall"], "college": d["College"],
+            }
+            for d in raw if d.get("ID")
+        ]
+        conn = get_db()
+        if queries.is_draft_picks_stale(conn, picks):
+            return jsonify({
+                "picks": [],
+                "stale": True,
+                "prior_picks_count": len(picks),
+            })
+        payload = {"picks": picks, "stale": False}
+        if include_all:
+            payload["order"] = [
+                {
+                    "pid": d.get("ID") or None,
+                    "team": d.get("Team"),
+                    "tid": d.get("Team ID"),
+                    "round": d.get("Round"),
+                    "pick": d.get("Pick In Round"),
+                    "overall": d.get("Overall"),
+                    "supp": d.get("Supp"),
+                }
+                for d in raw
+            ]
+        return jsonify(payload)
     except Exception as e:
-        return jsonify({"picks": [], "error": str(e)})
+        return jsonify({"picks": [], "stale": False, "error": str(e)})
 
 
 # ── Draft pool and simulation ──

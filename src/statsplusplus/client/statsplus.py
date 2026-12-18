@@ -21,7 +21,9 @@ Public API:
     get_exports() -> dict
     get_team_batting_stats(year, split) -> list[dict]
     get_team_pitching_stats(year, split) -> list[dict]
-    get_draft(lid) -> list[dict]
+    get_draft(lid, all_picks) -> list[dict]
+    get_draft_pool(lid) -> list[dict]
+    get_finances(year, lid) -> list[dict]
     get_game_history(year, start, end, lid) -> list[dict]
     get_lgdata() -> dict
     get_tradeblock() -> dict
@@ -677,9 +679,38 @@ def get_team_pitching_stats(
     return _csv("/teampitchstats/", {"year": year, "split": split})
 
 
-def get_draft(lid: Optional[int] = None) -> list[dict[str, Any]]:
-    """Fetch draft data."""
-    return _csv("/draftv2/", {"lid": lid})
+def get_draft(lid: Optional[int] = None, all_picks: bool = False) -> list[dict[str, Any]]:
+    """Fetch draft data.
+
+    Args:
+        lid: Optional league ID.
+        all_picks: When True, passes ``all=1`` to return the complete draft order
+            including unmade and traded picks (added May 2026).
+    """
+    params: dict[str, Any] = {"lid": lid}
+    if all_picks:
+        params["all"] = 1
+    return _csv("/draftv2/", params)
+
+
+def get_draft_pool(lid: Optional[int] = None) -> list[dict[str, Any]]:
+    """Fetch remaining undrafted players in the current draft pool.
+
+    With a team token on leagues using draft demands, rows also carry the
+    player's signing bonus demand.
+    """
+    return _csv("/draftpool/", {"lid": lid})
+
+
+def get_finances(
+    year: Optional[Union[int, Sequence[int]]] = None,
+    lid: Optional[Union[int, Sequence[int]]] = None,
+) -> list[dict[str, Any]]:
+    """Fetch team finances (payroll, budget, cash, revenue, expenses, market, fan interest).
+
+    Supports repeatable ``year`` and ``lid`` (chunked <= 25 per request).
+    """
+    return _batched_csv("/finances/", year=year, lid=lid)
 
 
 def get_game_history(

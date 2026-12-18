@@ -302,6 +302,39 @@ CREATE TABLE IF NOT EXISTS standings (
     fetched_date TEXT
 );
 
+CREATE TABLE IF NOT EXISTS team_finances (
+    team_id               INTEGER NOT NULL,
+    year                  INTEGER NOT NULL,
+    league_id             INTEGER,
+    abbr                  TEXT,
+    name                  TEXT,
+    nickname              TEXT,
+    payroll               INTEGER,
+    budget                INTEGER,
+    cash                  INTEGER,
+    total_revenue         INTEGER,
+    total_expenses        INTEGER,
+    player_expenses       INTEGER,
+    staff_expenses        INTEGER,
+    gate_revenue          INTEGER,
+    season_ticket_revenue INTEGER,
+    playoff_revenue       INTEGER,
+    merchandising_revenue INTEGER,
+    media_revenue         INTEGER,
+    gate_share_gained     INTEGER,
+    gate_share_lost       INTEGER,
+    gate_share_net        INTEGER,
+    revenue_sharing       INTEGER,
+    luxury_sharing        INTEGER,
+    market                INTEGER,
+    fan_loyalty           INTEGER,
+    fan_interest          INTEGER,
+    ticket_price          REAL,
+    attendance            INTEGER,
+    fetched_date          TEXT,
+    PRIMARY KEY (team_id, year)
+);
+
 -- Development-speed metric (see .kiro/specs/development-speed-metric/design.md).
 -- A separate axis from FV/surplus by design — displayed adjacent, not blended.
 -- Rebuilt each fv_calc run. `available=0` = below the history/reporting gate.

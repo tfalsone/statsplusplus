@@ -60,6 +60,69 @@ def _get_num_teams(league_dir: Path) -> int:
         return 30
 
 
+def parse_draft_pool_rows(raw: Any) -> tuple[list[int], dict[int, str]]:
+    """Parse ``/draftpool/`` CSV rows into ``(player_ids, bonus_demands_by_pid)``.
+
+    Tolerates header variations (``ID``/``id``/``player_id``,
+    ``Demand``/``demand``/``Bonus Demand``). Deduplicates IDs while preserving
+    row order.
+    """
+    pids: list[int] = []
+    demands: dict[int, str] = {}
+    seen: set[int] = set()
+    for row in raw or []:
+        if not isinstance(row, dict):
+            continue
+        low = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
+        raw_id = low.get("id")
+        if raw_id in (None, ""):
+            raw_id = low.get("player_id")
+        if raw_id in (None, ""):
+            raw_id = low.get("pid")
+        try:
+            pid = int(str(raw_id).strip())
+        except (TypeError, ValueError):
+            continue
+        if pid in seen:
+            continue
+        seen.add(pid)
+        pids.append(pid)
+        demand = (
+            low.get("demand")
+            or low.get("bonus_demand")
+            or low.get("bonus demand")
+            or low.get("signing_demand")
+            or ""
+        )
+        demand_str = str(demand).strip() if demand is not None else ""
+        if demand_str:
+            demands[pid] = demand_str
+    return pids, demands
+
+
+def _fetch_live_pool_ids(league_dir: Path) -> list[int]:
+    """Fetch undrafted player IDs from StatsPlus ``/draftpool/`` for ``league_dir``.
+
+    Returns an empty list when credentials are absent for ``league_dir`` or the
+    API request fails, so callers never leak another league's credentials.
+    """
+    try:
+        from statsplusplus.client import statsplus as _dc
+        from statsplusplus.config.league_context import get_statsplus_token
+
+        cfg = LeagueConfig(base_dir=league_dir)
+        slug = str(cfg.settings.get("statsplus_slug") or "")
+        token = get_statsplus_token(league_dir)
+        if not (slug and token):
+            return []
+        _dc.configure(slug, token)
+        raw = _dc.get_draft_pool()
+        pids, _ = parse_draft_pool_rows(raw)
+        return pids
+    except Exception:
+        return []
+
+
 def _load_pool_ids(league_dir: Path) -> list[int]:
     pool_path = league_dir / "config" / "draft_pool.json"
     if not pool_path.exists():
@@ -124,26 +187,51 @@ def _query_board(conn: Any, pids: list[int]) -> list[Row]:
 def load_board(league_dir: Path) -> tuple[list[Row], dict[int, dict[str, Any]], dict[str, int], int, sqlite3.Connection]:
     """Load full draft board with ADP and needs. Returns (rows, adp, needs, num_teams, conn).
 
+    Uses ``config/draft_pool.json`` when present and fresh; otherwise falls back
+    to live StatsPlus ``/draftpool/`` for ``league_dir`` (#53) before raising
+    ``FileNotFoundError`` or ``StalePoolError``.
+
     league_dir: resolve all data (DB, pool, config) from this league directory.
     The web layer MUST pass its request-scoped league dir — the process-global
     active league (app_config.json) can differ from the browser's session league,
     which would build the board from the wrong league (cross-league name/ID leak).
     """
     conn = _connect(league_dir)
-    pids = _load_pool_ids(league_dir)
-    report = pool_staleness_report(conn, pids)
-    if report["stale"]:
-        err: Any = StalePoolError(
-            "The uploaded draft pool is from a previous draft (its players have "
-            "already been drafted). Upload the current draft-eligible export via "
-            "'Upload Pool' to generate an accurate list.")
-        err.report = report  # diagnostic for the web layer to log
-        raise err
-    rows = _query_board(conn, pids)
-    num_teams = _get_num_teams(league_dir)
-    adp = compute_adp(rows, num_teams)
-    needs = compute_org_needs(conn, league_dir)
-    return rows, adp, needs, num_teams, conn
+    try:
+        stale_report: Optional[dict[str, Any]] = None
+        missing_err: Optional[FileNotFoundError] = None
+        pids: list[int] = []
+        try:
+            pids = _load_pool_ids(league_dir)
+            report = pool_staleness_report(conn, pids)
+            if report["stale"]:
+                stale_report = report
+                pids = []
+        except FileNotFoundError as exc:
+            missing_err = exc
+
+        if not pids and (missing_err is not None or stale_report is not None):
+            live_pids = _fetch_live_pool_ids(league_dir)
+            if live_pids and not pool_staleness_report(conn, live_pids)["stale"]:
+                pids = live_pids
+            elif stale_report is not None:
+                err: Any = StalePoolError(
+                    "The uploaded draft pool is from a previous draft (its players have "
+                    "already been drafted). Upload the current draft-eligible export via "
+                    "'Upload Pool' to generate an accurate list.")
+                err.report = stale_report  # diagnostic for the web layer to log
+                raise err
+            elif missing_err is not None:
+                raise missing_err
+
+        rows = _query_board(conn, pids)
+        num_teams = _get_num_teams(league_dir)
+        adp = compute_adp(rows, num_teams)
+        needs = compute_org_needs(conn, league_dir)
+        return rows, adp, needs, num_teams, conn
+    except Exception:
+        conn.close()
+        raise
 
 
 # ═══════════════════════════════════════════════════════════════════════════

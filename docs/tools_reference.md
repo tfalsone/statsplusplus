@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (added spp-backfill-ratings CLI, `#54`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (`get_team_finances`, `is_draft_picks_stale`, live `/draftpool` & `/api/draft-picks?all=1`, `#25`/`#52`/`#53`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1375,7 +1375,8 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `search_players(query)` | Up to 15 matching players (MLB + prospects) across all orgs |
 | `get_prospect_comps(pid)` | MLB comps at the stored outcome points 1 in 10 / Middle / If he stalls (§6z): `{markers, picks, summary_war, summary_n}`; WAR targets are the stored distribution's WAR there, tool targets today + share x gap; None without a stored projection view. Replaces the old 3-tier blend and `get_prospect_comp_stats` |
 | `get_player_card(pid)` | Side-panel-style data for any player (tools, pitches, defense, stats) |
-| `get_draft_pool()` | Draft board: state detection, surplus-ranked pool (stored surplus), outcome probabilities (`service.outcome_display`), `$Val` per player (`service.price_fv_point`) |
+| `get_draft_pool()` | Draft board: state detection (`uploaded` / `live_pool` / `active` / `pre_draft`), live `/draftpool/` population with `bonus_demand` attachment, stale prior-draft pick filtering, surplus-ranked pool (stored surplus), outcome probabilities (`service.outcome_display`), `$Val` per player (`service.price_fv_point`) |
+| `is_draft_picks_stale(conn, picks)` | Shared staleness check for `/draftv2/` picks used by `get_draft_pool()` and `/api/draft-picks`; resolves org membership across `organization_id`/`parent_team_id`/`team_id` and ignores unknown IDs |
 
 ### Team-Level (`team_queries.py`)
 
@@ -1394,6 +1395,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `get_team_stats(team_id)` | Team batting/pitching aggregates with league ranks |
 | `get_contracts(team_id)` | All contracts with year-by-year salaries |
 | `get_payroll_summary(team_id)` | Payroll breakdown by category |
+| `get_team_finances(team_id, year=None)` | Stored `team_finances` row for a team (latest available year when `year` omitted); degrades cleanly to `None` when the table is absent |
 | `get_upcoming_fa(team_id)` | Players approaching free agency |
 | `get_surplus_leaders(team_id)` | Top surplus contributors (MLB + farm) |
 | `get_age_distribution(team_id)` | Roster age breakdown |

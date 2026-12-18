@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (historical /ratings?date= & spp-backfill-ratings CLI, `#54`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (`/finances`, `/draftpool`, `/draftv2/?all=1`, stale draft picks, `#25`/`#52`/`#53`)
 
 ## Purpose
 
@@ -355,6 +355,7 @@ and its per-year table), so his surplus is not a silent $0. His odds and outcome
 | `dev_speed` | `fv_calc.py` | Development-speed metric per player — how fast the developmentally-relevant component (offensive grade for hitters, composite for pitchers) is moving vs same-group/age/league peers, from longitudinal `ratings_history`, as a z-score + POT-gap context + confidence tier. A **separate axis, not blended into FV/surplus** (avoids double-counting). Pure logic in `evaluation/dev_speed.py`; spec at `.kiro/specs/development-speed-metric/design.md`. Cleared and rewritten each run. |
 | `trade_block` | `refresh.py` | Player IDs on the trade block (from `/tradeblock` endpoint). Cleared and repopulated each refresh. |
 | `standings` | `refresh.py` | Real W-L-GB-PCT-streak-magic# for all teams (from `/lgdata`). Used by seller classification and `standings.py` display. |
+| `team_finances` | `refresh.py` | Authoritative OOTP team finances per `(team_id, year)` from `/finances` (payroll, budget, cash, revenues, expenses, market, fan loyalty/interest, ticket price, attendance; non-fatal when disabled). Auto-seeds Offseason FA budget when no manual override is saved (`#52`). |
 | `affiliate_leagues` | `refresh.py`, `db.init_schema` | The primary league's own minor leagues (`/lgdata`: level 2-6 leagues whose parent is the primary). Written by refresh (the primary league is found first, then its direct-child leagues; zero affiliates logs a warning); backfilled for an existing DB from `league_settings.json` (`minor_leagues`, `milb_league_map`) only. Stat-row league ids are not a source: they include co-resident top-level leagues. The `mlb_*` views keep the MLB rows of a player currently assigned to one of them (a veteran optioned to AAA). |
 | `league_meta` | `refresh.py` | One row (`id=1`) holding `primary_league_id` (from `/lgdata`, `primary=True`). Scopes the `mlb_*` views to *our* MLB when a co-resident top-level league exists (e.g. NPB in PPL — separate `level=1`, non-primary). Empty → no scoping (single-top-league DBs unaffected). See `db.primary_league_predicate`. |
 

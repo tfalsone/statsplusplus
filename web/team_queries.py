@@ -707,6 +707,25 @@ def get_contracts(team_id):
     return display, total_payroll
 
 
+def get_team_finances(team_id, year=None):
+    """Return authoritative OOTP finances from `team_finances` for one team (latest year if omitted), or None."""
+    conn = get_db()
+    try:
+        if year is not None:
+            row = conn.execute(
+                "SELECT * FROM team_finances WHERE team_id = ? AND year = ?",
+                (team_id, int(year)),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM team_finances WHERE team_id = ? ORDER BY year DESC LIMIT 1",
+                (team_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+    except Exception:
+        return None
+
+
 def get_payroll_summary(team_id):
     """Committed payroll by year with per-player breakdown, including arb projections."""
     state = _get_state()

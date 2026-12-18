@@ -3,13 +3,13 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (4) and `P2` (21)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#25`–`#42`, `#44`–`#45`, `#52`–`#53`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P1` (3) and `P2` (19)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#44`–`#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
 - **`P3` (48) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
 
-## P1 — Verified Bugs, Data Integrity & Broken Entry Points (4 — GitHub `#18`, `#22`–`#23`, `#25`)
+## P1 — Verified Bugs, Data Integrity & Broken Entry Points (3 — GitHub `#18`, `#22`–`#23`)
 
 - [ ] **[#18](https://github.com/tfalsone/statsplusplus/issues/18) — Fix degenerate `_calibrate_scarcity`, audit the scarcity cliff, and check guaranteed years on low-ceiling veterans** *(`bug` / `model` / `Standard`)*
   - **Scope:** `evaluation/constants.py:473-476` (`SCARCITY_MULT_DEFAULT`) jumps `0.0 (42) → 0.50 (48) → 0.90 (51) → 1.0 (53)` — a 3-point cliff nearly doubling surplus. In `data/calibrate.py:1701-1788`, `_calibrate_scarcity` collapses to `{40: 1.0, 80: 1.0}` on vMLB (flattening scarcity to `1.0`). Meanwhile `evaluation/player_value.py:210-233` applies `scar_mult` to positive guaranteed-year blocks (zeroing them for low-ceiling vets) while counting negative blocks in full.
@@ -20,13 +20,10 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#23](https://github.com/tfalsone/statsplusplus/issues/23) — Unify the two divergent Flask apps into a single `create_app()` factory and add `/offseason` to live-app web smoke** *(`bug, tech-debt` / `web-ui, ops` / `Standard`)*
   - **Scope:** Two divergent Flask apps exist: live 53-route module-level singleton `web/app.py` (used by `start.sh`/`start.bat`) vs broken 4-route factory `src/statsplusplus/web/app.py` (wired to `spp-web` in `pyproject.toml:36`, with empty `routes/api.py` and `routes/settings.py` stubs). Because `web/app.py` is an import-time singleton, `tests/test_offseason.py` still avoids the real app and `/offseason` is excluded from `tests/test_web_smoke.py:_ROUTES`.
   - **Done when:** One canonical `create_app()` serves all 53 routes for both `spp-web` and `start.sh`/`start.bat` (verified by `app.url_map` test); `/offseason` passes `<500` in `tests/test_web_smoke.py` on both `_web_ovr` and `_web_noovr` fixtures in any test order.
-- [ ] **[#25](https://github.com/tfalsone/statsplusplus/issues/25) — Draft board: prevent prior-draft `/draftv2/` picks from greying out current pool returnees and polluting "My Picks"** *(`bug` / `web-ui, data` / `Standard`)*
-  - **Scope:** `web/queries.py:1270-1283` (`get_draft_pool`) detects stale prior-draft picks via an amateur-vs-org check on initial load, but `web/api_routes.py:661-677` (`api_draft_picks`) returns raw `/draftv2/` rows unfiltered. Clicking `"⟳ Update Picks"` (`web/templates/league.html:2880-2897`) merges prior-draft picks into `localStorage`, greying out unsigned returnees in the current pool and showing stale "My Picks". *(Can be simplified via `/draftpool` + `/draftv2/?all=1` in [#53](https://github.com/tfalsone/statsplusplus/issues/53).)*
-  - **Done when:** When `client.get_draft()` returns a completed prior draft (drafted players on org rosters + an unsigned returnee in the current pool), `/api/draft-picks` rejects/flags stale picks without greying returnees or polluting "My Picks"; live active-draft picks still update normally; manual "Clear picks" fallback works.
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (21 — GitHub `#26`–`#42`, `#44`–`#45`, `#52`–`#53`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (19 — GitHub `#26`–`#42`, `#44`–`#45`)
 
 ### Model & Validation
 
@@ -109,14 +106,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#45](https://github.com/tfalsone/statsplusplus/issues/45) — Implement Release Pipeline Stages 2–4: zip artifact boot test, Playwright UI check, and live-API canary** *(`ci` / `.github/workflows` / `Standard`)*
   - **Scope:** Stage 1 CI (`.github/workflows/ci.yml`: 3.10–3.13 pytest, blocking `mypy`, `check_docs --strict`) and CI-gated releases (`.github/workflows/release.yml`) are live. Remaining from `docs/testing_pipeline_design.md`: Stage 2 zip-extract boot validation, Stage 3 headless Playwright fixture check, Stage 4 scheduled/manual `pytest -m live_api` canary.
   - **Done when:** Stage 2 extracts actual built zip in clean env and verifies route 200s; Stage 3 Playwright job passes with zero console errors; Stage 4 canary runs via `workflow_dispatch` (graceful when secret unset).
-
-- [ ] **[#52](https://github.com/tfalsone/statsplusplus/issues/52) — Ingest `/finances` (budget, payroll, cash, revenue, market, fan interest) and wire into Offseason/Team pages** *(`enhancement, api` / `data, web-ui` / `Standard`)*
-  - **Scope:** Wrap `/finances/` CSV (`year`/`lid` repeatable up to 25), store authoritative multi-year team finances in SQLite (`team_finances`, non-fatal when disabled), auto-seed Offseason FA budget (keeping manual override), and enrich Team Finances & Division Rival comparison (`#35`).
-  - **Done when:** Client parsing, disabled-finances handling, DB upsert, and Offseason/Team query consumption are tested and live.
-
-- [ ] **[#53](https://github.com/tfalsone/statsplusplus/issues/53) — Add `/draftpool` and `/draftv2/?all=1` support to replace manual draft CSV uploads and power exact draft order** *(`enhancement, api` / `data, web-ui` / `Standard`)*
-  - **Scope:** Wrap `/draftpool/` (remaining undrafted IDs + bonus demands with team token) and `/draftv2/?all=1` (complete draft order including unmade picks). Simplifies `web/queries.py:get_draft_pool`, `#25`, and `#40`, and gives Draft Sim exact upcoming/traded pick slots.
-  - **Done when:** Live `/draftpool` + `/draftv2/?all=1` drive the Draft board automatically when active (with CSV fallback), covered by client and draft-board tests.
 
 ---
 
