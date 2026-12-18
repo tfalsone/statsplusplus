@@ -21,10 +21,8 @@ from statsplusplus.config.evaluation_context import load_evaluation_context  # n
 from statsplusplus.data import evaluation_store as store  # noqa: E402
 from statsplusplus.data.outcome_validation import FG_HITTER  # noqa: E402
 
-LEAGUES = ("vmlb", "emlb", "ppl")
+DEFAULT_LEAGUES = ("vmlb", "emlb", "ppl")
 ORG = ("Rookie", "A-Short", "A", "AA", "AAA")
-NAMES = ("Konnor Griffin", "Mike French", "Bryce Curry", "Chad Nance")
-TB_LAST = ("Read", "Rosner", "Dunn", "Wimberly", "Cardenas")        # Tampa Bay (vMLB team 57)
 FG_PITCHER = {45: 9.5, 55: 45.0}            # pitcher spec step 9: FanGraphs pitcher surplus $M at FV 45 / 55
 BANDS = ((-9, 1.0), (1.0, 2.0), (2.0, 3.5), (3.5, 99))
 DPW_REF = 8_000_000
@@ -40,14 +38,25 @@ def m(x: list[float]) -> float:
     return sum(x) / len(x) if x else float("nan")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--before", required=True)
     ap.add_argument("--after", required=True)
     ap.add_argument("--out", type=Path)
-    a = ap.parse_args()
+    ap.add_argument("--leagues", default=",".join(DEFAULT_LEAGUES),
+                    help="Comma-separated league slugs to include (default: vmlb,emlb,ppl)")
+    ap.add_argument("--names", default="",
+                    help="Optional comma-separated full player names for spot checks")
+    ap.add_argument("--team-id", type=int, default=None,
+                    help="Optional team/parent_team ID for last-name spot checks")
+    ap.add_argument("--team-last-names", default="",
+                    help="Optional comma-separated last names to match alongside --team-id")
+    a = ap.parse_args(argv)
+    leagues = [s.strip() for s in a.leagues.split(",") if s.strip()]
+    spot_names = {s.strip() for s in a.names.split(",") if s.strip()}
+    team_last = {s.strip() for s in a.team_last_names.split(",") if s.strip()}
     w = [f"# Arbitration gate: {a.before} -> {a.after}\n"]
-    for lg in LEAGUES:
+    for lg in leagues:
         B, cb, _ = load(a.before, lg)
         A, ca, conn = load(a.after, lg)
         common = sorted(set(A) & set(B))
@@ -100,16 +109,21 @@ def main() -> None:
                     ref = (FG_HITTER.get(t, (None,))[0] if hit else FG_PITCHER.get(t))
                     cells.append(f"{m([B[i]['surplus'] * scale / 1e6 for i in g]):.1f} -> {m([A[i]['surplus'] * scale / 1e6 for i in g]):.1f}" + (f" [{ref}]" if ref else ""))
                 w.append(f"| {t} | " + " | ".join(cells) + " |")
-        w.append("\nNamed spot checks (surplus $M, FV, peak WAR), before -> after:\n")
-        w.append("| player | team | age | level | pos | FV | peak WAR | surplus $M | years control |")
-        w.append("|---|---|---|---|---|---|---|---|---|")
-        for i in common:
-            nm = B[i]["name"]
-            tb = lg == "vmlb" and nm.split(" ")[-1] in TB_LAST and 57 in (B[i]["team_id"], B[i]["parent_team_id"])
-            if nm in NAMES or tb:
-                b, x = B[i], A[i]
-                w.append(f"| {nm} | {b['team_id']} | {b['age']} | {b['level']} | {b['bucket']} | {b['fv_continuous'] if b['fv_continuous'] is None else round(b['fv_continuous'], 1)} | "
-                         f"{(b['peak_war'] or 0):.2f} -> {(x['peak_war'] or 0):.2f} | {b['surplus'] / 1e6:.1f} -> {x['surplus'] / 1e6:.1f} | {b['years_control']} |")
+        if spot_names or (a.team_id is not None and team_last):
+            w.append("\nNamed spot checks (surplus $M, FV, peak WAR), before -> after:\n")
+            w.append("| player | team | age | level | pos | FV | peak WAR | surplus $M | years control |")
+            w.append("|---|---|---|---|---|---|---|---|---|")
+            for i in common:
+                nm = B[i]["name"]
+                team_match = (
+                    a.team_id is not None
+                    and nm.split(" ")[-1] in team_last
+                    and a.team_id in (B[i]["team_id"], B[i]["parent_team_id"])
+                )
+                if nm in spot_names or team_match:
+                    b, x = B[i], A[i]
+                    w.append(f"| {nm} | {b['team_id']} | {b['age']} | {b['level']} | {b['bucket']} | {b['fv_continuous'] if b['fv_continuous'] is None else round(b['fv_continuous'], 1)} | "
+                             f"{(b['peak_war'] or 0):.2f} -> {(x['peak_war'] or 0):.2f} | {b['surplus'] / 1e6:.1f} -> {x['surplus'] / 1e6:.1f} | {b['years_control']} |")
     out = a.out or eb.BASE / a.after / "arb_gate.md"
     out.write_text("\n".join(w) + "\n")
     print(f"wrote {out}")

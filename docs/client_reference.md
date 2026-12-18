@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (`/finances` ingestion, `/draftpool` + `/draftv2/?all=1`, stale pick filter, `#25`/`#52`/`#53`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (additive /players & /gamehistory columns stored in db/refresh)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -93,16 +93,16 @@ stored (marked *not stored*).
 | `was_traded` | int | Traded this season flag |
 | `free_agent` | int | Free agent flag |
 | `nation_id` | int | Nationality ID |
-| `last_team_id` | int | Previous team (before trade/FA) (*not stored*) |
+| `last_team_id` | int | Previous team (before trade/FA) |
 | `years_protected_from_rule_5` | int | Years before must-protect / Rule 5 exposure. **0 = eligible this offseason** (confirmed vs vMLB data); 4/5 = young signees still shielded. Consumed by the offseason Rule 5 panel (`get_rule5`). |
 | `draft_eligible` | int | Amateur-draft eligibility flag (confirmed — dormant outside the pre-draft window; NOT a Rule 5 signal) |
 | `injury_is_injured` | int | **Currently injured** |
 | `injury_dl_left` | int | Days left on DL |
 | `injury_left` | int | Days until fully healthy |
-| `college` | str | College name (*not stored*) |
-| `hsc_status` | int | OOTP HS/college status code (*not stored*) |
-| `nick_name` | str | Player nickname (*not stored*) |
-| `birth_city`, `birth_state`, `birth_nation`, `second_nation_id` | str/int | Player birth/nationality info (*not stored*) |
+| `college` | str | College name |
+| `hsc_status` | int | OOTP HS/college status code |
+| `nick_name` | str | Player nickname |
+| `birth_city`, `birth_state`, `birth_nation`, `second_nation_id` | str/int | Player birth/nationality info |
 
 Level values: 1=ML, 2=AAA, 3=AA, 4=A, 5=Short-A, 6=Rookie, 7=Indy, 8=International, 10=College, 11=High School
 
@@ -145,7 +145,7 @@ All major league games since the league started. Includes score, starters, W/L/S
 Key fields: `game_id`, `league_id`, `home_team`, `away_team`, `attendance`, `date`, `time`,
 `game_type`, `played`, `dh`, `innings`, `runs0`, `runs1`, `hits0`, `hits1`, `errors0`, `errors1`,
 `winning_pitcher`, `losing_pitcher`, `save_pitcher`, `starter0`, `starter1`, `cup`.
-*(Added Sept 2026 on API, not yet stored: `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1`.)*
+*(Added Sept 2026 on API and stored in `games`: `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1`.)*
 
 ---
 

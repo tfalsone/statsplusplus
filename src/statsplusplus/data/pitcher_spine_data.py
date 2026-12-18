@@ -61,21 +61,28 @@ _SELECT = """SELECT s.player_id, s.ip, s.bf, s.k, s.bb, s.hp, s.hra, s.ha, s.ab,
 
 
 def _season_rows(conn: sqlite3.Connection, year: int, snap: str) -> list[sqlite3.Row]:
-    conn.row_factory = sqlite3.Row
-    return conn.execute(
-        _SELECT + "JOIN ratings_history h ON h.player_id = s.player_id AND h.snapshot_date = ?",
-        (year, PITCHER_MIN_BF, snap)).fetchall()
+    cur = conn.cursor()
+    cur.row_factory = sqlite3.Row  # type: ignore[assignment]
+    try:
+        return cur.execute(
+            _SELECT + "JOIN ratings_history h ON h.player_id = s.player_id AND h.snapshot_date = ?",
+            (year, PITCHER_MIN_BF, snap)).fetchall()
+    finally:
+        cur.close()
 
 
 def _current_rows(conn: sqlite3.Connection, year: int) -> list[sqlite3.Row]:
-    conn.row_factory = sqlite3.Row
-    return conn.execute(_SELECT + "JOIN latest_ratings h ON h.player_id = s.player_id", (year, PITCHER_MIN_BF)).fetchall()
+    cur = conn.cursor()
+    cur.row_factory = sqlite3.Row  # type: ignore[assignment]
+    try:
+        return cur.execute(_SELECT + "JOIN latest_ratings h ON h.player_id = s.player_id", (year, PITCHER_MIN_BF)).fetchall()
+    finally:
+        cur.close()
 
 
 def load_current_pitcher_seasons(conn: sqlite3.Connection, scale: str) -> Optional[SpineData]:
     """Fallback input for a league with no season matched to a ratings snapshot: the latest season with enough pitchers,
     joined to the CURRENT ratings (the stats are at most one rating update older). None without such a season."""
-    prev = conn.row_factory
     try:
         years = [int(r[0]) for r in conn.execute("SELECT DISTINCT year FROM mlb_pitching_stats WHERE split_id = 1 ORDER BY 1 DESC")]
         for y in years:
@@ -84,8 +91,6 @@ def load_current_pitcher_seasons(conn: sqlite3.Connection, scale: str) -> Option
                 return _build({y: rows}, scale, {})
     except sqlite3.Error:
         return None
-    finally:
-        conn.row_factory = prev
     return None
 
 
@@ -95,11 +100,7 @@ def load_pitcher_seasons(conn: sqlite3.Connection, scale: str,
     snaps = snapshots if snapshots is not None else snapshots_by_season(conn, scale)
     if not snaps:
         return None
-    prev = conn.row_factory
-    try:
-        raw = {y: _season_rows(conn, y, d) for y, d in snaps.items()}
-    finally:
-        conn.row_factory = prev
+    raw = {y: _season_rows(conn, y, d) for y, d in snaps.items()}
     return _build(raw, scale, snaps)
 
 

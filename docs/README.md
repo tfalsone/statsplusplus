@@ -91,14 +91,14 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 126 (dead carrying-tool plumbing removed, inline model constants extracted, gap_band/WarSaturator/linear-solver deduplicated) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 126 (dead carrying-tool bonus plumbing removed, inline eval constants extracted, gap_band/WarSaturator/linear-solver deduplicated) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 126 (removed row_factory mutations in evaluation/service.py & pitcher_spine_data.py) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 126 (P3 hygiene: db.open_connection, zero row_factory=None, JSON/HTML 500 handler, player_league_id backfill, additive /players & /gamehistory cols) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 126 (dead carrying-tool plumbing removed, constants extracted, helpers deduplicated — no accuracy change) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 126 (removed row_factory mutations in evaluation/service.py — no accuracy change) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |
-| `client_reference.md` | StatsPlus API client and fields | Session 126 (`/finances` ingestion, `/draftpool` + `/draftv2/?all=1`, stale pick filter, `#25`/`#52`/`#53`) |
-| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (`/finances`, `/draftpool`, `/draftv2/?all=1`, `#52`/`#53`) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 126 (removed obsolete scripts/research/carrying_tool_test.py) |
+| `client_reference.md` | StatsPlus API client and fields | Session 126 (additive /players & /gamehistory columns stored in db/refresh) |
+| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (additive /players & /gamehistory columns stored in db/refresh) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 126 (db.open_connection, parameterized arb_gate_report, DPW post-season skip alignment) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix rounds §7a, §7b, §7f) |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)

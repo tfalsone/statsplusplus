@@ -583,14 +583,10 @@ def hitter_performance(conn: Any, ctx: EvaluationContext, player_id: int) -> Any
     from statsplusplus.data.hitter_perf_data import hitter_performance_population
     from statsplusplus.data.pitcher_perf_data import levels_of, perf_season
     cfg = LeagueConfig(base_dir=Path(ctx.league_dir))
-    prev = conn.row_factory
-    conn.row_factory = None
     try:
         pop = hitter_performance_population(conn, perf_season(conn, int(cfg.year)), levels_of(cfg.settings))
     except sqlite3.Error:
         return None
-    finally:
-        conn.row_factory = prev
     return pop.get(int(player_id))
 
 
@@ -604,15 +600,11 @@ def pitcher_performance(conn: Any, ctx: EvaluationContext, player_id: int) -> An
     if space is None:
         return None
     cfg = LeagueConfig(base_dir=Path(ctx.league_dir))
-    prev = conn.row_factory
-    conn.row_factory = None
     try:
         pop = performance_population(conn, perf_season(conn, int(cfg.year)), levels_of(cfg.settings), space,
                                      current_ratings(conn, space.movement_tool, ctx.ratings_scale))
     except sqlite3.Error:
         return None
-    finally:
-        conn.row_factory = prev
     return pop.get(int(player_id))
 
 

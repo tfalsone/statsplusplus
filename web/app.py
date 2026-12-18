@@ -14,7 +14,7 @@ for _p in (_SRC, _PROJECT_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from flask import Flask, render_template, redirect, request, g, session
+from flask import Flask, Response, g, jsonify, redirect, render_template, request, session
 from jinja2 import pass_context
 from statsplusplus.utils import formatting as fmt
 import werkzeug.exceptions
@@ -167,7 +167,25 @@ def _handle_exception(e):
     if isinstance(e, werkzeug.exceptions.HTTPException):
         return e
     log.error("Unhandled exception on %s %s: %s", request.method, request.path, e, exc_info=True)
-    raise e
+    propagate = app.config.get("PROPAGATE_EXCEPTIONS")
+    if propagate is None:
+        propagate = app.testing or app.debug
+    if propagate:
+        raise e
+    if request.path.startswith("/api/") or request.path.startswith("/refresh"):
+        return jsonify({"ok": False, "error": "Internal server error"}), 500
+    body = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<title>Server Error — Stats++</title>"
+        "<style>body{background:#0d1117;color:#e6edf3;font-family:monospace;padding:3rem;line-height:1.6;}"
+        ".card{max-width:560px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:1.5rem 2rem;}"
+        "h1{margin:0 0 .5rem;font-size:1.25rem;color:#f85149;}a{color:#58a6ff;}</style></head>"
+        "<body><div class='card'><h1>Something went wrong (500)</h1>"
+        "<p>An unexpected error occurred while rendering this page. The full traceback has been recorded in the app log.</p>"
+        "<p><a href='/'>Return to dashboard</a> · <a href='/api/log'>View log</a></p>"
+        "</div></body></html>"
+    )
+    return Response(body, status=500, mimetype="text/html")
 
 
 def _get_cfg():

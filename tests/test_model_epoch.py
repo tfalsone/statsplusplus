@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import runpy
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -39,8 +40,19 @@ def _set_stored_epoch(league_dir: Path, epoch) -> None:
     c.close()
 
 
-def _run(script: str) -> subprocess.CompletedProcess:
+@pytest.fixture
+def isolated_league(league, tmp_path):
+    """Per-test isolated copy of the module fixture under tmp_path so DB/history
+    mutations never leak across tests regardless of execution order."""
+    copy_dir = tmp_path / SLUG
+    shutil.copytree(league, copy_dir)
+    return tmp_path, copy_dir
+
+
+def _run(script: str, data_dir: Path | None = None) -> subprocess.CompletedProcess:
     env = dict(os.environ, STATSPP_LEAGUE=SLUG)
+    if data_dir is not None:
+        env["STATSPP_DATA_DIR"] = str(data_dir)
     return subprocess.run([sys.executable, str(BASE / "scripts" / script)], env=env, capture_output=True,
                           text=True, timeout=120, cwd=str(BASE))
 
@@ -85,41 +97,35 @@ def test_farm_dev_signal_never_moves_across_an_epoch(league, monkeypatch):
     assert "FV +" not in sig and "model change" not in sig
 
 
-def test_farm_report_stamps_and_flags_the_boundary(league):
-    _set_stored_epoch(league, 1)
-    hist = league / "history"
+def test_farm_report_stamps_and_flags_the_boundary(isolated_league):
+    data_dir, league_copy = isolated_league
+    _set_stored_epoch(league_copy, 1)
+    hist = league_copy / "history"
     hist.mkdir(exist_ok=True)
     (hist / "prospects.json").write_text(json.dumps(
         {"103": {"name": "Bob Prospect", "summary": "old text",
                  "history": [{"date": "2033-01-01", "fv": 40, "fv_str": "40", "level": "AA", "bucket": "SS",
                               "ovr": 40}]}}))
-    try:
-        proc = _run("farm_analysis.py")
-        assert proc.returncode == 0, proc.stderr[-2000:]
-        assert "model change (epoch 0 -> 1)" in proc.stdout
-        assert "[FV +" not in proc.stdout and "[FV -" not in proc.stdout
-        entries = json.loads((hist / "prospects.json").read_text())["103"]["history"]
-        assert entries[-1]["model_epoch"] == 1 and "model_epoch" not in entries[0]
-    finally:
-        (hist / "prospects.json").unlink(missing_ok=True)
-        _set_stored_epoch(league, None)
+    proc = _run("farm_analysis.py", data_dir=data_dir)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert "model change (epoch 0 -> 1)" in proc.stdout
+    assert "[FV +" not in proc.stdout and "[FV -" not in proc.stdout
+    entries = json.loads((hist / "prospects.json").read_text())["103"]["history"]
+    assert entries[-1]["model_epoch"] == 1 and "model_epoch" not in entries[0]
 
 
-def test_roster_note_from_another_epoch_asks_for_a_rewrite(league):
-    _set_stored_epoch(league, 1)
-    hist = league / "history"
+def test_roster_note_from_another_epoch_asks_for_a_rewrite(isolated_league):
+    data_dir, league_copy = isolated_league
+    _set_stored_epoch(league_copy, 1)
+    hist = league_copy / "history"
     hist.mkdir(exist_ok=True)
     notes = {"100": {"summary": "Joe note", "last_ovr": 60, "last_year": None},
              "101": {"summary": "Sam note", "last_ovr": 60, "last_year": None, "model_epoch": 1}}
     (hist / "roster_notes.json").write_text(json.dumps(notes))
-    try:
-        proc = _run("roster_analysis.py")
-        assert proc.returncode == 0, proc.stderr[-2000:]
-        game_date = json.loads((league / "config" / "state.json").read_text())["game_date"]
-        lines = (league / "tmp" / f"roster_scaffold_{game_date}.md").read_text().splitlines()
-        signal = {n: lines[lines.index(n) - 1] for n in ("Joe note", "Sam note")}   # the flag sits above the note
-        assert "model change (epoch 0 -> 1)" in signal["Joe note"]
-        assert "model change" not in signal["Sam note"]
-    finally:
-        (hist / "roster_notes.json").unlink(missing_ok=True)
-        _set_stored_epoch(league, None)
+    proc = _run("roster_analysis.py", data_dir=data_dir)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    game_date = json.loads((league_copy / "config" / "state.json").read_text())["game_date"]
+    lines = (league_copy / "tmp" / f"roster_scaffold_{game_date}.md").read_text().splitlines()
+    signal = {n: lines[lines.index(n) - 1] for n in ("Joe note", "Sam note")}   # the flag sits above the note
+    assert "model change (epoch 0 -> 1)" in signal["Joe note"]
+    assert "model change" not in signal["Sam note"]

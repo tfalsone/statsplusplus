@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — P3 DB/web hygiene, §7a review nits, `player_league_id` backfill, and additive `/players` + `/gamehistory` columns
+
+- **DB & web hygiene.** Added auto-closing `db.open_connection()` context manager (and clarified `get_connection()` docstring), eliminated all remaining `conn.row_factory = None` mutations across `evaluation/service.py`, `data/pitcher_spine_data.py` (cursor-scoped `row_factory`), and `src/statsplusplus/web/routes/team.py`, and upgraded `@app.errorhandler(Exception)` in `web/app.py` to return JSON 500 envelopes for `/api/*` + `/refresh*` and styled HTML 500 pages for browser routes when `DEBUG=False`.
+- **§7a review nits.** Aligned `refresh.py:_refresh_dollar_per_war()` post-season `skip` with `season_clock.load_clock()`, isolated mutating tests in `tests/test_model_epoch.py` onto per-test `tmp_path` copies, expanded `tests/test_page_golden.py` to test comparison reporting & `_sample()`, and parameterized hardcoded leagues/names/team `57` in `scripts/research/arb_gate_report.py`.
+- **`player_league_id` backfill & additive schema columns.** Added `refresh._backfill_player_league_id()` from `/lgdata` `teams[]` and dropped `OR player_league_id IS NULL` from `db.primary_league_predicate()` when `primary_league_id` is set. Added idempotent migrations and backward-compatible upserts for 8 newly documented `/players` columns (`college`, `hsc_status`, `nick_name`, `birth_city`, `birth_state`, `birth_nation`, `second_nation_id`, `last_team_id`) and 7 Sept-2026 `/gamehistory` columns (`winning/losing/save/starter0/starter1_name`, `cg0`, `cg1`).
+- Tests: `tests/test_p3_hygiene_and_schema.py`, `tests/test_page_golden.py`, `tests/test_model_epoch.py`, `tests/test_cross_league_scoping.py`.
+
 ## Session 126 — P3 evaluation dead-code & hygiene sweep
 
 - **Remove dead carrying-tool bonus plumbing.** Deleted `src/statsplusplus/evaluation/carrying_tools.py` and `scripts/research/carrying_tool_test.py`, removed `ct_config`/`ceiling_carrying_tool_*` from `evaluation/ceiling.py`, removed dead carrying-tool bonus fields/config loaders from `models/evaluation.py` and `data/evaluation_engine.py`, and removed `_calibrate_carrying_tools` from `data/calibrate.py` (preserving live `identify_carrying_tools` display helper).
