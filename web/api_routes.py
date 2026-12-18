@@ -24,7 +24,7 @@ api_bp = Blueprint("api", __name__)
 log = get_logger("web.api")
 
 _refresh_lock = threading.Lock()
-_refresh_status = {"running": False, "result": None, "message": ""}
+_refresh_status = {"running": False, "result": None, "message": "", "up_to_date": False}
 
 
 def _get_cfg():
@@ -914,10 +914,10 @@ def api_draft_settings_copy():
 # ── Refresh ──
 
 
-def _run_refresh(slug, league_dir, statsplus_slug, token=""):
+def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False):
     """Run refresh.py in background thread."""
     _log = get_logger("web")
-    _log.info("=== dashboard refresh started (league=%s) ===", slug)
+    _log.info("=== dashboard refresh started (league=%s, force=%s) ===", slug, force)
     try:
         from statsplusplus.data import db as _db_mod
         from statsplusplus.config.league_config import LeagueConfig
@@ -928,8 +928,11 @@ def _run_refresh(slug, league_dir, statsplus_slug, token=""):
             env["STATSPLUS_TOKEN"] = token
         if statsplus_slug:
             env["STATSPLUS_LEAGUE_URL"] = statsplus_slug
+        cmd = [sys.executable, str(script), str(bg_cfg.year)]
+        if force:
+            cmd.append("--force")
         result = subprocess.run(
-            [sys.executable, str(script), str(bg_cfg.year)],
+            cmd,
             capture_output=True, text=True, timeout=600, env=env,
         )
         if result.stdout:
@@ -939,23 +942,32 @@ def _run_refresh(slug, league_dir, statsplus_slug, token=""):
             import json
             bg_cfg.reload()
             state = json.loads(bg_cfg.state_path.read_text())
-            warnings = []
-            try:
-                conn = _db_mod.get_connection(league_dir)
-                for tbl, minimum in [("players", 100), ("ratings", 100),
-                                      ("teams", 10), ("contracts", 50)]:
-                    n = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
-                    if n < minimum:
-                        warnings.append(f"{tbl}: {n} rows (expected ≥{minimum})")
-                conn.close()
-            except Exception:
-                pass
-            msg = f"Refreshed to {state['game_date']}"
-            if warnings:
-                msg += " ⚠ " + "; ".join(warnings)
-            _log.info("refresh ok: %s", msg)
-            _refresh_status["result"] = "ok"
-            _refresh_status["message"] = msg
+            combined_out = (result.stdout or "") + "\n" + (result.stderr or "")
+            if "already up to date" in combined_out.lower():
+                msg = f"Already up to date ({state['game_date']})"
+                _log.info("refresh skipped: %s", msg)
+                _refresh_status["result"] = "ok"
+                _refresh_status["up_to_date"] = True
+                _refresh_status["message"] = msg
+            else:
+                warnings = []
+                try:
+                    conn = _db_mod.get_connection(league_dir)
+                    for tbl, minimum in [("players", 100), ("ratings", 100),
+                                          ("teams", 10), ("contracts", 50)]:
+                        n = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+                        if n < minimum:
+                            warnings.append(f"{tbl}: {n} rows (expected ≥{minimum})")
+                    conn.close()
+                except Exception:
+                    pass
+                msg = f"Refreshed to {state['game_date']}"
+                if warnings:
+                    msg += " ⚠ " + "; ".join(warnings)
+                _log.info("refresh ok: %s", msg)
+                _refresh_status["result"] = "ok"
+                _refresh_status["up_to_date"] = False
+                _refresh_status["message"] = msg
         else:
             err = result.stderr.strip() or result.stdout.strip()
             _log.error("refresh failed (rc=%d):\n%s", result.returncode, err)
@@ -973,14 +985,17 @@ def _run_refresh(slug, league_dir, statsplus_slug, token=""):
                 last = ("StatsPlus limits ratings pulls to once per 5 minutes. "
                         + (f"Try again in about {_secs} seconds." if _secs else "Try again shortly."))
             _refresh_status["result"] = "error"
+            _refresh_status["up_to_date"] = False
             _refresh_status["message"] = last[:300]
     except subprocess.TimeoutExpired:
         _log.error("refresh timed out (10 min)")
         _refresh_status["result"] = "error"
+        _refresh_status["up_to_date"] = False
         _refresh_status["message"] = "Refresh timed out (10 min)"
     except Exception as e:
         _log.exception("refresh failed")
         _refresh_status["result"] = "error"
+        _refresh_status["up_to_date"] = False
         _refresh_status["message"] = str(e)[:200]
     finally:
         _refresh_status["running"] = False
@@ -989,18 +1004,31 @@ def _run_refresh(slug, league_dir, statsplus_slug, token=""):
 
 @api_bp.route("/refresh", methods=["POST"])
 def refresh():
+    data = request.get_json(silent=True)
+    force = isinstance(data, dict) and data.get("force") is True
     if not _refresh_lock.acquire(blocking=False):
         return jsonify({"status": "already_running"}), 409
-    cfg = _get_cfg()
-    slug = g.league_slug
-    league_dir = g.league_dir
-    statsplus_slug = cfg.settings.get("statsplus_slug", "")
-    token = get_statsplus_token(league_dir)
-    _refresh_status["running"] = True
-    _refresh_status["result"] = None
-    _refresh_status["message"] = ""
-    threading.Thread(target=_run_refresh, args=(slug, league_dir, statsplus_slug, token), daemon=True).start()
-    return jsonify({"status": "started"})
+    try:
+        cfg = _get_cfg()
+        slug = g.league_slug
+        league_dir = g.league_dir
+        statsplus_slug = cfg.settings.get("statsplus_slug", "")
+        token = get_statsplus_token(league_dir)
+        _refresh_status["running"] = True
+        _refresh_status["result"] = None
+        _refresh_status["up_to_date"] = False
+        _refresh_status["message"] = ""
+        threading.Thread(
+            target=_run_refresh,
+            args=(slug, league_dir, statsplus_slug, token),
+            kwargs={"force": force},
+            daemon=True,
+        ).start()
+    except Exception:
+        _refresh_status["running"] = False
+        _refresh_lock.release()
+        raise
+    return jsonify({"status": "started", "force": force})
 
 
 @api_bp.route("/refresh/status")
@@ -1008,6 +1036,7 @@ def refresh_status():
     return jsonify({
         "running": _refresh_status["running"],
         "result": _refresh_status["result"],
+        "up_to_date": bool(_refresh_status.get("up_to_date", False)),
         "message": _refresh_status["message"],
     })
 

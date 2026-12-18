@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (eliminate duplicate tool-split fits during refresh, `#43`)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (chip Bust guard & unprojected learning-pitch hover in outcome_view/player_views)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date

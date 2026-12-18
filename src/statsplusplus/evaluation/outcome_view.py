@@ -134,4 +134,4 @@ def chip(view: OutcomeView, fv_continuous: float, fv_grade: int) -> dict[str, An
                          for b in _bars(view.probs, view.run_first, view.run_last, view.most_likely)],
             "run": run_label(view), "fv_x": grade_position(fv_continuous), "upside_x": grade_position(view.upside),
             "fv": int(fv_grade), "upside": grade5(view.upside),
-            "most_likely": OUTCOME_BUCKETS[view.most_likely]}
+            "most_likely": OUTCOME_BUCKETS[view.most_likely] if view.most_likely > 0 else None}

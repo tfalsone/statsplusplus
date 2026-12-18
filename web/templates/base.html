@@ -64,7 +64,10 @@
   <div id="refresh-modal" class="modal-overlay hidden">
     <div class="modal">
       <p id="refresh-modal-msg"></p>
-      <button id="refresh-modal-ok" class="modal-ok">OK</button>
+      <div class="modal-actions">
+        <button id="refresh-modal-ok" class="modal-ok">OK</button>
+        <button id="refresh-modal-force" class="modal-ok hidden" style="margin-left:8px">Force Re-pull</button>
+      </div>
     </div>
   </div>
   <main>
@@ -97,16 +100,38 @@
     const modal = document.getElementById('refresh-modal');
     const modalMsg = document.getElementById('refresh-modal-msg');
     const modalOk = document.getElementById('refresh-modal-ok');
+    const modalForce = document.getElementById('refresh-modal-force');
     let refreshRunning = false;
 
-    function showModal(text, isError) {
+    function startRefresh(force) {
+      setRunning();
+      fetch('/refresh', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({force: !!force}),
+      }).then(r => r.json()).then(d => { poll(); }).catch(function(err) {
+        setIdle();
+        showModal('Refresh failed: ' + (err && err.message ? err.message : 'Network error'), true, false);
+      });
+    }
+
+    function showModal(text, isError, canForce) {
       modalMsg.textContent = text;
       modalMsg.style.color = isError ? '#e05050' : '';
-      modalOk.textContent = isError ? 'Dismiss' : 'OK';
+      modalOk.textContent = (isError || canForce) ? 'Dismiss' : 'OK';
       modalOk.onclick = function() {
-        if (isError) { modal.classList.add('hidden'); }
+        if (isError || canForce) { modal.classList.add('hidden'); }
         else { location.reload(); }
       };
+      if (canForce) {
+        modalForce.classList.remove('hidden');
+        modalForce.onclick = function() {
+          modal.classList.add('hidden');
+          startRefresh(true);
+        };
+      } else {
+        modalForce.classList.add('hidden');
+      }
       modal.classList.remove('hidden');
     }
 
@@ -142,18 +167,26 @@
         } else {
           setIdle();
           if (d.result === 'ok') {
-            showModal(d.message + '\nClick OK to load the updated data.', false);
+            if (d.up_to_date) {
+              showModal(d.message + '\nUse Force Re-pull to refresh anyway.', false, true);
+            } else {
+              showModal(d.message + '\nClick OK to load the updated data.', false, false);
+            }
           } else if (d.result === 'error') {
-            showModal('Refresh failed: ' + d.message, true);
+            showModal('Refresh failed: ' + d.message, true, false);
           }
         }
       });
     }
 
-    btn.addEventListener('click', function() {
-      if (!confirm('Pull latest game data?\nThis takes 2-3 minutes. The site remains browsable.')) return;
-      setRunning();
-      fetch('/refresh', {method: 'POST'}).then(r => r.json()).then(d => { poll(); });
+    btn.title = 'Pull latest game data (Shift+click to force re-pull)';
+    btn.addEventListener('click', function(e) {
+      const force = !!(e && e.shiftKey);
+      const prompt = force
+        ? 'Force a full re-pull of game data even if already up to date?\nThis takes 2-3 minutes. The site remains browsable.'
+        : 'Pull latest game data?\nThis takes 2-3 minutes. The site remains browsable.';
+      if (!confirm(prompt)) return;
+      startRefresh(force);
     });
 
     // Resume polling if refresh was already running on page load

@@ -8,6 +8,7 @@ from statsplusplus.data import evaluation_store as store
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.evaluation.service import odds_refresh_note, outcome_display, scenario_surplus
 from statsplusplus.data.db import ORG_ID_SQL
+from statsplusplus.presentation import war_divergence_flags
 from web_league_context import get_db, get_cfg, team_abbr_map, level_map, year, get_eval_ctx
 
 SENSITIVITY = {"pessimistic": 0.85, "base": 1.00, "optimistic": 1.15}
@@ -188,7 +189,7 @@ def get_trade_value(player_id, retention_pct=0.0):
         "pos": _display_pos(pe.bucket, tid_row["pos"] if tid_row else 0),
         "ovr": pe.composite, "pot": rr["pot"] if rr else None,
         "years_left": pe.years_control,
-        "flags": [],
+        "flags": war_divergence_flags(pe.tool_war, pe.stat_war),
         "retention_pct": retention_pct,
         "surplus": {s: scenario_surplus(base_surplus, m) for s, m in SENSITIVITY.items()},
         "breakdown": None,

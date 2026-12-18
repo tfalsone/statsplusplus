@@ -147,17 +147,10 @@ def _check_paths(lg: str, league_dir: Path, *, odds: bool, service_check: bool =
         detail = page.get("surplus_detail")
         if detail:
             check("player page", pid, "surplus", detail["total"]["base"], ev.surplus)
-        # finalization §5m: the FV outcome chart and the Career Outcome panel read the stored view; the rendered page
+        # finalization §6z: the Outlook panel and the Career Outcome payload read the stored view; the rendered page
         # shows the same values.
         view = views.get(pid) if ev.fv is not None else None      # a developing player without an FV has a view for his rails only (§6z5)
-        chart = page.get("outcome_chart")
         if view is not None:
-            from statsplusplus.evaluation.outcome_view import run_label
-            check("player chart", pid, "run", (chart or {}).get("run"), run_label(view))
-            check("player chart", pid, "bars", [b["pct"] for b in (chart or {}).get("bars", [])],
-                  [round(100 * x) for x in view.probs])
-            check("player chart", pid, "fv", (chart or {}).get("fv"), round(ev.fv_continuous))
-            check("player chart", pid, "upside", (chart or {}).get("upside"), round(view.upside))
             oc = page.get("outcome_probs") or {}
             check("player panel", pid, "middle half", tuple(oc.get("likely_range") or ()),
                   (round(view.p25_war, 1) + 0.0, round(view.p75_war, 1) + 0.0))
@@ -482,7 +475,7 @@ def _developing_checks(synthetic_league, store, get_connection, flask_app, playe
         page = player_queries.get_player(305)
     assert not page["projected"] and page["outlook"] is None
     assert page["tool_proj"] and {"pitch:fst", "pitch:sld"} <= set(page["tool_proj"])
-    assert page["fan"] and page["fan"]["prospect"] and page["outcome_chart"] and page["outcome_chart"]["current"]
+    assert page["fan"] and page["fan"]["prospect"] and "outcome_chart" not in page
     assert ppage["tool_proj"]
     # the same batch without the display pass: every stored evaluation value is the same
     with mock.patch.object(evaluation_run, "_display_pass", lambda *a, **k: None):

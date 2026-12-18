@@ -78,3 +78,23 @@ def upside_risk(upper_tail: Optional[float], fv_continuous: Optional[float]) -> 
         if gap < upper:
             return label
     return UPSIDE_RISK_TOP
+
+
+# Trade calculator (CLI & web): flag stat-vs-ratings WAR divergence when |stat_war - tool_war| > threshold.
+WAR_DIVERGENCE_THRESHOLD = 1.5
+
+
+def war_divergence_flags(
+    tool_war: Optional[float],
+    stat_war: Optional[float],
+    threshold: float = WAR_DIVERGENCE_THRESHOLD,
+) -> list[str]:
+    """Return a directional flag when ``|stat_war - tool_war| > threshold`` (empty when either is missing)."""
+    if tool_war is None or stat_war is None:
+        return []
+    diff = float(stat_war) - float(tool_war)
+    if diff > threshold:
+        return [f"Stats +{diff:.1f} WAR above ratings"]
+    if diff < -threshold:
+        return [f"Stats {diff:.1f} WAR below ratings"]
+    return []

@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — P3 quick-fix polish batch
+
+- **Prospect chip tooltip Bust guard & unused `outcome_chart` cleanup.** `evaluation/outcome_view.py:chip()` now returns `most_likely=None` when Bust is the tallest bucket, and `_prospect_macros.html` / `league.html` omit the `"Most likely grade"` line instead of printing `"Most likely grade: Bust"`. Retired unused `outcome_chart` computation from `web/player_queries.py`.
+- **Unprojected learning-pitch hover & plain PBABIP grade bar.** `evaluation/player_views.py:tool_projections()` emits a plain `"new pitch, not projected yet"` hover tooltip (without rail segments) for learning pitches (`cur <= 25`, `pot > cur`); switched `BABIP Allow` in `web/templates/player.html` from `tool()` to plain `grade()`.
+- **Trade calculator stat-vs-ratings WAR divergence flags (CLI & web).** Added `presentation.war_divergence_flags()` (`>1.5 WAR` directional flag) and wired it into `scripts/trade_calculator.py` and `web/trade_queries.py`.
+- **Web refresh `"Already up to date"` status & `--force` option.** `web/api_routes.py` detects `"Already up to date"` in `refresh.py` output (`up_to_date: true`), accepts `{"force": true}` on `POST /refresh` (forwarding `--force`), and `web/templates/base.html` exposes a `"Force Re-pull"` modal action and Shift-click shortcut.
+- Tests: `tests/test_p3_quick_fixes.py`.
+
 ## Session 126 — `/finances` ingestion, live `/draftpool` + `/draftv2/?all=1`, and stale draft-pick guard (`#25`, `#52`, `#53`)
 
 - **Team finances ingestion & Offseason FA budget auto-seed (`#52`).** Added `statsplus.get_finances(year=None, lid=None)`, `team_finances` SQLite table in `data/db.py`, non-fatal `_upsert_finances()` in `data/refresh.py`, `web/team_queries.py:get_team_finances()`, and automatic FA budget room seeding (`max(0, budget - payroll)`) in `web/api_routes.py:finance_payload()` when no manual override is saved (keeping explicit user overrides strictly authoritative).
