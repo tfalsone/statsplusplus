@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Contract queries attribute by current org (`#62`)
+
+- **Traded and Rule 5 players no longer vanish from team pages (`#62`).** `get_contracts`, `get_payroll_summary`, `get_upcoming_fa` and the retention list in `get_org_overview` (`web/team_queries.py`) also required `contracts.contract_team_id` to equal the team, which the API leaves at the original signing team after a trade or Rule 5 pick. They now filter only on the player's current org, so traded-in players appear (and count in payroll totals) and traded-away players drop off the former team. Display only; no stored values change.
+- Tests: `tests/test_team_queries.py`.
+
 ## Session 126 — Decouple 15-year historical team-stats backfill from blocking first-refresh (`#44`)
 
 - **Local derivation of historical `team_batting_stats` / `team_pitching_stats` (`src/statsplusplus/data/refresh.py`).** Added `_derive_team_stats_from_players(conn, years)` to aggregate historical years (`year - 15` through `year - 2`) directly from already-fetched unpaced `mlb_batting_stats` and `mlb_pitching_stats` using `INSERT OR IGNORE` (preserving authoritative API rows), running after `/lgdata` populates `league_meta` and `affiliate_leagues` so multi-top-league universes stay primary-league scoped and any historical team-stats gaps self-heal locally. Eliminates up to `14 × 2 = 28` render-paced `/teambatstats` + `/teampitchstats` calls (~28+ min) on a deep league's initial refresh while keeping authoritative `/team*stats` fetches for current and prior year and preserving `$/WAR` identically.
