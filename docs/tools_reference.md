@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (db.open_connection, parameterized arb_gate_report, DPW post-season skip alignment)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (contract queries attribute by current org, `#62`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of

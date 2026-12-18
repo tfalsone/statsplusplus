@@ -606,3 +606,70 @@ def test_get_depth_chart_handles_null_ovr_missing_eval_and_future_departures(mon
         conn.close()
         remove_fixture(slug)
 
+
+
+# ── Org attribution of contract queries (#62) ────────────────────────────────
+
+TRADED_IN_ID = 701    # now on TEAM_ID; contract still names another team
+TRADED_AWAY_ID = 702  # now elsewhere; contract still names TEAM_ID
+_OTHER_TEAM = 2
+
+
+def _traded_players_conn():
+    """Private seeded DB with one traded-in and one traded-away MLB contract.
+
+    Both contracts are multi-year with 2 years left so every consumer
+    (contracts, payroll, upcoming FA, org retention) keeps the row.
+    """
+    import sqlite3
+    import conftest
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(conftest._SCHEMA)
+    conftest._seed(conn)
+    r = conftest._r
+    r(conn, "teams", team_id=_OTHER_TEAM, name="Other Team", level="1",
+      parent_team_id=0, league="TL")
+    specs = ((TRADED_IN_ID, "Traded In", TEAM_ID, _OTHER_TEAM),
+             (TRADED_AWAY_ID, "Traded Away", _OTHER_TEAM, TEAM_ID))
+    for pid, name, cur_team, contract_team in specs:
+        r(conn, "players", player_id=pid, name=name, age=31, team_id=cur_team,
+          parent_team_id=0, level="1", pos=8, role=0)
+        r(conn, "contracts", player_id=pid, team_id=cur_team,
+          contract_team_id=contract_team, is_major=1, season_year=YEAR,
+          years=3, current_year=1, salary_0=9_000_000, salary_1=9_000_000,
+          salary_2=9_000_000)
+        r(conn, "player_surplus", player_id=pid, eval_date=conftest.EVAL_DATE,
+          name=name, bucket="CF", age=31, ovr=55, surplus=6_000_000,
+          surplus_yr1=2_000_000, level="1", team_id=cur_team, parent_team_id=0)
+    conn.commit()
+    return conn
+
+
+def test_contract_queries_attribute_by_current_org_not_contract_team_id(monkeypatch):
+    """A traded-in player appears for his current org on every contract query,
+    and a traded-away player who keeps the old contract_team_id does not."""
+    conn = _traded_players_conn()
+    monkeypatch.setattr(team_queries, "get_db", lambda: conn)
+    monkeypatch.setattr(team_queries, "_get_state",
+                        lambda: {"year": YEAR, "stats_year": YEAR, "game_date": "2033-04-02"})
+    try:
+        contracts, total = team_queries.get_contracts(TEAM_ID)
+        pids = {c["pid"] for c in contracts}
+        assert TRADED_IN_ID in pids
+        assert TRADED_AWAY_ID not in pids
+
+        payroll = team_queries.get_payroll_summary(TEAM_ID)
+        assert TRADED_IN_ID in {p["pid"] for p in payroll["players"]}
+        assert TRADED_AWAY_ID not in {p["pid"] for p in payroll["players"]}
+        base = 5_000_000 + 4_000_000  # seeded hitter + pitcher, year 0
+        assert payroll["totals"][0] == base + 9_000_000
+
+        assert TRADED_IN_ID in {f["pid"] for f in team_queries.get_upcoming_fa(TEAM_ID)}
+        assert TRADED_AWAY_ID not in {f["pid"] for f in team_queries.get_upcoming_fa(TEAM_ID)}
+
+        retention = {x["pid"] for x in team_queries.get_org_overview(TEAM_ID)["retention"]}
+        assert TRADED_IN_ID in retention
+        assert TRADED_AWAY_ID not in retention
+    finally:
+        conn.close()

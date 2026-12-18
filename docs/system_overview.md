@@ -431,8 +431,10 @@ for development tracking. Demographics (height/bats/throws) are backfilled on ex
 
 **`contract_team_id` is unreliable for org membership** — The StatsPlus API retains the original
 signing team's ID in `contract_team_id` even after Rule 5 drafts or other transfers. All contract
-queries in `team_queries.py` use `_CONTRACT_ORG_SQL` + `_contract_org_params()` to additionally
-filter by `players.team_id` / `parent_team_id`, ensuring only players currently in the org appear.
+queries in `team_queries.py` (contracts, payroll summary, upcoming FA, org-overview retention) use
+`_CONTRACT_ORG_SQL` + `_contract_org_params()` to filter by the player's current org
+(`ORG_ID_SQL`) and never by `contract_team_id`, so traded-in players appear and traded-away
+players do not.
 
 **Multi-stint stat aggregation** — `batting_stats` and `pitching_stats` store one row per team per
 year (PK includes `team_id`). `player_queries.py` aggregates stints into one combined row per year
