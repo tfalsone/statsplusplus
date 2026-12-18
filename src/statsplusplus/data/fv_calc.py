@@ -268,9 +268,13 @@ def _compute_dev_speed_pass(conn, game_date: str, bucket_map: dict) -> None:
         sm += 12; sy -= 1
     cutoff = f"{sy:04d}-{sm:02d}-01"
 
-    rows = conn.execute("""
+    hist_cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings_history)").fetchall()}
+    has_epoch = "model_epoch" in hist_cols
+    epoch_expr = "COALESCE(h.model_epoch, 0) AS model_epoch" if has_epoch else "0 AS model_epoch"
+    rows = conn.execute(f"""
         SELECT h.player_id, h.snapshot_date, h.composite_score, h.ceiling_score,
-               h.ovr, h.pot, h.offensive_grade, h.defensive_value, p.age
+               h.ovr, h.pot, h.offensive_grade, h.defensive_value, p.age,
+               {epoch_expr}
         FROM ratings_history h JOIN players p ON p.player_id = h.player_id
         WHERE h.composite_score IS NOT NULL AND h.composite_score > 0
         ORDER BY h.player_id, h.snapshot_date
@@ -281,9 +285,18 @@ def _compute_dev_speed_pass(conn, game_date: str, bucket_map: dict) -> None:
         d = {"snapshot_date": r["snapshot_date"], "composite_score": r["composite_score"],
              "ceiling_score": r["ceiling_score"],
              "ovr": r["ovr"], "pot": r["pot"],
-             "offensive_grade": r["offensive_grade"], "defensive_value": r["defensive_value"]}
+             "offensive_grade": r["offensive_grade"], "defensive_value": r["defensive_value"],
+             "model_epoch": r["model_epoch"]}
         by_player[r["player_id"]].append(d)
         age_of[r["player_id"]] = r["age"]
+
+    # Gate each player's dev_speed history to their latest snapshot's model_epoch
+    # so model-basis changes are never scored as player development/regression (#17).
+    if has_epoch:
+        from statsplusplus.evaluation.history import entry_epoch, same_epoch
+        for pid, snaps in by_player.items():
+            cur_epoch = entry_epoch(snaps[-1])
+            by_player[pid] = same_epoch(snaps, cur_epoch)
 
     # acc + recent playing time (last 2 game-years)
     acc_of = dict(conn.execute("SELECT player_id, acc FROM latest_ratings").fetchall())

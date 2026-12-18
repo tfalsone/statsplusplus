@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — P1 core bug fixes (`#15`, `#16`, `#17`, `#24`)
+
+- **Pending `contract_extensions` merged into unified evaluation (`#15`).** `src/statsplusplus/data/player_inputs.py:_fill_history` now loads `contract_extensions` (degrading cleanly when absent) and appends extension years, salary schedules, and option flags onto `ContractTerms`, so `player_evaluation` and `player_value_path` reflect signed extensions.
+- **Settings input validation & refresh-lock guard (`#16`).** `web/settings_routes.py` validates `experimental_development` values (max 64 chars, safe printable character set, HTTP 400 without mutating config on invalid input) and guards `ratings_scale`-change background recalculation with `acquire_refresh_lock`/`release_refresh_lock` (logging failures cleanly and returning HTTP 409 when a refresh is already active).
+- **Respect `model_epoch` boundaries in `dev_speed` (`#17`).** `src/statsplusplus/data/fv_calc.py:_compute_dev_speed_pass` now filters each player's `ratings_history` snapshots to their latest `model_epoch` via `evaluation/history.same_epoch` (matching `compute_snapshot_deltas` and `dev_history`), preventing model-basis updates from emitting phantom development/regression.
+- **Pitcher `true_ceiling` on pitch-only gaps (`#24`).** `src/statsplusplus/data/evaluation_engine.py` now passes current `arsenal` (matching `compute_ceiling` and `compute_component_ceilings`) into `compute_true_ceiling` for pitchers and two-way pitchers, so pitchers with zero core-tool gap have `true_ceiling == composite_score`.
+- Tests: `tests/test_p1_core_bugs.py`.
+
 ## Session 126 — P1 quick-win bug sweep (`#19`, `#20`, `#21`)
 
 - **Compute `dev_speed` before evaluation (`#19`).** `src/statsplusplus/data/fv_calc.py` now runs `_compute_dev_speed_pass` (inside `SAVEPOINT dev_speed_pass`) from canonical `PlayerInputs` buckets prior to `evaluate()` and reloads `env.dev_pace_map` via `evaluation_run.load_dev_pace_map()`, eliminating the one-refresh lag on development-pace projections.

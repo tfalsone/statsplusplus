@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (dev_speed pre-evaluation pass & calibrate pass-1 convergence, `#19`/`#20`)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (contract extensions, model_epoch dev_speed gate, pitcher true_ceiling, `#15`/`#17`/`#24`)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -855,8 +855,18 @@ script and the whole web layer read these tables. They never recompute value.
 `evaluation_store.stored_model_epoch`). Bump the constant on every model change that moves stored
 grades. Stored history (`history/prospects.json` entries, `history/roster_notes.json` notes) is
 stamped with it, and a delta compares entries of one epoch only (`evaluation/history.py`). The engine stamps
-the `ratings_history` row whose scores it rewrites, so the player page's development timeline and riser flag
-never read a composite move across a model change (tool moves are game ratings and stay).
+the `ratings_history` row whose scores it rewrites, so the player page's development timeline,
+snapshot deltas, riser flag, and `fv_calc._compute_dev_speed_pass` never read a composite move across a
+model change (tool moves are game ratings and stay).
+
+**Pitcher `true_ceiling`:** `evaluation_engine._run_impl` passes current `arsenal` (not `potential_arsenal`)
+to `compute_true_ceiling` for pitchers and two-way pitchers, matching `compute_ceiling` and
+`compute_component_ceilings`. A pitcher whose core tools are already at potential has
+`true_ceiling == composite_score` even when individual pitches have a potential gap.
+
+**Pending contract extensions:** `player_inputs._fill_history` merges signed `contract_extensions` rows
+onto each player's `ContractTerms` (appending extension years, salary schedule, and option flags) so
+`player_evaluation` and `player_value_path` reflect extended control and salaries.
 
 ### The Code Map
 
@@ -941,12 +951,11 @@ detail.
 3. **One league (PPL) runs hot on the FV grade.** The league assigns high ceiling
    scores. This is an upstream calibration difference, not an FV-logic fault.
 
-4. **The dev_speed metric can show a false signal during the migration window.**
-   Older rating snapshots used the grade-space composite. The newest uses run-space.
-   A window that straddles the change can read the model change as development. This
-   self-heals as new snapshots accumulate. (The newest snapshot's composite is
-   recomputed on the current model every run and matches the player-page header —
-   the engine writes it to each player's latest `ratings_history` row.)
+4. **The dev_speed metric requires at least three snapshots in the current `model_epoch`.**
+   `fv_calc._compute_dev_speed_pass` restricts each player's history to rows matching their latest
+   snapshot's `model_epoch` (`evaluation/history.same_epoch`), so model-basis changes never emit
+   phantom development or regression. Players stay unrated for `dev_speed` until three same-epoch
+   snapshots accumulate.
 
 5. **The composite and the stat projection can tell different stories.** For some
    proven MLB players, the ranking (composite) and the production (projection) do

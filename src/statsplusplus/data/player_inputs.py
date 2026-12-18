@@ -285,6 +285,84 @@ def _fill_history(conn: sqlite3.Connection, inputs: list[PlayerInputs], only: Op
             last_year_option_buyout=int(c["last_year_option_buyout"] or 0) if "last_year_option_buyout" in keys else 0,
             next_last_year_option_buyout=(int(c["next_last_year_option_buyout"] or 0)
                                           if "next_last_year_option_buyout" in keys else 0))
+
+    # Merge pending contract_extensions onto ContractTerms (#15) so years of
+    # control, salary schedule, option flags, and surplus reflect signed extensions.
+    try:
+        if only is None:
+            erows = conn.execute("SELECT * FROM contract_extensions").fetchall()
+        else:
+            erows = []
+            for k in range(0, len(only), 500):
+                chunk = only[k:k + 500]
+                erows += conn.execute(
+                    f"SELECT * FROM contract_extensions WHERE player_id IN ({','.join('?' * len(chunk))})",
+                    chunk,
+                ).fetchall()
+    except sqlite3.OperationalError:
+        erows = []
+    for ext in erows:
+        ext_years = int(ext["years"] or 0)
+        if ext_years <= 0:
+            continue
+        ekeys = ext.keys()
+        n_ext = min(ext_years, 15)
+        ext_sals = tuple(ext[f"salary_{i}"] if f"salary_{i}" in ekeys else None for i in range(n_ext))
+        ext_last_team = bool(ext["last_year_team_option"]) if "last_year_team_option" in ekeys else False
+        ext_last_player = bool(ext["last_year_player_option"]) if "last_year_player_option" in ekeys else False
+        ext_last_vest = bool(ext["last_year_vesting_option"]) if "last_year_vesting_option" in ekeys else False
+        ext_last_bo = int(ext["last_year_option_buyout"] or 0) if "last_year_option_buyout" in ekeys else 0
+        ext_next_team = bool(ext["next_last_year_team_option"]) if "next_last_year_team_option" in ekeys else False
+        ext_next_player = bool(ext["next_last_year_player_option"]) if "next_last_year_player_option" in ekeys else False
+        ext_next_vest = bool(ext["next_last_year_vesting_option"]) if "next_last_year_vesting_option" in ekeys else False
+        ext_next_bo = int(ext["next_last_year_option_buyout"] or 0) if "next_last_year_option_buyout" in ekeys else 0
+
+        pid = ext["player_id"]
+        cur = contracts.get(pid)
+        if cur is not None and cur.years > 0:
+            base_sals = tuple(cur.salaries[:cur.years])
+            combined_sals = base_sals + ext_sals
+            # Penultimate option slot: if extension is 1 year, it falls on the
+            # prior contract's final year; otherwise it comes from the extension.
+            if n_ext == 1:
+                next_team, next_player, next_vest, next_bo = (
+                    cur.last_year_team_option,
+                    cur.last_year_player_option,
+                    cur.last_year_vesting_option,
+                    cur.last_year_option_buyout,
+                )
+            else:
+                next_team, next_player, next_vest, next_bo = (
+                    ext_next_team, ext_next_player, ext_next_vest, ext_next_bo
+                )
+            contracts[pid] = ContractTerms(
+                years=len(combined_sals),
+                current_year=cur.current_year,
+                salaries=combined_sals,
+                last_year_team_option=ext_last_team,
+                last_year_player_option=ext_last_player,
+                last_year_vesting_option=ext_last_vest,
+                last_year_option_buyout=ext_last_bo,
+                next_last_year_team_option=next_team,
+                next_last_year_player_option=next_player,
+                next_last_year_vesting_option=next_vest,
+                next_last_year_option_buyout=next_bo,
+            )
+        else:
+            contracts[pid] = ContractTerms(
+                years=len(ext_sals),
+                current_year=int(ext["current_year"] or 0) if "current_year" in ekeys else 0,
+                salaries=ext_sals,
+                last_year_team_option=ext_last_team,
+                last_year_player_option=ext_last_player,
+                last_year_vesting_option=ext_last_vest,
+                last_year_option_buyout=ext_last_bo,
+                next_last_year_team_option=ext_next_team,
+                next_last_year_player_option=ext_next_player,
+                next_last_year_vesting_option=ext_next_vest,
+                next_last_year_option_buyout=ext_next_bo,
+            )
+
     for i in inputs:
         ab, pa = bat.get(i.player_id, (0, 0))
         i.career_ab, i.career_pa = int(ab or 0), int(pa or 0)
