@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — P1 quick-win bug sweep (`#19`, `#20`, `#21`)
+
+- **Compute `dev_speed` before evaluation (`#19`).** `src/statsplusplus/data/fv_calc.py` now runs `_compute_dev_speed_pass` (inside `SAVEPOINT dev_speed_pass`) from canonical `PlayerInputs` buckets prior to `evaluate()` and reloads `env.dev_pace_map` via `evaluation_run.load_dev_pace_map()`, eliminating the one-refresh lag on development-pace projections.
+- **Pass-1 convergence & league-cache isolation in `calibrate.py` (`#20`).** `PAP_SCALE` now reads `MAX(eval_date)` from `player_surplus` (instead of strictly `game_date`), `_calibrate_composite_to_war` falls back to the newest scored `ratings_history` snapshot when `latest_ratings` has not yet been scored on a new game date, and `_league_cfg()` keys its cache by `league_dir` (reset at start of `calibrate()`), eliminating cross-league/test-order leakage in `tests/test_arb_ceiling_rate_free.py`.
+- **League-minimum contract filter (`#21`).** `web/team_queries.py:get_contracts` now filters 1-year MLB deals against `get_eval_ctx().league_minimum` instead of hardcoded `DEFAULT_MINIMUM_SALARY`.
+- Tests: `tests/test_p1_quick_sweep.py`.
+
 ## Session 125 — StatsPlus HTTP 401/Bearer auth hardening & automatic token rotation (`#50`, `#51`)
 
 - **HTTP `401` classification & `Authorization: Bearer` header (`src/statsplusplus/client/statsplus.py`).** `_fetch()` now inspects HTTP `401` response bodies via `_classify_message()`, raising `TokenExpiredError` immediately without retry on expired/invalid/missing token messages while restoring a readable body stream and re-raising `HTTPError` on invalid-parameter `401`s. Migrated `_fetch()` and `tokencheck()` from `?token=` URL parameters to `Authorization: Bearer <token>` headers and redacted any echoed tokens in `tokencheck()` errors.

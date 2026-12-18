@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (dev_speed pre-evaluation pass, calibrate pass-1 convergence, league-min contract filter, `#19`/`#20`/`#21`)
 
 ## Purpose
 
@@ -26,9 +26,10 @@ refresh.py ───────────────────────
           /lgdata (league hierarchy + MiLB league IDs), /gamehistory            │
      │                                                                          │
      ▼                                                                          │
-calibrate.py (pass 1) ──────────────────────────────────────────────────────── │
-  Reads:  ratings, batting_stats, pitching_stats, fielding_stats                │
+calibrate.py ─────────────────────────────────────────────────────────────────── │
+  Reads:  ratings (latest_ratings / scored ratings_history fallback), stats     │
   Writes: config/tool_weights.json (component regression), model_weights.json   │
+          (incl. PAP_SCALE from latest stored eval_date & COMPOSITE_TO_WAR)     │
      │                                                                          │
      ▼                                                                          │
 evaluation_engine.py ───────────────────────────────────────────────────────── │
@@ -39,11 +40,6 @@ evaluation_engine.py ───────────────────�
           ratings_history                                                       │
      │                                                                          │
      ▼                                                                          │
-calibrate.py (pass 2) ──────────────────────────────────────────────────────── │
-  Reads:  ratings (composite_score), batting_stats, pitching_stats              │
-  Writes: model_weights.json (COMPOSITE_TO_WAR tables, report output only)      │
-     │                                                                          │
-     ▼                                                                          │
 outcome_validation.write_development_rates ─────────────────────────────────── │
   Writes: config/development_rates.json, once per completed season (per-season  │
           rates, blend with the common prior, pitch rows, hitters' bat-tool     │
@@ -51,11 +47,12 @@ outcome_validation.write_development_rates ────────────�
      │                                                                          │
      ▼                                                                          │
 fv_calc.py ─────────────────────────────────────────────────────────────────── │
-  Reads:  players, ratings (composite_score/ceiling_score), batting_stats,      │
-          pitching_stats, contracts                                             │
-  Writes: player_evaluation, player_value_path, player_outcome_points,          │
-          player_outcome_view, arb_fit, dev_speed (views prospect_fv,           │
-          player_surplus); keeps the stored rows if a run evaluates nobody      │
+  Reads:  players, ratings (composite_score/ceiling_score), ratings_history,    │
+          batting_stats, pitching_stats, contracts                              │
+  Writes: dev_speed (computed first inside the outer transaction so dev_pace    │
+          uses current-run z), player_evaluation, player_value_path,            │
+          player_outcome_points, player_outcome_view, arb_fit (views            │
+          prospect_fv, player_surplus); rolls back if a run evaluates nobody    │
      │                                                                          │
      ├──► outcome_validation.run   (report only: writes config/outcome_validation.json)
      ├──► state.json refreshed_game_date (the date gate's marker: set last)     │

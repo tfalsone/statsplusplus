@@ -3,13 +3,13 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (11) and `P2` (26)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#15`–`#47`, `#52`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P1` (8) and `P2` (26)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#15`–`#18`, `#22`–`#47`, `#52`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
 - **`P3` (47) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
 
-## P1 — Verified Bugs, Data Integrity & Broken Entry Points (11 — GitHub `#15`–`#25`)
+## P1 — Verified Bugs, Data Integrity & Broken Entry Points (8 — GitHub `#15`–`#18`, `#22`–`#25`)
 
 - [ ] **[#15](https://github.com/tfalsone/statsplusplus/issues/15) — Include pending `contract_extensions` in `player_inputs` and unified evaluation surplus/control** *(`bug` / `data, model` / `Standard`)*
   - **Scope:** `src/statsplusplus/data/player_inputs.py:269-292` (`_fill_history`) builds `ContractTerms` solely from `contracts` and ignores `contract_extensions` (fetched in `refresh.py:308-320`, shown on player page via `web/player_queries.py:961-976`). Players with signed extensions are evaluated as entering arb/FA when the current contract expires, omitting extension years, salaries, and option flags.
@@ -23,15 +23,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#18](https://github.com/tfalsone/statsplusplus/issues/18) — Fix degenerate `_calibrate_scarcity`, audit the scarcity cliff, and check guaranteed years on low-ceiling veterans** *(`bug` / `model` / `Standard`)*
   - **Scope:** `evaluation/constants.py:473-476` (`SCARCITY_MULT_DEFAULT`) jumps `0.0 (42) → 0.50 (48) → 0.90 (51) → 1.0 (53)` — a 3-point cliff nearly doubling surplus. In `data/calibrate.py:1701-1788`, `_calibrate_scarcity` collapses to `{40: 1.0, 80: 1.0}` on vMLB (flattening scarcity to `1.0`). Meanwhile `evaluation/player_value.py:210-233` applies `scar_mult` to positive guaranteed-year blocks (zeroing them for low-ceiling vets) while counting negative blocks in full.
   - **Done when:** Diagnose vMLB's collapse, quantify guaranteed-year impact on low-ceiling vets across leagues, ship a non-degenerate calibrated curve/fallback + policy decision with unit tests.
-- [ ] **[#19](https://github.com/tfalsone/statsplusplus/issues/19) — Compute `dev_speed` before evaluation pass so `dev_pace` does not lag by one refresh** *(`bug` / `data` / `S`)*
-  - **Scope:** `data/evaluation_run.py:104-113` reads existing `dev_speed` rows during `build_env`, while `data/fv_calc.py:148-157` runs `_compute_dev_speed_pass()` *after* writing `player_evaluation` and `player_value_path`. `dev_pace` always lags by one refresh.
-  - **Done when:** Single `fv_calc.run()` after a `ratings_history` update immediately reflects new `dev_speed` in `player_evaluation`/`player_value_path`; a second pass produces identical values.
-- [ ] **[#20](https://github.com/tfalsone/statsplusplus/issues/20) — Read latest stored rows in `calibrate.py` `PAP_SCALE` and `COMPOSITE_TO_WAR` so output converges on pass 1** *(`bug` / `data` / `S`)*
-  - **Scope:** `refresh.py:1755-1758` runs `calibrate` before `evaluation_engine` and `fv_calc`. `calibrate.py:2233-2241` queries `player_surplus WHERE eval_date = game_date` (0 rows → `$25M` fallback) and `calibrate.py:1342-1346` queries `latest_ratings WHERE composite_score IS NOT NULL` (0 rows → skipped). Also check order-dependence in `tests/test_arb_ceiling_rate_free.py:97-111`.
-  - **Done when:** Regression test verifies `PAP_SCALE` and `COMPOSITE_TO_WAR` match between pass 1 and pass 2 on a new `game_date`, and `test_arb_ceiling_rate_free.py` passes in forward and reversed order.
-- [ ] **[#21](https://github.com/tfalsone/statsplusplus/issues/21) — Payroll contract list filters 1-year deals using `DEFAULT_MINIMUM_SALARY` instead of active league minimum** *(`bug` / `web-ui` / `S`)*
-  - **Scope:** `web/team_queries.py:18, 704` filters 1-year MLB contracts with `c["salary"] > DEFAULT_MINIMUM_SALARY` (`$825K`) instead of `get_eval_ctx().league_minimum` / `get_cfg().minimum_salary`, hiding valid 1-year contracts on lower-minimum leagues (e.g., PPL).
-  - **Done when:** Unit test confirms a `$200K` 1-year contract appears on a `$50K`-minimum league (while `$50K` is hidden) and a `$900K` deal is hidden on a `$1M`-minimum league.
 - [ ] **[#22](https://github.com/tfalsone/statsplusplus/issues/22) — Make `spp-*` CLI entry points wheel-compatible by moving remaining script logic into `src/statsplusplus/`** *(`bug, tech-debt` / `cli, ops` / `X`)*
   - **Scope:** All 14 `src/statsplusplus/cli/*.py` shims (`pyproject.toml:21-36`) invoke `runpy.run_path(_root / "scripts" / ...)`, which fails in every non-editable wheel install because `scripts/` is outside `src/`. Seven scripts still hold 3,239 lines of domain logic (`farm_analysis`, `roster_analysis`, `trade_targets`, `draft_board`, `standings`, `trade_calculator`, `team_needs`).
   - **Done when:** Core logic moved into `src/statsplusplus/`; `scripts/*.py` reduced to thin wrappers; building a wheel (`python -m build --wheel`), installing into a clean venv outside the repo, and running `spp-* --help` succeeds for all 14 entry points.
