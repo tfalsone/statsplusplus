@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (batched stats, incremental /gamehistory, single-pass dev caches, `#43`/`#55`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (historical /ratings?date= & spp-backfill-ratings CLI, `#54`)
 
 ## Purpose
 
@@ -337,7 +337,7 @@ and its per-year table), so his surplus is not a silent $0. His odds and outcome
 | `players` | `refresh.py` | All players across all orgs and levels. Expanded fields: injury (DL status, days), service time (exact years/days), roster status (DFA/waivers/traded/FA), draft history, demographics, `organization_id` (org attribution — see `db.ORG_ID_SQL`), `player_league_id` (negative = international-complex, drives level=8). Steady-state refresh pulls `?retired=0`; first refresh / `--full` pulls all. |
 | `teams` | `refresh.py` | Team ID → name mapping (34 MLB orgs) |
 | `ratings` | `refresh.py` + `evaluation_engine.py` | Scouting ratings (latest snapshot only). Full 121 columns from refresh. The evaluation engine writes derived columns back to the latest snapshot: `composite_score`, `ceiling_score`, `tool_only_score`, `secondary_composite`, component grades, `true_ceiling`, `positional_percentile/median`, and `proj_woba` (exact model projected wOBA for hitters, from the tool→wOBA fit). Old snapshots pruned on refresh. |
-| `ratings_history` | `refresh.py` | Monthly in-game rating snapshots (80 cols). Ovr/pot, hitter/pitcher tools (cur+pot), all pitch types (cur+pot), extended ratings, and fielding ratings (positional ratings cur+pot, defensive tools; stored from the first refresh after they were added, nothing reads them yet). ~1.3MB/snapshot. |
+| `ratings_history` | `refresh.py` / `spp-backfill-ratings` | Monthly in-game rating snapshots (80 cols). Ovr/pot, hitter/pitcher tools (cur+pot), all pitch types (cur+pot), extended ratings, and fielding ratings (positional ratings cur+pot, defensive tools; stored from the first refresh after they were added, nothing reads them yet). Backfillable 5+ years via `spp-backfill-ratings` (`statsplusplus.data.backfill_ratings`, `#54`). ~1.3MB/snapshot. |
 | `contracts` | `refresh.py` | Active contracts league-wide |
 | `contract_extensions` | `refresh.py` | Pending contract extensions (only rows with years > 0) |
 | `batting_stats` | `refresh.py` | Batting stats by player/year/split (33 cols). `league_id` NULL = MLB, non-null = MiLB league. |

@@ -32,6 +32,7 @@ spp-roster = "statsplusplus.cli.roster_analysis:main"
 spp-contract = "statsplusplus.cli.contract_value:main"
 spp-prospect-value = "statsplusplus.cli.prospect_value:main"
 spp-refresh = "statsplusplus.data.refresh:main"
+spp-backfill-ratings = "statsplusplus.data.backfill_ratings:main"
 spp-calibrate = "statsplusplus.data.calibrate:main"
 spp-web = "statsplusplus.web.app:main"
 
