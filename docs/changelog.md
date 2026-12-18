@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Decouple 15-year historical team-stats backfill from blocking first-refresh (`#44`)
+
+- **Local derivation of historical `team_batting_stats` / `team_pitching_stats` (`src/statsplusplus/data/refresh.py`).** Added `_derive_team_stats_from_players(conn, years)` to aggregate historical years (`year - 15` through `year - 2`) directly from already-fetched unpaced `mlb_batting_stats` and `mlb_pitching_stats` using `INSERT OR IGNORE` (preserving authoritative API rows), running after `/lgdata` populates `league_meta` and `affiliate_leagues` so multi-top-league universes stay primary-league scoped and any historical team-stats gaps self-heal locally. Eliminates up to `14 × 2 = 28` render-paced `/teambatstats` + `/teampitchstats` calls (~28+ min) on a deep league's initial refresh while keeping authoritative `/team*stats` fetches for current and prior year and preserving `$/WAR` identically.
+- Tests: `tests/test_hist_team_stats_decouple.py`.
+
 ## Session 126 — P3 DB/web hygiene, §7a review nits, `player_league_id` backfill, and additive `/players` + `/gamehistory` columns
 
 - **DB & web hygiene.** Added auto-closing `db.open_connection()` context manager (and clarified `get_connection()` docstring), eliminated all remaining `conn.row_factory = None` mutations across `evaluation/service.py`, `data/pitcher_spine_data.py` (cursor-scoped `row_factory`), and `src/statsplusplus/web/routes/team.py`, and upgraded `@app.errorhandler(Exception)` in `web/app.py` to return JSON 500 envelopes for `/api/*` + `/refresh*` and styled HTML 500 pages for browser routes when `DEBUG=False`.

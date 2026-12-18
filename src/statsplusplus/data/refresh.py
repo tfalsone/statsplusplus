@@ -564,6 +564,154 @@ def _upsert_team_stats(conn, year):
     log.info(f"  team batting: {len(tb)}, team pitching: {len(tp)}")
 
 
+def _derive_team_stats_from_players(conn, years):
+    """Derive historical ``team_batting_stats`` and ``team_pitching_stats`` from
+    already-fetched ``mlb_batting_stats`` / ``mlb_pitching_stats`` (#44).
+
+    Avoids burning ``2 × len(years)`` render-paced ``/teambatstats`` +
+    ``/teampitchstats`` calls (~30+ min on a 15-year initial pull) while still
+    populating multi-year team aggregates for career FIP constants, percentiles,
+    and projection calibration. Uses ``INSERT OR IGNORE`` so authoritative API
+    rows (e.g. current and prior year from ``_upsert_team_stats``) are never
+    overwritten.
+    """
+    if not years:
+        return 0, 0
+    from statsplusplus.evaluation.constants import CANONICAL_WOBA_WEIGHTS as _W
+
+    bat_written = 0
+    pit_written = 0
+    for y in years:
+        bat_rows = conn.execute(
+            """
+            SELECT b.team_id, COALESCE(t.name, '') AS name,
+                   SUM(COALESCE(b.pa, 0)) AS pa,
+                   SUM(COALESCE(b.ab, 0)) AS ab,
+                   SUM(COALESCE(b.h, 0)) AS h,
+                   SUM(COALESCE(b.d, 0)) AS d,
+                   SUM(COALESCE(b.t, 0)) AS t,
+                   SUM(COALESCE(b.hr, 0)) AS hr,
+                   SUM(COALESCE(b.r, 0)) AS r,
+                   SUM(COALESCE(b.rbi, 0)) AS rbi,
+                   SUM(COALESCE(b.bb, 0)) AS bb,
+                   SUM(COALESCE(b.ibb, 0)) AS ibb,
+                   SUM(COALESCE(b.hbp, 0)) AS hbp,
+                   SUM(COALESCE(b.sf, 0)) AS sf,
+                   SUM(COALESCE(b.k, 0)) AS k,
+                   SUM(COALESCE(b.sb, 0)) AS sb
+            FROM mlb_batting_stats b
+            LEFT JOIN teams t ON t.team_id = b.team_id
+            WHERE b.year = ? AND b.split_id = 1 AND b.team_id > 0
+            GROUP BY b.team_id
+            """,
+            (y,),
+        ).fetchall()
+        bat_inserts = []
+        for r in bat_rows:
+            pa, ab, h, d, t3, hr = int(r["pa"]), int(r["ab"]), int(r["h"]), int(r["d"]), int(r["t"]), int(r["hr"])
+            bb, ibb, hbp, sf, k = int(r["bb"]), int(r["ibb"]), int(r["hbp"]), int(r["sf"]), int(r["k"])
+            singles = max(0, h - d - t3 - hr)
+            avg = round(h / ab, 4) if ab > 0 else None
+            obp_den = ab + bb + hbp + sf
+            obp = round((h + bb + hbp) / obp_den, 4) if obp_den > 0 else None
+            slg = round((singles + 2 * d + 3 * t3 + 4 * hr) / ab, 4) if ab > 0 else None
+            ops = round(obp + slg, 4) if (obp is not None and slg is not None) else None
+            iso = round(slg - avg, 4) if (slg is not None and avg is not None) else None
+            k_pct = round(k / pa * 100.0, 2) if pa > 0 else None
+            bb_pct = round(bb / pa * 100.0, 2) if pa > 0 else None
+            babip_den = ab - k - hr + sf
+            babip = round((h - hr) / babip_den, 4) if babip_den > 0 else None
+            ubb = max(0, bb - ibb)
+            woba_den = ab + ubb + sf + hbp
+            woba = (
+                round(
+                    (_W["ubb"] * ubb + _W["hbp"] * hbp + _W["b1"] * singles
+                     + _W["b2"] * d + _W["b3"] * t3 + _W["hr"] * hr) / woba_den,
+                    4,
+                )
+                if woba_den > 0
+                else None
+            )
+            bat_inserts.append((
+                int(r["team_id"]), int(y), 1, r["name"],
+                pa, ab, h, k, hr, int(r["r"]), int(r["rbi"]), bb, int(r["sb"]),
+                avg, obp, slg, ops, iso, k_pct, bb_pct, babip, woba,
+            ))
+        if bat_inserts:
+            before = conn.total_changes
+            conn.executemany(
+                "INSERT OR IGNORE INTO team_batting_stats VALUES "
+                "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                bat_inserts,
+            )
+            bat_written += conn.total_changes - before
+
+        pit_rows = conn.execute(
+            """
+            SELECT p.team_id, COALESCE(t.name, '') AS name,
+                   SUM(COALESCE(p.outs, 0)) AS outs,
+                   SUM(COALESCE(p.ip, 0.0)) AS ip_sum,
+                   SUM(COALESCE(p.k, 0)) AS k,
+                   SUM(COALESCE(p.bb, 0)) AS bb,
+                   SUM(COALESCE(p.hp, 0)) AS hp,
+                   SUM(COALESCE(p.ha, 0)) AS ha,
+                   SUM(COALESCE(p.r, 0)) AS r,
+                   SUM(COALESCE(p.er, 0)) AS er,
+                   SUM(COALESCE(p.hra, 0)) AS hra,
+                   SUM(COALESCE(p.gs, 0)) AS gs,
+                   SUM(COALESCE(p.bf, 0)) AS bf,
+                   SUM(COALESCE(p.ab, 0)) AS ab,
+                   SUM(COALESCE(p.sf, 0)) AS sf
+            FROM mlb_pitching_stats p
+            LEFT JOIN teams t ON t.team_id = p.team_id
+            WHERE p.year = ? AND p.split_id = 1 AND p.team_id > 0
+            GROUP BY p.team_id
+            """,
+            (y,),
+        ).fetchall()
+        # League FIP constant for year y (so derived team FIP aligns with ERA scale)
+        lg_ip = sum((int(r["outs"]) / 3.0 if int(r["outs"]) > 0 else float(r["ip_sum"])) for r in pit_rows)
+        if lg_ip > 0:
+            lg_er = sum(int(r["er"]) for r in pit_rows)
+            lg_hra = sum(int(r["hra"]) for r in pit_rows)
+            lg_bb = sum(int(r["bb"]) for r in pit_rows)
+            lg_hp = sum(int(r["hp"]) for r in pit_rows)
+            lg_k = sum(int(r["k"]) for r in pit_rows)
+            fip_const = (lg_er * 9.0 / lg_ip) - ((13 * lg_hra + 3 * (lg_bb + lg_hp) - 2 * lg_k) / lg_ip)
+        else:
+            fip_const = 3.10
+        pit_inserts = []
+        for r in pit_rows:
+            outs = int(r["outs"])
+            ip = outs / 3.0 if outs > 0 else float(r["ip_sum"])
+            k, bb, hp, ha = int(r["k"]), int(r["bb"]), int(r["hp"]), int(r["ha"])
+            runs, er, hra, g = int(r["r"]), int(r["er"]), int(r["hra"]), int(r["gs"])
+            bf, ab, sf = int(r["bf"]), int(r["ab"]), int(r["sf"])
+            era = round(er * 9.0 / ip, 3) if ip > 0 else None
+            k_pct = round(k / bf * 100.0, 2) if bf > 0 else None
+            bb_pct = round(bb / bf * 100.0, 2) if bf > 0 else None
+            fip = round(((13 * hra + 3 * (bb + hp) - 2 * k) / ip) + fip_const, 3) if ip > 0 else None
+            babip_den = ab - k - hra + sf
+            babip = round((ha - hra) / babip_den, 4) if babip_den > 0 else None
+            avg = round(ha / ab, 4) if ab > 0 else None
+            obp_den = ab + bb + hp + sf
+            obp = round((ha + bb + hp) / obp_den, 4) if obp_den > 0 else None
+            pit_inserts.append((
+                int(r["team_id"]), int(y), 1, r["name"],
+                round(ip, 4), era, k, bb, ha, runs, er, hra, g,
+                k_pct, bb_pct, fip, babip, avg, obp,
+            ))
+        if pit_inserts:
+            before = conn.total_changes
+            conn.executemany(
+                "INSERT OR IGNORE INTO team_pitching_stats VALUES "
+                "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                pit_inserts,
+            )
+            pit_written += conn.total_changes - before
+    return bat_written, pit_written
+
+
 def _detect_league_structure(conn, year):
     """Auto-detect divisions and leagues from game history and team stats API.
 
@@ -1098,8 +1246,6 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
             _upsert_pitching(conn, client.get_player_pitching_stats(year=hist_years, split=split))
         fld_h = client.get_player_fielding_stats(year=hist_years)
         _upsert_fielding(conn, fld_h)
-        for y in hist_years:
-            _upsert_team_stats(conn, y)
         log.info(f"  {len(hist_years)} yrs: {len(bat_h)} bat, {len(pit_h)} pit, {len(fld_h)} fld (+splits)")
         conn.commit()
     else:
@@ -1298,6 +1444,35 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
         log.warning(f"  MiLB stats failed (non-fatal): {e}")
 
     conn.commit()
+
+    # Derive historical team totals (year-15 .. year-2) locally from already-fetched
+    # unpaced mlb_* player stats instead of burning 2 × 14 render-paced /team*stats
+    # calls (#44). Runs AFTER /lgdata populates league_meta & affiliate_leagues so
+    # multi-top-league universes (e.g. MLB + NPB) never contaminate team_*_stats.
+    # Also self-heals any prior historical year missing team rows (zero API calls).
+    existing_player_hist_years = {
+        r[0] for r in conn.execute(
+            "SELECT DISTINCT year FROM mlb_batting_stats WHERE year >= ? AND year < ? "
+            "UNION "
+            "SELECT DISTINCT year FROM mlb_pitching_stats WHERE year >= ? AND year < ?",
+            (hist_start, prior_year, hist_start, prior_year),
+        ).fetchall()
+    }
+    existing_team_bat_years = {r[0] for r in conn.execute(
+        "SELECT DISTINCT year FROM team_batting_stats WHERE split_id=1").fetchall()}
+    existing_team_pit_years = {r[0] for r in conn.execute(
+        "SELECT DISTINCT year FROM team_pitching_stats WHERE split_id=1").fetchall()}
+    derive_team_years = sorted(
+        y for y in existing_player_hist_years
+        if y not in existing_team_bat_years or y not in existing_team_pit_years
+    )
+    if derive_team_years:
+        tb_n, tp_n = _derive_team_stats_from_players(conn, derive_team_years)
+        log.info(
+            f"── historical team stats (derived locally, {len(derive_team_years)} yrs): "
+            f"{tb_n} bat / {tp_n} pit rows"
+        )
+        conn.commit()
 
     # Team finances — authoritative OOTP payroll, budget, cash, market, fan interest (#52).
     # Non-fatal: some leagues disable finances or omit historical rows.

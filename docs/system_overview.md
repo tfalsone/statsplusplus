@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (P3 hygiene: db.open_connection, zero row_factory=None, JSON/HTML 500 handler, player_league_id backfill, additive /players & /gamehistory cols)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (local derivation of historical team stats, `#44`)
 
 ## Purpose
 
@@ -342,8 +342,8 @@ and its per-year table), so his surplus is not a silent $0. His odds and outcome
 | `contract_extensions` | `refresh.py` | Pending contract extensions (only rows with years > 0) |
 | `batting_stats` | `refresh.py` | Batting stats by player/year/split (33 cols). `league_id` NULL = MLB, non-null = MiLB league. |
 | `pitching_stats` | `refresh.py` | Pitching stats by player/year/split (53 cols). `league_id` NULL = MLB, non-null = MiLB league. |
-| `team_batting_stats` | `refresh.py` | Team-level batting aggregates (34 teams × 3 splits) |
-| `team_pitching_stats` | `refresh.py` | Team-level pitching aggregates (34 teams × 3 splits) |
+| `team_batting_stats` | `refresh.py` | Team-level batting aggregates (split 1: authoritative `/teambatstats` for current & prior year; historical years derived locally from `mlb_batting_stats` via `_derive_team_stats_from_players`) |
+| `team_pitching_stats` | `refresh.py` | Team-level pitching aggregates (split 1: authoritative `/teampitchstats` for current & prior year; historical years derived locally from `mlb_pitching_stats` via `_derive_team_stats_from_players`) |
 | `games` | `refresh.py` | Game results (23K+ games, 2024-2033). runs0=away, runs1=home |
 | `fielding_stats` | `refresh.py` | Player fielding stats by position (G, IP, TC, E, ZR, framing, arm). `league_id` column for MiLB. |
 | `player_value_path` | `fv_calc.py` | Per-year value path (Phase R step R3, decision A2): `player_id, eval_date, year_index, season, age, war, salary, value, surplus, war_rate`, written from the same `evaluate()` call as `player_evaluation`. `surplus` is each year's share of `player_evaluation.surplus`: for hitter prospects the expectation over the distribution points whose total is above the release floor (0), so the years sum to the total to within $1 of rounding; a floored prospect is 0 in every year; an established player's years are signed (a guaranteed year can be negative). `war` is the expected realized WAR (with the playing-time ramp; surplus and the player page use it); `war_rate` is the full-season talent WAR (development + aging, no ramp; the depth chart and spring use it, since they allocate playing time). `season` = evaluation year + years to MLB (+ 1 for a major leaguer once the regular season is over) + `year_index`. For a major leaguer in season, year 0 (`war`, `salary`, `value`, `surplus`) is weighted by the share of the regular season still to play (`data/season_clock.py`; finalization §6i); `war_rate` stays the full-season rate. Cleared and rewritten each run. |
