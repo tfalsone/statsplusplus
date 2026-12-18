@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — P3 evaluation dead-code & hygiene sweep
+
+- **Remove dead carrying-tool bonus plumbing.** Deleted `src/statsplusplus/evaluation/carrying_tools.py` and `scripts/research/carrying_tool_test.py`, removed `ct_config`/`ceiling_carrying_tool_*` from `evaluation/ceiling.py`, removed dead carrying-tool bonus fields/config loaders from `models/evaluation.py` and `data/evaluation_engine.py`, and removed `_calibrate_carrying_tools` from `data/calibrate.py` (preserving live `identify_carrying_tools` display helper).
+- **Extract inline evaluation model constants.** Moved legacy arb OVR fallback (`ARB_WAR_TO_OVR_*`, `ARB_OVR_*`), risk-label discount/gap-scale thresholds (`RISK_AGE_BASE_DISCOUNT*`, `RISK_EXCESS_GAP_SCALE*`, `RISK_EXPECTED_GAP_*`), scarcity positional shifts (`SCARCITY_POS_BASE_SHIFT`, `SCARCITY_DEF_SCALED_BUCKETS`), and pitch simulation seed constants (`PITCH_SIM_BASE_SEED`, `PITCH_SIM_AGE_STRIDE`) into `src/statsplusplus/evaluation/constants.py`.
+- **Deduplicate `gap_band`, war saturator, and linear solver helpers.** Standardized `gap_cells.py` and `pitcher_dist.py` on canonical `development.gap_band`, moved `WarSaturator` into `evaluation/facet_runs.py` (backing both `saturate_war` and `pitcher_dist._saturator`), and consolidated small-system linear solver / matrix inversion (`solve_linear`, `invert_matrix`) in `evaluation/pitcher_runs.py` (shared with `evaluation/pitcher_perf.py`).
+- Tests: `tests/evaluation/test_eval_hygiene.py`.
+
 ## Session 126 — P3 quick-fix polish batch
 
 - **Prospect chip tooltip Bust guard & unused `outcome_chart` cleanup.** `evaluation/outcome_view.py:chip()` now returns `most_likely=None` when Bust is the tallest bucket, and `_prospect_macros.html` / `league.html` omit the `"Most likely grade"` line instead of printing `"Most likely grade: Bust"`. Retired unused `outcome_chart` computation from `web/player_queries.py`.

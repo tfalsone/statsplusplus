@@ -197,7 +197,6 @@ def compute_component_ceilings(
     stamina: int = 50,
     role: str = "SP",
     age: int = 25,
-    ct_config: Optional[dict[str, Any]] = None,
     position: str = "",
     transforms: dict[str, list[float]] | None = None,
 ) -> dict[str, Any]:
@@ -205,9 +204,6 @@ def compute_component_ceilings(
 
     Applies the same component formulas to potential tools, with age-weighted
     blend per-component (each floored at its current value).
-
-    When ct_config is provided with a non-empty position, carrying tool bonus
-    is computed on potential offensive tools and added to the offensive ceiling.
 
     Args:
         potential_tools: Potential tool ratings (20-80 scale).
@@ -221,12 +217,10 @@ def compute_component_ceilings(
         stamina: Stamina rating (pitchers only).
         role: "SP" or "RP".
         age: Player's current age.
-        ct_config: Carrying tool config dict (optional).
-        position: Position bucket for carrying tool bonus.
+        position: Optional position bucket (kept for caller compatibility).
 
     Returns:
-        Dict with offensive_ceiling, baserunning_ceiling, defensive_ceiling,
-        ceiling_carrying_tool_bonus, ceiling_carrying_tool_breakdown.
+        Dict with offensive_ceiling, baserunning_ceiling, defensive_ceiling.
     """
     pot_weight = _potential_weight(age)
 
@@ -234,8 +228,6 @@ def compute_component_ceilings(
         "offensive_ceiling": None,
         "baserunning_ceiling": None,
         "defensive_ceiling": None,
-        "ceiling_carrying_tool_bonus": 0.0,
-        "ceiling_carrying_tool_breakdown": [],
     }
 
     if is_pitcher:
@@ -254,20 +246,6 @@ def compute_component_ceilings(
         raw_baserunning = compute_baserunning_value(potential_tools, weights)
         raw_defensive = compute_defensive_value(defense or {}, def_weights or {})
 
-        # Carrying tool bonus on potential offensive ceiling
-        ceiling_ct_bonus = 0.0
-        ceiling_ct_breakdown: list[dict[str, Any]] = []
-        if raw_offensive is not None and ct_config and position:
-            from statsplusplus.evaluation.carrying_tools import compute_carrying_tool_bonus
-            ceiling_ct_bonus, ceiling_ct_breakdown = compute_carrying_tool_bonus(
-                potential_tools, position, ct_config,
-            )
-
-        raw_off_adjusted: float = float(raw_offensive) + ceiling_ct_bonus if raw_offensive is not None else 0.0
-
-        result["ceiling_carrying_tool_bonus"] = ceiling_ct_bonus
-        result["ceiling_carrying_tool_breakdown"] = ceiling_ct_breakdown
-
         current_off = current_components.get("offensive_grade")
         current_br = current_components.get("baserunning_value")
         current_def = current_components.get("defensive_value")
@@ -275,11 +253,11 @@ def compute_component_ceilings(
         # Offensive ceiling
         if raw_offensive is not None:
             if current_off is not None:
-                blended = round(raw_off_adjusted * pot_weight + current_off * (1.0 - pot_weight))
+                blended = round(raw_offensive * pot_weight + current_off * (1.0 - pot_weight))
                 blended = max(blended, current_off)
                 result["offensive_ceiling"] = max(20, min(80, blended))
             else:
-                result["offensive_ceiling"] = max(20, min(80, round(raw_off_adjusted)))
+                result["offensive_ceiling"] = max(20, min(80, round(raw_offensive)))
 
         # Baserunning ceiling
         if raw_baserunning is not None:

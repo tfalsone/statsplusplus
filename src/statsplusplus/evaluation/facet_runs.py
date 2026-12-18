@@ -27,13 +27,14 @@ Public API:
     runs_to_war(runs, anchor) -> float
     runs_to_war_saturated(runs, anchor) -> float   # tail-capped for ceiling FV
     saturate_war(war, anchor) -> float
+    WarSaturator(anchor)               # compiled tanh saturator (single & batch .many())
     runs_to_composite(runs, mapping, bucket) -> int
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Optional
 
 from statsplusplus.utils.positions import (
@@ -361,7 +362,30 @@ def runs_to_war(runs_above_avg: float, anchor: Optional[dict[str, float]] = None
     return (runs_above_avg + repl_runs) / rpw
 
 
-def saturate_war(war: float, anchor: Optional[dict[str, float]] = None) -> float:
+class WarSaturator:
+    """Compiled tanh WAR saturator for one anchor (identical arithmetic to ``saturate_war``;
+    hoists anchor lookups and supports batch ``many()`` for residual convolution)."""
+
+    __slots__ = ("mid", "up", "down")
+
+    def __init__(self, anchor: Mapping[str, float]) -> None:
+        bot, mid, top = anchor["sat_bot"], anchor["sat_mid"], anchor["sat_top"]
+        self.mid = mid
+        self.up = max(0.1, top - mid)
+        self.down = max(0.1, mid - bot)
+
+    def __call__(self, war: float) -> float:
+        mid = self.mid
+        if war >= mid:
+            return mid + self.up * math.tanh((war - mid) / self.up)
+        return mid + self.down * math.tanh((war - mid) / self.down)
+
+    def many(self, wars: Sequence[float]) -> list[float]:
+        mid, up, down, tanh = self.mid, self.up, self.down, math.tanh
+        return [mid + up * tanh((w - mid) / up) if w >= mid else mid + down * tanh((w - mid) / down) for w in wars]
+
+
+def saturate_war(war: float, anchor: Optional[Mapping[str, float]] = None) -> float:
     """Saturate a (possibly extrapolated) WAR toward data-grounded tail caps.
 
     The linear runs→WAR map is only valid in the fitted ~45-65 composite band;
@@ -379,11 +403,7 @@ def saturate_war(war: float, anchor: Optional[dict[str, float]] = None) -> float
     mid = anchor.get("sat_mid")
     if top is None or bot is None or mid is None:
         return war
-    if war >= mid:
-        span = max(0.1, top - mid)
-        return mid + span * math.tanh((war - mid) / span)
-    span = max(0.1, mid - bot)
-    return mid + span * math.tanh((war - mid) / span)
+    return WarSaturator(anchor)(war)
 
 
 def runs_to_war_saturated(runs_above_avg: float, anchor: Optional[dict[str, float]] = None) -> float:

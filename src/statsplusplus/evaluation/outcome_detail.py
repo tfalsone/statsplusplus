@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 from typing import Any, Callable, Mapping, Optional, Sequence
 
+from statsplusplus.evaluation.constants import PITCH_SIM_AGE_STRIDE, PITCH_SIM_BASE_SEED
 from statsplusplus.evaluation.outcome_dist import convolve_residual, saturator, score_to_war, unsaturator, war_to_score
 from statsplusplus.models.outcome import EmpiricalOutcomeDist
 
@@ -291,7 +292,11 @@ def pitch_detail(pitches: Mapping[str, tuple[float, float]], age: int, sets: Map
         key = ("pitch", kind, int(age))
         got = cache.get(key) if cache is not None else None
         if got is None:
-            sim = dp.simulate_shares(sets[kind], int(age), 20261213 + 7 * int(age) + (kind == "other"))
+            sim = dp.simulate_shares(
+                sets[kind],
+                int(age),
+                PITCH_SIM_BASE_SEED + PITCH_SIM_AGE_STRIDE * int(age) + (kind == "other"),
+            )
             got = (dp.marks(sim), float(sim[min(len(sim) - 1, len(sim) // 2)]))
             if cache is not None:
                 cache[key] = got

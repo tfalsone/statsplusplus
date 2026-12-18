@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (P3 quick-fix batch: chip Bust guard, learning-pitch hover, plain PBABIP bar, trade WAR divergence flags, web refresh --force)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (dead carrying-tool bonus plumbing removed, inline eval constants extracted, gap_band/WarSaturator/linear-solver deduplicated)
 
 ## Purpose
 

@@ -24,7 +24,7 @@ from typing import Mapping, Optional, Sequence
 from statsplusplus.evaluation.constants import (
     PERF_BETA_PRIOR, PERF_CLAMP, PERF_IP0, PERF_MIN_SEASON_N, PERF_SHIFT_MAX,
 )
-from statsplusplus.evaluation.pitcher_runs import predict_rate, respond_tools
+from statsplusplus.evaluation.pitcher_runs import invert_matrix, predict_rate, respond_tools
 from statsplusplus.models.pitcher_runs import PitcherRunSpace
 
 COORDS = ("growth", "revision")
@@ -70,27 +70,12 @@ def wls(x: Sequence[Sequence[float]], y: Sequence[float]) -> tuple[list[float], 
     k = len(rows[0])
     xtx = [[sum(r[i] * r[j] for r in rows) for j in range(k)] for i in range(k)]
     xty = [sum(r[i] * v for r, v in zip(rows, y)) for i in range(k)]
-    inv = _inverse(xtx)
+    inv = invert_matrix(xtx, pivot_floor=1e-12)
     beta = [sum(inv[i][j] * xty[j] for j in range(k)) for i in range(k)]
     res = [v - sum(b * c for b, c in zip(beta, r)) for r, v in zip(rows, y)]
     dof = max(1, len(rows) - k)
     s2 = sum(e * e for e in res) / dof
     return beta, [math.sqrt(max(0.0, s2 * inv[i][i])) for i in range(k)]
-
-
-def _inverse(a: list[list[float]]) -> list[list[float]]:
-    n = len(a)
-    m = [row[:] + [1.0 if i == j else 0.0 for j in range(n)] for i, row in enumerate(a)]
-    for c in range(n):
-        p = max(range(c, n), key=lambda r: abs(m[r][c]))
-        m[c], m[p] = m[p], m[c]
-        piv = m[c][c] or 1e-12
-        m[c] = [v / piv for v in m[c]]
-        for r in range(n):
-            if r != c and m[r][c]:
-                f = m[r][c]
-                m[r] = [v - f * w for v, w in zip(m[r], m[c])]
-    return [row[n:] for row in m]
 
 
 @dataclass(frozen=True)

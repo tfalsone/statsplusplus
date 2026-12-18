@@ -10,7 +10,7 @@ in ``statsplusplus.evaluation.composite`` and ``statsplusplus.evaluation.ceiling
 and re-exported here for convenience. This module adds:
 
 - Batch ``run()`` pipeline (DB reads/writes)
-- Tool weight and carrying tool config loading
+- Tool weight loading and validation
 - Two-way player detection and scoring
 - Archetype classification, divergence detection
 - Positional median/percentile computation
@@ -107,12 +107,6 @@ class EvaluationResult:
     divergence: dict[str, Any] | None = None
     confidence: str = "full"          # "full" or "partial"
 
-    # Carrying tool bonus (positional context enhancement)
-    carrying_tool_bonus: float = 0.0
-    carrying_tool_breakdown: list[dict] = field(default_factory=list)
-    ceiling_carrying_tool_bonus: float = 0.0
-    ceiling_carrying_tool_breakdown: list[dict] = field(default_factory=list)
-
     # Positional context (positional context enhancement)
     positional_percentile: float | None = None
     positional_median: int | None = None
@@ -159,162 +153,6 @@ DEFAULT_TOOL_WEIGHTS: dict[str, Any] = {
         "1B":  {"offense": 0.95, "defense": 0.00, "baserunning": 0.05},
     },
 }
-
-
-# ---------------------------------------------------------------------------
-# Default carrying tool config — fallback when no calibrated config exists
-# ---------------------------------------------------------------------------
-
-DEFAULT_CARRYING_TOOL_CONFIG: dict[str, Any] = {
-    "version": 1,
-    "source": "calibrated",
-    "positions": {
-        "SS": {
-            "carrying_tools": {
-                "contact": {"war_premium_factor": 0.30},
-                "power":   {"war_premium_factor": 0.35},
-                "eye":     {"war_premium_factor": 0.22},
-            }
-        },
-        "C": {
-            "carrying_tools": {
-                "contact": {"war_premium_factor": 0.37},
-                "power":   {"war_premium_factor": 0.40},
-            }
-        },
-        "CF": {
-            "carrying_tools": {
-                "contact": {"war_premium_factor": 0.23},
-                "power":   {"war_premium_factor": 0.30},
-            }
-        },
-        "2B": {
-            "carrying_tools": {
-                "power":   {"war_premium_factor": 0.18},
-                "contact": {"war_premium_factor": 0.10},
-            }
-        },
-        "3B": {
-            "carrying_tools": {
-                "power":   {"war_premium_factor": 0.09},
-                "contact": {"war_premium_factor": 0.12},
-                "eye":     {"war_premium_factor": 0.12},
-                "gap":     {"war_premium_factor": 0.12},
-            }
-        },
-        "COF": {
-            "carrying_tools": {
-                "contact": {"war_premium_factor": 0.13},
-            }
-        },
-        "1B": {
-            "carrying_tools": {
-                "contact": {"war_premium_factor": 0.16},
-            }
-        },
-    },
-    "scarcity_schedule": [
-        {"threshold": 65, "multiplier": 1.0},
-        {"threshold": 70, "multiplier": 1.5},
-        {"threshold": 75, "multiplier": 2.0},
-        {"threshold": 80, "multiplier": 3.0},
-    ],
-}
-
-
-# ---------------------------------------------------------------------------
-# Configuration loading
-# ---------------------------------------------------------------------------
-
-def load_carrying_tool_config(league_dir: Path) -> dict:
-    """Load carrying tool configuration from the league config directory.
-
-    Reads ``data/<league>/config/carrying_tool_config.json``. Falls back to
-    ``DEFAULT_CARRYING_TOOL_CONFIG`` when the file doesn't exist or contains
-    malformed JSON (logs a warning for malformed files).
-
-    Validates the config on load:
-    - Raises ``ValueError`` for negative ``war_premium_factor`` values.
-    - Raises ``ValueError`` for non-positive ``scarcity_multiplier`` values.
-    - Uses the default scarcity schedule when the ``scarcity_schedule`` key
-      is missing from the loaded config.
-
-    Args:
-        league_dir: Path to the league data directory (e.g. ``data/emlb``).
-
-    Returns:
-        A validated carrying tool config dict.
-
-    Raises:
-        ValueError: If any ``war_premium_factor`` is negative or any
-            ``scarcity_multiplier`` value is non-positive.
-    """
-    config_path = league_dir / "config" / "carrying_tool_config.json"
-    config: dict
-
-    if not config_path.exists():
-        log.info("No carrying_tool_config.json found at %s — using default config", config_path)
-        config = _deep_copy_config(DEFAULT_CARRYING_TOOL_CONFIG)
-    else:
-        try:
-            with open(config_path) as f:
-                config = json.load(f)
-        except (json.JSONDecodeError, OSError) as exc:
-            log.warning(
-                "Failed to read carrying_tool_config.json at %s (%s) — using default config",
-                config_path, exc,
-            )
-            config = _deep_copy_config(DEFAULT_CARRYING_TOOL_CONFIG)
-
-    # Fill in default scarcity schedule when missing from loaded config
-    if "scarcity_schedule" not in config:
-        config["scarcity_schedule"] = list(DEFAULT_CARRYING_TOOL_CONFIG["scarcity_schedule"])
-
-    # Merge: fill missing positions from defaults so sparse calibrations
-    # (e.g. VMLB with tight distributions) still get reasonable coverage.
-    default_positions = DEFAULT_CARRYING_TOOL_CONFIG.get("positions", {})
-    config_positions = config.setdefault("positions", {})
-    for pos, pos_data in default_positions.items():
-        if pos not in config_positions:
-            config_positions[pos] = _deep_copy_config(pos_data)
-
-    _validate_carrying_tool_config(config)
-    return config
-
-
-def _deep_copy_config(config: dict) -> dict:
-    """Return a deep copy of a carrying tool config dict."""
-    result: dict = json.loads(json.dumps(config))
-    return result
-
-
-def _validate_carrying_tool_config(config: dict) -> None:
-    """Validate a carrying tool config, raising ValueError on invalid entries.
-
-    Checks:
-    - All ``war_premium_factor`` values must be non-negative.
-    - All ``scarcity_schedule`` multiplier values must be positive (> 0).
-
-    Raises:
-        ValueError: With a descriptive message identifying the invalid entry.
-    """
-    positions = config.get("positions", {})
-    for pos, pos_data in positions.items():
-        carrying_tools = pos_data.get("carrying_tools", {})
-        for tool, tool_data in carrying_tools.items():
-            wpf = tool_data.get("war_premium_factor", 0)
-            if wpf < 0:
-                raise ValueError(
-                    f"Negative war_premium_factor ({wpf}) for {pos}/{tool}"
-                )
-
-    for entry in config.get("scarcity_schedule", []):
-        mult = entry.get("multiplier", 1.0)
-        if mult <= 0:
-            raise ValueError(
-                f"Non-positive scarcity_multiplier ({mult}) at threshold "
-                f"{entry.get('threshold', '?')}"
-            )
 
 
 # ---------------------------------------------------------------------------
@@ -1819,9 +1657,6 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     _positional_models = _lpm(ctx.weights)
 
 
-    # -- Load carrying tool config --
-    ct_config = load_carrying_tool_config(league_dir)
-
     # -- Load league averages for MLB stat blending --
     lg_obp, lg_slg, lg_era = _load_league_averages(league_dir)
 
@@ -1978,12 +1813,6 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
         # Exact model projected wOBA (hitters only; populated per branch)
         proj_woba: float | None = None
 
-        # Carrying tool bonus (populated per branch for hitters)
-        ct_bonus: float = 0.0
-        ct_breakdown: list[dict] = []
-        ceiling_ct_bonus: float = 0.0
-        ceiling_ct_breakdown: list[dict] = []
-
         if two_way:
             # Get weights for hitter bucket
             hitter_bucket = bucket if bucket not in ("SP", "RP") else "COF"
@@ -2065,29 +1894,6 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             defensive_value = compute_defensive_value(defense_tools, def_weights)
             proj_woba = project_woba_hitter(hitter_tools, _run_space)
 
-            # Apply carrying tool bonus to offensive grade (two-way hitter side)
-            # DISABLED: redundant with tool transform + interaction terms + position weights
-            ct_bonus = 0.0
-            ct_breakdown = []
-
-            # Recompute hitter composite with enhanced offensive grade for two-way
-            if ct_bonus > 0 and offensive_grade is not None:
-                recombo = weights.get("recombination", DEFAULT_TOOL_WEIGHTS["recombination"])
-                bucket_recombo = recombo.get(hitter_bucket, recombo.get("COF", {}))
-                enhanced_hitter_composite = derive_composite_from_components(
-                    offensive_grade, baserunning_value, defensive_value,
-                    bucket_recombo,
-                )
-                # Re-derive primary/secondary with enhanced hitter composite
-                pitcher_composite = two_way_result["pitcher_composite"]
-                if enhanced_hitter_composite >= pitcher_composite:
-                    composite_score = enhanced_hitter_composite
-                    secondary_composite = pitcher_composite
-                else:
-                    composite_score = pitcher_composite
-                    secondary_composite = enhanced_hitter_composite
-                tool_only_score = composite_score
-
             # Component ceilings for two-way (hitter side)
             current_components = {
                 "offensive_grade": offensive_grade,
@@ -2098,19 +1904,12 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
                 potential_hitter_tools, h_weights, current_components,
                 defense=defense_tools, def_weights=def_weights,
                 age=player_age,
-                ct_config=None, position=hitter_bucket,
+                position=hitter_bucket,
                 transforms=hitter_transforms,
             )
             offensive_ceiling = ceilings.get("offensive_ceiling")
             baserunning_ceiling = ceilings.get("baserunning_ceiling")
             defensive_ceiling = ceilings.get("defensive_ceiling")
-            ceiling_ct_bonus = 0.0
-            ceiling_ct_breakdown = []
-
-            # Carrying tool bonus on ceiling disabled — redundant with tool
-            # transform (1.3× above 60) + peak tool bonus (capped +10).
-            # Was inflating ceiling_score by +5 to +31 for elite prospects
-            # without affecting FV or surplus (those use true_ceiling).
 
         elif is_pitcher:
             role = bucket if bucket in ("SP", "RP") else "SP"
@@ -2203,22 +2002,6 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
             baserunning_value = compute_baserunning_value(hitter_tools, h_weights)
             defensive_value = compute_defensive_value(defense_tools, def_weights)
 
-            # Apply carrying tool bonus to offensive grade
-            # DISABLED: redundant with tool transform + interaction terms + position weights
-            ct_bonus = 0.0
-            ct_breakdown = []
-
-            # Recompute composite with enhanced offensive grade (carrying tool
-            # bonus flows through the offensive component only — Req 7.1, 7.2)
-            if ct_bonus > 0 and offensive_grade is not None:
-                recombo = weights.get("recombination", DEFAULT_TOOL_WEIGHTS["recombination"])
-                bucket_recombo = recombo.get(bucket, recombo.get("COF", {}))
-                composite_score = derive_composite_from_components(
-                    offensive_grade, baserunning_value, defensive_value,
-                    bucket_recombo,
-                )
-                tool_only_score = composite_score
-
             # Component ceilings for hitters
             current_components = {
                 "offensive_grade": offensive_grade,
@@ -2229,14 +2012,12 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
                 potential_hitter_tools, h_weights, current_components,
                 defense=defense_tools, def_weights=def_weights,
                 age=player_age,
-                ct_config=None, position=bucket,
+                position=bucket,
                 transforms=hitter_transforms,
             )
             offensive_ceiling = ceilings.get("offensive_ceiling")
             baserunning_ceiling = ceilings.get("baserunning_ceiling")
             defensive_ceiling = ceilings.get("defensive_ceiling")
-            ceiling_ct_bonus = 0.0
-            ceiling_ct_breakdown = []
 
         # -- Unified stat blending (MLB + MiLB) --
         level = row_dict.get("level")

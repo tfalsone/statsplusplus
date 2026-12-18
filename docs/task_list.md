@@ -4,7 +4,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 **How this backlog is tracked:**
 - **`P1` (3) and `P2` (19)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#44`–`#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (43) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
+- **`P3` (40) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -109,7 +109,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (43)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (40)
 
 ### Web UI Polish & Minor Features
 
@@ -240,18 +240,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 ### Tech Debt, Performance & Hygiene
 
 - [ ] **Profile and optimize steady-state `fv_calc` runtime (`outcome_detail.py:326-334`)** *(`perf` / `evaluation, data` / `Standard`)* — duplicate tool-split fits during refresh shipped in Session 126 (`#43`); benchmark and reduce remaining ~100s steady-state `fv_calc` runtime while keeping evaluation outputs bit-for-bit identical.
-
-- [ ] **Remove dead carrying-tool bonus plumbing (`carrying_tools.py`, calibration, and engine config)** *(`tech-debt` / `model, data` / `S`)*
-  - **Scope:** `ct_bonus` is hardcoded `0.0` (`evaluation_engine.py:2085-2253`) and removed from UI, yet `evaluation/carrying_tools.py`, `ceiling.py` `ct_config`, `calibrate.py:_calibrate_carrying_tools`, and their tests remain. Keep live display helper `identify_carrying_tools`.
-  - **Done when:** Zero grep hits for `carrying_tool_bonus`/`carrying_tool_config`/`carrying_tools.py`; `pytest` green; evaluation outputs unchanged.
-
-- [ ] **Extract inline evaluation model constants into `evaluation/constants.py`** *(`tech-debt` / `model` / `S`)*
-  - **Scope:** Centralize magic numbers from `player_value.py:618` (`arb_ovr`), `fv.py:224-243` (`base_discount`/`gap_scale`), `surplus.py:240-244` (`_BASE_SHIFT`/`_DEF_SCALED`), and unnamed pitch seed in `outcome_detail.py:294`.
-  - **Done when:** Named constants live in `evaluation/constants.py`; full `pytest` passes with identical outputs.
-
-- [ ] **Deduplicate `gap_band`, war saturator, and linear solver helpers in `evaluation/`** *(`tech-debt` / `model` / `S`)*
-  - **Scope:** Consolidate `gap_band`/`gb`/`_gap_band` (`development.py:49`, `gap_cells.py:69`, `pitcher_dist.py:136`), `_Saturator` (`pitcher_dist.py:255`) vs `facet_runs.saturate_war`, and `_solve`/`_inverse` (`pitcher_runs.py:61`, `pitcher_perf.py:67`).
-  - **Done when:** One canonical helper each + writer/reader boundary-key test for `gap_band`; full `pytest` passes.
 
 - [ ] **Clean up remaining §7a review nits (`R3#13` DPW seed, `R6#7`/`R6#8` test hygiene, `R7#7` script)** *(`tech-debt` / `data, tests` / `S`)*
   - **Scope:** (1) Align `refresh.py:1282-1329` (`_refresh_dollar_per_war`) `skip` handling with post-season valuation; (2) isolate `tests/test_model_epoch.py:88-125` mutations to per-test tmp copies; (3) expand `tests/test_page_golden.py` beyond exit-code/refusal checks; (4) parameterize hardcoded names/team `57` in `scripts/research/arb_gate_report.py:26-27, 108`.
