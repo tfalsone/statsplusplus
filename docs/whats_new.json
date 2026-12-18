@@ -2,6 +2,21 @@
   "_comment": "Curated, user-facing release highlights for the in-app 'What's New' popup and the changelog page's highlights column. Keyed by version (no leading v). Newest entries are shown first; the popup surfaces every entry newer than the user's last-seen version. Tone mirrors the Discord patch notes: short, friendly, one line per highlight. Maintain alongside each release (see the release checklist in .kiro/steering/dev-agent.md). Keep the raw per-session technical detail in docs/changelog.md; this file is the curated highlights only.",
   "versions": [
     {
+      "version": "1.27.0",
+      "date": "2026-12-18",
+      "title": "API Upgrades, Faster Refreshes, Live Draft Pool & Bug Fixes",
+      "highlights": [
+        "**Automatic token refresh & resilient API pulls:** Uses Bearer auth with automatic token rotation before 90-day expiry, retries transient StatsPlus 5xx errors and \"ratings are being updated\" responses, and surfaces clear refresh messages.",
+        "**Much faster refreshes (especially first pulls):** Batches multi-year player stats, fetches game history incrementally, removes duplicate calibration passes, and derives historical team stats locally (skipping up to 28 slow render-paced calls on deep leagues).",
+        "**Team finances & Offseason FA budget auto-seed:** Pulls OOTP `/finances` (budget, payroll, cash, market, fan interest) and automatically seeds Offseason FA budget room while preserving manual overrides.",
+        "**Live draft pool & stale-pick protection:** Draft tab now pulls the live `/draftpool` (with bonus demands) and full draft order (`/draftv2/?all=1`) automatically (CSV upload stays as fallback), and stops prior-draft picks from greying out unsigned returnees.",
+        "**Historical ratings backfill (`spp-backfill-ratings`):** New polite, resumable CLI backfills 5+ years of `ratings_history` via `/ratings?date=YYYY-MM-DD` (plus OSA support), unlocking development speed and historical timelines on new leagues.",
+        "**Traded & Rule 5 contract attribution fixed:** Contracts, Payroll, Upcoming FA, and Org Overview now follow each player's current org instead of the original signing team.",
+        "**Valuation & calibration fixes:** Pending contract extensions now feed into player surplus and value paths; `dev_speed` updates on the same refresh and respects model-epoch boundaries; pitcher `true_ceiling`, league-minimum contract filters, and pass-1 calibration are fixed.",
+        "**Trade tab & web UI polish:** Cash step follows league units (`$1K` vs `$100K`), trade cards scroll while keeping totals and cash visible, trade calculators flag `>1.5 WAR` stat-vs-ratings divergences, web refresh shows \"Already up to date\" with a Force Re-pull option, perpetual-arb leagues show an arbitration note in Upcoming FA, and prospect chips / learning-pitch tooltips / 500 error pages are cleaned up."
+      ]
+    },
+    {
       "version": "1.26.0",
       "date": "2026-12-15",
       "title": "Prospect Grades Rebuilt: Measured Development, New Player Page and Upside",
