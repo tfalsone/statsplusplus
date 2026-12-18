@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — StatsPlus client retries server errors and "ratings are being updated" (`#63`)
+
+- **Retry HTTP 500/502/503/504 in `_fetch`.** Up to 3 retries per `_fetch` call (5s, 15s, 30s; 50s total) on a budget separate from `_retries`, so `start_ratings_export` benefits too. A numeric ASCII `Retry-After` can lengthen a wait (never shorten it) up to 60s, so a call can wait up to 180s; HTTP-date and other values are ignored. On render-paced paths each retry waits out the rest of the ~62s render window (up to about 186s per call). `401`/`429` handling is unchanged and other `4xx` codes are not retried.
+- **`start_ratings_export` handles "ratings are being updated".** Retries up to 3 attempts (20s apart), then raises the new `RatingsUpdatingError`; `web/api_routes.py` maps it to a plain "try again in a few minutes" message (new `_refresh_error_message` helper) instead of the once-per-5-minutes text. Because each of the 3 attempts has its own 5xx budget, `start_ratings_export` can wait about 190s in the worst case (3 x 50s + 40s), or about 580s if every 5xx carries `Retry-After` at the cap.
+- Tests: `tests/test_client_5xx_retry.py`, `tests/test_ratings_updating.py`.
+
 ## Session 126 — Upcoming Free Agents panel in perpetual-arb leagues (`#65`)
 
 - **No misleading free-agent list where there is no free agency.** `web/team_queries.py:get_upcoming_fa` returns `None` when the league has `perpetual_arb` set, and the Upcoming Free Agents panel in `web/templates/team.html` shows "No free agency in this league. Expiring contracts go to arbitration." instead of a table. Free-agency leagues are unchanged. Display only; no stored values change.

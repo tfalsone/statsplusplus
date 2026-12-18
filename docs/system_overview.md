@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (Upcoming Free Agents panel in perpetual-arb leagues, `#65`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1)
 
 ## Purpose
 

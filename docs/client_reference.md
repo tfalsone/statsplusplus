@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (local derivation of historical team stats, `#44`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -9,7 +9,7 @@ from league context (`data/app_config.json` → per-league `state.json`) or expl
 
 Import: `from statsplusplus.client import statsplus` (then call `statsplus.get_players()`),
 or import specific helpers: `from statsplusplus.client.statsplus import get_players`.
-The package `__init__` re-exports `configure`, `refresh_token`, `TokenExpiredError`, and `RateLimitedError`.
+The package `__init__` re-exports `configure`, `refresh_token`, `TokenExpiredError`, `RateLimitedError`, and `RatingsUpdatingError`.
 
 Wiki source: https://wiki.statsplus.net/web-tools/statsplus-api (audited 2026-12-17)
 
@@ -27,6 +27,8 @@ explicitly; `_resolve_creds()` otherwise resolves it from league context.
 
 **HTTP `401` handling:** `_fetch` inspects HTTP `401` response bodies via `_classify_message()` — auth failures raise `TokenExpiredError` immediately without retry, while invalid-parameter `401`s restore the response body stream and re-raise `HTTPError`.
 
+**HTTP `5xx` handling:** `_fetch` retries `500`/`502`/`503`/`504` up to 3 times per `_fetch` call (waits 5s, 15s, 30s; 50s total). A numeric ASCII `Retry-After` can lengthen a wait, never shorten it, capped at 60s (so up to 180s per call); HTTP-date and other values are ignored. On render-paced paths each retry waits at least the remainder of the ~62s render window (up to about 186s per call). This budget is per call, not per caller, and is separate from `_retries`, so it also applies to calls that pass `_retries=0`. The response body is never inspected, the `401` and `429` handling is unchanged, and other `4xx` codes are not retried. The retry restamps the render window. After the last retry the `HTTPError` is raised.
+
 **Error classes** (raised by `_fetch` via a content-type / human-message guard, and
 re-exported from `statsplusplus.client`):
 
@@ -34,6 +36,7 @@ re-exported from `statsplusplus.client`):
 |---|---|
 | `TokenExpiredError` | The token is missing, invalid, or past its 90-day life (also raised for a "login required" response, since cookie auth is gone). Refresh it on the site. |
 | `RateLimitedError` | A rate-limited endpoint (`/ratings`) is in cooldown. Carries the seconds to wait. |
+| `RatingsUpdatingError` | `/ratings` kept answering "ratings are being updated" after 3 attempts about 20s apart (`start_ratings_export`). Not a rate limit; retry later. |
 
 ---
 
@@ -268,7 +271,10 @@ Current `/ratings` is rate-limited to **once per 5 minutes per team**; historica
 `/ratings?date=YYYY-MM-DD` renders are limited to **once per 15 minutes per team** and
 include an additive `AsOf` column plus retired players active on that date. Short cooldowns
 are slept through; longer ones raise `RateLimitedError` (carrying the seconds to wait).
-Pass `osa=True` to request OSA ratings (`&osa=1`).
+A "ratings are being updated" reply is retried up to 3 attempts (20s apart), then raises
+`RatingsUpdatingError`. Each attempt has its own 5xx budget, so the worst case is about
+190s of waiting (3 x 50s + 40s), or about 580s if every 5xx carries `Retry-After` at the
+60s cap. Pass `osa=True` to request OSA ratings (`&osa=1`).
 
 - `player_ids` — optional filter to specific player IDs (full job still runs, filtered client-side)
 - `poll_url` — pass a previously returned poll URL to skip job startup
