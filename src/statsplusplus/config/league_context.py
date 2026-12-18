@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -144,13 +145,13 @@ def get_statsplus_token(league_dir: Path | None = None) -> str:
 
     The token is the sanctioned authentication method for scripts/tools
     (see https://wiki.statsplus.net/web-tools/statsplus-api): a per-team token
-    from that league's User Settings (Prefs) page on the StatsPlus site, passed
-    as a ``?token=`` query param. It is the only supported auth method —
-    StatsPlus discontinued session-cookie authentication.
+    from that league's User Settings (Prefs) page on the StatsPlus site, sent
+    via the ``Authorization: Bearer <token>`` header. It is the only supported
+    auth method — StatsPlus discontinued session-cookie authentication.
 
-    Note: StatsPlus tokens expire 90 days after creation. An expired token is
-    reported by the API (see the client's content-type guard), and the user
-    must log in on the site to refresh it.
+    Note: StatsPlus tokens expire 90 days after creation and are rotated
+    automatically during locked refreshes via ``POST /tokenrefresh/``. An
+    expired token returns HTTP 401 and must be refreshed on the StatsPlus site.
 
     Priority: per-league state.json (``statsplus_token``), then the global
     app_config.json (legacy single-league installs).
@@ -163,25 +164,62 @@ def get_statsplus_token(league_dir: Path | None = None) -> str:
     state_path = league_dir / "config" / "state.json"
     if state_path.exists():
         try:
-            state = json.loads(state_path.read_text())
-            token = str(state.get("statsplus_token", ""))
-            if token:
-                return token
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(state, dict):
+                raw_tok = state.get("statsplus_token")
+                if isinstance(raw_tok, str) and raw_tok.strip():
+                    return raw_tok
         except (json.JSONDecodeError, OSError):
             pass
     cfg = _read_app_config()
     token = cfg.get("statsplus_token", "")
-    return str(token) if token else ""
+    return token if isinstance(token, str) and token.strip() else ""
 
 
-def set_statsplus_token(token: str, league_dir: Path | None = None) -> None:
-    """Persist the StatsPlus team API token for a specific league.
+def has_persisted_statsplus_token(league_dir: Path | None = None) -> bool:
+    """Return True if a StatsPlus token is persisted on disk for this league.
 
-    Stores in the league's state.json file.
+    Checks ``<league_dir>/config/state.json`` first. If absent there and
+    ``STATSPLUS_TOKEN`` is set in the environment, returns False so automatic
+    rotation never invalidates an env-supplied token or another league's
+    fallback token in ``app_config.json``. Otherwise falls back to checking
+    legacy ``app_config.json``.
+    """
+    if league_dir is None:
+        league_dir = _global_league_dir()
+    state_path = league_dir / "config" / "state.json"
+    if state_path.exists():
+        try:
+            raw = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                raw_tok = raw.get("statsplus_token")
+                if isinstance(raw_tok, str) and raw_tok.strip():
+                    return True
+        except (json.JSONDecodeError, OSError):
+            pass
+    if os.environ.get("STATSPLUS_TOKEN", "").strip():
+        return False
+    return bool(_read_app_config().get("statsplus_token", "").strip())
+
+
+def set_statsplus_token(
+    token: str,
+    league_dir: Path | None = None,
+    *,
+    expires: str | None = None,
+) -> None:
+    """Atomically persist the StatsPlus team API token for a specific league.
+
+    Stores in ``<league_dir>/config/state.json`` via temp file + fsync +
+    ``os.replace`` so a crash mid-write cannot corrupt state or lose a rotated
+    token.
 
     Args:
         token: Per-team API token string.
         league_dir: Target league directory. If None, uses active league.
+        expires: Optional UTC ISO expiry string from ``/tokenrefresh``. When
+            None (e.g. manual token save), any stale ``statsplus_token_expires``
+            field is removed.
     """
     if league_dir is None:
         league_dir = _global_league_dir()
@@ -191,8 +229,37 @@ def set_statsplus_token(token: str, league_dir: Path | None = None) -> None:
     state: dict[str, object] = {}
     if state_path.exists():
         try:
-            state = json.loads(state_path.read_text())
+            loaded = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                state = dict(loaded)
         except (json.JSONDecodeError, OSError):
             pass
     state["statsplus_token"] = token
-    state_path.write_text(json.dumps(state, indent=2) + "\n")
+    if expires:
+        state["statsplus_token_expires"] = expires
+    else:
+        state.pop("statsplus_token_expires", None)
+
+    payload = json.dumps(state, indent=2) + "\n"
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            dir=config_dir,
+            prefix=".state.",
+            suffix=".tmp",
+            delete=False,
+            encoding="utf-8",
+        ) as tf:
+            tmp_path = tf.name
+            tf.write(payload)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tmp_path, state_path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass

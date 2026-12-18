@@ -3,13 +3,13 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (12) and `P2` (27)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#15`–`#47`, `#50`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P1` (11) and `P2` (26)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#15`–`#47`, `#52`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
 - **`P3` (47) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
 
-## P1 — Verified Bugs, Data Integrity & Broken Entry Points (12 — GitHub `#15`–`#25`, `#50`)
+## P1 — Verified Bugs, Data Integrity & Broken Entry Points (11 — GitHub `#15`–`#25`)
 
 - [ ] **[#15](https://github.com/tfalsone/statsplusplus/issues/15) — Include pending `contract_extensions` in `player_inputs` and unified evaluation surplus/control** *(`bug` / `data, model` / `Standard`)*
   - **Scope:** `src/statsplusplus/data/player_inputs.py:269-292` (`_fill_history`) builds `ContractTerms` solely from `contracts` and ignores `contract_extensions` (fetched in `refresh.py:308-320`, shown on player page via `web/player_queries.py:961-976`). Players with signed extensions are evaluated as entering arb/FA when the current contract expires, omitting extension years, salaries, and option flags.
@@ -44,13 +44,10 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#25](https://github.com/tfalsone/statsplusplus/issues/25) — Draft board: prevent prior-draft `/draftv2/` picks from greying out current pool returnees and polluting "My Picks"** *(`bug` / `web-ui, data` / `Standard`)*
   - **Scope:** `web/queries.py:1270-1283` (`get_draft_pool`) detects stale prior-draft picks via an amateur-vs-org check on initial load, but `web/api_routes.py:661-677` (`api_draft_picks`) returns raw `/draftv2/` rows unfiltered. Clicking `"⟳ Update Picks"` (`web/templates/league.html:2880-2897`) merges prior-draft picks into `localStorage`, greying out unsigned returnees in the current pool and showing stale "My Picks". *(Can be simplified via `/draftpool` + `/draftv2/?all=1` in [#53](https://github.com/tfalsone/statsplusplus/issues/53).)*
   - **Done when:** When `client.get_draft()` returns a completed prior draft (drafted players on org rosters + an unsigned returnee in the current pool), `/api/draft-picks` rejects/flags stale picks without greying returnees or polluting "My Picks"; live active-draft picks still update normally; manual "Clear picks" fallback works.
-- [ ] **[#50](https://github.com/tfalsone/statsplusplus/issues/50) — Fix HTTP 401 token-expiry handling and migrate client auth to `Authorization: Bearer` header** *(`bug, api` / `data` / `Standard`)*
-  - **Scope:** Effective 2026-10-19, StatsPlus returns HTTP `401` plain text for expired/unknown tokens (as well as invalid params). `src/statsplusplus/client/statsplus.py:257-273` only catches `429` and re-raises `401` raw, bypassing `_classify_message()` and `TokenExpiredError`. Also migrate `_fetch()` and `tokencheck()` from `?token=` query params to the preferred `Authorization: Bearer <token>` header.
-  - **Done when:** `_fetch()` inspects HTTP `401` bodies via `_classify_message()` (raising `TokenExpiredError` on auth failures and a clear error on invalid params), sends `Authorization: Bearer <token>`, and unit tests in `tests/test_client.py` cover `401` expired token, `401` invalid param, and Bearer header dispatch.
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (27 — GitHub `#26`–`#47`, `#51`–`#55`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (26 — GitHub `#26`–`#47`, `#52`–`#55`)
 
 ### Model & Validation
 
@@ -145,10 +142,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#47](https://github.com/tfalsone/statsplusplus/issues/47) — Add missing behavioral regression tests: def-curve centering, `_league_pos_rankings`, and `get_depth_chart` edge cases** *(`tech-debt` / `tests` / `Standard`)*
   - **Scope:** Pitcher stat-blending, OVR-less fixtures, and `ratings_history` write invariants (`tests/data/test_history_write.py`) have shipped. Remaining concrete gaps: (1) zero tests for `facet_runs.calibrate_grade_runs_curve(..., center_grade=...)` and `centered_clamp` in `tests/evaluation/test_defensive_runs.py`; (2) zero coverage for `web/team_queries.py:_league_pos_rankings`; (3) `tests/test_team_queries.py:314-332` `get_depth_chart` tests are shape-only without NULL-OVR / missing-eval / future-year behavioral assertions.
   - **Done when:** New behavioral tests fail if centering/clamping, positional ranking, or depth-chart fallback logic is mutated, and pass in hermetic `pytest -m "not live_api"`.
-
-- [ ] **[#51](https://github.com/tfalsone/statsplusplus/issues/51) — Implement automatic 90-day token rotation via `POST /tokenrefresh/`** *(`enhancement, api` / `data, ops` / `Standard`)*
-  - **Scope:** Call `POST /tokenrefresh/` with `Authorization: Bearer <token>` at the start of refresh (safe every run: returns `rotated: false` if `<7` days old) and atomically persist the new token to `state.json` / `app_config.json` before subsequent API calls when `rotated: true`.
-  - **Done when:** Unit tests cover `rotated: false`, `rotated: true` atomic persistence + credential update, and `401` expired-token handling (`TokenExpiredError`, no overwrite).
 
 - [ ] **[#52](https://github.com/tfalsone/statsplusplus/issues/52) — Ingest `/finances` (budget, payroll, cash, revenue, market, fan interest) and wire into Offseason/Team pages** *(`enhancement, api` / `data, web-ui` / `Standard`)*
   - **Scope:** Wrap `/finances/` CSV (`year`/`lid` repeatable up to 25), store authoritative multi-year team finances in SQLite (`team_finances`, non-fatal when disabled), auto-seed Offseason FA budget (keeping manual override), and enrich Team Finances & Division Rival comparison (`#35`).

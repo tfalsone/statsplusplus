@@ -13,6 +13,7 @@ from statsplusplus.config.league_context import (
     get_data_dir,
     get_league_dir,
     get_statsplus_token,
+    has_persisted_statsplus_token,
     set_statsplus_token,
     APP_CONFIG_PATH,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "get_data_dir",
     "get_league_dir",
     "get_statsplus_token",
+    "has_persisted_statsplus_token",
     "set_statsplus_token",
     "APP_CONFIG_PATH",
     "norm",

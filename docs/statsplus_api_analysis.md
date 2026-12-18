@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 125 (Dec 2026 live wiki audit, `#48`)
+> **Writing standard:** prose · **Last verified against code:** Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -19,7 +19,7 @@ Since **2026-10-19**, almost all StatsPlus API requests require caller identific
 ### Passing the token
 - **Preferred:** HTTP header `Authorization: Bearer <token>` (keeps the token out of URLs, logs, and tracebacks).
 - **Fallback:** URL query parameter `?token=<token>` (for spreadsheets/BI tools that cannot send headers).
-- **Current client status:** `statsplus.py:237-238` and `tokencheck:439` still append `?token=<token>` to URLs; migrating to `Authorization: Bearer <token>` is tracked in **#50**.
+- **Current client status (shipped Session 125, `#50`):** `_fetch()`, `tokencheck()`, and `refresh_token()` send `Authorization: Bearer <token>` headers and never append `?token=` to URLs.
 
 ### Which endpoints require auth (live contract since `2026-10-19`)
 
@@ -33,9 +33,9 @@ Since **2026-10-19**, almost all StatsPlus API requests require caller identific
 
 ### Token lifecycle & programmatic rotation (`/tokenrefresh`)
 - **90-day expiry:** Expired tokens return `API token has expired. Tokens are valid for 90 days; log in on the website to refresh your token.` Unknown tokens return `Invalid or unknown API token`.
-- **Breaking status-code change (`2026-10-19`):** Both expired and unknown tokens are now returned as **HTTP `401` plain text** (not HTTP `200`). **Known client gap (`#50`):** `statsplus.py:257-273` only intercepts `HTTPError` for `429` and re-raises `401` raw, bypassing `_classify_message()` and `TokenExpiredError`.
-- **`/tokencheck`:** Accepts `?token=` or `Authorization: Bearer`. Returns team ID (plain text, HTTP `200`), or HTTP `400` (`Invalid Token` / `Token expired`). Used by Settings "Test Connection".
-- **NEW `POST /tokenrefresh/`:** Replaces a still-valid token with a new 90-day token (`GET` returns `405`). Returns JSON `{"token", "expires", "rotated"}`. Tokens under 7 days old come back unchanged (`rotated: false`), so it is safe to call on every refresh. When `rotated: true`, the old token stops working immediately and must be saved atomically before further calls. **Not yet implemented — tracked in `#51`.**
+- **Breaking status-code change (`2026-10-19`, handled Session 125, `#50`):** Both expired and unknown tokens return **HTTP `401` plain text** (not HTTP `200`). `_fetch()` inspects `401` bodies via `_classify_message()`, raising `TokenExpiredError` on auth messages while restoring the body stream and re-raising `HTTPError` on invalid-parameter `401`s (never retrying either).
+- **`/tokencheck`:** Sent with `Authorization: Bearer`. Returns team ID (plain text, HTTP `200`), or HTTP `400`/`401` (`Invalid Token` / `Token expired`), with any echoed token redacted in returned error strings. Used by Settings "Test Connection".
+- **`POST /tokenrefresh/` (shipped Session 125, `#51`):** Replaces a still-valid token with a new 90-day token (`GET` returns `405`). Returns JSON `{"token", "expires", "rotated"}`. Tokens under 7 days old come back unchanged (`rotated: false`, zero disk writes). `refresh.py:_maybe_refresh_token()` invokes `client.refresh_token()` under the per-league refresh lock (skipping env-var-only runs) and persists rotated tokens atomically via `set_statsplus_token()` (temp file + `fsync` + `os.replace`); `web/settings_routes.py:onboard_step3` re-reads `state.json` before calling `client.get_teams()`.
 
 ---
 
@@ -109,8 +109,8 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | Endpoint | Client Method (`statsplus.py`) | Consumed by Refresh / App | Gap / Opportunity & Tracking |
 |---|---|---|---|
 | `/date` | `get_date()` | Refresh gate | Current (note: requires no auth per wiki) |
-| `/tokencheck` | `tokencheck()` | Settings Test Connection | Switch to `Bearer` header (`#50`) |
-| `/tokenrefresh` | — | — | **NEW:** Programmatic 90-day token rotation (`POST`). Eliminates manual token expiry (`#51`) |
+| `/tokencheck` | `tokencheck()` | Settings Test Connection | Current (`Authorization: Bearer`, token redaction) |
+| `/tokenrefresh` | `refresh_token()` | `refresh.py` locked auto-rotation (`state.json`) | Shipped Session 125 (`#51`) |
 | `/teams` | `get_teams()` | `teams` table | Current |
 | `/players` | `get_players(retired=...)` | `players` table | 7 new columns not yet stored (see §6) |
 | `/contract` | `get_contracts()` | `contracts` table | Fully covered |
@@ -164,10 +164,8 @@ Past-date requests (`?date=YYYY-MM-DD`) include an extra `AsOf` column showing w
 
 ## 7. Action Items (Post-Dec 2026 Audit)
 
-- **Shipped (Session 83 / 87 / 89 / 101):** Token-only auth, Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
+- **Shipped (Session 83 / 87 / 89 / 101 / 125):** Token-only auth (`Authorization: Bearer`), HTTP `401` auth vs invalid-param handling (`#50`), automatic `POST /tokenrefresh/` rotation with atomic `state.json` persistence (`#51`), Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
 - **Active GitHub Issues:**
-  - `#50` (`P1`): Handle HTTP `401` token expiry properly in `_fetch` + migrate to `Authorization: Bearer <token>`.
-  - `#51` (`P2`): Automatic 90-day token rotation via `POST /tokenrefresh/`.
   - `#52` (`P2`): Ingest `/finances` and wire authoritative budget/payroll/cash/market into Offseason & Team pages.
   - `#53` (`P2`): Add `/draftpool` + `/draftv2/?all=1` support (simplifies `#25` and `#40`).
   - `#54` (`P2`): Polite historical ratings backfill CLI (`spp-backfill-ratings`) via `/ratings?date=YYYY-MM-DD`.

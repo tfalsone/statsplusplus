@@ -8,6 +8,8 @@ Credentials are resolved lazily or set explicitly via configure().
 
 Public API:
     configure(league_url, token) -> None
+    tokencheck(slug, token) -> tuple[bool, str]
+    refresh_token(slug, token) -> tuple[str, str, bool]
     get_players() -> list[dict]
     get_player_batting_stats(year, pid, split, lid) -> list[dict]
     get_player_pitching_stats(year, pid, split, lid) -> list[dict]
@@ -207,11 +209,28 @@ _FETCH_TIMEOUT = 180.0  # seconds
 def _render_path(url: str) -> bool:
     return any(p in url for p in _RENDER_PATHS)
 
-# HTTP-200 plain-text human messages the API documents (see client_reference).
-_MSG_TOKEN_EXPIRED = "api token has expired"
-_MSG_TOKEN_INVALID = "invalid or unknown api token"
-_MSG_LOGIN_REQUIRED = "requires user to be logged in"
+# Auth/status plain-text human messages the API documents (HTTP 401 since
+# 2026-10-19 for expired/unknown/missing tokens; HTTP 200 on older/some paths).
+_AUTH_TOKEN_MESSAGES = (
+    "api token has expired",
+    "invalid or unknown api token",
+    "requires user to be logged in",
+    "invalid token",
+    "token expired",
+    "missing api token",
+    "no api token",
+    "api token required",
+    "token is required",
+    "missing token",
+    "token missing",
+    "unauthorized",
+)
 _MSG_RATINGS_UPDATING = "ratings are being updated"
+_TOKEN_EXPIRED_MSG = (
+    "StatsPlus API token missing, expired, or invalid — log in "
+    "on the StatsPlus site to get your per-team token, then add "
+    "it in Settings."
+)
 
 
 def _classify_message(body: str) -> str:
@@ -221,7 +240,7 @@ def _classify_message(body: str) -> str:
     response now maps to auth_token — session-cookie auth was discontinued, so
     login-required means the token is missing or invalid."""
     low = body.lower()
-    if _MSG_TOKEN_EXPIRED in low or _MSG_TOKEN_INVALID in low or _MSG_LOGIN_REQUIRED in low:
+    if any(msg in low for msg in _AUTH_TOKEN_MESSAGES):
         return "auth_token"
     if _WAIT_RE.search(body):
         return "wait"
@@ -234,8 +253,8 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
     global _last_render_ts
     _, token = _resolve_creds()
     headers = {"Accept": "application/json", "User-Agent": _USER_AGENT}
-    sep = "&" if "?" in url else "?"
-    url = f"{url}{sep}token={token}"
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     body: str = ""
     is_render = _render_path(url)
     if is_render:
@@ -253,7 +272,7 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
         try:
             with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as r:
                 ctype = (r.headers.get("Content-Type") or "").lower()
-                body = r.read().decode()
+                body = r.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             if e.code == 429 and attempt < _retries:
                 retry_after = e.headers.get("Retry-After") if e.headers else None
@@ -270,6 +289,21 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
                 if is_render:
                     _last_render_ts = time.monotonic()
                 continue
+            if e.code == 401:
+                try:
+                    raw = e.read()
+                except Exception:
+                    raw = b""
+                finally:
+                    e.close()
+                err_body = raw.decode("utf-8", errors="replace")
+                if _classify_message(err_body) == "auth_token":
+                    raise TokenExpiredError(_TOKEN_EXPIRED_MSG) from e
+                # Non-auth 401 (e.g. invalid year/lid/pid/split/retired):
+                # restore a readable body stream before re-raising, never retry.
+                raise urllib.error.HTTPError(
+                    e.url, e.code, e.msg, e.hdrs, io.BytesIO(raw)
+                ) from e
             raise
         except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
             # A stalled or dropped connection (incl. the socket read timeout).
@@ -288,13 +322,13 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
                 continue
             raise
         is_data_ctype = ("text/csv" in ctype) or ("json" in ctype)
-        if not is_data_ctype:
+        # Several CSV endpoints (/players, /teams, /contract, /player*statsv2)
+        # serve real CSV data as text/plain; only classify short non-CSV bodies
+        # as HTTP-200 human messages so large CSV payloads can never false-match.
+        if not is_data_ctype and len(body) < 1000:
             decision = _classify_message(body)
             if decision == "auth_token":
-                raise TokenExpiredError(
-                    "StatsPlus API token missing, expired, or invalid — log in "
-                    "on the StatsPlus site to get your per-team token, then add "
-                    "it in Settings.")
+                raise TokenExpiredError(_TOKEN_EXPIRED_MSG)
             if decision == "wait" and attempt < _retries:
                 m = _WAIT_RE.search(body)
                 wait = int(m.group(1)) if m else 30
@@ -314,8 +348,8 @@ def _get(path: str, params: Optional[dict[str, Any]] = None) -> str:
     qs = "&".join(f"{k}={v}" for k, v in p.items() if v is not None)
     url = f"{_base_url()}{path}" + (f"?{qs}" if qs else "")
     # Serve an identical render-paced payload from the per-refresh memo rather
-    # than paying another 62s window. Keyed on the token-free URL (the token is
-    # appended inside _fetch and is not part of the payload identity). Only
+    # than paying another 62s window. Keyed on the URL (auth is sent via the
+    # Authorization: Bearer header inside _fetch, not in the URL). Only
     # render paths are eligible, and only while a cache scope is active.
     cacheable = _render_cache is not None and _render_path(url)
     if cacheable:
@@ -419,12 +453,18 @@ def get_date() -> str:
     return _get("/date/").strip()
 
 
+def _redact_token(text: str, token: str) -> str:
+    if token and token in text:
+        return text.replace(token, "[redacted]")
+    return text
+
+
 def tokencheck(slug: str, token: str) -> tuple[bool, str]:
     """Validate a StatsPlus API token against a league.
 
-    Uses the documented /tokencheck endpoint
+    Uses the documented /tokencheck endpoint with Authorization: Bearer header
     (https://wiki.statsplus.net/web-tools/statsplus-api): returns the team ID
-    (plain text) on success, or HTTP 400 with "Invalid Token" / "Token expired".
+    (plain text) on success, or HTTP 400/401 with "Invalid Token" / "Token expired".
 
     Args:
         slug: League URL slug (e.g. "emlb").
@@ -436,12 +476,18 @@ def tokencheck(slug: str, token: str) -> tuple[bool, str]:
     """
     if not token:
         return False, "No token provided"
-    url = f"https://statsplus.net/{slug}/api/tokencheck/?token={token}"
+    url = f"https://statsplus.net/{slug}/api/tokencheck/"
     req = urllib.request.Request(
-        url, headers={"Accept": "text/plain", "User-Agent": _USER_AGENT})
+        url,
+        headers={
+            "Accept": "text/plain",
+            "User-Agent": _USER_AGENT,
+            "Authorization": f"Bearer {token}",
+        },
+    )
     try:
         with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as r:
-            body = r.read().decode().strip()
+            body = r.read().decode("utf-8", errors="replace").strip()
         # Success is a team ID; guard against HTTP-200 message bodies too.
         decision = _classify_message(body)
         if decision == "auth_token":
@@ -449,12 +495,81 @@ def tokencheck(slug: str, token: str) -> tuple[bool, str]:
         return True, body
     except urllib.error.HTTPError as e:
         try:
-            detail = e.read().decode().strip() or f"HTTP {e.code}"
+            detail = e.read().decode("utf-8", errors="replace").strip() or f"HTTP {e.code}"
         except Exception:
             detail = f"HTTP {e.code}"
-        return False, detail
+        return False, _redact_token(detail, token)
     except Exception as e:
-        return False, str(e)
+        return False, _redact_token(str(e), token)
+
+
+def refresh_token(
+    slug: Optional[str] = None,
+    token: Optional[str] = None,
+) -> tuple[str, str, bool]:
+    """Call POST /tokenrefresh/ to rotate a still-valid StatsPlus API token.
+
+    Tokens under 7 days old return unchanged (``rotated=False``). When
+    ``rotated=True``, the old token is invalidated immediately on StatsPlus, so
+    callers must persist the returned token before making further requests.
+
+    Args:
+        slug: League URL slug. Defaults to resolved credentials.
+        token: Current valid API token. Defaults to resolved credentials.
+
+    Returns:
+        ``(new_token, expires, rotated)`` where ``expires`` is a UTC ISO string
+        (or empty string if absent).
+
+    Raises:
+        TokenExpiredError: Token is already expired, unknown, or rejected (401).
+        urllib.error.HTTPError: Other HTTP error (e.g. 405).
+        ValueError: Malformed or non-JSON response.
+    """
+    global _token
+    if not slug or not token:
+        res_slug, res_tok = _resolve_creds()
+        slug = slug or res_slug
+        token = token or res_tok
+
+    url = f"https://statsplus.net/{slug}/api/tokenrefresh/"
+    req = urllib.request.Request(
+        url,
+        data=b"",
+        method="POST",
+        headers={
+            "Accept": "application/json",
+            "User-Agent": _USER_AGENT,
+            "Authorization": f"Bearer {token}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as r:
+            body = r.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise TokenExpiredError(_TOKEN_EXPIRED_MSG) from e
+        raise
+
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError as e:
+        if _classify_message(body) == "auth_token":
+            raise TokenExpiredError(_TOKEN_EXPIRED_MSG) from e
+        raise ValueError("Invalid /tokenrefresh response") from e
+
+    if not isinstance(data, dict):
+        raise ValueError("Invalid /tokenrefresh response")
+    raw_tok = data.get("token")
+    if not isinstance(raw_tok, str) or not raw_tok.strip():
+        raise ValueError("Invalid /tokenrefresh response: missing token")
+
+    new_tok = raw_tok.strip()
+    expires = str(data.get("expires") or "")
+    rotated = bool(data.get("rotated", False))
+    if rotated and _token == token:
+        _token = new_tok
+    return new_tok, expires, rotated
 
 
 def get_exports() -> Any:

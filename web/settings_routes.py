@@ -334,21 +334,33 @@ def onboard_step3():
     league_dir = get_data_dir() / slug
 
     if request.method == "GET":
-        from statsplusplus.data import db as _db
-        conn = _db.get_connection(league_dir)
+        settings_path = league_dir / "config" / "league_settings.json"
+        s = json.loads(settings_path.read_text()) if settings_path.exists() else {}
         from statsplusplus.client import statsplus as client
+        # Re-read token from disk: the onboarding refresh subprocess may have
+        # rotated a >=7-day-old token via POST /tokenrefresh/, invalidating the
+        # token cached in this process during Step 1.
+        sp_slug = s.get("statsplus_slug") or slug
+        sp_token = get_statsplus_token(league_dir)
+        if sp_slug and sp_token:
+            client.configure(sp_slug, sp_token)
         api_teams = {t["ID"]: f"{t['Name']} {t['Nickname']}" for t in client.get_teams()
                      if t.get("Nickname")}
-        mlb_ids = conn.execute('''
-            SELECT DISTINCT p.team_id
-            FROM players p WHERE p.level = '1'
-        ''').fetchall()
+        from statsplusplus.data import db as _db
+        conn = _db.get_connection(league_dir)
+        try:
+            mlb_ids = conn.execute('''
+                SELECT DISTINCT p.team_id
+                FROM players p WHERE p.level = '1'
+            ''').fetchall()
+            max_rating = conn.execute(
+                "SELECT MAX(MAX(ovr, pot)) FROM latest_ratings"
+            ).fetchone()
+        finally:
+            conn.close()
         teams = sorted(
             [(r[0], api_teams.get(r[0], f"Team {r[0]}")) for r in mlb_ids if r[0] in api_teams],
             key=lambda x: x[1])
-        max_rating = conn.execute(
-            "SELECT MAX(MAX(ovr, pot)) FROM latest_ratings"
-        ).fetchone()
         max_val = max_rating[0] if max_rating and max_rating[0] else 0
         if max_val > 80:
             detected_scale = "1-100"
@@ -356,8 +368,6 @@ def onboard_step3():
             detected_scale = "1-20"
         else:
             detected_scale = "20-80"
-        settings_path = league_dir / "config" / "league_settings.json"
-        s = json.loads(settings_path.read_text()) if settings_path.exists() else {}
         leagues = s.get("leagues", [])
         all_mlb_teams = {int(k): v for k, v in s.get("team_abbr", {}).items()}
         team_names_map = {int(k): v for k, v in s.get("team_names", {}).items()}

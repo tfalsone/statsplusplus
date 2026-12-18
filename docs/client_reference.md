@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 125 (Dec 2026 live wiki audit, `#48`)
+> **Writing standard:** prose · **Last verified against code:** Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -9,7 +9,7 @@ from league context (`data/app_config.json` → per-league `state.json`) or expl
 
 Import: `from statsplusplus.client import statsplus` (then call `statsplus.get_players()`),
 or import specific helpers: `from statsplusplus.client.statsplus import get_players`.
-The package `__init__` re-exports `configure`, `TokenExpiredError`, and `RateLimitedError`.
+The package `__init__` re-exports `configure`, `refresh_token`, `TokenExpiredError`, and `RateLimitedError`.
 
 Wiki source: https://wiki.statsplus.net/web-tools/statsplus-api (audited 2026-12-17)
 
@@ -21,9 +21,11 @@ The per-team **API token** is the only supported auth method — StatsPlus
 discontinued session-cookie authentication. `configure(league_url, token)` sets it
 explicitly; `_resolve_creds()` otherwise resolves it from league context.
 
-**Team token** — per-team API token from the league's User Settings (Prefs) page on StatsPlus. Valid for one team in one league; expires 90 days after creation (can be rotated programmatically via `POST /tokenrefresh/`, tracked in `#51`). Stored per league in `state.json` (`statsplus_token`), with a global `app_config.json` fallback.
+**Team token** — per-team API token from the league's User Settings (Prefs) page on StatsPlus. Valid for one team in one league; expires 90 days after creation. Sent as `Authorization: Bearer <token>` on all requests (`_fetch`, `tokencheck`, `refresh_token`), keeping tokens out of URLs and logs. Stored per league in `state.json` (`statsplus_token`, plus optional `statsplus_token_expires`), with a global `app_config.json` fallback.
 
-*Current client note:* `statsplus.py` still passes `?token=XXXX` on URLs and checks HTTP-200 plain-text auth messages. Effective `2026-10-19`, StatsPlus prefers `Authorization: Bearer <token>` and returns HTTP `401` for expired/invalid tokens (tracked in `#50`).
+**Automatic rotation (`refresh_token`):** At the start of every locked refresh run (when a persisted token exists on disk), `refresh.py:_maybe_refresh_token()` calls `POST /tokenrefresh/`. Tokens under 7 days old return unchanged (`rotated: false`, zero disk writes); older tokens rotate automatically and are persisted atomically via temp file + `fsync` + `os.replace` before subsequent API calls.
+
+**HTTP `401` handling:** `_fetch` inspects HTTP `401` response bodies via `_classify_message()` — auth failures raise `TokenExpiredError` immediately without retry, while invalid-parameter `401`s restore the response body stream and re-raise `HTTPError`.
 
 **Error classes** (raised by `_fetch` via a content-type / human-message guard, and
 re-exported from `statsplusplus.client`):
@@ -448,7 +450,7 @@ Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `T
 | `/teams` | `get_teams()` | ✅ | ✅ |
 | `/date` | `get_date()` | ✅ | ✅ |
 | `/tokencheck` | `tokencheck()` | — | Settings |
-| `/tokenrefresh` | — | ❌ | ❌ (`#51`) |
+| `/tokenrefresh` | `refresh_token()` | ✅ (`state.json`) | ✅ (locked auto-rotation) |
 | `/exports` | `get_exports()` | ❌ | ❌ |
 | `/gamehistory` | `get_game_history()` | ✅ | ✅ |
 | `/schedule` | — | ❌ | ❌ (`P3`) |
@@ -470,4 +472,4 @@ Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `T
 | `/lgdata` | `get_lgdata()` | ✅ (`standings`, `league_meta`, settings) | ✅ |
 | `/ballparks` | `get_ballparks()` | ❌ | ❌ (`P3`) |
 
-See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#50`–`#55`) and `P3` backlog items.
+See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#52`–`#55`) and `P3` backlog items.
