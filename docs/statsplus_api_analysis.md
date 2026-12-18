@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (contract_extensions wired into evaluation, `#15`)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -114,7 +114,7 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | `/teams` | `get_teams()` | `teams` table | Current |
 | `/players` | `get_players(retired=...)` | `players` table | 7 new columns not yet stored (see §6) |
 | `/contract` | `get_contracts()` | `contracts` table | Fully covered |
-| `/contractextension` | `get_contract_extensions()` | `contract_extensions` table | Stored; wiring into evaluation tracked in `#15` |
+| `/contractextension` | `get_contract_extensions()` | `contract_extensions` table | Stored and merged into `player_inputs` / unified evaluation (`#15`) |
 | `/lgdata` | `get_lgdata()` | `standings`, `league_meta`, MiLB IDs | Current |
 | `/exports` | `get_exports()` | Not stored | Admin/commish utility; low priority |
 | `/gamehistory` | `get_game_history(year=...)` | `games` table | New `start`/`end`/`lid`/multi-`year` filters (`#55`) + 7 Sept-2026 columns (pitcher names, `cg0`/`cg1`) |
@@ -155,7 +155,7 @@ Fields documented on the live wiki that are **not stored** on `players`:
 Added in September 2026 (not yet stored in `games`): `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1` (complete games; blank for prior seasons). New query filters: `start`, `end`, `lid`, repeatable `year` (`#55`).
 
 ### `/contract` & `/contractextension`
-All OOTP26 columns are stored. (Including pending `contract_extensions` in evaluation is tracked in `#15`.)
+All OOTP26 columns are stored, and pending `contract_extensions` are merged onto `ContractTerms` during evaluation (`#15`).
 
 ### `/ratings`
 Past-date requests (`?date=YYYY-MM-DD`) include an extra `AsOf` column showing when each player's ratings were last recorded, and include retired players who were active on that date. Wiki also updates max export poll guidance from ~5 min to ~15 min.

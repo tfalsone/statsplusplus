@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (dev_speed pre-evaluation pass, calibrate pass-1 convergence, league-min contract filter, `#19`/`#20`/`#21`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (contract extensions, settings validation & lock guard, model_epoch dev_speed gate, pitcher true_ceiling, `#15`/`#16`/`#17`/`#24`)
 
 ## Purpose
 
@@ -484,9 +484,14 @@ Stored risk labels (Low/Medium/High/Extreme) from development confidence (legacy
 
 **Surplus model** — one engine: `compute_player_value` (W-a), run by the batch through `evaluation.service.evaluate` for every
 evaluated player and stored in `player_evaluation` / `player_value_path` (see `evaluation_system_overview.md` and
-`valuation_model.md`). The CLIs `contract_value.py` and `prospect_value.py` are thin readers of the stored evaluation, with
-what-ifs through `evaluate(..., Overrides)` (Phase R step R8 removed their own contract and prospect surplus engines, including
-the CLI-only handling of pending `contract_extensions`; see task list).
+`valuation_model.md`). `data/player_inputs._fill_history` merges pending `contract_extensions` onto `ContractTerms`
+(years, salaries, and option flags) so unified evaluation reflects signed extensions (`#15`). The CLIs `contract_value.py`
+and `prospect_value.py` are thin readers of the stored evaluation, with what-ifs through `evaluate(..., Overrides)`.
+
+**Settings safety (`web/settings_routes.py`)** — `save_experimental_development` validates/caps marker inputs
+(max 64 chars, plain printable character set; returns HTTP 400 on invalid input without mutating config). Changing
+`ratings_scale` acquires the per-league refresh lock (`acquire_refresh_lock` / `release_refresh_lock`) before launching
+background `run_batch()` recalculation, returning HTTP 409 if a refresh or recalculation is already in progress (`#16`).
 
 **Money units (§7l)** — the query modules return surplus in dollars; one formatter turns it into the league's unit. `utils/formatting.money_unit(league_minimum)` picks millions (minimum $100K or more) or thousands (below $100K: "$42.5K", whole dollars under $10K); `base.html` sets `window.MONEY_UNIT` and loads `static/money.js` (`spFmtUnit`, `spFmtSigned`, `spFmtDraft`, `spFmtMoney`); templates use the `surplus`, `surplus_n` and `surplus_dash` filters (unit from the `money_unit` context value) and `money` (scale-free, `fmt_money`). The stat-leaders scatter "Surplus" axis is in the league's unit.
 

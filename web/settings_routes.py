@@ -6,6 +6,7 @@ Prefix: none (routes are /, /settings, /onboard/*, /switch-league/<slug>)
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -22,10 +23,100 @@ from statsplusplus.config.league_context import (
     get_statsplus_token,
     set_statsplus_token,
 )
+from statsplusplus.data.refresh import acquire_refresh_lock, release_refresh_lock
 from statsplusplus.utils.logging import get_logger
 
 settings_bp = Blueprint("settings", __name__)
 log = get_logger("web.settings")
+
+_EXP_DEV_MAX_LEN = 64
+_EXP_DEV_RE = re.compile(r"^[A-Za-z0-9 ._+\-/%()]+$")
+_recalc_lock_guard = threading.Lock()
+
+
+def _validate_experimental_development(form, keys) -> tuple[dict[str, str], str | None]:
+    """Validate and trim experimental development marker inputs.
+
+    Returns ``(cleaned_dict, None)`` on success, or ``({}, error_message)`` if
+    any non-empty value exceeds ``_EXP_DEV_MAX_LEN`` or contains disallowed characters.
+    """
+    cleaned: dict[str, str] = {}
+    for k in keys:
+        raw = form.get(k, "")
+        if not isinstance(raw, str):
+            return {}, f"Invalid value for {k}."
+        val = raw.strip()
+        if not val:
+            continue
+        if len(val) > _EXP_DEV_MAX_LEN:
+            return {}, f"{k} must be at most {_EXP_DEV_MAX_LEN} characters."
+        if not _EXP_DEV_RE.fullmatch(val):
+            return {}, f"{k} contains invalid characters (use letters, digits, spaces, or ._+-/%())."
+        cleaned[k] = val
+    return cleaned, None
+
+
+def _trigger_scale_recalculation(league_dir: Path, ratings_scale: str) -> tuple[bool, str]:
+    """Spawn a background fv_calc recalculation guarded by the per-league refresh lock.
+
+    Returns ``(True, detail)`` when launched, or ``(False, message)`` when the
+    league refresh lock is already held.
+    """
+    with _recalc_lock_guard:
+        ok, detail = acquire_refresh_lock(league_dir)
+    if not ok:
+        log.warning("ratings_scale changed to %s — skipped recalculation (%s)", ratings_scale, detail)
+        return False, f"Ratings scale saved, but recalculation was skipped: {detail}"
+
+    def _recalc():
+        try:
+            from statsplusplus.evaluation.service import run_batch
+            run_batch(league_dir)
+        except Exception:
+            log.exception("ratings_scale recalculation failed for %s", league_dir)
+        finally:
+            release_refresh_lock(league_dir)
+
+    t = threading.Thread(target=_recalc, daemon=True)
+    try:
+        t.start()
+    except Exception:
+        release_refresh_lock(league_dir)
+        raise
+    log.info("ratings_scale changed to %s — triggered fv_calc recalculation", ratings_scale)
+    return True, detail
+
+
+def _render_settings_page(cfg, queries, **extra):
+    """Render settings.html with shared GET / validation-error context."""
+    current_team = queries.get_my_team_id()
+    teams = sorted(cfg.team_names_map.items(), key=lambda x: x[1])
+    state = queries.get_state()
+
+    from web_league_context import get_db
+    counts = {}
+    try:
+        conn = get_db()
+        for tbl in ["players", "ratings", "batting_stats", "pitching_stats", "contracts", "teams"]:
+            counts[tbl] = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+    except Exception:
+        counts = {tbl: 0 for tbl in ["players", "ratings", "batting_stats", "pitching_stats", "contracts", "teams"]}
+
+    all_mlb_teams = {int(k): v for k, v in cfg.team_abbr_map.items()}
+    statsplus_token = get_statsplus_token(cfg.league_dir)
+    ctx = {
+        "current": current_team,
+        "teams": teams,
+        "cfg": cfg,
+        "state": state,
+        "statsplus_token": statsplus_token,
+        "counts": counts,
+        "league_groups": cfg.leagues,
+        "all_mlb_teams": all_mlb_teams,
+        "leagues_json": json.dumps(cfg.leagues, indent=2),
+    }
+    ctx.update(extra)
+    return render_template("settings.html", **ctx)
 
 
 def _get_cfg():
@@ -71,12 +162,9 @@ def settings():
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()
             if scale_changed:
-                _recalc_dir = cfg.league_dir   # the request's league, not the process-global one
-                def _recalc():
-                    from statsplusplus.evaluation.service import run_batch
-                    run_batch(_recalc_dir)
-                threading.Thread(target=_recalc, daemon=True).start()
-                log.info("ratings_scale changed to %s — triggered fv_calc recalculation", rs)
+                started, recalc_msg = _trigger_scale_recalculation(cfg.league_dir, rs)
+                if not started:
+                    return _render_settings_page(cfg, queries, recalc_error=recalc_msg), 409
 
         elif action == "save_financial":
             s = cfg.settings
@@ -96,9 +184,11 @@ def settings():
         elif action == "save_experimental_development":
             # Experimental and hidden: the commissioner's OOTP development settings, if known. Regime markers
             # for the learned development rates only (a change restarts them); never applied as multipliers.
+            cleaned, err = _validate_experimental_development(request.form, cfg.EXPERIMENTAL_DEVELOPMENT_KEYS)
+            if err is not None:
+                return _render_settings_page(cfg, queries, dev_error=err), 400
             s = cfg.settings
-            entered = {k: request.form.get(k, "").strip() for k in cfg.EXPERIMENTAL_DEVELOPMENT_KEYS}
-            s["experimental_development"] = {k: v for k, v in entered.items() if v}
+            s["experimental_development"] = cleaned
             settings_path = cfg.league_dir / "config" / "league_settings.json"
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()
@@ -126,46 +216,16 @@ def settings():
                 settings_path.write_text(json.dumps(s, indent=2) + "\n")
                 cfg.reload()
             except (ValueError, json.JSONDecodeError, KeyError) as e:
-                current_team = queries.get_my_team_id()
-                teams = sorted(cfg.team_names_map.items(), key=lambda x: x[1])
-                state = queries.get_state()
-                from web_league_context import get_db
-                conn = get_db()
-                counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                          for t in ["players", "ratings", "batting_stats", "pitching_stats", "contracts", "teams"]}
-                return render_template("settings.html",
-                    current=current_team, teams=teams, cfg=cfg, state=state,
-                    statsplus_token=get_statsplus_token(cfg.league_dir), counts=counts,
-                    league_groups=cfg.leagues,
+                return _render_settings_page(
+                    cfg, queries,
                     leagues_json=request.form.get("leagues_json", ""),
-                    structure_error=str(e))
+                    structure_error=str(e),
+                )
 
         return redirect("/settings")
 
     # GET — gather all settings data
-    current_team = queries.get_my_team_id()
-    teams = sorted(cfg.team_names_map.items(), key=lambda x: x[1])
-    state = queries.get_state()
-
-    from web_league_context import get_db
-    counts = {}
-    try:
-        conn = get_db()
-        for tbl in ["players", "ratings", "batting_stats", "pitching_stats", "contracts", "teams"]:
-            counts[tbl] = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
-    except Exception:
-        counts = {tbl: 0 for tbl in ["players", "ratings", "batting_stats", "pitching_stats", "contracts", "teams"]}
-
-    all_mlb_teams = {int(k): v for k, v in cfg.team_abbr_map.items()}
-    statsplus_token = get_statsplus_token(cfg.league_dir)
-
-    return render_template("settings.html",
-                           current=current_team, teams=teams,
-                           cfg=cfg, state=state,
-                           statsplus_token=statsplus_token,
-                           counts=counts, league_groups=cfg.leagues,
-                           all_mlb_teams=all_mlb_teams,
-                           leagues_json=json.dumps(cfg.leagues, indent=2))
+    return _render_settings_page(cfg, queries)
 
 
 # ── League Switching ──

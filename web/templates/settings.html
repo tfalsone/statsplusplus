@@ -98,6 +98,7 @@
         </select>
       </div>
       <button type="submit" style="margin-top:8px">Save</button>
+      {% if recalc_error %}<p class="form-error">{{ recalc_error }}</p>{% endif %}
     </form>
   </div>
 
@@ -135,7 +136,7 @@
 
   {# ── Experimental: league development settings (hidden by default) ── #}
   <div class="panel settings-section">
-    <details>
+    <details{% if dev_error %} open{% endif %}>
       <summary class="dim" style="cursor:pointer;font-size:0.85em">Experimental: league development settings</summary>
       <p class="dim" style="font-size:0.85em;margin-top:6px">
         Only if you know them (OOTP league settings). They are not used to change any rating projection. They mark when
@@ -147,14 +148,15 @@
         <div class="form-grid">
           {% set dev = cfg.experimental_development %}
           <label>Batter Development Speed</label>
-          <input type="text" name="batter_development_speed" value="{{ dev.get('batter_development_speed', '') }}" style="width:160px">
+          <input type="text" name="batter_development_speed" value="{{ dev.get('batter_development_speed', '') }}" maxlength="64" style="width:160px">
           <label>Pitcher Development Speed</label>
-          <input type="text" name="pitcher_development_speed" value="{{ dev.get('pitcher_development_speed', '') }}" style="width:160px">
+          <input type="text" name="pitcher_development_speed" value="{{ dev.get('pitcher_development_speed', '') }}" maxlength="64" style="width:160px">
           <label>Aging Speed</label>
-          <input type="text" name="aging_speed" value="{{ dev.get('aging_speed', '') }}" style="width:160px">
+          <input type="text" name="aging_speed" value="{{ dev.get('aging_speed', '') }}" maxlength="64" style="width:160px">
           <label>Talent Change Randomness</label>
-          <input type="text" name="talent_change_randomness" value="{{ dev.get('talent_change_randomness', '') }}" style="width:160px">
+          <input type="text" name="talent_change_randomness" value="{{ dev.get('talent_change_randomness', '') }}" maxlength="64" style="width:160px">
         </div>
+        {% if dev_error %}<p class="form-error">{{ dev_error }}</p>{% endif %}
         <button type="submit" style="margin-top:8px">Save</button>
       </form>
     </details>
