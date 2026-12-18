@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (batched repeatable year/lid stats, incremental /gamehistory, HTTP 204, `#55`)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -139,13 +139,13 @@ print(exports["current_date"])   # "2033-04-22"
 print(exports["2033-04-22"])     # [44, 12, 7, ...]
 ```
 
-### `get_game_history(year: int = None) -> list[dict]`
-All major league games since the league started. Includes score, starters, W/L/S pitchers, date, game type.
+### `get_game_history(year=None, start=None, end=None, lid=None) -> list[dict]`
+All major league games since the league started. Includes score, starters, W/L/S pitchers, date, game type. Supports repeatable `year`/`lid` (chunked `<=25`) and ISO date filters `start`/`end` (`refresh.py` passes `start=<max_played_date>` for incremental in-season pulls).
 
 Key fields: `game_id`, `league_id`, `home_team`, `away_team`, `attendance`, `date`, `time`,
 `game_type`, `played`, `dh`, `innings`, `runs0`, `runs1`, `hits0`, `hits1`, `errors0`, `errors1`,
 `winning_pitcher`, `losing_pitcher`, `save_pitcher`, `starter0`, `starter1`, `cup`.
-*(Added Sept 2026 on API, not yet stored: `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1`. API also supports `start`, `end`, `lid`, and repeatable `year` — tracked in `#55`.)*
+*(Added Sept 2026 on API, not yet stored: `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1`.)*
 
 ---
 
@@ -155,11 +155,11 @@ All three stat methods share the same optional parameters:
 
 | Param | Type | Description |
 |---|---|---|
-| `year` | int | Season year. Defaults to current year (all years if `pid` also set). **Repeatable.** |
+| `year` | int \| Sequence[int] | Season year(s). Defaults to current year (all years if `pid` also set). **Repeatable (auto-chunked `<=25`).** |
 | `pid` | int | Single player ID. Omit for all players |
 | `split` | int | 1=Overall, 2=vsL, 3=vsR, 19=Spring Training, 21=Playoffs. Omit for all splits |
-| `lid` | int | League ID filter. Defaults to primary top-level league. **Repeatable (API up to 25; client scalar today — `#55`).** |
-| `level` | int | *(API supported, not yet exposed in client)* Level code filter (`1`=MLB .. `11`=HS) |
+| `lid` | int \| Sequence[int] | League ID filter(s). Defaults to primary top-level league. **Repeatable (auto-chunked `<=25`).** |
+| `level` | int | Level code filter (`1`=MLB .. `11`=HS) |
 
 **Important:** The `lid` parameter enables **minor league stats**. Pass the appropriate
 league ID to get stats for that level:
@@ -183,11 +183,11 @@ Key fields: `player_id`, `year`, `team_id`, `league_id`, `level_id`, `split_id`,
 `g`, `gs`, `ibb`, `gdp`, `sh`, `sf`, `hp`, `ci`, `wpa`, `stint`, `ubr`, `war`
 
 ```python
-# MLB stats (default behavior)
-stats = client.get_player_batting_stats(year=2033, split=1)
+# MLB stats (scalar or repeatable year/lid sequence, chunked <= 25 per request)
+stats = client.get_player_batting_stats(year=[2032, 2033], split=1)
 
-# AAA stats (one lid per call)
-aaa_stats = client.get_player_batting_stats(year=2033, split=1, lid=151)
+# MiLB stats across multiple leagues in one request (supports level= filter too)
+milb_stats = client.get_player_batting_stats(year=2033, split=1, lid=[151, 152])
 ```
 
 ### `get_player_pitching_stats(...) -> list[dict]`
@@ -201,7 +201,7 @@ Key fields: `player_id`, `year`, `team_id`, `league_id`, `level_id`, `split_id`,
 
 ### `get_player_fielding_stats(...) -> list[dict]`
 Player fielding stats by position. No splits — `split` param is ignored.
-Supports `year`, `pid`, and `lid` parameters.
+Supports repeatable `year` and `lid` (auto-chunked `<=25`), `pid`, and `level` parameters.
 
 Key fields: `player_id`, `year`, `team_id`, `league_id`, `level_id`, `position`,
 `tc`, `a`, `po`, `er`, `ip`, `g`, `gs`, `e`, `dp`, `tp`, `pb`, `sba`, `rto`, `ipf`, `plays`, `plays_bas`
@@ -472,4 +472,4 @@ Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `T
 | `/lgdata` | `get_lgdata()` | ✅ (`standings`, `league_meta`, settings) | ✅ |
 | `/ballparks` | `get_ballparks()` | ❌ | ❌ (`P3`) |
 
-See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#52`–`#55`) and `P3` backlog items.
+See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#52`–`#54`) and `P3` backlog items.

@@ -2068,7 +2068,7 @@ def _calibrate_positional_models(conn):
 # Main
 # ---------------------------------------------------------------------------
 
-def calibrate(dry_run=False):
+def calibrate(dry_run=False, ensure_dev_caches=True):
     global _cfg_cache
     _cfg_cache = None
     league_dir = get_league_dir()
@@ -2396,10 +2396,13 @@ def calibrate(dry_run=False):
         from statsplusplus.config.evaluation_context import save_model_weights
         out_path = save_model_weights(league_dir, weights)
         print(f"\nWrote {out_path}")
-        # The stored development caches the grading reads (pitcher rows, hitter rows, gap cells), up to date before the
-        # evaluation runs (finalization STATUS 3yy): the first refresh after an upgrade grades on them.
-        from statsplusplus.data.outcome_validation import ensure_development_caches
-        ensure_development_caches(Path(league_dir))
+        if ensure_dev_caches:
+            # The stored development caches the grading reads (pitcher rows, hitter rows, gap cells),
+            # up to date before the evaluation runs (finalization STATUS 3yy): standalone calibrate runs
+            # refresh them here, while refresh.py passes --skip-dev-caches and runs write_development_rates
+            # once right before fv_calc (#43).
+            from statsplusplus.data.outcome_validation import ensure_development_caches
+            ensure_development_caches(Path(league_dir))
 
     return weights
 
@@ -2495,7 +2498,8 @@ def main():
     from statsplusplus.utils.logging import setup_logging
     setup_logging(Path(_PROJECT_ROOT) / "data" / "logs")
     dry_run = "--dry-run" in sys.argv
-    calibrate(dry_run=dry_run)
+    skip_dev_caches = "--skip-dev-caches" in sys.argv
+    calibrate(dry_run=dry_run, ensure_dev_caches=not skip_dev_caches)
 
 
 if __name__ == "__main__":

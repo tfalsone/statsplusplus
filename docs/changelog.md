@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Batched player stats, incremental `/gamehistory`, and single-pass development caches (`#43`, `#55`)
+
+- **Batch `/player*statsv2` calls and incremental `/gamehistory?start=` (`#55`).** `src/statsplusplus/client/statsplus.py` now supports scalar or sequence `year` and `lid` (auto-chunked `<=25` per request), `level` filtering, HTTP `204 No Content` empty-list handling, and `start`/`end`/`lid`/repeatable `year` on `get_game_history`. `src/statsplusplus/data/refresh.py` batches MLB current+prior year, historical backfills, and multi-league MiLB pulls (preserving `league_id IS NULL` for MLB views and per-row `league_id` for MiLB) and queries `/gamehistory?start=<max_played_date>` once current-year games exist.
+- **Eliminate duplicate tool-split fits during refresh (`#43`).** `calibrate.py` accepts `--skip-dev-caches` (`ensure_dev_caches=False`), passed by `refresh.py:_run_calibrate` because `evaluation_engine` does not read `development_rates.json` and `_run_development_rates` runs immediately before `fv_calc`. Also added `_ensure_hitter_tools` to `outcome_validation.write_development_rates`'s re-measure branch so a season/version bump populates all development caches in one pass.
+- Tests: `tests/test_batch_stats_and_perf.py`.
+
 ## Session 126 — Pure evaluation SQL extraction & behavioral regression tests (`#46`, `#47`)
 
 - **Move SQL readers out of `evaluation/arb.py` and `evaluation/war.py` (`#46`).** Extracted DB-backed `service_time`, `estimate_service_time`, and `estimate_control` into `src/statsplusplus/data/service_time.py` (leaving pure `service_time_from_days`, `estimate_service_years_from_games`, and `estimate_control_from_service` in `evaluation/arb.py`) and `load_stat_history` into `src/statsplusplus/data/stat_history.py`. Shrunk `EVAL_DB_ALLOWED` in `tests/test_architecture.py` to `service.py` only.
