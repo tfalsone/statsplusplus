@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Trade tab cash step and capped package panel (`#66`)
+
+- **Cash step follows the league money unit.** The Trade tab cash input steps by 1,000 in a thousands-unit league and keeps 100,000 otherwise; cash stays whole dollars. The `Cash $` label is now associated with its input (`for="cash-{side}"`).
+- **Package panel no longer hides the cash row.** The player cards scroll inside the panel (max height 70vh instead of 280px, minimum height kept), while the side total and cash row stay visible below them. The panel markup moved to `web/templates/_trade_package.html`.
+- Tests: `tests/web/test_trade_cash_input.py`.
+
 ## Session 126 — StatsPlus client retries server errors and "ratings are being updated" (`#63`)
 
 - **Retry HTTP 500/502/503/504 in `_fetch`.** Up to 3 retries per `_fetch` call (5s, 15s, 30s; 50s total) on a budget separate from `_retries`, so `start_ratings_export` benefits too. A numeric ASCII `Retry-After` can lengthen a wait (never shorten it) up to 60s, so a call can wait up to 180s; HTTP-date and other values are ignored. On render-paced paths each retry waits out the rest of the ~62s render window (up to about 186s per call). `401`/`429` handling is unchanged and other `4xx` codes are not retried.

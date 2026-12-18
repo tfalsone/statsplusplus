@@ -1,0 +1,11 @@
+{# One side's trade package: scrolling player cards, then the side total and cash row (always reachable).
+   Inputs: side ('a'/'b'), money_unit ('M'/'K'). Cash is whole dollars; the spinner step follows the league unit. #}
+<div class="trade-package">
+  <div class="trade-cards" id="cards-{{ side }}"></div>
+  <div class="trade-side-total" id="total-{{ side }}"></div>
+  <div class="trade-cash">
+    <label for="cash-{{ side }}">Cash $</label>
+    <input type="number" min="0" step="{{ 1000 if money_unit == 'K' else 100000 }}" value="0"
+           id="cash-{{ side }}" onchange="updateCash('{{ side }}')">
+  </div>
+</div>
