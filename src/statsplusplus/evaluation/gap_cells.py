@@ -26,6 +26,7 @@ from typing import Any, Mapping, Optional, Sequence
 from statsplusplus.evaluation.constants import (
     DEVELOPMENT_BLEND_S0, DEVELOPMENT_MIN_PLAYERS, GAP_CELL_N_Q, GAP_CELL_TRIM, PITCHER_JOINT_BANDS,
 )
+from statsplusplus.evaluation.development import gap_band
 
 # (pid, age, band gap, revision share, weight gap, growth share): one player-year of one rating.
 Obs = tuple[int, int, float, float, float, float]
@@ -65,13 +66,10 @@ def build_cells(own: Optional[Sequence[Obs]], prior: Sequence[Obs], edges: Seque
                 bands: Sequence[tuple[int, int]] = PITCHER_JOINT_BANDS, val: int = 3) -> dict[str, list[float]]:
     """The cells of one rating: key ``"<lo>-<hi>|<gap band>"`` -> quantiles of value ``val`` (3 revision, 5 growth)."""
     cells: dict[str, list[float]] = {}
-
-    def gb(g: float) -> int:
-        return sum(1 for e in edges if g >= e)
     for lo, hi in bands:
         for b in range(len(edges) + 1):
-            sel_o = [x for x in (own or []) if lo <= x[1] <= hi and gb(x[2]) == b]
-            sel_p = [x for x in prior if lo <= x[1] <= hi and gb(x[2]) == b]
+            sel_o = [x for x in (own or []) if lo <= x[1] <= hi and gap_band(x[2], edges) == b]
+            sel_p = [x for x in prior if lo <= x[1] <= hi and gap_band(x[2], edges) == b]
             no, np_ = len({x[0] for x in sel_o}), len({x[0] for x in sel_p})
             wo = w if no >= DEVELOPMENT_MIN_PLAYERS else 0.0
             wp = 1.0 - wo if np_ >= DEVELOPMENT_MIN_PLAYERS else 0.0

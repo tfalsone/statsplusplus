@@ -100,12 +100,6 @@ class EvaluationResult:
     confidence: str = "full"  # "full" or "partial"
     divergence: Optional[dict[str, Any]] = None
 
-    # Carrying tool context
-    carrying_tool_bonus: float = 0.0
-    carrying_tool_breakdown: list[dict[str, Any]] = field(default_factory=list)
-    ceiling_carrying_tool_bonus: float = 0.0
-    ceiling_carrying_tool_breakdown: list[dict[str, Any]] = field(default_factory=list)
-
     # Positional context
     positional_percentile: Optional[float] = None
     positional_median: Optional[int] = None

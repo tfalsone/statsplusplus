@@ -20,6 +20,10 @@ from statsplusplus.evaluation.development import (
     GrowthRates, closure_between, development_ages, development_end_age,
 )
 from statsplusplus.evaluation.constants import (
+    ARB_OVR_MAX,
+    ARB_OVR_MIN,
+    ARB_WAR_TO_OVR_BASE,
+    ARB_WAR_TO_OVR_SLOPE,
     USAGE_APPLIED,
     PROSPECT_DISCOUNT_RATE,
     STAT_CONFIDENCE_PA_FULL,
@@ -615,7 +619,10 @@ def compute_player_value(
         else:
             # Arb salary estimation from projected WAR
             arb_yr = yr - pre_arb_years + 1
-            arb_ovr = max(40, min(75, int(peak_war / 0.19 + 50)))
+            arb_ovr = max(
+                ARB_OVR_MIN,
+                min(ARB_OVR_MAX, int(peak_war / ARB_WAR_TO_OVR_SLOPE + ARB_WAR_TO_OVR_BASE)),
+            )
             if arb_fit is not None:
                 # The league's contract fit on WAR (pitchers: step 7 review, one curve for both roles; hitters: Phase 4), never a cut.
                 prior_sal = round(full_sals[-1]) if full_sals else min_sal

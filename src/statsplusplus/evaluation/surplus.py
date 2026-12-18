@@ -16,7 +16,9 @@ from typing import Any, Mapping, Optional
 from statsplusplus.evaluation.constants import (
     FV_TO_PEAK_WAR_DEFAULT,
     FV_SUB40_WAR_LADDER,
+    SCARCITY_DEF_SCALED_BUCKETS,
     SCARCITY_MULT_DEFAULT,
+    SCARCITY_POS_BASE_SHIFT,
     ModelWeights,
 )
 from statsplusplus.evaluation.war import peak_war_from_score  # noqa: F401  (re-exported)
@@ -237,14 +239,8 @@ def scarcity_multiplier(
     Returns:
         Multiplier in [0.0, 1.0].
     """
-    _BASE_SHIFT: dict[str, int] = {
-        "SS": 4, "CF": 2, "SP": 2, "C": 1, "2B": 1, "3B": 1,
-        "COF": -2, "RP": -2, "1B": -3,
-    }
-    _DEF_SCALED: set[str] = {"CF", "SS", "C", "2B", "3B"}
-
-    shift = _BASE_SHIFT.get(bucket or "", 0)
-    if bucket and bucket in _DEF_SCALED:
+    shift = SCARCITY_POS_BASE_SHIFT.get(bucket or "", 0)
+    if bucket and bucket in SCARCITY_DEF_SCALED_BUCKETS:
         dr = def_rating or 0
         scale = max(0.0, min(1.0, (dr - 50) / 20.0)) if dr >= 50 else 0.0
         shift = int(shift * scale)

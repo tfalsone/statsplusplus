@@ -10,15 +10,16 @@ for every pitcher prospect: pitcher FV, surplus and the outcome display read thi
 
 from __future__ import annotations
 
-import math
 from bisect import bisect_right
 from itertools import product
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from statsplusplus.evaluation.constants import (DEVELOPMENT_LAST_AGE, FV_TO_PEAK_WAR_DEFAULT, OUTCOME_RESIDUAL_SD,
                                                 PITCHER_JOINT_BANDS)
+from statsplusplus.evaluation.development import gap_band
 from statsplusplus.evaluation.development_paths import N_PATHS, RATING_MAX, PathTable, build_path_table
 from statsplusplus.evaluation.development_tools import Row, band_of
+from statsplusplus.evaluation.facet_runs import WarSaturator
 from statsplusplus.evaluation.pitcher_runs import RESPONSE_TOOLS, anchor_of, expected_ip, linear_form, respond
 from statsplusplus.models.development import PitcherToolRates
 from statsplusplus.models.outcome import EmpiricalOutcomeDist
@@ -127,14 +128,10 @@ def table_for(tables: Mapping[int, PathTable], age: int, gaps: Optional[Sequence
         return build_path_table({}, age, last, k=tables[last].k, n_paths=tables[last].n)
     a = max(first, age)
     if isinstance(tables, GapTables) and gaps is not None:
-        combo = tuple(_gap_band(float(g), e) for g, e in zip(gaps, tables.edges))
+        combo = tuple(gap_band(float(g), e) for g, e in zip(gaps, tables.edges))
         by = tables.by_combo[a]
         return by[combo] if combo in by else tables[a]
     return tables[a]
-
-
-def _gap_band(gap: float, edges: Sequence[float]) -> int:
-    return sum(1 for e in edges if gap >= e)
 
 
 class _LazyCombos(Mapping[tuple[int, ...], PathTable]):
@@ -228,7 +225,7 @@ def gap_revision_tables(rows_by_age: Mapping[int, Sequence[Row]], arm: Mapping[s
             p = pre.get((a, t))
             if p is None:
                 return None
-            vals = p[bisect_right(edges[t], gap) if sorted_edges[t] and gap == gap else _gap_band(gap, edges[t])]
+            vals = p[bisect_right(edges[t], gap) if sorted_edges[t] and gap == gap else gap_band(gap, edges[t])]
             if vals is None:
                 return None
             n = len(vals)
@@ -252,30 +249,9 @@ def gap_revision_tables(rows_by_age: Mapping[int, Sequence[Row]], arm: Mapping[s
     return GapTables(by_combo, mid, edges)
 
 
-class _Saturator:
-    """``facet_runs.saturate_war`` for one anchor (identical arithmetic; hoists the anchor lookups). ``many`` bends a list in
-    one pass (the residual convolution bends hundreds of values per call)."""
-
-    __slots__ = ("mid", "up", "down")
-
-    def __init__(self, anchor: Mapping[str, float]) -> None:
-        bot, mid, top = anchor["sat_bot"], anchor["sat_mid"], anchor["sat_top"]
-        self.mid, self.up, self.down = mid, max(0.1, top - mid), max(0.1, mid - bot)
-
-    def __call__(self, war: float) -> float:
-        mid = self.mid
-        if war >= mid:
-            return mid + self.up * math.tanh((war - mid) / self.up)
-        return mid + self.down * math.tanh((war - mid) / self.down)
-
-    def many(self, wars: Sequence[float]) -> list[float]:
-        mid, up, down, tanh = self.mid, self.up, self.down, math.tanh
-        return [mid + up * tanh((w - mid) / up) if w >= mid else mid + down * tanh((w - mid) / down) for w in wars]
-
-
-def _saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
-    """``facet_runs.saturate_war`` for one anchor as a callable (identical arithmetic; hoists the anchor lookups)."""
-    return _Saturator(anchor)
+def _saturator(anchor: Mapping[str, float]) -> WarSaturator:
+    """``facet_runs.WarSaturator`` for one anchor as a callable."""
+    return WarSaturator(anchor)
 
 
 def pitcher_outcome(space: PitcherRunSpace, table: PathTable, *, sp: bool, stamina: Optional[float],

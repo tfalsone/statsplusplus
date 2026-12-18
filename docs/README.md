@@ -91,14 +91,14 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 126 (chip Bust guard & unprojected learning-pitch hover in outcome_view/player_views) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 126 (P3 quick-fix batch: chip Bust guard, learning-pitch hover, plain PBABIP bar, trade WAR divergence flags, web refresh --force) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 123 (review fix rounds §7a, §7b, §7f) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 126 (chip Bust guard & learning-pitch hover in outcome_view/player_views — no accuracy change) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 123 (review fix rounds §7a, §7b, §7f) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 126 (dead carrying-tool plumbing removed, inline model constants extracted, gap_band/WarSaturator/linear-solver deduplicated) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 126 (dead carrying-tool bonus plumbing removed, inline eval constants extracted, gap_band/WarSaturator/linear-solver deduplicated) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 126 (dead carrying-tool plumbing removed, constants extracted, helpers deduplicated — no accuracy change) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |
 | `client_reference.md` | StatsPlus API client and fields | Session 126 (`/finances` ingestion, `/draftpool` + `/draftv2/?all=1`, stale pick filter, `#25`/`#52`/`#53`) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (`/finances`, `/draftpool`, `/draftv2/?all=1`, `#52`/`#53`) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 126 (trade WAR divergence flags, web refresh --force/up-to-date status, retired player outcome_chart) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 126 (removed obsolete scripts/research/carrying_tool_test.py) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix rounds §7a, §7b, §7f) |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)

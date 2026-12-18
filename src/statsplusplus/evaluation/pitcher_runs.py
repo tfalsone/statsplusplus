@@ -58,9 +58,10 @@ Row = tuple[list[float], float, float]          # (features, y, weight)
 # Least squares (small systems, pure Python)
 # ---------------------------------------------------------------------------
 
-def _solve(a: list[list[float]], b: list[float]) -> list[float]:
+def solve_linear(a: Sequence[Sequence[float]], b: Sequence[float]) -> list[float]:
+    """Solve ``a @ x = b`` via Gaussian elimination with partial pivoting (pure Python, small systems)."""
     n = len(b)
-    m = [row[:] + [b[i]] for i, row in enumerate(a)]
+    m = [list(row) + [b[i]] for i, row in enumerate(a)]
     for c in range(n):
         p = max(range(c, n), key=lambda r: abs(m[r][c]))
         m[c], m[p] = m[p], m[c]
@@ -76,10 +77,37 @@ def _solve(a: list[list[float]], b: list[float]) -> list[float]:
     return x
 
 
-def _inverse(a: list[list[float]]) -> list[list[float]]:
+def invert_matrix(
+    a: Sequence[Sequence[float]],
+    *,
+    pivot_floor: Optional[float] = None,
+) -> list[list[float]]:
+    """Invert a small square matrix.
+
+    By default delegates each unit-vector column to ``solve_linear`` (returning
+    zeros for singular systems). When ``pivot_floor`` is set (e.g. ``1e-12`` for
+    OLS with potentially collinear control columns), runs Gauss-Jordan with
+    ``m[c][c] or pivot_floor`` so non-collinear regressors keep their fit.
+    """
     n = len(a)
-    cols = [_solve([r[:] for r in a], [1.0 if j == i else 0.0 for j in range(n)]) for i in range(n)]
-    return [[cols[j][i] for j in range(n)] for i in range(n)]
+    if pivot_floor is None:
+        cols = [solve_linear(a, [1.0 if j == i else 0.0 for j in range(n)]) for i in range(n)]
+        return [[cols[j][i] for j in range(n)] for i in range(n)]
+    m = [list(row) + [1.0 if i == j else 0.0 for j in range(n)] for i, row in enumerate(a)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(m[r][c]))
+        m[c], m[p] = m[p], m[c]
+        piv = m[c][c] or pivot_floor
+        m[c] = [v / piv for v in m[c]]
+        for r in range(n):
+            if r != c and m[r][c]:
+                f = m[r][c]
+                m[r] = [v - f * w for v, w in zip(m[r], m[c])]
+    return [row[n:] for row in m]
+
+
+_solve = solve_linear
+_inverse = invert_matrix
 
 
 def _pooled_ols(groups: Sequence[Sequence[Row]]) -> Optional[tuple[list[float], list[float], float, float, int]]:

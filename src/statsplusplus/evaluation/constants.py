@@ -994,3 +994,37 @@ PITCHER_TOOL_SPLIT_PRIOR: dict[str, float] = {
     "sigma": 0.04, "block_sm": 0.0, "block_sc": 0.1, "block_mc": 0.0,
     "shift_stuff": -0.00101, "shift_movement": -0.00723, "shift_control": 0.00824}
 PITCHER_TOOL_SPLIT_N0: float = HITTER_TOOL_SPLIT_N0
+
+# ---------------------------------------------------------------------------
+# Extracted inline model constants (legacy arb OVR fallback, risk label,
+# scarcity position shifts, deterministic pitch-display simulation seed)
+# ---------------------------------------------------------------------------
+
+# Legacy composite-curve arb fallback (player_value.py when arb_fit is absent):
+# maps peak_war to an approximate 40-75 OVR scale.
+ARB_WAR_TO_OVR_SLOPE: float = 0.19
+ARB_WAR_TO_OVR_BASE: int = 50
+ARB_OVR_MIN: int = 40
+ARB_OVR_MAX: int = 75
+
+# Risk-label development-confidence factors (fv.py): age-bracket base discount
+# and excess-gap scale thresholds (evaluated in order; fallback default applies
+# above the final bracket).
+RISK_AGE_BASE_DISCOUNT: tuple[tuple[int, float], ...] = ((19, 0.30), (21, 0.35), (23, 0.45))
+RISK_AGE_BASE_DISCOUNT_DEFAULT: float = 0.60
+RISK_EXCESS_GAP_SCALE: tuple[tuple[int, float], ...] = ((15, 0.70), (8, 0.85))
+RISK_EXCESS_GAP_SCALE_DEFAULT: float = 1.00
+RISK_EXPECTED_GAP_AGE_MIN: int = 17
+RISK_EXPECTED_GAP_AGE_MAX: int = 25
+RISK_EXPECTED_GAP_DEFAULT: int = 5
+
+# Positional scarcity shift on ceiling lookup (surplus.py:scarcity_multiplier).
+SCARCITY_POS_BASE_SHIFT: dict[str, int] = {
+    "SS": 4, "CF": 2, "SP": 2, "C": 1, "2B": 1, "3B": 1,
+    "COF": -2, "RP": -2, "1B": -3,
+}
+SCARCITY_DEF_SCALED_BUCKETS: frozenset[str] = frozenset({"CF", "SS", "C", "2B", "3B"})
+
+# Deterministic RNG seed base & age stride for display-only pitch rails (outcome_detail.py).
+PITCH_SIM_BASE_SEED: int = 20261213
+PITCH_SIM_AGE_STRIDE: int = 7

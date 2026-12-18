@@ -98,8 +98,8 @@ def unsaturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
 def saturator(anchor: Mapping[str, float]) -> Callable[[float], float]:
     """``facet_runs.saturate_war`` for one anchor as a closure (identical arithmetic; no per-call copy of the anchor)."""
     if all(anchor.get(k) is not None for k in ("sat_bot", "sat_mid", "sat_top")):
-        from statsplusplus.evaluation.pitcher_dist import _saturator
-        return _saturator(anchor)
+        from statsplusplus.evaluation.facet_runs import WarSaturator
+        return WarSaturator(anchor)
     a = dict(anchor)
     return lambda x: saturate_war(x, a)
 

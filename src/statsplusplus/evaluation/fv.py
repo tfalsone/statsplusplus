@@ -15,7 +15,17 @@ if TYPE_CHECKING:
     from statsplusplus.models.evaluation import EvaluationContext
     from statsplusplus.models.outcome import EmpiricalOutcomeDist
 
-from statsplusplus.evaluation.constants import REPLACEMENT_WAR, RISK_CLOSURE_SCALE
+from statsplusplus.evaluation.constants import (
+    REPLACEMENT_WAR,
+    RISK_AGE_BASE_DISCOUNT,
+    RISK_AGE_BASE_DISCOUNT_DEFAULT,
+    RISK_CLOSURE_SCALE,
+    RISK_EXCESS_GAP_SCALE,
+    RISK_EXCESS_GAP_SCALE_DEFAULT,
+    RISK_EXPECTED_GAP_AGE_MAX,
+    RISK_EXPECTED_GAP_AGE_MIN,
+    RISK_EXPECTED_GAP_DEFAULT,
+)
 from statsplusplus.evaluation.development import closure_at, development_closure
 
 # fv_from_peak_war reads the documented (absolute) ladder for any bucket except RP when no calibrated weights are given;
@@ -221,26 +231,25 @@ def calc_fv_with_dist(
     closure_tbl = closure_table or development_closure(None, "pitcher" if is_pitcher else "hitter")
     closure = min(1.0, closure_at(closure_tbl, age) * RISK_CLOSURE_SCALE)
 
-    if age <= 19:
-        base_discount = 0.30
-    elif age <= 21:
-        base_discount = 0.35
-    elif age <= 23:
-        base_discount = 0.45
-    else:
-        base_discount = 0.60
+    base_discount = RISK_AGE_BASE_DISCOUNT_DEFAULT
+    for max_age, disc in RISK_AGE_BASE_DISCOUNT:
+        if age <= max_age:
+            base_discount = disc
+            break
 
     eg_table = expected_gap_table or (
         EXPECTED_GAP_PITCHER_DEFAULT if is_pitcher else EXPECTED_GAP_HITTER_DEFAULT
     )
-    expected_gap = eg_table.get(max(17, min(25, int(age))), 5)
+    expected_gap = eg_table.get(
+        max(RISK_EXPECTED_GAP_AGE_MIN, min(RISK_EXPECTED_GAP_AGE_MAX, int(age))),
+        RISK_EXPECTED_GAP_DEFAULT,
+    )
     excess_gap = max(0, gap - expected_gap)
-    if excess_gap >= 15:
-        gap_scale = 0.70
-    elif excess_gap >= 8:
-        gap_scale = 0.85
-    else:
-        gap_scale = 1.00
+    gap_scale = RISK_EXCESS_GAP_SCALE_DEFAULT
+    for min_excess, scale in RISK_EXCESS_GAP_SCALE:
+        if excess_gap >= min_excess:
+            gap_scale = scale
+            break
 
     char_adj = 0.0
     if work_ethic in ("H", "VH"):
