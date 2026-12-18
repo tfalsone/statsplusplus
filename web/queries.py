@@ -1043,6 +1043,49 @@ def _annotate_adp(results):
         }
 
 
+def is_draft_picks_stale(conn, picks) -> bool:
+    """Return True when `/draftv2/` picks belong to a completed prior draft.
+
+    Samples up to the first 10 made picks in ``players``: during an active draft
+    the drafted players still sit on amateur levels (`10`, `11`, `0`); once a
+    draft completes and players sign into orgs, most sit on org rosters
+    (resolved via ``organization_id`` / ``parent_team_id`` / ``team_id`` so MLB
+    players with ``parent_team_id = 0`` are counted accurately). Unknown IDs
+    (e.g. a brand-new draft before a local DB refresh) are NOT treated as stale.
+    Shared by ``get_draft_pool()`` and ``/api/draft-picks`` (#25).
+    """
+    if not picks:
+        return False
+    sample_pids = [p["pid"] for p in picks[:10] if p.get("pid")]
+    if not sample_pids:
+        return False
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(players)").fetchall()}
+    org_terms = [
+        f"NULLIF({c}, 0)"
+        for c in ("organization_id", "parent_team_id", "team_id")
+        if c in cols
+    ]
+    org_expr = f"COALESCE({', '.join(org_terms)}, 0)" if org_terms else "0"
+    in_amateur = 0
+    in_org = 0
+    for pid in sample_pids:
+        row = conn.execute(
+            f"SELECT level, {org_expr} FROM players WHERE player_id=?", (pid,)
+        ).fetchone()
+        if row:
+            if str(row[0]) in ("10", "11", "0"):
+                in_amateur += 1
+            elif row[1] and row[1] > 0:
+                in_org += 1
+    return in_org > 0 and in_org >= in_amateur
+
+
+def _parse_draft_pool_rows(raw):
+    """Parse `/draftpool/` CSV rows into `(player_ids, bonus_demands_by_pid)`."""
+    from statsplusplus.draft.board import parse_draft_pool_rows
+    return parse_draft_pool_rows(raw)
+
+
 def get_draft_pool():
     """Return draft board: either from API picks (if draft is active/complete)
     or top 800 amateurs by Pot (pre-draft scouting approximation).
@@ -1232,8 +1275,10 @@ def get_draft_pool():
     except Exception:
         pass
 
-    # Try to get draft picks from API to determine state
+    # Try to get live draft picks & remaining draft pool from API (#25, #53)
     picks = []
+    live_pool_pids = []
+    bonus_demands = {}
     try:
         from statsplusplus.client import statsplus as _dc
         from statsplusplus.config.league_context import get_statsplus_token
@@ -1244,14 +1289,25 @@ def get_draft_pool():
         token = get_statsplus_token(cfg.league_dir)
         if slug and token:
             _dc.configure(slug, token)
-        raw = _dc.get_draft()
-        picks = [{"pid": d["ID"], "name": d["Player Name"], "team": d["Team"],
-                  "tid": d["Team ID"], "pos": d["Position"], "age": d["Age"],
-                  "round": d["Round"], "pick": d["Pick In Round"],
-                  "overall": d["Overall"], "college": d["College"]}
-                 for d in raw if d.get("ID")]
+        try:
+            raw = _dc.get_draft()
+            picks = [{"pid": d["ID"], "name": d["Player Name"], "team": d["Team"],
+                      "tid": d["Team ID"], "pos": d["Position"], "age": d["Age"],
+                      "round": d["Round"], "pick": d["Pick In Round"],
+                      "overall": d["Overall"], "college": d["College"]}
+                     for d in raw if d.get("ID")]
+        except Exception:
+            picks = []
+        try:
+            raw_pool = _dc.get_draft_pool()
+            live_pool_pids, bonus_demands = _parse_draft_pool_rows(raw_pool)
+        except Exception:
+            live_pool_pids, bonus_demands = [], {}
     except Exception:
         pass
+
+    picks_stale = is_draft_picks_stale(conn, picks) if picks else False
+    active_picks = [] if picks_stale else picks
 
     # Determine state and build pool
     state = "no_data"
@@ -1266,44 +1322,53 @@ def get_draft_pool():
             uploaded_pids = None
     if uploaded_pids:
         state = "uploaded"
-    elif picks:
-        sample_pids = [p["pid"] for p in picks[:10]]
-        in_amateur = 0
-        in_org = 0
-        for pid in sample_pids:
-            row = conn.execute("SELECT level, parent_team_id FROM players WHERE player_id=?", (pid,)).fetchone()
-            if row:
-                if str(row[0]) in ('10', '11', '0'):
-                    in_amateur += 1
-                elif row[1] and row[1] > 0:
-                    in_org += 1
-        if in_amateur > in_org:
-            state = "active"
-        else:
-            state = "pre_draft"
+    elif live_pool_pids:
+        state = "active" if active_picks else "live_pool"
+    elif active_picks:
+        state = "active"
     elif amateur_levels:
         state = "pre_draft"
 
+    def _attach_demands(rows):
+        if bonus_demands:
+            for r in rows:
+                if r["pid"] in bonus_demands:
+                    r["bonus_demand"] = bonus_demands[r["pid"]]
+        return rows
+
     if state == "uploaded":
-        # Use exact uploaded pool. Discard API picks — they're from the prior draft.
+        # Use exact uploaded pool. Keep picks only if they belong to the active draft (#25).
         results = [_build_prospect(i) for i in _load_pool(player_ids=uploaded_pids)]
         results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
+        _attach_demands(results)
+        for i, r in enumerate(results):
+            r['rank'] = i + 1
+        return {"state": state, "players": _outcome_chips(results), "picks": active_picks, "year": draft_year}
+
+    elif state == "live_pool":
+        # Live /draftpool/ gives the authoritative undrafted pool (+ bonus demands) with zero CSV upload (#53).
+        results = [_build_prospect(i) for i in _load_pool(player_ids=live_pool_pids)]
+        results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
+        _annotate_adp(results)
+        _attach_demands(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
         return {"state": state, "players": _outcome_chips(results), "picks": [], "year": draft_year}
 
     elif state == "active":
-        # Use draft API player IDs as the definitive pool
-        pick_pids = [p["pid"] for p in picks]
-        if not pick_pids:
-            return {"state": state, "players": [], "picks": picks, "year": draft_year}
-        results = [_build_prospect(i) for i in _load_pool(player_ids=pick_pids)]
+        # Combine live remaining undrafted pool with active-draft made picks so the full class stays ranked.
+        pick_pids = [p["pid"] for p in active_picks]
+        combined_pids = list(dict.fromkeys(live_pool_pids + pick_pids))
+        if not combined_pids:
+            return {"state": state, "players": [], "picks": active_picks, "year": draft_year}
+        results = [_build_prospect(i) for i in _load_pool(player_ids=combined_pids)]
         results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
+        _attach_demands(results)
         for i, r in enumerate(results):
             r['rank'] = i + 1
-        return {"state": state, "players": _outcome_chips(results), "picks": picks, "year": draft_year}
+        return {"state": state, "players": _outcome_chips(results), "picks": active_picks, "year": draft_year}
 
     elif state == "pre_draft" and amateur_levels:
         # Scouting approximation: top 800 amateurs by Pot. Discard API picks — stale from prior draft.

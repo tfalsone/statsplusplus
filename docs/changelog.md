@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — `/finances` ingestion, live `/draftpool` + `/draftv2/?all=1`, and stale draft-pick guard (`#25`, `#52`, `#53`)
+
+- **Team finances ingestion & Offseason FA budget auto-seed (`#52`).** Added `statsplus.get_finances(year=None, lid=None)`, `team_finances` SQLite table in `data/db.py`, non-fatal `_upsert_finances()` in `data/refresh.py`, `web/team_queries.py:get_team_finances()`, and automatic FA budget room seeding (`max(0, budget - payroll)`) in `web/api_routes.py:finance_payload()` when no manual override is saved (keeping explicit user overrides strictly authoritative).
+- **Live `/draftpool` + `/draftv2/?all=1` & stale prior-draft pick guard (`#25`, `#53`).** Added `statsplus.get_draft_pool(lid=None)` and `all_picks=True` support on `statsplus.get_draft()`, shared `web/queries.py:is_draft_picks_stale(conn, picks)`, live `/draftpool/` board population with `bonus_demand` attachment (keeping CSV upload as fallback), stale-pick rejection + optional `?all=1` order payload in `/api/draft-picks`, and stale-pick handling + `"✕ Clear Picks"` fallback in `web/templates/league.html`.
+- Tests: `tests/test_finances_and_draftpool.py`.
+
 ## Session 126 — Historical ratings backfill CLI (`spp-backfill-ratings`, `#54`)
 
 - **Historical `/ratings?date=YYYY-MM-DD` & `AsOf` support (`src/statsplusplus/client/statsplus.py`).** Added strict ISO `date` validation and `osa=True` support to `start_ratings_export()` and `get_ratings()` (with accurate 15-minute cooldown error messaging for past-date requests), and updated `_fix_ratings_header()` to recognize the additive `AsOf` column without spurious header-changed warnings.

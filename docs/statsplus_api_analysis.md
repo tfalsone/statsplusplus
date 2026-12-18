@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (historical /ratings?date= & spp-backfill-ratings CLI, `#54`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (`/finances`, `/draftpool`, `/draftv2/?all=1`, `#52`/`#53`)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -124,11 +124,11 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | `/playerbatstatsv2` | `get_player_batting_stats()` | `batting_stats` | Repeatable `year`/`lid` (chunked `<=25`), `level=`, HTTP `204` shipped (`#55`) |
 | `/playerpitchstatsv2` | `get_player_pitching_stats()` | `pitching_stats` | Same (`#55`) |
 | `/playerfieldstatsv2` | `get_player_fielding_stats()` | `fielding_stats` | Same (`#55`) |
-| `/finances` | — | — | **NEW:** Multi-year OOTP team `payroll`, `budget`, `cash`, revenues, expenses, `market`, `fan_loyalty`, `fan_interest`, attendance. Simplifies Offseason FA budget & Team/Rival finances (`#52`) |
+| `/finances` | `get_finances()` | `team_finances` table | Shipped (`#52`): non-fatal refresh upsert + Offseason FA budget auto-seed (manual override preserved) |
 | `/atbats` | — | — | **NEW:** Per-PA play-by-play with `exit_velo`, `launch_angle`, `sprint_speed` (OOTP27+), `hit_loc`, `hit_xy`, count, base state, batting-order `spot`, BvP. Current season only (`P3` in `task_list.md`) |
 | `/votes` | — | — | **NEW:** Multi-year GM award ballots (`allstar`, `gg`, `ss`, `mvp`, `cy`, `rookie`, `reliever`, `gm`, `hof`). Token-only (`P3` in `task_list.md`) |
-| `/draftv2` | `get_draft(lid=...)` | Draft board / API | **`?all=1`** (May 2026) returns full draft order including unmade picks (`#53`, simplifies `#25`) |
-| `/draftpool` | — | — | Remaining undrafted pool + **bonus demands** (with team token). Replaces manual draft CSV upload (`#53`, simplifies `#40`) |
+| `/draftv2` | `get_draft(lid=..., all_picks=...)` | Draft board / API | Shipped (`#53`, `#25`): `?all=1` full order + shared stale prior-draft pick filtering |
+| `/draftpool` | `get_draft_pool(lid=...)` | Live draft board | Shipped (`#53`): live undrafted pool + bonus demands (CSV upload fallback kept) |
 | `/tradeblock` | `get_tradeblock()` | `trade_block` table | Current |
 | `/ballparks` | `get_ballparks(lid=...)` | Not stored | Client wrapper exists; storage & team-page display tracked in `task_list.md` (`P3`) |
 | `/ratings` (+`/mycsv`) | `start_ratings_export(date=..., osa=...)`, `get_ratings(date=..., osa=...)` | `ratings`, `ratings_history` | Shipped (`#54`): `?date=YYYY-MM-DD` backfill + `AsOf` header repair + polite `spp-backfill-ratings` CLI; `&osa=1` exposed |
@@ -164,8 +164,6 @@ Past-date requests (`?date=YYYY-MM-DD`) include an extra `AsOf` column showing w
 
 ## 7. Action Items (Post-Dec 2026 Audit)
 
-- **Shipped (Session 83 / 87 / 89 / 101 / 125 / 126):** Token-only auth (`Authorization: Bearer`), HTTP `401` auth vs invalid-param handling (`#50`), automatic `POST /tokenrefresh/` rotation with atomic `state.json` persistence (`#51`), batched repeatable `year`/`lid` `/player*statsv2` calls + HTTP `204` handling + incremental `/gamehistory?start=` (`#55`), historical `/ratings?date=YYYY-MM-DD` + `AsOf` + polite `spp-backfill-ratings` CLI (`#54`), Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
-- **Active GitHub Issues:**
-  - `#52` (`P2`): Ingest `/finances` and wire authoritative budget/payroll/cash/market into Offseason & Team pages.
-  - `#53` (`P2`): Add `/draftpool` + `/draftv2/?all=1` support (simplifies `#25` and `#40`).
+- **Shipped (Session 83 / 87 / 89 / 101 / 125 / 126):** Token-only auth (`Authorization: Bearer`), HTTP `401` auth vs invalid-param handling (`#50`), automatic `POST /tokenrefresh/` rotation with atomic `state.json` persistence (`#51`), `/finances` ingestion & Offseason FA budget auto-seed (`#52`), `/draftpool` + `/draftv2/?all=1` + stale pick guard (`#25`/`#53`), historical `/ratings?date=YYYY-MM-DD` + `AsOf` + polite `spp-backfill-ratings` CLI (`#54`), batched repeatable `year`/`lid` `/player*statsv2` calls + HTTP `204` handling + incremental `/gamehistory?start=` (`#55`), Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
+- **Active GitHub Issues:** All `P1`/`P2` API roadmap issues (`#50`–`#55`) shipped! Remaining API enhancements (`/schedule`, `/atbats`, `/votes`, additive `/players`/`/gamehistory` columns) are tracked under `P3` in `docs/task_list.md`.
 - **`P3` Backlog (`docs/task_list.md`):** `/schedule`, `/atbats` (Statcast/splits), `/votes` (awards/HOF), `/ballparks` storage, `/ratings?osa=1`, and additive `/players` + `/gamehistory` fields.

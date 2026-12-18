@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (historical /ratings?date= support, AsOf header repair, spp-backfill-ratings CLI, `#54`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (`/finances` ingestion, `/draftpool` + `/draftv2/?all=1`, stale pick filter, `#25`/`#52`/`#53`)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -406,12 +406,21 @@ Response structure:
 
 ## Draft
 
-### `get_draft(lid: int = None) -> list[dict]`
-Current draft status — players picked so far. Returns full draft results when complete.
-*(The API also supports `?all=1` for full draft order including unmade picks, and `/draftpool/` for remaining undrafted players + bonus demands — tracked in `#53`.)*
+### `get_draft(lid: int = None, all_picks: bool = False) -> list[dict]`
+Current draft status — players picked so far, or full draft order including unmade/traded slots when `all_picks=True` (`?all=1`).
 
 Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `Team`,
 `Team ID`, `Position`, `Age`, `College`, `Auto Pick`, `Time (UTC)`
+
+### `get_draft_pool(lid: int = None) -> list[dict]`
+Remaining undrafted players in the active draft pool (`ID`/`Name`, plus signing `Demand` when authenticated with a team token on demand-enabled leagues). Drives `web/queries.py:get_draft_pool()` and `src/statsplusplus/draft/board.py:load_board()` automatically without manual CSV uploads (`#53`).
+
+---
+
+## Finances
+
+### `get_finances(year: int = None, lid: int = None) -> list[dict]`
+Authoritative OOTP team finances (`team_id`, `year`, `payroll`, `budget`, `cash`, revenues, expenses, `market`, `fan_loyalty`, `fan_interest`, `ticket_price`, `attendance`). Stored non-fatally into `team_finances` by `refresh.py` (`#52`).
 
 ---
 
@@ -461,15 +470,15 @@ Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `T
 | `/teampitchstats` | `get_team_pitching_stats()` | ✅ | ✅ |
 | `/contract` (core + incentives/options) | `get_contracts()` | ✅ | ✅ |
 | `/contractextension` | `get_contract_extensions()` | ✅ | ✅ |
-| `/finances` | — | ❌ | ❌ (`#52`) |
+| `/finances` | `get_finances()` | ✅ (`team_finances`) | ✅ (non-fatal, `#52`) |
 | `/atbats` | — | ❌ | ❌ (`P3`) |
 | `/votes` | — | ❌ | ❌ (`P3`) |
 | `/ratings` (current scouted) | `get_ratings()` | ✅ | ✅ |
 | `/ratings` (OSA `&osa=1` / past `&date=`) | `get_ratings(date=..., osa=...)` | ✅ (`ratings_history` via `spp-backfill-ratings`) | CLI (`#54`) |
-| `/draftv2` (`?all=1` unimplemented) | `get_draft()` | — (draft-pool flow only) | ❌ (`#53`) |
-| `/draftpool` | — | ❌ | ❌ (`#53`) |
+| `/draftv2` (`?all=1`) | `get_draft(all_picks=...)` | — (draft-pool & `/api/draft-picks`) | ✅ (live draft flow, `#53`) |
+| `/draftpool` | `get_draft_pool()` | — (live draft board + demands) | ✅ (live draft flow, `#53`) |
 | `/tradeblock` | `get_tradeblock()` | ✅ (`trade_block`) | ✅ |
 | `/lgdata` | `get_lgdata()` | ✅ (`standings`, `league_meta`, settings) | ✅ |
 | `/ballparks` | `get_ballparks()` | ❌ | ❌ (`P3`) |
 
-See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#52`–`#53`) and `P3` backlog items.
+See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for remaining `P3` API backlog items (`/schedule`, `/atbats`, `/votes`, additive columns).

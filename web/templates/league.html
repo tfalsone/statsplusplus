@@ -778,13 +778,15 @@
           <div class="draft-controls-right">
             <span class="draft-status" id="draft-status">
               {% if dp_state == 'uploaded' %}{{ draft_pool.players|length }} prospects
+              {% elif dp_state == 'live_pool' %}{{ draft_pool.players|length }} prospects · Live Pool
               {% elif dp_state == 'active' %}{{ draft_pool.picks|length }} picks
               {% elif dp_state == 'pre_draft' %}{{ draft_pool.players|length }} picks · <span style="color:var(--orange)" title="Upload a draft pool export from OOTP for accurate rankings and auto-draft list generation">Approximate</span>{% endif %}
             </span>
-            {% if dp_state in ('uploaded', 'active') %}
+            {% if dp_state in ('uploaded', 'live_pool', 'active') %}
             <button class="btn" onclick="updateDraftPicks(this)">⟳ Update Picks</button>
+            <button class="btn" onclick="clearDraftPicks()" title="Clear cached picked players from this browser">✕ Clear Picks</button>
             {% endif %}
-            {% if dp_state in ('uploaded', 'active') %}
+            {% if dp_state in ('uploaded', 'live_pool', 'active') %}
             <button class="btn" onclick="openDraftSimModal()" title="Simulate draft based on your pick position">🎲 Sim</button>
             <button class="btn" onclick="openDraftListSettings()" title="Review settings and generate auto-draft list">📋 Auto-Draft List</button>
             {% else %}
@@ -2877,20 +2879,34 @@ function renderMyPicks(allPicks) {
   }).join('');
 }
 
+function clearDraftPicks() {
+  draftPicks = {};
+  try { localStorage.removeItem(DRAFT_PICKS_KEY); } catch(e) {}
+  renderMyPicks([]);
+  var statusEl = document.getElementById('draft-status');
+  if (statusEl) statusEl.textContent = '0 picks (cleared)';
+  applyDraftFilters();
+}
+
 function updateDraftPicks(btn) {
   if (!btn) btn = document.querySelector('[onclick*="updateDraftPicks"]');
   if (!btn) return;
   btn.disabled = true; btn.textContent = 'Updating…';
   fetch('/api/draft-picks').then(function(r) { return r.json(); }).then(function(data) {
+    if (data.stale) {
+      document.getElementById('draft-status').textContent = 'Prior draft complete · 0 active picks';
+      btn.disabled = false; btn.textContent = '⟳ Update Picks';
+      return;
+    }
     var newCount = 0;
     (data.picks || []).forEach(function(p) {
       if (!draftPicks[p.pid]) newCount++;
       draftPicks[p.pid] = p;
     });
     saveDraftPicks();
-    renderMyPicks(data.picks || []);
+    renderMyPicks(Object.values(draftPicks));
     document.getElementById('draft-status').textContent =
-      data.picks.length + ' picks' + (newCount ? ' · ' + newCount + ' new' : '');
+      (data.picks || []).length + ' picks' + (newCount ? ' · ' + newCount + ' new' : '');
     btn.disabled = false; btn.textContent = '⟳ Update Picks';
     applyDraftFilters();
   }).catch(function() { btn.disabled = false; btn.textContent = '⟳ Update Picks'; });
@@ -2966,7 +2982,9 @@ document.querySelector('[data-tab="trade"]').addEventListener('click', () => {
   }
 });
 
-// Auto-fetch picks when draft tab is opened (if draft is active)
+// Auto-fetch picks when draft tab is opened (if draft is uploaded or active;
+// intentionally omitted for 'live_pool' so stale prior-draft /draftv2/ responses
+// do not overwrite the "N prospects · Live Pool" badge on tab open).
 {% if dp_state in ('uploaded', 'active') %}
 let draftAutoFetched = false;
 document.querySelector('[data-tab="draft"]').addEventListener('click', () => {
