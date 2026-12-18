@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (contract_extensions wired into evaluation, `#15`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (batched repeatable year/lid stats & incremental /gamehistory, `#55`)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -117,11 +117,11 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | `/contractextension` | `get_contract_extensions()` | `contract_extensions` table | Stored and merged into `player_inputs` / unified evaluation (`#15`) |
 | `/lgdata` | `get_lgdata()` | `standings`, `league_meta`, MiLB IDs | Current |
 | `/exports` | `get_exports()` | Not stored | Admin/commish utility; low priority |
-| `/gamehistory` | `get_game_history(year=...)` | `games` table | New `start`/`end`/`lid`/multi-`year` filters (`#55`) + 7 Sept-2026 columns (pitcher names, `cg0`/`cg1`) |
+| `/gamehistory` | `get_game_history(year=..., start=..., end=..., lid=...)` | `games` table | Incremental `start=` & repeatable `year` shipped (`#55`); 7 Sept-2026 cols (`*_name`, `cg0`/`cg1`) pending |
 | `/schedule` | — | — | **NEW:** Full current-season played + remaining schedule (`lid`, `all=1`, `tid`, `start`, `end`). Unlocks Strength of Schedule & season-phase detection (`P3` in `task_list.md`) |
 | `/teambatstats` | `get_team_batting_stats()` | `team_batting_stats` | Render-paced 1/min; 15-yr first-pull bottleneck (`#44`) |
 | `/teampitchstats` | `get_team_pitching_stats()` | `team_pitching_stats` | Same (`#44`) |
-| `/playerbatstatsv2` | `get_player_batting_stats()` | `batting_stats` | Supports repeatable `year`/`lid` (up to 25), `level=`, `split=19` (Spring Training). Batching tracked in `#55` |
+| `/playerbatstatsv2` | `get_player_batting_stats()` | `batting_stats` | Repeatable `year`/`lid` (chunked `<=25`), `level=`, HTTP `204` shipped (`#55`) |
 | `/playerpitchstatsv2` | `get_player_pitching_stats()` | `pitching_stats` | Same (`#55`) |
 | `/playerfieldstatsv2` | `get_player_fielding_stats()` | `fielding_stats` | Same (`#55`) |
 | `/finances` | — | — | **NEW:** Multi-year OOTP team `payroll`, `budget`, `cash`, revenues, expenses, `market`, `fan_loyalty`, `fan_interest`, attendance. Simplifies Offseason FA budget & Team/Rival finances (`#52`) |
@@ -152,7 +152,7 @@ Fields documented on the live wiki that are **not stored** on `players`:
 | `hall_of_fame`, `inducted`, `draft_supplemental`, `draft_league_id` | Lower-priority historical metadata. |
 
 ### `/gamehistory`
-Added in September 2026 (not yet stored in `games`): `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1` (complete games; blank for prior seasons). New query filters: `start`, `end`, `lid`, repeatable `year` (`#55`).
+Added in September 2026 (not yet stored in `games`): `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1` (complete games; blank for prior seasons). Query filters `start`, `end`, `lid`, and repeatable `year` are supported in `get_game_history()` and used for incremental refreshes (`#55`).
 
 ### `/contract` & `/contractextension`
 All OOTP26 columns are stored, and pending `contract_extensions` are merged onto `ContractTerms` during evaluation (`#15`).
@@ -164,10 +164,9 @@ Past-date requests (`?date=YYYY-MM-DD`) include an extra `AsOf` column showing w
 
 ## 7. Action Items (Post-Dec 2026 Audit)
 
-- **Shipped (Session 83 / 87 / 89 / 101 / 125):** Token-only auth (`Authorization: Bearer`), HTTP `401` auth vs invalid-param handling (`#50`), automatic `POST /tokenrefresh/` rotation with atomic `state.json` persistence (`#51`), Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
+- **Shipped (Session 83 / 87 / 89 / 101 / 125 / 126):** Token-only auth (`Authorization: Bearer`), HTTP `401` auth vs invalid-param handling (`#50`), automatic `POST /tokenrefresh/` rotation with atomic `state.json` persistence (`#51`), batched repeatable `year`/`lid` `/player*statsv2` calls + HTTP `204` handling + incremental `/gamehistory?start=` (`#55`), Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
 - **Active GitHub Issues:**
   - `#52` (`P2`): Ingest `/finances` and wire authoritative budget/payroll/cash/market into Offseason & Team pages.
   - `#53` (`P2`): Add `/draftpool` + `/draftv2/?all=1` support (simplifies `#25` and `#40`).
   - `#54` (`P2`): Polite historical ratings backfill CLI (`spp-backfill-ratings`) via `/ratings?date=YYYY-MM-DD`.
-  - `#55` (`P2`): Batch `/player*statsv2` (`year`/`lid` multi-param) and incremental `/gamehistory?start=` in `refresh.py`.
 - **`P3` Backlog (`docs/task_list.md`):** `/schedule`, `/atbats` (Statcast/splits), `/votes` (awards/HOF), `/ballparks` storage, `/ratings?osa=1`, and additive `/players` + `/gamehistory` fields.

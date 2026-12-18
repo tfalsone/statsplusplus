@@ -91,13 +91,13 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 126 (pure evaluation/arb.py & evaluation/war.py SQL extraction, `#46`/`#47`) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 126 (pure evaluation/arb.py & evaluation/war.py SQL extraction, `#46`/`#47`) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 126 (eliminate duplicate tool-split fits during refresh, `#43`) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 126 (batched stats, incremental /gamehistory, single-pass dev caches, `#43`/`#55`) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 123 (review fix rounds §7a, §7b, §7f) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 126 (pure evaluation/arb.py & evaluation/war.py SQL extraction — no accuracy change, `#46`) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 123 (review fix rounds §7a, §7b, §7f) |
-| `client_reference.md` | StatsPlus API client and fields | Session 125 (HTTP 401/Bearer auth hardening & POST /tokenrefresh auto-rotation, `#50`/`#51`) |
-| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (contract_extensions wired into evaluation, `#15`) |
+| `client_reference.md` | StatsPlus API client and fields | Session 126 (batched repeatable year/lid stats, incremental /gamehistory, HTTP 204, `#55`) |
+| `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (batched repeatable year/lid stats & incremental /gamehistory, `#55`) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 126 (research script imports updated for data.service_time, `#46`) |
 | `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix rounds §7a, §7b, §7f) |
 

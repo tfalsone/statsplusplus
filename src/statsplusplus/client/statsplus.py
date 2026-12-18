@@ -11,9 +11,9 @@ Public API:
     tokencheck(slug, token) -> tuple[bool, str]
     refresh_token(slug, token) -> tuple[str, str, bool]
     get_players() -> list[dict]
-    get_player_batting_stats(year, pid, split, lid) -> list[dict]
-    get_player_pitching_stats(year, pid, split, lid) -> list[dict]
-    get_player_fielding_stats(year, pid, split, lid) -> list[dict]
+    get_player_batting_stats(year, pid, split, lid, level) -> list[dict]
+    get_player_pitching_stats(year, pid, split, lid, level) -> list[dict]
+    get_player_fielding_stats(year, pid, split, lid, level) -> list[dict]
     get_contracts() -> list[dict]
     get_contract_extensions() -> list[dict]
     get_teams() -> list[dict]
@@ -22,7 +22,7 @@ Public API:
     get_team_batting_stats(year, split) -> list[dict]
     get_team_pitching_stats(year, split) -> list[dict]
     get_draft(lid) -> list[dict]
-    get_game_history(year) -> list[dict]
+    get_game_history(year, start, end, lid) -> list[dict]
     get_lgdata() -> dict
     get_tradeblock() -> dict
     get_ballparks(lid) -> dict
@@ -43,7 +43,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence, Union
+from urllib.parse import urlencode
 
 log = logging.getLogger("statspp.client")
 
@@ -271,6 +272,8 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
         ctype = ""
         try:
             with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as r:
+                if getattr(r, "status", 200) == 204:
+                    return ""
                 ctype = (r.headers.get("Content-Type") or "").lower()
                 body = r.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
@@ -343,9 +346,28 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
     return body
 
 
+_MAX_REPEAT_PARAMS = 25      # StatsPlus wiki cap for repeatable year/lid params
+
+
+def _encode_params(params: Optional[dict[str, Any]]) -> str:
+    """Encode query params, expanding non-string sequences into repeated keys."""
+    if not params:
+        return ""
+    pairs: list[tuple[str, str]] = []
+    for k, v in params.items():
+        if v is None:
+            continue
+        if isinstance(v, Sequence) and not isinstance(v, (str, bytes)):
+            for item in v:
+                if item is not None:
+                    pairs.append((k, str(item)))
+        else:
+            pairs.append((k, str(v)))
+    return urlencode(pairs)
+
+
 def _get(path: str, params: Optional[dict[str, Any]] = None) -> str:
-    p = params or {}
-    qs = "&".join(f"{k}={v}" for k, v in p.items() if v is not None)
+    qs = _encode_params(params)
     url = f"{_base_url()}{path}" + (f"?{qs}" if qs else "")
     # Serve an identical render-paced payload from the per-refresh memo rather
     # than paying another 62s window. Keyed on the URL (auth is sent via the
@@ -403,34 +425,96 @@ def get_players(retired: Optional[int] = None) -> list[dict[str, Any]]:
     return _csv("/players/", {"retired": retired})
 
 
+def _normalize_repeat(
+    val: Optional[Union[int, Sequence[int]]],
+) -> tuple[bool, list[Optional[Any]]]:
+    """Normalize a scalar or sequence repeatable param into chunks of <= _MAX_REPEAT_PARAMS.
+
+    Returns ``(is_empty_sequence, chunks)``. When the caller explicitly passes an
+    empty sequence (e.g. ``year=[]``), returns ``(True, [])`` so callers skip HTTP I/O.
+    """
+    if val is None:
+        return False, [None]
+    if isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
+        items = [x for x in val if x is not None]
+        if not items:
+            return True, []
+        return False, [
+            items[i : i + _MAX_REPEAT_PARAMS]
+            for i in range(0, len(items), _MAX_REPEAT_PARAMS)
+        ]
+    return False, [val]
+
+
+def _batched_csv(
+    path: str,
+    *,
+    year: Optional[Union[int, Sequence[int]]] = None,
+    lid: Optional[Union[int, Sequence[int]]] = None,
+    extra: Optional[dict[str, Any]] = None,
+) -> list[dict[str, Any]]:
+    """Fetch a CSV endpoint supporting repeatable ``year`` and ``lid`` params (chunked <= 25)."""
+    y_empty, y_chunks = _normalize_repeat(year)
+    l_empty, l_chunks = _normalize_repeat(lid)
+    if y_empty or l_empty:
+        return []
+    out: list[dict[str, Any]] = []
+    base = extra or {}
+    for yc in y_chunks:
+        for lc in l_chunks:
+            params: dict[str, Any] = {"year": yc}
+            params.update(base)
+            params["lid"] = lc
+            out.extend(_csv(path, params))
+    return out
+
+
 def get_player_batting_stats(
-    year: Optional[int] = None,
+    year: Optional[Union[int, Sequence[int]]] = None,
     pid: Optional[int] = None,
     split: Optional[int] = None,
-    lid: Optional[int] = None,
+    lid: Optional[Union[int, Sequence[int]]] = None,
+    level: Optional[int] = None,
 ) -> list[dict[str, Any]]:
-    """Fetch player batting stats."""
-    return _csv("/playerbatstatsv2/", {"year": year, "pid": pid, "split": split, "lid": lid})
+    """Fetch player batting stats (supports repeatable ``year`` and ``lid``, chunked <= 25)."""
+    return _batched_csv(
+        "/playerbatstatsv2/",
+        year=year,
+        lid=lid,
+        extra={"pid": pid, "split": split, "level": level},
+    )
 
 
 def get_player_pitching_stats(
-    year: Optional[int] = None,
+    year: Optional[Union[int, Sequence[int]]] = None,
     pid: Optional[int] = None,
     split: Optional[int] = None,
-    lid: Optional[int] = None,
+    lid: Optional[Union[int, Sequence[int]]] = None,
+    level: Optional[int] = None,
 ) -> list[dict[str, Any]]:
-    """Fetch player pitching stats."""
-    return _csv("/playerpitchstatsv2/", {"year": year, "pid": pid, "split": split, "lid": lid})
+    """Fetch player pitching stats (supports repeatable ``year`` and ``lid``, chunked <= 25)."""
+    return _batched_csv(
+        "/playerpitchstatsv2/",
+        year=year,
+        lid=lid,
+        extra={"pid": pid, "split": split, "level": level},
+    )
 
 
 def get_player_fielding_stats(
-    year: Optional[int] = None,
+    year: Optional[Union[int, Sequence[int]]] = None,
     pid: Optional[int] = None,
     split: Optional[int] = None,
-    lid: Optional[int] = None,
+    lid: Optional[Union[int, Sequence[int]]] = None,
+    level: Optional[int] = None,
 ) -> list[dict[str, Any]]:
-    """Fetch player fielding stats."""
-    return _csv("/playerfieldstatsv2/", {"year": year, "pid": pid, "split": split, "lid": lid})
+    """Fetch player fielding stats (supports repeatable ``year`` and ``lid``, chunked <= 25)."""
+    return _batched_csv(
+        "/playerfieldstatsv2/",
+        year=year,
+        lid=lid,
+        extra={"pid": pid, "split": split, "level": level},
+    )
 
 
 def get_contracts() -> list[dict[str, Any]]:
@@ -598,9 +682,19 @@ def get_draft(lid: Optional[int] = None) -> list[dict[str, Any]]:
     return _csv("/draftv2/", {"lid": lid})
 
 
-def get_game_history(year: Optional[int] = None) -> list[dict[str, Any]]:
-    """Fetch game results."""
-    return _csv("/gamehistory/", {"year": year})
+def get_game_history(
+    year: Optional[Union[int, Sequence[int]]] = None,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    lid: Optional[Union[int, Sequence[int]]] = None,
+) -> list[dict[str, Any]]:
+    """Fetch game results (supports repeatable ``year``, ``start``/``end`` ISO dates, and ``lid``)."""
+    return _batched_csv(
+        "/gamehistory/",
+        year=year,
+        lid=lid,
+        extra={"start": start, "end": end},
+    )
 
 
 def get_lgdata() -> Any:

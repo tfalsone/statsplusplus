@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (pure evaluation/arb.py & evaluation/war.py SQL extraction, `#46`/`#47`)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (eliminate duplicate tool-split fits during refresh, `#43`)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -838,11 +838,13 @@ because later stages read the output of earlier stages.
        Write config/outcome_validation.json. A failure is logged and ignored.
 ```
 
-The development rates are measured between the engine and `fv_calc`
-(`outcome_validation.write_development_rates`): `config/development_rates.json` is
+The development rates are measured once per refresh between the engine and `fv_calc`
+(`outcome_validation.write_development_rates`; `refresh.py:_run_calibrate` passes
+`--skip-dev-caches` so `calibrate.py` does not duplicate tool-split fits before
+`write_development_rates` runs): `config/development_rates.json` is
 updated once per completed season (per-season rates, the blend with the common prior,
-the regime, the cached pitcher and hitter rows), and `fv_calc` reads it in the same
-refresh. A failed measurement is logged at ERROR and the refresh goes on with the
+the regime, the cached pitcher and hitter rows, hitter/pitcher tool splits, and gap cells),
+and `fv_calc` reads it in the same refresh. A failed measurement is logged at ERROR and the refresh goes on with the
 stored file (or the prior). The refresh records the game date as complete
 (`state.json` `refreshed_game_date`) only after the model stages finish, so a refresh
 whose `fv_calc` failed runs again on the next plain refresh.

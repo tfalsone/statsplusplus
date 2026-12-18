@@ -3,8 +3,8 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (4) and `P2` (24)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#25`–`#45`, `#52`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (47) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
+- **`P1` (4) and `P2` (22)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#25`–`#42`, `#44`–`#45`, `#52`–`#54`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P3` (48) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -26,7 +26,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (24 — GitHub `#26`–`#45`, `#52`–`#55`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (22 — GitHub `#26`–`#42`, `#44`–`#45`, `#52`–`#54`)
 
 ### Model & Validation
 
@@ -102,10 +102,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** PR #13 shipped `get_data_dir()` / `STATSPP_DATA_DIR` (`config/league_context.py:35-53`), but default still points to `<repo>/data`, `scripts/discord_post.py:11` / `cli/discord_post.py:20` still hardcode `BASE / "data"`, `start.sh`/`start.bat` lack first-run migration, and `web/templates/settings.html` has no "Data Location" display. Unblocks Stage 2 in-app upgrade (see Future: Stage 2 in-app upgrade).
   - **Done when:** Tests verify OS defaults (Windows/macOS/Linux), `STATSPP_DATA_DIR` override precedence, non-destructive migration from `<install>/data/`, zero remaining hardcoded `BASE / "data"`, and Settings displays active path + "Open folder".
 
-- [ ] **[#43](https://github.com/tfalsone/statsplusplus/issues/43) — Eliminate duplicate tool-split fits during refresh and optimize `fv_calc` runtime** *(`perf` / `data` / `Standard`)*
-  - **Scope:** On first refresh after a completed season or rates-version bump, `refresh.py:1755-1758` runs tool-split fits twice (`calibrate` → `ensure_development_caches`, then `_run_development_rates` → `write_development_rates`), adding 140–200s on top of ~100s steady `fv_calc` (`outcome_detail.py:326-334`).
-  - **Done when:** Tool-split fits execute once per refresh on a version/season bump; `fv_calc` runtime benchmarked and reduced while golden evaluation outputs remain bit-for-bit identical.
-
 - [ ] **[#44](https://github.com/tfalsone/statsplusplus/issues/44) — Decouple 15-year historical team-stats backfill from blocking first-refresh wall-clock** *(`perf` / `data, web-ui` / `Standard`)*
   - **Scope:** `data/refresh.py:964-982` synchronously fetches `/teambatstats` + `/teampitchstats` for up to 15 historical years (`~2 × 62s` render-paced per year = 30+ min), exceeding `web/api_routes.py:881`'s `timeout=600` (10 min) web refresh limit on deep leagues' initial pull.
   - **Done when:** Initial deep-league refresh does not burn 15×2 render windows on the blocking pull (either derived from unpaced player stats or deferred lazily/async), stays well under the web timeout, and preserves `$/WAR` accuracy.
@@ -126,13 +122,9 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** Add `date=YYYY-MM-DD` support to `start_ratings_export`/`get_ratings` (recognizing the `AsOf` column and past-date plain-text errors) and build a resumable CLI pacing `>=15` min between uncached dates to backfill 5+ years of `ratings_history` (unblocking new-league `dev_speed` and multi-season model research).
   - **Done when:** Unit tests cover `date=` validation, `AsOf` header repair, 15-min rate-limit backoff, and idempotent resumability across runs.
 
-- [ ] **[#55](https://github.com/tfalsone/statsplusplus/issues/55) — Batch `/player*statsv2` calls (repeatable `year`/`lid`) and use incremental `/gamehistory?start=` in `refresh.py`** *(`perf, api` / `data` / `Standard`)*
-  - **Scope:** Allow sequence `year`/`lid` (chunked `<=25` per request) and `level` on `get_player_*_stats`, plus `start`/`end`/`lid`/repeatable `year` on `get_game_history`. Collapse 30–100+ sequential stat calls in `refresh.py:929-1148` into batched requests and incremental game-history pulls.
-  - **Done when:** Unit tests verify repeated-param URLs, `>25` chunking, HTTP `204` handling, and identical DB upsert rows with dramatically fewer HTTP calls.
-
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (47)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (48)
 
 ### Web UI Polish & Minor Features
 
@@ -281,6 +273,8 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Done when:** Reproducible diagnostic comparing `v1.26.0` FV tier counts and teen realized WAR across PPL, vMLB, and eMLB, with keep/change decision.
 
 ### Tech Debt, Performance & Hygiene
+
+- [ ] **Profile and optimize steady-state `fv_calc` runtime (`outcome_detail.py:326-334`)** *(`perf` / `evaluation, data` / `Standard`)* — duplicate tool-split fits during refresh shipped in Session 126 (`#43`); benchmark and reduce remaining ~100s steady-state `fv_calc` runtime while keeping evaluation outputs bit-for-bit identical.
 
 - [ ] **Remove dead carrying-tool bonus plumbing (`carrying_tools.py`, calibration, and engine config)** *(`tech-debt` / `model, data` / `S`)*
   - **Scope:** `ct_bonus` is hardcoded `0.0` (`evaluation_engine.py:2085-2253`) and removed from UI, yet `evaluation/carrying_tools.py`, `ceiling.py` `ct_config`, `calibrate.py:_calibrate_carrying_tools`, and their tests remain. Keep live display helper `identify_carrying_tools`.

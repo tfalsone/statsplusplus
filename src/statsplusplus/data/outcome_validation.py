@@ -413,9 +413,11 @@ def _try_pitcher_tools(league_dir: Path, ctx: Any, conn: sqlite3.Connection, pat
 
 
 def ensure_development_caches(league_dir: Path) -> None:
-    """The stored development caches the grading reads (pitcher rows, hitter rows, gap cells), brought up to date before
-    the evaluation runs (and the hitters' bat-tool split, display only). Called by calibrate, so the first refresh after an upgrade grades on them; the validation step
-    refreshes them again after it re-measures. Logs and ignores any failure (the grading then reads what is stored)."""
+    """Bring the stored development caches up to date for standalone ``calibrate`` runs.
+
+    ``refresh.py`` passes ``--skip-dev-caches`` to ``calibrate.py`` and populates all caches
+    once inside ``write_development_rates`` right before ``fv_calc`` (#43). Logs and ignores
+    any failure (the grading then reads what is stored)."""
     try:
         ctx = load_evaluation_context(league_dir)
         if not ctx.development_rates:
@@ -483,6 +485,7 @@ def write_development_rates(league_dir: Path) -> Optional[Path]:
             logger.info("development rates written: %s", path)
             path = _ensure_pitcher_rows(league_dir, ctx, json.loads(path.read_text()))
             path = _ensure_hitter_rows(league_dir, ctx, conn, json.loads(path.read_text()))
+            path = _ensure_hitter_tools(league_dir, ctx, conn, json.loads(path.read_text()))
             path = _ensure_gap_cells(league_dir, ctx, conn, json.loads(path.read_text()))
             return _try_pitcher_tools(league_dir, ctx, conn, path)
         finally:
