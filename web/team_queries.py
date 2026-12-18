@@ -838,6 +838,8 @@ def get_roster_summary(team_id):
 
 
 def get_upcoming_fa(team_id):
+    if get_cfg().perpetual_arb:
+        return None  # no free agency: expiring deals go to arbitration
     conn = get_db()
     ed = _get_eval_date()
 

@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (contract queries attribute by current org, `#62`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (Upcoming Free Agents panel in perpetual-arb leagues, `#65`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1395,7 +1395,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `get_contracts(team_id)` | All contracts with year-by-year salaries |
 | `get_payroll_summary(team_id)` | Payroll breakdown by category |
 | `get_team_finances(team_id, year=None)` | Stored `team_finances` row for a team (latest available year when `year` omitted); degrades cleanly to `None` when the table is absent |
-| `get_upcoming_fa(team_id)` | Players approaching free agency |
+| `get_upcoming_fa(team_id)` | Players approaching free agency; `None` in a perpetual-arb league (no free agency) |
 | `get_surplus_leaders(team_id)` | Top surplus contributors (MLB + farm) |
 | `get_age_distribution(team_id)` | Roster age breakdown |
 | `get_record_breakdown(team_id)` | W/L by month, home/away, vs division, etc. |
