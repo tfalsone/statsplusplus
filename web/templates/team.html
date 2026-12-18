@@ -786,6 +786,9 @@
 
     <div class="panel">
       <h2>Upcoming Free Agents</h2>
+      {% if upcoming_fa is none %}
+      <p class="text-dim">No free agency in this league. Expiring contracts go to arbitration.</p>
+      {% else %}
       <table>
         <thead>
           <tr>
@@ -807,6 +810,7 @@
           {% endfor %}
         </tbody>
       </table>
+      {% endif %}
     </div>
   </div>
 </div>

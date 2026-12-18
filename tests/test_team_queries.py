@@ -198,8 +198,15 @@ def test_get_contracts_shape():
 # ── get_upcoming_fa ──────────────────────────────────────────────────────────
 
 def test_get_upcoming_fa_returns_list():
+    """A free-agency league (perpetual_arb False) gets the list."""
     result = team_queries.get_upcoming_fa(TEAM_ID)
     assert isinstance(result, list)
+
+
+def test_get_upcoming_fa_none_in_perpetual_arb_league(mock_cfg, monkeypatch):
+    """A perpetual-arb league has no free agency, so there is no list to build."""
+    monkeypatch.setattr(mock_cfg, "perpetual_arb", True)
+    assert team_queries.get_upcoming_fa(TEAM_ID) is None
 
 
 # ── get_surplus_leaders ──────────────────────────────────────────────────────

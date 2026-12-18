@@ -409,6 +409,7 @@ def _make_cfg():
     cfg.team_abbr = lambda tid: cfg.team_abbr_map.get(tid, "?")
     cfg.team_div_map = {TEAM_ID: "Test Division"}
     cfg.settings = {"statsplus_slug": ""}
+    cfg.perpetual_arb = False  # a bare MagicMock attribute would be truthy
     cfg.state_path = "/tmp/state.json"
     cfg.league_dir = Path("/tmp")
     return cfg

@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Upcoming Free Agents panel in perpetual-arb leagues (`#65`)
+
+- **No misleading free-agent list where there is no free agency.** `web/team_queries.py:get_upcoming_fa` returns `None` when the league has `perpetual_arb` set, and the Upcoming Free Agents panel in `web/templates/team.html` shows "No free agency in this league. Expiring contracts go to arbitration." instead of a table. Free-agency leagues are unchanged. Display only; no stored values change.
+- Tests: `tests/test_team_queries.py`, `tests/test_team_upcoming_fa_panel.py`.
+
 ## Session 126 — Contract queries attribute by current org (`#62`)
 
 - **Traded and Rule 5 players no longer vanish from team pages (`#62`).** `get_contracts`, `get_payroll_summary`, `get_upcoming_fa` and the retention list in `get_org_overview` (`web/team_queries.py`) also required `contracts.contract_team_id` to equal the team, which the API leaves at the original signing team after a trade or Rule 5 pick. They now filter only on the player's current org, so traded-in players appear (and count in payroll totals) and traded-away players drop off the former team. Display only; no stored values change.
