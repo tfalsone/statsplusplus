@@ -169,3 +169,50 @@ def test_outfield_arm_separates_equal_range_corners():
            fr.fielding_runs(weak, "COF", def_curve, None)
 
 
+# ── calibrate_grade_runs_curve (center_grade) & centered_clamp (#47) ─────────
+
+
+def test_centered_clamp_symmetric_and_scales_with_slope():
+    lo, hi = fr.centered_clamp(0.4, grade_band=25.0)
+    assert lo == -10.0 and hi == 10.0
+    # Negative slope still yields ordered (lo <= hi) symmetric bounds
+    lo_neg, hi_neg = fr.centered_clamp(-0.4, grade_band=25.0)
+    assert lo_neg == -10.0 and hi_neg == 10.0
+    # Zero slope collapses to (0.0, 0.0)
+    assert fr.centered_clamp(0.0, grade_band=25.0) == (0.0, 0.0)
+
+
+def test_calibrate_grade_runs_curve_center_grade_reanchors_zero_and_clamp():
+    """Selective high-grade calibration samples (mean 68) centered at population
+    center_grade=50 must evaluate to ~0 at 50 (not at 68) and use centered_clamp
+    bounds rather than raw shifted observed-run percentiles.
+    """
+    grades = [60.0 + i for i in range(16)]  # 60..75, sample mean = 67.5
+    # Observed runs carry a +20 offset (simulating a biased raw ZR baseline)
+    obs = [0.4 * (g - 50.0) + 20.0 for g in grades]
+
+    c_pop = fr.calibrate_grade_runs_curve(
+        grades, obs, prior_slope=0.4, shrink=0.75, center_grade=50.0
+    )
+    c_legacy = fr.calibrate_grade_runs_curve(
+        grades, obs, prior_slope=0.4, shrink=0.75, center_grade=None
+    )
+    assert c_pop is not None and c_legacy is not None
+
+    # Population-centered curve hits 0 at center_grade=50; legacy curve hits 0 at sample_mean=67.5
+    assert abs(c_pop["intercept"] + c_pop["slope"] * 50.0) < 1e-6
+    assert abs(c_legacy["intercept"] + c_legacy["slope"] * 67.5) < 1e-6
+    assert (c_legacy["intercept"] + c_legacy["slope"] * 50.0) < -3.0
+
+    # Population-centered clamp matches centered_clamp(slope) symmetrically,
+    # immune to the +20 raw observed-run offset that skews the legacy clamp.
+    exp_lo, exp_hi = fr.centered_clamp(c_pop["slope"], fr.FIELDING_CLAMP_GRADE_BAND)
+    assert c_pop["clamp_lo"] == exp_lo and c_pop["clamp_hi"] == exp_hi
+    assert c_pop["clamp_lo"] == -c_pop["clamp_hi"]
+    assert c_legacy["clamp_lo"] > 0  # legacy clamp inherited the +20 offset
+
+
+def test_calibrate_grade_runs_curve_thin_sample_returns_none():
+    assert fr.calibrate_grade_runs_curve([50.0, 55.0, 60.0], [0.0, 2.0, 4.0], prior_slope=0.3, min_n=8) is None
+
+

@@ -1840,7 +1840,7 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
     try:
         game_date = _lc.game_date    # _lc is this league's config (built with base_dir=league_dir above)
         if game_date:
-            from statsplusplus.evaluation.war import load_stat_history as _load_stat_history
+            from statsplusplus.data.stat_history import load_stat_history as _load_stat_history
             _, _, stat_two_way = _load_stat_history(conn, game_date)
     except Exception as exc:
         log.warning("Could not load stat-based two-way set: %s — falling back to tool-based detection only", exc)

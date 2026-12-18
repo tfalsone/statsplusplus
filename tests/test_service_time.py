@@ -1,7 +1,7 @@
 """
 tests/test_service_time.py — Service-time interpretation (single source of truth).
 
-Covers arb.service_time() and the estimate_control() completed-years logic.
+Covers data.service_time.service_time() and estimate_control() completed-years logic.
 
 Grounded in the confirmed field semantics: the StatsPlus API's `mlb_service_days`
 is the CUMULATIVE total days of MLB service (full year = 172 days), so
@@ -11,7 +11,7 @@ import sqlite3
 
 import pytest
 
-from statsplusplus.evaluation.arb import service_time, estimate_control
+from statsplusplus.data.service_time import service_time, estimate_control
 from statsplusplus.evaluation.constants import SERVICE_DAYS_PER_YEAR
 
 MIN_SAL = 825_000

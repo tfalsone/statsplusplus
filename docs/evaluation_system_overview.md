@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (contract extensions, model_epoch dev_speed gate, pitcher true_ceiling, `#15`/`#17`/`#24`)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (pure evaluation/arb.py & evaluation/war.py SQL extraction, `#46`/`#47`)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -774,7 +774,7 @@ Key rules:
   value-based recommended contract from it separately.
 - **Control years and salary follow service time.** A player with under 130 career
   AB and under 50 IP gets 6 control years: 3 at the league minimum, then arbitration.
-  Otherwise the contract and the completed MLB service years decide (`arb.service_time`).
+  Otherwise the contract and the completed MLB service years decide (`data.service_time.service_time`).
   A 1-year deal at the minimum gives 6 minus service control years, the first
   `arb.pre_arb_years_left` (3 minus service, 0 once arbitration-eligible) at the
   minimum and the rest at the arbitration model's salary. A 1-year deal above the

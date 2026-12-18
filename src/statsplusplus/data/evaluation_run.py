@@ -98,7 +98,7 @@ def load_dev_pace_map(conn: Any) -> dict[int, tuple[float, float]]:
 
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
     """Load the league-wide inputs of an evaluation run."""
-    from statsplusplus.evaluation.war import load_stat_history
+    from statsplusplus.data.stat_history import load_stat_history
 
     league_dir = Path(ctx.league_dir)
     cfg = LeagueConfig(base_dir=league_dir)
@@ -703,7 +703,7 @@ def _value_pass(
                     nxt = c.current_year + contract_skip
                     contract_salary = (c.salaries[nxt] or 0) if nxt < min(c.years, len(c.salaries)) else 0
                 if contract_years_left == 1:
-                    from statsplusplus.evaluation.arb import service_time as _svc
+                    from statsplusplus.data.service_time import service_time as _svc
                     svc_years = _svc(conn, pid).completed_years
                 if contract_years_left == 1 and contract_salary <= min_sal * 1.1:
                     # A 1-year deal at the minimum: pre-arb or arbitration control by service time.

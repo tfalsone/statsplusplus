@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Pure evaluation SQL extraction & behavioral regression tests (`#46`, `#47`)
+
+- **Move SQL readers out of `evaluation/arb.py` and `evaluation/war.py` (`#46`).** Extracted DB-backed `service_time`, `estimate_service_time`, and `estimate_control` into `src/statsplusplus/data/service_time.py` (leaving pure `service_time_from_days`, `estimate_service_years_from_games`, and `estimate_control_from_service` in `evaluation/arb.py`) and `load_stat_history` into `src/statsplusplus/data/stat_history.py`. Shrunk `EVAL_DB_ALLOWED` in `tests/test_architecture.py` to `service.py` only.
+- **Behavioral regression test coverage (`#47`).** Added behavioral tests for `facet_runs.calibrate_grade_runs_curve(..., center_grade=...)` and `centered_clamp` in `tests/evaluation/test_defensive_runs.py`, plus `_league_pos_rankings` (primary position deduplication, `TOP_N` cap, ordering, graceful error fallback) and `get_depth_chart` edge cases (NULL OVR/POT, missing stored evaluation, future-year expiring-contract departures) in `tests/test_team_queries.py`.
+
 ## Session 126 — P1 core bug fixes (`#15`, `#16`, `#17`, `#24`)
 
 - **Pending `contract_extensions` merged into unified evaluation (`#15`).** `src/statsplusplus/data/player_inputs.py:_fill_history` now loads `contract_extensions` (degrading cleanly when absent) and appends extension years, salary schedules, and option flags onto `ContractTerms`, so `player_evaluation` and `player_value_path` reflect signed extensions.

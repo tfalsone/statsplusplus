@@ -418,3 +418,191 @@ def test_get_payroll_summary_has_total():
     assert "players" in result
     assert "totals" in result
     assert "years" in result
+
+
+# ── _league_pos_rankings behavioral tests (#47) ──────────────────────────────
+
+
+def _pos_rank_db():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript("""
+        CREATE TABLE players (
+            player_id INTEGER PRIMARY KEY, level INTEGER, team_id INTEGER, role INTEGER, age INTEGER
+        );
+        CREATE TABLE latest_ratings (
+            player_id INTEGER PRIMARY KEY, league_id INTEGER, ovr INTEGER, pot INTEGER,
+            composite_score INTEGER, cntct INTEGER, gap INTEGER, pow INTEGER, eye INTEGER,
+            stf INTEGER, mov INTEGER, ctrl INTEGER
+        );
+        CREATE TABLE mlb_fielding_stats (
+            player_id INTEGER, team_id INTEGER, year INTEGER, position INTEGER, g INTEGER
+        );
+        CREATE TABLE mlb_pitching_stats (
+            player_id INTEGER, year INTEGER, split_id INTEGER
+        );
+    """)
+    # Team 1: star SS (5.0 WAR, 100G at SS + 15G at 2B -> primary SS only), backup SS (2.0 WAR, capped by TOP_N=1)
+    # Team 2: weaker SS (3.0 WAR), 6 SPs (5.0, 4.0, 3.0, 2.0, 1.5, 1.0 -> TOP_N=5 sums 15.5, excluding 1.0)
+    #         plus 1 RP (role=12, 1.8 WAR)
+    # Team 1: 1 SP (role=11, 6.0 WAR)
+    players = [
+        (1, 1, 1, 0, 26),   # T1 star SS
+        (2, 1, 1, 0, 27),   # T1 backup SS
+        (3, 1, 2, 0, 25),   # T2 SS
+        (10, 1, 1, 11, 28), # T1 SP
+        (20, 1, 2, 11, 27), # T2 SP1
+        (21, 1, 2, 11, 27), # T2 SP2
+        (22, 1, 2, 11, 27), # T2 SP3
+        (23, 1, 2, 11, 27), # T2 SP4
+        (24, 1, 2, 11, 27), # T2 SP5
+        (25, 1, 2, 11, 27), # T2 SP6 (should be excluded by TOP_N=5)
+        (30, 1, 2, 12, 26), # T2 RP
+    ]
+    conn.executemany("INSERT INTO players VALUES (?,?,?,?,?)", players)
+    for pid, *_ in players:
+        conn.execute("INSERT INTO latest_ratings VALUES (?, 1, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60)", (pid,))
+    # Position code 6 = SS, 4 = 2B
+    conn.executemany(
+        "INSERT INTO mlb_fielding_stats VALUES (?,?,?,?,?)",
+        [
+            (1, 1, 2033, 6, 100),  # primary SS
+            (1, 1, 2033, 4, 15),   # secondary 2B (must NOT count at 2B)
+            (2, 1, 2033, 6, 40),   # backup SS on Team 1
+            (3, 2, 2033, 6, 120),  # Team 2 SS
+        ],
+    )
+    for pid in (10, 20, 21, 22, 23, 24, 25, 30):
+        conn.execute("INSERT INTO mlb_pitching_stats VALUES (?, 2033, 1)", (pid,))
+    conn.commit()
+    return conn
+
+
+def test_league_pos_rankings_primary_pos_top_n_and_ordering(monkeypatch):
+    rates = {
+        1: 5.0, 2: 2.0, 3: 3.0,
+        10: 6.0,
+        20: 5.0, 21: 4.0, 22: 3.0, 23: 2.0, 24: 1.5, 25: 1.0,
+        30: 1.8,
+    }
+    monkeypatch.setattr(team_queries.store, "season_war_rates", lambda _conn, _yr: rates)
+    conn = _pos_rank_db()
+    try:
+        ranks = team_queries._league_pos_rankings(conn, 2033)
+        # SS: Team 1 gets only top-1 (5.0, NOT 5.0+2.0=7.0), ranked ahead of Team 2 (3.0)
+        assert ranks["SS"] == [(1, 5.0), (2, 3.0)]
+        # Player 1's 15G at 2B must not double-count into 2B rankings
+        assert dict(ranks["2B"])[1] == 0.0
+        # SP: Team 2 sums top-5 SPs (5+4+3+2+1.5 = 15.5, excluding 6th SP's 1.0), ahead of Team 1 (6.0)
+        assert ranks["SP"] == [(2, 15.5), (1, 6.0)]
+        # RP: role != 11 routes to RP
+        assert ranks["RP"][0] == (2, 1.8)
+    finally:
+        conn.close()
+
+
+def test_league_pos_rankings_handles_store_error_gracefully(monkeypatch):
+    def _boom(_conn, _yr):
+        raise RuntimeError("missing value path")
+
+    monkeypatch.setattr(team_queries.store, "season_war_rates", _boom)
+    conn = _pos_rank_db()
+    try:
+        ranks = team_queries._league_pos_rankings(conn, 2033)
+        assert "SS" in ranks and len(ranks["SS"]) == 2 and all(w == 0.0 for _, w in ranks["SS"])
+    finally:
+        conn.close()
+
+
+# ── get_depth_chart behavioral edge-case tests (#47) ─────────────────────────
+
+
+def test_get_depth_chart_handles_null_ovr_missing_eval_and_future_departures(monkeypatch):
+    """End-to-end behavioral coverage on isolated fixture leagues:
+    1) NULL OVR/POT (PPL-style) with stored evaluation allocates non-zero PA/IP/WAR across all 3 years.
+    2) Missing player_evaluation/player_value_path falls back cleanly without crashing.
+    3) Expiring veteran on a 1-yr deal departs in year 2 while controlled players remain across all 3 years.
+    """
+    import json
+    import sqlite3
+    from _fixture_league import build_fixture, remove_fixture, TEAM_ID, MLB_HITTER_ID, MLB_SP_ID
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    from statsplusplus.config.league_config import LeagueConfig
+    from statsplusplus.data import fv_calc
+
+    slug = "_depth_chart_edge"
+    league_dir = build_fixture(slug, with_ovr=False)  # NULL OVR/POT fixture
+    conn = sqlite3.connect(league_dir / "league.db")
+    conn.row_factory = sqlite3.Row
+    try:
+        # Configure MLB_HITTER_ID as an expiring veteran (6+ service years, 1-yr deal)
+        # while MLB_SP_ID keeps a multi-year contract so we verify departure AND retention.
+        vet = conn.execute(
+            "SELECT player_id, name FROM players WHERE player_id = ?", (MLB_HITTER_ID,)
+        ).fetchone()
+        assert vet is not None
+        vet_pid, vet_name = vet["player_id"], vet["name"]
+        conn.execute("UPDATE players SET mlb_service_days = 1200, age = 31 WHERE player_id = ?", (vet_pid,))
+        conn.execute(
+            "UPDATE contracts SET years = 1, current_year = 0, salary_0 = 15000000 WHERE player_id = ?",
+            (vet_pid,),
+        )
+        conn.execute(
+            "UPDATE contracts SET years = 4, current_year = 0, salary_0 = 5000000, "
+            "salary_1 = 6000000, salary_2 = 7000000, salary_3 = 8000000 WHERE player_id = ?",
+            (MLB_SP_ID,),
+        )
+        # Verify OVR is genuinely NULL in this fixture
+        assert conn.execute("SELECT COUNT(*) FROM latest_ratings WHERE ovr IS NOT NULL").fetchone()[0] == 0
+        conn.commit()
+
+        # Run fv_calc so Case A exercises real stored player_evaluation & player_value_path rows
+        fv_calc.run(league_dir=league_dir)
+        assert conn.execute("SELECT COUNT(*) FROM player_value_path").fetchone()[0] > 0
+
+        cfg = LeagueConfig(league_dir)
+        ectx = load_evaluation_context(league_dir)
+        state = json.loads((league_dir / "config" / "state.json").read_text())
+        la = json.loads((league_dir / "config" / "league_averages.json").read_text())
+
+        monkeypatch.setattr(team_queries, "get_db", lambda: conn)
+        monkeypatch.setattr(team_queries, "get_cfg", lambda: cfg)
+        monkeypatch.setattr(team_queries, "get_eval_ctx", lambda: ectx)
+        monkeypatch.setattr(team_queries, "get_eval_env", lambda: None)
+        monkeypatch.setattr(team_queries, "_get_state", lambda: state)
+        monkeypatch.setattr(team_queries, "_load_la", lambda: la)
+
+        # Case A: NULL OVR with stored evaluation -> non-zero PA, IP, and WAR across all 3 years
+        dc = team_queries.get_depth_chart(TEAM_ID)
+        assert len(dc["years"]) == 3
+        y0, y1, y2 = dc["years"]
+        for yr in (y0, y1, y2):
+            assert dc["by_year"][yr]["team_pa"] > 0
+            assert dc["by_year"][yr]["team_ip"] > 0
+        assert dc["by_year"][y0]["total_war"] > 0
+
+        # Expiring veteran departs in year 2 while multi-year controlled MLB_SP_ID remains across all 3 years
+        y0_pids = {p["pid"] for plist in dc["by_year"][y0]["positions"].values() for p in plist}
+        y1_pids = {p["pid"] for plist in dc["by_year"][y1]["positions"].values() for p in plist}
+        assert vet_pid in y0_pids
+        assert vet_pid not in y1_pids
+        assert any(vet_name in d for d in dc["by_year"][y1]["departed"])
+        for yr in (y0, y1, y2):
+            sp_pids = {p["pid"] for p in dc["by_year"][yr]["sp"]}
+            assert MLB_SP_ID in sp_pids
+
+        # Case B: Missing stored evaluation & value paths -> falls back cleanly across all 3 years
+        conn.execute("DELETE FROM player_value_path")
+        conn.execute("DELETE FROM player_evaluation")
+        conn.commit()
+        dc_no_eval = team_queries.get_depth_chart(TEAM_ID)
+        assert dc_no_eval["years"] == [y0, y1, y2]
+        for yr in (y0, y1, y2):
+            assert dc_no_eval["by_year"][yr]["team_pa"] > 0
+            assert dc_no_eval["by_year"][yr]["team_ip"] > 0
+    finally:
+        conn.close()
+        remove_fixture(slug)
+

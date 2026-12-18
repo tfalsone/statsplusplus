@@ -30,7 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import eval_baseline as eb  # noqa: E402
 from statsplusplus.config.evaluation_context import load_evaluation_context  # noqa: E402
 from statsplusplus.config.league_config import LeagueConfig  # noqa: E402
-from statsplusplus.evaluation.arb import arb_salary, service_time  # noqa: E402
+from statsplusplus.data.service_time import service_time  # noqa: E402
+from statsplusplus.evaluation.arb import arb_salary  # noqa: E402
 
 ROOT = eb.ROOT
 LEAGUES = ("vmlb", "ppl", "emlb")
