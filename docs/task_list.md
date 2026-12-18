@@ -4,7 +4,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 **How this backlog is tracked:**
 - **`P1` (3) and `P2` (19)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#44`–`#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (40) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
+- **`P3` (36) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -109,7 +109,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (40)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (36)
 
 ### Web UI Polish & Minor Features
 
@@ -187,10 +187,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** Wrap `/votes/` (`allstar`, `gg`, `ss`, `mvp`, `cy`, `rookie`, `reliever`, `gm`, `hof`; multi-year JSON, token-only, 10 req/min/team; handles `"Voting is still open..."`) to display award/HOF voting badges on player pages and season-review summaries.
   - **Done when:** Client handles open-window plain-text responses and all 3 ballot shapes (position, ranked, HOF); stored award results render on player/offseason views with unit tests.
 
-- [ ] **Store newly documented `/players` and `/gamehistory` fields (`college`, `hsc_status`, `nick_name`, `last_team_id`, birth info, `cg0`/`cg1`, pitcher names)** *(`api` / `data` / `S`)*
-  - **Scope:** Add idempotent schema columns and upsert mapping in `src/statsplusplus/data/db.py` and `refresh.py` for the 7 new `/players` columns (`college`, `hsc_status`, `nick_name`, `birth_city`, `birth_state`, `birth_nation`, `second_nation_id`) plus `last_team_id`, and Sept-2026 `/gamehistory` fields (`winning/losing/save/starter0/starter1_name`, `cg0`, `cg1`).
-  - **Done when:** Migration and upsert unit tests verify backward-compatible null handling on older CSVs and populated values on current CSVs.
-
 ### Model Refinements & Calibration Checks
 
 - [ ] **Audit hitter age-19 development prior row against measured cycle rates** *(`model` / `data` / `S`)*
@@ -241,13 +237,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 - [ ] **Profile and optimize steady-state `fv_calc` runtime (`outcome_detail.py:326-334`)** *(`perf` / `evaluation, data` / `Standard`)* — duplicate tool-split fits during refresh shipped in Session 126 (`#43`); benchmark and reduce remaining ~100s steady-state `fv_calc` runtime while keeping evaluation outputs bit-for-bit identical.
 
-- [ ] **Clean up remaining §7a review nits (`R3#13` DPW seed, `R6#7`/`R6#8` test hygiene, `R7#7` script)** *(`tech-debt` / `data, tests` / `S`)*
-  - **Scope:** (1) Align `refresh.py:1282-1329` (`_refresh_dollar_per_war`) `skip` handling with post-season valuation; (2) isolate `tests/test_model_epoch.py:88-125` mutations to per-test tmp copies; (3) expand `tests/test_page_golden.py` beyond exit-code/refusal checks; (4) parameterize hardcoded names/team `57` in `scripts/research/arb_gate_report.py:26-27, 108`.
-  - **Done when:** All 4 nits fixed; `test_model_epoch.py` and `test_page_golden.py` pass in any order.
-
-- [ ] **Backfill `player_league_id` during refresh and tighten `primary_league_predicate` NULL allowance** *(`tech-debt` / `data` / `S`)*
-  - **Scope:** `data/db.py:531-555` still permits `player_league_id IS NULL`. Backfill `player_league_id` via team→league mapping (`/lgdata`) in `refresh.py` and tighten the predicate for multi-league DBs.
-  - **Done when:** Zero active team-rostered level-1 players have NULL `player_league_id` after refresh; tests verify non-primary exclusion and single-league (`primary_league_id=None`) compatibility.
 
 - [ ] **Audit remaining `composite` consumers in `evaluation/` to retire legacy composite-anchored leftovers** *(`tech-debt` / `model` / `S`)*
   - **Scope:** Primary hitter/pitcher WAR paths migrated off `COMPOSITE_TO_WAR`. Audit remaining `composite` reads in `player_value.py:373, 397, 439-446, 451-452, 470, 479, 501, 571`, `ceiling.py:105, 134, 137, 185`, and `dev_speed.py:241-264`.
@@ -264,10 +253,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **Reconcile `ratings.ceiling_score` (age-blended) vs `ratings.true_ceiling` / `player_evaluation.ceiling` (unblended)** *(`tech-debt` / `data` / `Standard`)*
   - **Scope:** Old PAC suspicion is obsolete. Today `ratings.ceiling_score` stores age-blended `compute_ceiling()` while `player_evaluation.ceiling` stores unblended `true_ceiling` (`player_inputs.py:199`), and `dev_speed` (`fv_calc.py:238`) reads `ratings_history.ceiling_score`. Standardize on one documented canonical ceiling or rename unambiguously.
   - **Done when:** Consistency test verifies 100% documented agreement across `ratings`, `ratings_history`, `player_evaluation`, `dev_speed`, and web/CLI queries.
-
-- [ ] **DB & web hygiene: auto-closing connection context manager, remove `row_factory = None`, and friendly HTML/JSON 500 handlers** *(`tech-debt` / `data, web-ui` / `Standard`)*
-  - **Scope:** (1) `data/db.py:34-62` docstring misleadingly suggests `with get_connection()` closes the connection (in `sqlite3`, `__exit__` only commits/rolls back); add a true closing context manager for scripts; (2) eliminate remaining `conn.row_factory = None` mutations (`evaluation/service.py:586-615`, `data/pitcher_spine_data.py:78-102`, `src/statsplusplus/web/routes/team.py:118`); (3) upgrade `@app.errorhandler(Exception)` (`web/app.py:165-170`) to return JSON 500 for `/api/*` and styled HTML 500 for browser routes when `DEBUG=False`.
-  - **Done when:** Zero `row_factory = None` in `src/`/`web/`; unit tests verify auto-close on exit/exception and JSON vs HTML 500 envelopes.
 
 - [ ] **Rebalance test suite: add multi-step pipeline invariants, prune trivial smoke tests, formalize pytest tiers** *(`tech-debt` / `tests` / `Standard`)*
   - **Scope:** Building on `test_history_write.py` and `test_cross_path_consistency.py`, add multi-step pipeline invariants (mixed-scale composite agreement, same-refresh calibration effect), prune trivial `*_returns_dict` smoke tests (`tests/test_team_queries.py:57-332`), and formalize tiered pytest markers.

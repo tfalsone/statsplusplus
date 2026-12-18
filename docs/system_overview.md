@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (dead carrying-tool bonus plumbing removed, inline eval constants extracted, gap_band/WarSaturator/linear-solver deduplicated)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (P3 hygiene: db.open_connection, zero row_factory=None, JSON/HTML 500 handler, player_league_id backfill, additive /players & /gamehistory cols)
 
 ## Purpose
 

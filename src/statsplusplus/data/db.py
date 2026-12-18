@@ -5,10 +5,11 @@ and column additions live here — the single source of truth for DB schema.
 
 Public API:
     get_connection(league_dir) -> sqlite3.Connection
+    open_connection(league_dir) -> Iterator[sqlite3.Connection] (auto-closing context manager)
     init_schema(league_dir) -> None
 
 Design:
-    - get_connection() can be used as a context manager
+    - open_connection() commits on clean exit, rolls back on error, and always closes
     - WAL mode enabled for concurrent reads during writes
     - latest_ratings view created on every connection for convenience
     - Migrations are idempotent (safe to run repeatedly)
@@ -16,6 +17,8 @@ Design:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 import sqlite3
 from pathlib import Path
@@ -39,15 +42,17 @@ def get_connection(league_dir: Optional[Path] = None) -> sqlite3.Connection:
     - sqlite3.Row factory (dict-like access by column name)
     - latest_ratings view (most recent snapshot only)
 
-    Can be used as a context manager:
-        with get_connection(league_dir) as conn:
-            rows = conn.execute("SELECT ...").fetchall()
+    Note:
+        In Python's ``sqlite3``, ``with get_connection() as conn:`` manages only
+        the transaction (commit/rollback) and does **not** close the connection.
+        Prefer ``with open_connection(league_dir) as conn:`` when you want
+        automatic commit/rollback **and** close on exit.
 
     Args:
         league_dir: Path to the league data directory. If None, uses active league.
 
     Returns:
-        Configured sqlite3.Connection.
+        Configured sqlite3.Connection (caller must call ``conn.close()``).
     """
     db_path = _resolve_db_path(league_dir)
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -60,6 +65,24 @@ def get_connection(league_dir: Optional[Path] = None) -> sqlite3.Connection:
     )
     conn.row_factory = sqlite3.Row
     return conn
+
+
+@contextmanager
+def open_connection(league_dir: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
+    """Auto-closing context manager around ``get_connection(league_dir)``.
+
+    Commits on clean exit, rolls back on exception, and always closes the
+    connection in ``finally``.
+    """
+    conn = get_connection(league_dir)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +273,14 @@ CREATE TABLE IF NOT EXISTS games (
     played    INTEGER,
     winning_pitcher INTEGER,
     losing_pitcher  INTEGER,
-    save_pitcher    INTEGER
+    save_pitcher    INTEGER,
+    winning_pitcher_name TEXT,
+    losing_pitcher_name  TEXT,
+    save_pitcher_name    TEXT,
+    starter0_name        TEXT,
+    starter1_name        TEXT,
+    cg0                  INTEGER,
+    cg1                  INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS ratings_history (
@@ -573,17 +603,15 @@ def primary_league_predicate(
     - ``primary_league_id is None`` (single-top-league universe / older DB) →
       ``("1=1", [])`` — an always-true no-op, so non-multi-league leagues
       (eMLB/vMLB) are completely unaffected.
-    - Otherwise → keep players whose league id IS the primary, IS 0 (the API's
+    - Otherwise → keep players whose league id IS the primary OR IS 0 (the API's
       free-agent/retired sentinel — an unsigned player's league id is 0, not the
-      league he last played in), OR IS NULL. The NULL allowance preserves
-      backward compat (older data / single-league DBs where the field isn't
-      populated). See task_list: revisit the NULL allowance (a handful of
-      level-1 players with NULL league id slip through).
+      league he last played in). NULL is excluded once ``primary_league_id`` is
+      known; ``refresh.py:_backfill_player_league_id`` backfills NULL rows from
+      ``/lgdata`` team→league mapping.
     """
     if primary_league_id is None:
         return "1=1", []
-    return (f"({alias}.player_league_id = ? OR {alias}.player_league_id = 0 "
-            f"OR {alias}.player_league_id IS NULL)",
+    return (f"({alias}.player_league_id = ? OR {alias}.player_league_id = 0)",
             [primary_league_id])
 
 
@@ -629,6 +657,15 @@ def _migrate_players(conn: sqlite3.Connection) -> None:
         ("weight", "INTEGER"),
         ("nation_id", "INTEGER"),
         ("uniform_number", "INTEGER"),
+        # Newly documented /players fields (Sept/Oct 2026)
+        ("college", "TEXT"),
+        ("hsc_status", "INTEGER"),
+        ("nick_name", "TEXT"),
+        ("birth_city", "TEXT"),
+        ("birth_state", "TEXT"),
+        ("birth_nation", "TEXT"),
+        ("second_nation_id", "INTEGER"),
+        ("last_team_id", "INTEGER"),
     ]
     for col, typ in new_cols:
         if col not in existing:
@@ -714,6 +751,17 @@ def _migrate_misc(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE games ADD COLUMN runs0 INTEGER")
     if "runs1" not in g_cols:
         conn.execute("ALTER TABLE games ADD COLUMN runs1 INTEGER")
+    for col, typ in (
+        ("winning_pitcher_name", "TEXT"),
+        ("losing_pitcher_name", "TEXT"),
+        ("save_pitcher_name", "TEXT"),
+        ("starter0_name", "TEXT"),
+        ("starter1_name", "TEXT"),
+        ("cg0", "INTEGER"),
+        ("cg1", "INTEGER"),
+    ):
+        if col not in g_cols:
+            conn.execute(f"ALTER TABLE games ADD COLUMN {col} {typ}")
 
 
 # ---------------------------------------------------------------------------

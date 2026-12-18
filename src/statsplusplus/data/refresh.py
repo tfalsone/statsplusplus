@@ -64,6 +64,10 @@ def _upsert_players(conn, players):
         "draft_year", "draft_round", "draft_pick", "draft_overall_pick", "draft_team_id",
         # Demographics
         "date_of_birth", "weight", "nation_id", "uniform_number",
+        # Newly documented /players fields
+        "college", "hsc_status", "nick_name",
+        "birth_city", "birth_state", "birth_nation",
+        "second_nation_id", "last_team_id",
     )
     col_list = ",".join(_PLAYER_COLS)
     placeholders = ",".join(["?"] * len(_PLAYER_COLS))
@@ -94,6 +98,10 @@ def _upsert_players(conn, players):
             p.get("draft_overall_pick"), p.get("draft_team_id"),
             # Demographics
             p.get("date_of_birth"), p.get("weight"), p.get("nation_id"), p.get("uniform_number"),
+            # Newly documented /players fields (None on older CSVs)
+            p.get("college"), p.get("hsc_status"), p.get("nick_name"),
+            p.get("birth_city"), p.get("birth_state"), p.get("birth_nation"),
+            p.get("second_nation_id"), p.get("last_team_id"),
         )
 
     conn.executemany(
@@ -480,11 +488,51 @@ def _upsert_finances(conn, rows, fetched_date=None):
 
 def _upsert_games(conn, rows):
     conn.executemany("""
-        INSERT OR REPLACE INTO games (game_id, home_team, away_team, date, runs0, runs1, game_type, played, winning_pitcher, losing_pitcher, save_pitcher)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        INSERT OR REPLACE INTO games (
+            game_id, home_team, away_team, date, runs0, runs1, game_type, played,
+            winning_pitcher, losing_pitcher, save_pitcher,
+            winning_pitcher_name, losing_pitcher_name, save_pitcher_name,
+            starter0_name, starter1_name, cg0, cg1
+        )
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     """, [(r.get("game_id"), r.get("home_team"), r.get("away_team"), r.get("date"),
            r.get("runs0"), r.get("runs1"), r.get("game_type"), r.get("played"),
-           r.get("winning_pitcher"), r.get("losing_pitcher"), r.get("save_pitcher")) for r in rows])
+           r.get("winning_pitcher"), r.get("losing_pitcher"), r.get("save_pitcher"),
+           r.get("winning_pitcher_name"), r.get("losing_pitcher_name"), r.get("save_pitcher_name"),
+           r.get("starter0_name"), r.get("starter1_name"), r.get("cg0"), r.get("cg1")) for r in rows])
+
+
+def _backfill_player_league_id(conn, lgdata):
+    """Backfill NULL ``players.player_league_id`` using ``/lgdata`` ``teams[]``.
+
+    Maps active team-rostered players via ``team_id -> league_id`` and sets
+    unrostered free agents (``team_id=0, parent_team_id=0``) to ``0`` so
+    multi-league ``primary_league_predicate`` scoping has no NULL gaps.
+    """
+    if not lgdata or not isinstance(lgdata, dict):
+        return 0
+    team_league = {
+        int(t["team_id"]): int(t["league_id"])
+        for t in (lgdata.get("teams") or [])
+        if t.get("team_id") is not None and t.get("league_id") is not None
+    }
+    updated = 0
+    for tid, lid in team_league.items():
+        cur = conn.execute(
+            "UPDATE players SET player_league_id = ? "
+            "WHERE player_league_id IS NULL AND team_id = ?",
+            (lid, tid),
+        )
+        if cur.rowcount and cur.rowcount > 0:
+            updated += cur.rowcount
+    cur_fa = conn.execute(
+        "UPDATE players SET player_league_id = 0 "
+        "WHERE player_league_id IS NULL "
+        "AND COALESCE(team_id, 0) = 0 AND COALESCE(parent_team_id, 0) = 0"
+    )
+    if cur_fa.rowcount and cur_fa.rowcount > 0:
+        updated += cur_fa.rowcount
+    return updated
 
 def _ip_from_outs(outs: float | None, ip: float | None) -> float | None:
     """True decimal innings from precise outs; fall back to API's truncated ip."""
@@ -1173,6 +1221,9 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
             # currently assigned to one of them (a veteran optioned to AAA).
             conn.executemany("INSERT OR IGNORE INTO affiliate_leagues (league_id) VALUES (?)",
                              [(int(l),) for l in milb_lids])
+            n_bf = _backfill_player_league_id(conn, lgdata)
+            if n_bf:
+                log.info("  backfilled player_league_id for %d players from /lgdata", n_bf)
             conn.commit()
             # Cumulative league_id → {name, level, abbr} map. Leagues get
             # reorganized over the years (renamed, promoted, removed), but
@@ -1368,26 +1419,43 @@ def _refresh_league_body(conn, year, game_date, full, _time, league_dir):
     log.info("── league averages")
     _refresh_league_averages(year)
     _refresh_stat_percentiles(year)
-    _refresh_dollar_per_war(year)
+    _refresh_dollar_per_war(year, game_date=game_date)
     _detect_minimum_salary()
     log.info("=== refresh_league complete (year=%s, date=%s) ===", year, game_date)
 
 
-def _refresh_dollar_per_war(year):
+def _refresh_dollar_per_war(year, game_date=None):
     """Seed the market $/WAR from last season's realized WAR of the market contracts.
 
     The rate the model prices with is rewritten by every ``fv_calc`` run from the model's expected WAR on the same
     contract set (``evaluation_run.market_rate``). This seed is the basis for a league with no evaluation yet and the
-    fallback when no market contract has a projection. The salary is that of each contract's current year.
+    fallback when no market contract has a projection. The salary is that of each contract's current year (or next
+    year once the regular season is over, matching ``evaluation_run._market_priced``).
     """
     league_dir = get_league_dir()
     conn = _get_connection(league_dir)
 
     from statsplusplus.config.league_config import league_minimum as _lm_fn
     from statsplusplus.data.market_contracts import market_contracts, salary_threshold
+    from statsplusplus.data.season_clock import load_clock
+
+    if game_date is None:
+        state_path = league_dir / "config" / "state.json"
+        if state_path.exists():
+            try:
+                game_date = json.loads(state_path.read_text()).get("game_date")
+            except (OSError, ValueError):
+                game_date = None
+    skip = 0
+    if game_date:
+        try:
+            skip = 1 if load_clock(conn, str(game_date), int(year)).over else 0
+        except Exception:
+            skip = 0
+
     min_sal = _lm_fn(league_dir)
     sal_threshold = salary_threshold(min_sal)
-    salaries = market_contracts(conn, min_sal)
+    salaries = market_contracts(conn, min_sal, skip=skip)
     if not salaries:
         conn.close()
         return

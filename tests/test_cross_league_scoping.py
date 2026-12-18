@@ -34,7 +34,8 @@ def test_predicate_noop_when_no_primary():
 def test_predicate_scopes_when_primary_set():
     clause, params = primary_league_predicate(200)
     assert "player_league_id = ?" in clause
-    assert "IS NULL" in clause  # backward-compat NULL allowance
+    assert "player_league_id = 0" in clause  # unsigned free-agent sentinel kept
+    assert "IS NULL" not in clause           # NULL excluded once primary_league_id is set
     assert params == [200]
 
 

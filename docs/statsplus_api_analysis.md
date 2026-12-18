@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (`/finances`, `/draftpool`, `/draftv2/?all=1`, `#52`/`#53`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (additive /players & /gamehistory columns stored in db/refresh)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -112,12 +112,12 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | `/tokencheck` | `tokencheck()` | Settings Test Connection | Current (`Authorization: Bearer`, token redaction) |
 | `/tokenrefresh` | `refresh_token()` | `refresh.py` locked auto-rotation (`state.json`) | Shipped Session 125 (`#51`) |
 | `/teams` | `get_teams()` | `teams` table | Current |
-| `/players` | `get_players(retired=...)` | `players` table | 7 new columns not yet stored (see §6) |
+| `/players` | `get_players(retired=...)` | `players` table | Core + extended + 8 newly documented cols (`college`, `hsc_status`, `nick_name`, `birth_*`, `second_nation_id`, `last_team_id`) stored |
 | `/contract` | `get_contracts()` | `contracts` table | Fully covered |
 | `/contractextension` | `get_contract_extensions()` | `contract_extensions` table | Stored and merged into `player_inputs` / unified evaluation (`#15`) |
 | `/lgdata` | `get_lgdata()` | `standings`, `league_meta`, MiLB IDs | Current |
 | `/exports` | `get_exports()` | Not stored | Admin/commish utility; low priority |
-| `/gamehistory` | `get_game_history(year=..., start=..., end=..., lid=...)` | `games` table | Incremental `start=` & repeatable `year` shipped (`#55`); 7 Sept-2026 cols (`*_name`, `cg0`/`cg1`) pending |
+| `/gamehistory` | `get_game_history(year=..., start=..., end=..., lid=...)` | `games` table | Incremental `start=`, repeatable `year`, and Sept-2026 cols (`*_name`, `cg0`/`cg1`) stored |
 | `/schedule` | — | — | **NEW:** Full current-season played + remaining schedule (`lid`, `all=1`, `tid`, `start`, `end`). Unlocks Strength of Schedule & season-phase detection (`P3` in `task_list.md`) |
 | `/teambatstats` | `get_team_batting_stats()` | `team_batting_stats` | Render-paced 1/min; 15-yr first-pull bottleneck (`#44`) |
 | `/teampitchstats` | `get_team_pitching_stats()` | `team_pitching_stats` | Same (`#44`) |
@@ -144,15 +144,12 @@ Fields documented on the live wiki that are **not stored** on `players`:
 
 | Field(s) | Notes |
 |---|---|
-| `college`, `hsc_status` | **Newly documented.** Amateur origin and OOTP high-school/college status code; improves draft/amateur classification without relying solely on `level=10/11` (`P3`). |
-| `nick_name`, `birth_city`, `birth_state`, `birth_nation`, `second_nation_id` | **Newly documented.** Player profile biographical enrichment (`P3`). |
-| `last_team_id` | Previous team before trade/FA (`P3`). |
 | `pro_service_days_this_year`, `secondary_service_days`, `secondary_service_days_this_year` | Finer MiLB/40-man service granularity (`secondary_service_years` is already stored). |
 | `bats`, `throws`, `height` | Intentionally skipped on `players` — sourced from `latest_ratings`. |
 | `hall_of_fame`, `inducted`, `draft_supplemental`, `draft_league_id` | Lower-priority historical metadata. |
 
 ### `/gamehistory`
-Added in September 2026 (not yet stored in `games`): `winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1` (complete games; blank for prior seasons). Query filters `start`, `end`, `lid`, and repeatable `year` are supported in `get_game_history()` and used for incremental refreshes (`#55`).
+Sept-2026 columns (`winning_pitcher_name`, `losing_pitcher_name`, `save_pitcher_name`, `starter0_name`, `starter1_name`, `cg0`, `cg1`) are migrated and stored in `games` (null-safe on older CSVs). Query filters `start`, `end`, `lid`, and repeatable `year` are supported in `get_game_history()` and used for incremental refreshes (`#55`).
 
 ### `/contract` & `/contractextension`
 All OOTP26 columns are stored, and pending `contract_extensions` are merged onto `ContractTerms` during evaluation (`#15`).

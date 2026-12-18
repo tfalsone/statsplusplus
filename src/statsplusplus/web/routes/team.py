@@ -115,7 +115,6 @@ def team_minors_all(tid: int):
 
     roster = queries.get_org_minor_league_roster(tid)
     conn = get_db()
-    conn.row_factory = None
     lmap = cfg.level_map
     aff_rows = conn.execute("""
         SELECT DISTINCT t.team_id, t.name, p.level

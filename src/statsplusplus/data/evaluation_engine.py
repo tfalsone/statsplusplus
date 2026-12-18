@@ -2102,8 +2102,8 @@ def _run_impl(conn: sqlite3.Connection, league_dir: Path) -> None:
         # Collect MLB hitter offensive grades for positional median computation.
         # Scope to the PRIMARY league — a co-resident top-level league (e.g. NPB
         # in PPL) is also level='1' and would skew the positional medians that
-        # every prospect's FV is graded against. Inclusive of NULL league id
-        # (backward compat; see db.primary_league_predicate).
+        # every prospect's FV is graded against. NULL tolerated here only for
+        # pre-backfill legacy rows; refresh backfills player_league_id.
         _plid = row_dict.get("player_league_id")
         is_primary = (_primary_lid is None or _plid is None or _plid == _primary_lid)
         is_hitter = not is_pitcher
