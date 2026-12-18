@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (local derivation of historical team stats, `#44`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -45,7 +45,7 @@ Since **2026-10-19**, almost all StatsPlus API requests require caller identific
 Data endpoints still return human-readable status/error messages as **HTTP `200` `text/plain`**, including:
 - `Request too soon, wait N seconds before requesting again` / `Past date requests are limited to one every 15 minutes, wait N seconds` / `Request too soon, 10 requests per minute allowed - wait N seconds...`
 - `Ratings are not published for this league`
-- `The ratings are being updated, please try again in a few minutes`
+- `The ratings are being updated, please try again in a few minutes` (`start_ratings_export` retries 3 attempts about 20s apart, then raises `RatingsUpdatingError`; `_fetch` also retries HTTP `500`/`502`/`503`/`504` up to 3 times, see `client_reference.md`)
 - `Request ID ... still in progress, check back soon`
 - `Finances are not enabled for this league` (`/finances`)
 - `At-bat data has not been imported for this league yet...` (`/atbats`)

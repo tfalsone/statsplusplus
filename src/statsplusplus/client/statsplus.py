@@ -38,6 +38,7 @@ import csv
 import io
 import json
 import logging
+import math
 import os
 import re
 import socket
@@ -71,6 +72,15 @@ class RateLimitedError(Exception):
     def __init__(self, seconds: int, message: str = ""):
         self.seconds = seconds
         super().__init__(message or f"Rate limited — try again in {seconds} seconds.")
+
+
+class RatingsUpdatingError(RuntimeError):
+    """Raised when StatsPlus keeps answering /ratings/ with 'ratings are being
+    updated' after a short bounded wait. Not a rate limit: retrying later works."""
+    def __init__(self, message: str = ""):
+        super().__init__(message or (
+            "StatsPlus is still updating its ratings, so the ratings export "
+            "is not available yet. Try the refresh again in a few minutes."))
 
 
 def configure(league_url: str, token: str = "") -> None:
@@ -208,6 +218,33 @@ def clear_render_cache() -> None:
 # render pacing window (62s) so a legitimately slow render isn't cut off early.
 _FETCH_TIMEOUT = 180.0  # seconds
 
+# Transient server-side errors (#63). Retried on a budget of their own, so it
+# applies even when a caller passes _retries=0 (e.g. start_ratings_export) and
+# never changes the 429 / 401 handling.
+_HTTP5XX_RETRY_CODES = frozenset({500, 502, 503, 504})
+# Seconds before each retry. 3 retries, 50s of waiting per _fetch call on a
+# normal path. Retry-After may raise one wait (never lower it) up to the cap
+# (3 x 60s = 180s per call). On render-paced paths each wait is at least the
+# remainder of the render window (~62s), so up to 3 x 62s = ~186s per call.
+# The budget is per _fetch call, not per caller.
+_HTTP5XX_WAITS = (5, 15, 30)
+_HTTP5XX_RETRY_AFTER_CAP = 60  # seconds
+_ASCII_INT_RE = re.compile(r"[0-9]+")
+
+
+def _retry_after_seconds(value: Optional[str]) -> Optional[int]:
+    """Parse a Retry-After header as ASCII delta-seconds; None if unusable.
+    HTTP-dates, negatives, unicode digits and other junk return None."""
+    if not value:
+        return None
+    value = value.strip()
+    if not _ASCII_INT_RE.fullmatch(value):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
 
 def _render_path(url: str) -> bool:
     return any(p in url for p in _RENDER_PATHS)
@@ -269,7 +306,12 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
             log.info("Pacing render request — waiting %.0fs (1/min limit)", wait)
             time.sleep(wait)
         _last_render_ts = time.monotonic()
-    for attempt in range(_retries + 1):
+    attempt = -1
+    server_errors = 0  # 5xx retries used; separate from the `_retries` budget
+    while True:
+        attempt += 1
+        if attempt > _retries:
+            break
         req = urllib.request.Request(url, headers=headers)
         ctype = ""
         try:
@@ -293,6 +335,30 @@ def _fetch(url: str, _retries: int = _RATE_LIMIT_MAX_RETRIES) -> str:
                 time.sleep(wait + 2)
                 if is_render:
                     _last_render_ts = time.monotonic()
+                continue
+            if e.code in _HTTP5XX_RETRY_CODES and server_errors < len(_HTTP5XX_WAITS):
+                # Status-only decision: the body is never inspected, so this
+                # cannot mask an auth or rate-limit message.
+                retry_after = e.headers.get("Retry-After") if e.headers else None
+                wait = _HTTP5XX_WAITS[server_errors]
+                ra = _retry_after_seconds(retry_after)
+                if ra is not None:
+                    wait = max(wait, min(ra, _HTTP5XX_RETRY_AFTER_CAP))
+                if is_render:
+                    # The failed attempt was stamped when it was sent; a retry
+                    # inside the render window would just draw a 429. Wait out
+                    # the remainder (the 62s interval already has the margin).
+                    remaining = _RENDER_MIN_INTERVAL - (time.monotonic() - _last_render_ts)
+                    wait = max(wait, int(math.ceil(max(remaining, 0.0))))
+                server_errors += 1
+                e.close()
+                log.warning("HTTP %d from StatsPlus — retrying in %ds (5xx retry %d/%d)",
+                            e.code, wait, server_errors, len(_HTTP5XX_WAITS))
+                time.sleep(wait)
+                if is_render:
+                    # The failed attempt still consumed its render window.
+                    _last_render_ts = time.monotonic()
+                attempt -= 1  # a 5xx retry does not spend the `_retries` budget
                 continue
             if e.code == 401:
                 try:
@@ -765,10 +831,16 @@ def start_ratings_export(date: Optional[str] = None, osa: bool = False) -> str:
 
     Current `/ratings` is rate-limited to once per 5 minutes per team; historical
     `/ratings?date=YYYY-MM-DD` renders are limited to once per 15 minutes per team.
-    Short waits and transient server-update banners are slept through and retried;
-    longer cooldowns raise RateLimitedError so callers can back off cleanly.
+    Short waits are slept through; longer cooldowns raise RateLimitedError so
+    callers can back off cleanly. A 'ratings are being updated' body is retried
+    (3 attempts, 20s apart, 40s of waiting), then raises RatingsUpdatingError.
+    5xx retries happen inside _fetch on their own per-call budget (3 retries, 50s),
+    and each of the 3 attempts calls _fetch. Worst case is therefore about
+    3 x 50s + 40s = 190s of waiting, or about 3 x 180s + 40s = 580s if the server
+    sends Retry-After at the 60s cap.
     """
     _RATINGS_MAX_BLOCKING_WAIT = 45
+    _RATINGS_UPDATING_WAIT = 20  # seconds; 3 attempts -> 40s of waiting
     q_parts: list[str] = []
     if date is not None:
         q_parts.append(f"date={validate_iso_date(date)}")
@@ -792,11 +864,11 @@ def start_ratings_export(date: Optional[str] = None, osa: bool = False) -> str:
                 f"Try again in about {secs} seconds.")
         if _classify_message(resp) == "transient":
             if attempt < 2:
-                wait = 5 * (attempt + 1)
-                log.info("ratings: transient server message — waiting %ds...", wait)
-                time.sleep(wait)
+                log.info("ratings: StatsPlus is updating ratings — waiting %ds...",
+                         _RATINGS_UPDATING_WAIT)
+                time.sleep(_RATINGS_UPDATING_WAIT)
                 continue
-            raise RuntimeError(f"StatsPlus /ratings/ temporarily unavailable: {resp.strip()}")
+            raise RatingsUpdatingError()
         break
     match = re.search(r"https?://\S+", resp)
     if not match:

@@ -914,6 +914,27 @@ def api_draft_settings_copy():
 # ── Refresh ──
 
 
+def _refresh_error_message(err):
+    """Map a failed refresh subprocess's output to a user-readable message."""
+    lines = err.splitlines()
+    last = lines[-1] if lines else "Unknown error"
+    if ("TokenExpiredError" in err or "API token" in err
+            or "requires user to be logged in" in err):
+        last = ("StatsPlus API token missing, expired, or invalid — log in "
+                "on StatsPlus to get your per-team token, then add it in Settings.")
+    elif "RatingsUpdatingError" in err:
+        last = ("StatsPlus is still updating its ratings, so the ratings export "
+                "is not available yet. Try the refresh again in a few minutes.")
+    elif "RateLimitedError" in err or "once per 5 minutes" in err or "Request too soon" in err:
+        # Surface the wait time if present.
+        import re as _re
+        _m = _re.search(r"in about (\d+) seconds", err) or _re.search(r"wait (\d+) seconds", err)
+        _secs = _m.group(1) if _m else None
+        last = ("StatsPlus limits ratings pulls to once per 5 minutes. "
+                + (f"Try again in about {_secs} seconds." if _secs else "Try again shortly."))
+    return last
+
+
 def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False):
     """Run refresh.py in background thread."""
     _log = get_logger("web")
@@ -971,19 +992,7 @@ def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False):
         else:
             err = result.stderr.strip() or result.stdout.strip()
             _log.error("refresh failed (rc=%d):\n%s", result.returncode, err)
-            lines = err.splitlines()
-            last = lines[-1] if lines else "Unknown error"
-            if ("TokenExpiredError" in err or "API token" in err
-                    or "requires user to be logged in" in err):
-                last = ("StatsPlus API token missing, expired, or invalid — log in "
-                        "on StatsPlus to get your per-team token, then add it in Settings.")
-            elif "RateLimitedError" in err or "once per 5 minutes" in err or "Request too soon" in err:
-                # Surface the wait time if present.
-                import re as _re
-                _m = _re.search(r"in about (\d+) seconds", err) or _re.search(r"wait (\d+) seconds", err)
-                _secs = _m.group(1) if _m else None
-                last = ("StatsPlus limits ratings pulls to once per 5 minutes. "
-                        + (f"Try again in about {_secs} seconds." if _secs else "Try again shortly."))
+            last = _refresh_error_message(err)
             _refresh_status["result"] = "error"
             _refresh_status["up_to_date"] = False
             _refresh_status["message"] = last[:300]
