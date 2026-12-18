@@ -214,18 +214,25 @@ def _upsert_ratings(conn, ratings, snapshot_date, keep_history=True):
             [tuple(r.get(api) for _, api in _EXT_COLS) + (r["ID"],) for r in ratings]
         )
 
-def _snapshot_ratings_history(conn, ratings, snapshot_date):
-    """Append a monthly snapshot to ratings_history (one per in-game month)."""
+def _snapshot_ratings_history(conn, ratings, snapshot_date, force=False):
+    """Append a monthly snapshot to ratings_history (one per in-game month).
+
+    When ``force=True``, bypasses the same-month early return and overwrites
+    existing ``(player_id, snapshot_date)`` rows via ``INSERT OR REPLACE``
+    (used by ``spp-backfill-ratings --force-dates``, #54). Returns the number
+    of rows written (``0`` if empty or skipped).
+    """
     if not ratings:
-        return
-    # Check if this month already has a snapshot
-    month = snapshot_date[:7]  # "YYYY-MM"
-    existing = conn.execute(
-        "SELECT 1 FROM ratings_history WHERE snapshot_date LIKE ? LIMIT 1",
-        (month + "%",)
-    ).fetchone()
-    if existing:
-        return
+        return 0
+    if not force:
+        # Check if this month already has a snapshot
+        month = snapshot_date[:7]  # "YYYY-MM"
+        existing = conn.execute(
+            "SELECT 1 FROM ratings_history WHERE snapshot_date LIKE ? LIMIT 1",
+            (month + "%",)
+        ).fetchone()
+        if existing:
+            return 0
 
     _HIST_COLS = (
         "player_id", "snapshot_date", "ovr", "pot",
@@ -267,11 +274,13 @@ def _snapshot_ratings_history(conn, ratings, snapshot_date):
 
     col_list = ",".join(_HIST_COLS)
     placeholders = ",".join(["?"] * len(_HIST_COLS))
+    verb = "INSERT OR REPLACE" if force else "INSERT OR IGNORE"
     conn.executemany(
-        f"INSERT OR IGNORE INTO ratings_history ({col_list}) VALUES ({placeholders})",
+        f"{verb} INTO ratings_history ({col_list}) VALUES ({placeholders})",
         [row(r) for r in ratings]
     )
     log.info(f"  ratings_history: saved {len(ratings)} rows for {snapshot_date}")
+    return len(ratings)
 
 
 def _upsert_contracts(conn, contracts):

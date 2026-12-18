@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (batched repeatable year/lid stats, incremental /gamehistory, HTTP 204, `#55`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (historical /ratings?date= support, AsOf header repair, spp-backfill-ratings CLI, `#54`)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -262,20 +262,19 @@ Signed extensions that take effect in future seasons. Same schema as contracts. 
 
 ## Ratings
 
-### `get_ratings(player_ids=None, poll_url=None, skip_initial_wait=False) -> list[dict]`
+### `get_ratings(player_ids=None, poll_url=None, skip_initial_wait=False, date=None, osa=False) -> list[dict]`
 Ratings for all active players (scouted if the league uses scouts, otherwise OSA).
-`/ratings` is rate-limited to **once per 5 minutes per team**. Short cooldowns are
-slept through; longer ones raise `RateLimitedError` (carrying the seconds to wait)
-rather than blocking the refresh.
+Current `/ratings` is rate-limited to **once per 5 minutes per team**; historical
+`/ratings?date=YYYY-MM-DD` renders are limited to **once per 15 minutes per team** and
+include an additive `AsOf` column plus retired players active on that date. Short cooldowns
+are slept through; longer ones raise `RateLimitedError` (carrying the seconds to wait).
+Pass `osa=True` to request OSA ratings (`&osa=1`).
 
 - `player_ids` — optional filter to specific player IDs (full job still runs, filtered client-side)
 - `poll_url` — pass a previously returned poll URL to skip job startup
 - `skip_initial_wait` — skip the first poll delay when the export is already warm
-
-**OSA ratings:** Add `&osa=1` to the initial `/ratings` request to get OSA ratings instead
-of scouted ratings (5-min/team limit with token, 15-min/IP anonymous). Not yet implemented in client.
-
-**Historical ratings:** Add `&date=YYYY-MM-DD` (token-only; 1 render / 15 min / team; up to 5+ years back; includes retired players and an extra `AsOf` column). Not yet implemented in client (tracked in `#54`).
+- `date` — optional `YYYY-MM-DD` historical snapshot date (`&date=YYYY-MM-DD`, token-only, 1 render / 15 min / team, up to 5+ years back; includes retired players and additive `AsOf` column; also driven by `spp-backfill-ratings`, `#54`)
+- `osa` — pass `osa=True` (`&osa=1`) to request OSA ratings instead of scouted ratings
 
 The endpoint is async: the initial request returns a poll URL; the client polls until CSV is ready.
 Export takes at least 30 seconds; client handles retries automatically (up to ~5 minutes).
@@ -295,11 +294,12 @@ Two known column formats:
 Overall/Potential are stored as `(stars × 2)`, e.g. 3.5 stars = `7`.
 
 The API has a known bug: mislabels Ctrl columns (Ctrl_R → Ctrl, first Ctrl_L → Ctrl_R).
-Client's `_fix_ratings_header()` corrects this automatically.
+Client's `_fix_ratings_header()` corrects this automatically and recognizes the additive
+`AsOf` column on historical `/ratings?date=` exports without spurious warnings.
 
-### `start_ratings_export() -> str`
-Kick off the ratings export and return the poll URL without waiting. Used by refresh to
-overlap the export generation with other API calls.
+### `start_ratings_export(date: str = None, osa: bool = False) -> str`
+Kick off the ratings export and return the poll URL without waiting. Validates `date`
+as `YYYY-MM-DD` when provided. Used by `refresh.py` and `spp-backfill-ratings` (`#54`).
 
 ---
 
@@ -465,11 +465,11 @@ Key fields: `ID`, `Round`, `Pick In Round`, `Supp`, `Overall`, `Player Name`, `T
 | `/atbats` | — | ❌ | ❌ (`P3`) |
 | `/votes` | — | ❌ | ❌ (`P3`) |
 | `/ratings` (current scouted) | `get_ratings()` | ✅ | ✅ |
-| `/ratings` (OSA `&osa=1` / past `&date=`) | — | ❌ | ❌ (`P3` / `#54`) |
+| `/ratings` (OSA `&osa=1` / past `&date=`) | `get_ratings(date=..., osa=...)` | ✅ (`ratings_history` via `spp-backfill-ratings`) | CLI (`#54`) |
 | `/draftv2` (`?all=1` unimplemented) | `get_draft()` | — (draft-pool flow only) | ❌ (`#53`) |
 | `/draftpool` | — | ❌ | ❌ (`#53`) |
 | `/tradeblock` | `get_tradeblock()` | ✅ (`trade_block`) | ✅ |
 | `/lgdata` | `get_lgdata()` | ✅ (`standings`, `league_meta`, settings) | ✅ |
 | `/ballparks` | `get_ballparks()` | ❌ | ❌ (`P3`) |
 
-See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#52`–`#54`) and `P3` backlog items.
+See `docs/statsplus_api_analysis.md` and `docs/task_list.md` for active API roadmap issues (`#52`–`#53`) and `P3` backlog items.

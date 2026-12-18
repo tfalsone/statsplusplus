@@ -26,8 +26,8 @@ Public API:
     get_lgdata() -> dict
     get_tradeblock() -> dict
     get_ballparks(lid) -> dict
-    get_ratings(player_ids, poll_url, skip_initial_wait) -> list[dict]
-    start_ratings_export() -> str
+    get_ratings(player_ids, poll_url, skip_initial_wait, date, osa) -> list[dict]
+    start_ratings_export(date, osa) -> str
 """
 
 from __future__ import annotations
@@ -712,17 +712,42 @@ def get_ballparks(lid: Optional[int] = None) -> Any:
     return _json("/ballparks/", {"lid": lid})
 
 
-def start_ratings_export() -> str:
+def validate_iso_date(date_str: str) -> str:
+    """Validate YYYY-MM-DD calendar date string for historical /ratings?date= requests."""
+    from datetime import date as _date
+
+    s = date_str.strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        raise ValueError(f"Invalid ratings date {date_str!r}: expected YYYY-MM-DD.")
+    try:
+        _date.fromisoformat(s)
+    except ValueError as exc:
+        raise ValueError(f"Invalid ratings date {date_str!r}: expected YYYY-MM-DD.") from exc
+    return s
+
+
+_validate_iso_date = validate_iso_date
+
+
+def start_ratings_export(date: Optional[str] = None, osa: bool = False) -> str:
     """Kick off the ratings export and return the poll URL.
 
-    /ratings is rate-limited to once per 5 minutes per team. Short waits are
-    slept through; longer cooldowns raise RateLimitedError so callers can tell
-    the user how long to wait rather than blocking the refresh.
+    Current `/ratings` is rate-limited to once per 5 minutes per team; historical
+    `/ratings?date=YYYY-MM-DD` renders are limited to once per 15 minutes per team.
+    Short waits and transient server-update banners are slept through and retried;
+    longer cooldowns raise RateLimitedError so callers can back off cleanly.
     """
     _RATINGS_MAX_BLOCKING_WAIT = 45
+    q_parts: list[str] = []
+    if date is not None:
+        q_parts.append(f"date={validate_iso_date(date)}")
+    if osa:
+        q_parts.append("osa=1")
+    url = f"{_base_url()}/ratings/" + (f"?{'&'.join(q_parts)}" if q_parts else "")
+    cooldown_label = "15 minutes" if date is not None else "5 minutes"
     resp = ""
     for attempt in range(3):
-        resp = _fetch(f"{_base_url()}/ratings/", _retries=0)
+        resp = _fetch(url, _retries=0)
         m = _WAIT_RE.search(resp)
         if m:
             secs = int(m.group(1))
@@ -732,8 +757,15 @@ def start_ratings_export() -> str:
                 continue
             raise RateLimitedError(
                 secs,
-                f"StatsPlus limits ratings pulls to once per 5 minutes per team. "
+                f"StatsPlus limits ratings pulls to once per {cooldown_label} per team. "
                 f"Try again in about {secs} seconds.")
+        if _classify_message(resp) == "transient":
+            if attempt < 2:
+                wait = 5 * (attempt + 1)
+                log.info("ratings: transient server message — waiting %ds...", wait)
+                time.sleep(wait)
+                continue
+            raise RuntimeError(f"StatsPlus /ratings/ temporarily unavailable: {resp.strip()}")
         break
     match = re.search(r"https?://\S+", resp)
     if not match:
@@ -745,6 +777,8 @@ def get_ratings(
     player_ids: Optional[list[int]] = None,
     poll_url: Optional[str] = None,
     skip_initial_wait: bool = False,
+    date: Optional[str] = None,
+    osa: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch and parse player ratings (triggers export if needed).
 
@@ -754,12 +788,21 @@ def get_ratings(
         player_ids: Optional filter to specific player IDs.
         poll_url: Pre-existing export URL (skip triggering new export).
         skip_initial_wait: Skip the initial 30s wait (for retries).
+        date: Optional historical ``YYYY-MM-DD`` snapshot date (past-date export
+            includes ``AsOf`` column and retired players active on that date).
+        osa: When True, request OSA ratings (``osa=1``).
 
     Returns:
         List of player rating dicts with corrected column names.
     """
+    if date is not None:
+        date = validate_iso_date(date)
     if poll_url is None:
-        poll_url = start_ratings_export()
+        poll_url = (
+            start_ratings_export(date=date, osa=osa)
+            if (date is not None or osa)
+            else start_ratings_export()
+        )
 
     if not skip_initial_wait:
         log.info("ratings: waiting 30s for export...")
@@ -781,7 +824,11 @@ def get_ratings(
                     "running too long for the export to stay valid.")
             log.warning("ratings: export request ID expired — re-requesting a "
                         "fresh export")
-            poll_url = start_ratings_export()
+            poll_url = (
+                start_ratings_export(date=date, osa=osa)
+                if (date is not None or osa)
+                else start_ratings_export()
+            )
             reexported = True
             time.sleep(30)
             continue
@@ -907,8 +954,10 @@ def _fix_ratings_header(text: str) -> str:
 
     header = ",".join(cols)
 
-    # Validate against known formats
-    actual = header.split(",")
+    # Validate against known formats (historical /ratings?date= exports include an
+    # additive "AsOf" column — ignore it during layout validation while preserving
+    # it in the returned CSV header so callers can inspect row["AsOf"]).
+    actual = [c for c in header.split(",") if c != "AsOf"]
     expected = _RATINGS_KNOWN_FORMATS.get(len(actual))
     if expected and actual != expected:
         diff = [(i, e, a) for i, (e, a) in enumerate(zip(expected, actual)) if e != a]

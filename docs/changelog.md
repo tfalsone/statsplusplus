@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Historical ratings backfill CLI (`spp-backfill-ratings`, `#54`)
+
+- **Historical `/ratings?date=YYYY-MM-DD` & `AsOf` support (`src/statsplusplus/client/statsplus.py`).** Added strict ISO `date` validation and `osa=True` support to `start_ratings_export()` and `get_ratings()` (with accurate 15-minute cooldown error messaging for past-date requests), and updated `_fix_ratings_header()` to recognize the additive `AsOf` column without spurious header-changed warnings.
+- **Polite resumable backfill CLI (`src/statsplusplus/data/backfill_ratings.py`, `spp-backfill-ratings`).** Generates StatsPlus-aligned cadence dates (monthly for recent 2 years, semi-annual back to 5 years), skips already-stored `ratings_history` months and recorded completed/empty dates (`config/ratings_backfill_state.json`), enforces `>=15` min pacing (`905s`) + `RateLimitedError` backoff, acquires the per-league refresh lock per DB write, and supports `--dry-run`, `--dates`, `--max-dates`, `--osa`, and `--force-dates`.
+- Tests: `tests/test_backfill_ratings.py`.
+
 ## Session 126 — Batched player stats, incremental `/gamehistory`, and single-pass development caches (`#43`, `#55`)
 
 - **Batch `/player*statsv2` calls and incremental `/gamehistory?start=` (`#55`).** `src/statsplusplus/client/statsplus.py` now supports scalar or sequence `year` and `lid` (auto-chunked `<=25` per request), `level` filtering, HTTP `204 No Content` empty-list handling, and `start`/`end`/`lid`/repeatable `year` on `get_game_history`. `src/statsplusplus/data/refresh.py` batches MLB current+prior year, historical backfills, and multi-league MiLB pulls (preserving `league_id IS NULL` for MLB views and per-row `league_id` for MiLB) and queries `/gamehistory?start=<max_played_date>` once current-year games exist.

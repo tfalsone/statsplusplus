@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (research script imports updated for data.service_time, `#46`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (added spp-backfill-ratings CLI, `#54`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -16,6 +16,15 @@ documentation checklist in `.kiro/steering/dev-agent.md`.
 ## CLI Tools
 
 All scripts run from the project root: `cd ~/statsplusplus`
+
+### `spp-backfill-ratings` (`src/statsplusplus/data/backfill_ratings.py`)
+
+Politely backfills 5+ years of historical `ratings_history` snapshots via `/ratings?date=YYYY-MM-DD`
+(15-minute pacing, resumable via `config/ratings_backfill_state.json`, idempotent across runs).
+
+```bash
+spp-backfill-ratings [--years 5] [--recent-years 2] [--dates 2031-07-01,2032-01-01] [--max-dates 4] [--osa] [--dry-run]
+```
 
 ### `scripts/standings.py`
 

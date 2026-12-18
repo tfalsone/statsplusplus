@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (batched repeatable year/lid stats & incremental /gamehistory, `#55`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (historical /ratings?date= & spp-backfill-ratings CLI, `#54`)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -131,7 +131,7 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | `/draftpool` | — | — | Remaining undrafted pool + **bonus demands** (with team token). Replaces manual draft CSV upload (`#53`, simplifies `#40`) |
 | `/tradeblock` | `get_tradeblock()` | `trade_block` table | Current |
 | `/ballparks` | `get_ballparks(lid=...)` | Not stored | Client wrapper exists; storage & team-page display tracked in `task_list.md` (`P3`) |
-| `/ratings` (+`/mycsv`) | `start_ratings_export()`, `get_ratings()` | `ratings`, `ratings_history` | **NEW `?date=YYYY-MM-DD`** historical backfill (5+ yrs, incl. retired + `AsOf` col, `#54`); `&osa=1` (`P3`, gets 5-min limit when authenticated) |
+| `/ratings` (+`/mycsv`) | `start_ratings_export(date=..., osa=...)`, `get_ratings(date=..., osa=...)` | `ratings`, `ratings_history` | Shipped (`#54`): `?date=YYYY-MM-DD` backfill + `AsOf` header repair + polite `spp-backfill-ratings` CLI; `&osa=1` exposed |
 
 ---
 
@@ -164,9 +164,8 @@ Past-date requests (`?date=YYYY-MM-DD`) include an extra `AsOf` column showing w
 
 ## 7. Action Items (Post-Dec 2026 Audit)
 
-- **Shipped (Session 83 / 87 / 89 / 101 / 125 / 126):** Token-only auth (`Authorization: Bearer`), HTTP `401` auth vs invalid-param handling (`#50`), automatic `POST /tokenrefresh/` rotation with atomic `state.json` persistence (`#51`), batched repeatable `year`/`lid` `/player*statsv2` calls + HTTP `204` handling + incremental `/gamehistory?start=` (`#55`), Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
+- **Shipped (Session 83 / 87 / 89 / 101 / 125 / 126):** Token-only auth (`Authorization: Bearer`), HTTP `401` auth vs invalid-param handling (`#50`), automatic `POST /tokenrefresh/` rotation with atomic `state.json` persistence (`#51`), batched repeatable `year`/`lid` `/player*statsv2` calls + HTTP `204` handling + incremental `/gamehistory?start=` (`#55`), historical `/ratings?date=YYYY-MM-DD` + `AsOf` + polite `spp-backfill-ratings` CLI (`#54`), Content-Type guard, `/tokencheck` Test Connection, `/date`-gated refresh, proactive render pacing + intra-refresh render cache, `/players` `?retired=0` + `Organization ID` + `League ID` + Rule 5 columns.
 - **Active GitHub Issues:**
   - `#52` (`P2`): Ingest `/finances` and wire authoritative budget/payroll/cash/market into Offseason & Team pages.
   - `#53` (`P2`): Add `/draftpool` + `/draftv2/?all=1` support (simplifies `#25` and `#40`).
-  - `#54` (`P2`): Polite historical ratings backfill CLI (`spp-backfill-ratings`) via `/ratings?date=YYYY-MM-DD`.
 - **`P3` Backlog (`docs/task_list.md`):** `/schedule`, `/atbats` (Statcast/splits), `/votes` (awards/HOF), `/ballparks` storage, `/ratings?osa=1`, and additive `/players` + `/gamehistory` fields.

@@ -71,6 +71,7 @@ statsplusplus/
 │   │   ├── season_clock.py             # Season phase + share of the regular season still to play, from the games table (in-season pro-rating, path start after the season)
 │   │   ├── market_contracts.py         # Market-contract set behind the league $/WAR (current-year salary; read by refresh for the seed and by the evaluation run for the rate)
 │   │   ├── arb_fit.py                  # Pitcher arbitration salary fit from the league's contracts (models/arb.py ArbFit)
+│   │   ├── backfill_ratings.py         # Polite resumable historical ratings backfill CLI (`spp-backfill-ratings`) via `/ratings?date=`
 │   │   ├── service_time.py             # MLB service-time and control-period SQLite readers (pure math in evaluation/arb.py)
 │   │   ├── stat_history.py             # Season stat-history SQLite reader for WAR projection (pure math in evaluation/war.py)
 │   │   # evaluation/development_paths.py (generic path engine), evaluation/pitcher_dist.py (pitcher outcome distribution),

@@ -3,7 +3,7 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (4) and `P2` (22)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#25`–`#42`, `#44`–`#45`, `#52`–`#54`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P1` (4) and `P2` (21)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#25`–`#42`, `#44`–`#45`, `#52`–`#53`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
 - **`P3` (48) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
@@ -26,7 +26,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (22 — GitHub `#26`–`#42`, `#44`–`#45`, `#52`–`#54`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (21 — GitHub `#26`–`#42`, `#44`–`#45`, `#52`–`#53`)
 
 ### Model & Validation
 
@@ -117,10 +117,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#53](https://github.com/tfalsone/statsplusplus/issues/53) — Add `/draftpool` and `/draftv2/?all=1` support to replace manual draft CSV uploads and power exact draft order** *(`enhancement, api` / `data, web-ui` / `Standard`)*
   - **Scope:** Wrap `/draftpool/` (remaining undrafted IDs + bonus demands with team token) and `/draftv2/?all=1` (complete draft order including unmade picks). Simplifies `web/queries.py:get_draft_pool`, `#25`, and `#40`, and gives Draft Sim exact upcoming/traded pick slots.
   - **Done when:** Live `/draftpool` + `/draftv2/?all=1` drive the Draft board automatically when active (with CSV fallback), covered by client and draft-board tests.
-
-- [ ] **[#54](https://github.com/tfalsone/statsplusplus/issues/54) — Build polite historical ratings backfill CLI (`spp-backfill-ratings`) via `/ratings?date=YYYY-MM-DD`** *(`enhancement, api` / `data, model, cli` / `Standard`)*
-  - **Scope:** Add `date=YYYY-MM-DD` support to `start_ratings_export`/`get_ratings` (recognizing the `AsOf` column and past-date plain-text errors) and build a resumable CLI pacing `>=15` min between uncached dates to backfill 5+ years of `ratings_history` (unblocking new-league `dev_speed` and multi-season model research).
-  - **Done when:** Unit tests cover `date=` validation, `AsOf` header repair, 15-min rate-limit backoff, and idempotent resumability across runs.
 
 ---
 
