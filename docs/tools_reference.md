@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7i, §7l)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (league-min contract filter in web/team_queries.py, `#21`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1078,9 +1078,8 @@ python3 -m statsplusplus.data.calibrate --dry-run  # Show results without writin
 spp-calibrate                                      # (after pip install -e .)
 ```
 
-Two-pass execution during refresh:
-- **Pass 1** (before evaluation engine): tool weight regression (hitting→WAR, baserunning→SB metrics, fielding→ZR, pitching→FIP) + OVR_TO_WAR. Hitting regression uses WAR as target (not OPS+) and excludes `avoid_k` (collinear with contact) and `speed` (contributes via baserunning only). Min weight floor: 0.18 for hitters, 0.15 for pitchers. Calibrated weights are blended with defaults proportional to R² (`final = R² × calibrated + (1-R²) × default`).
-- **Pass 2** (after evaluation engine): COMPOSITE_TO_WAR regression using freshly computed composite scores (report output only since item 1; the value path does not read it)
+Single-pass execution during refresh (before `evaluation_engine` and `fv_calc`):
+- Tool weight regression (hitting→WAR, baserunning→SB metrics, fielding→ZR, pitching→FIP), OVR_TO_WAR, PAP_SCALE (reading the latest stored `player_surplus` `eval_date`), and COMPOSITE_TO_WAR (reading `latest_ratings` or falling back to the newest scored `ratings_history` snapshot when `latest_ratings` has not been scored yet on a new game date; report output only since item 1 — the value path does not read it). Hitting regression uses WAR as target (not OPS+) and excludes `avoid_k` (collinear with contact) and `speed` (contributes via baserunning only). Min weight floor: 0.18 for hitters, 0.15 for pitchers. Calibrated weights are blended with defaults proportional to R² (`final = R² × calibrated + (1-R²) × default`).
 
 ---
 
@@ -1198,7 +1197,7 @@ from evaluation_engine import (
 )
 ```
 
-Pipeline integration: runs after `calibrate.py` pass 1 and before `fv_calc.py`.
+Pipeline integration: runs after `calibrate.py` and before `fv_calc.py`.
 Scores are written to `ratings` table (`composite_score`, `ceiling_score`, `tool_only_score`,
 `secondary_composite`, `offensive_grade`, `baserunning_value`, `defensive_value`,
 `durability_score`, `offensive_ceiling`) and `ratings_history` for development tracking.

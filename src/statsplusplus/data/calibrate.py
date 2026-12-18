@@ -44,12 +44,14 @@ logger = logging.getLogger(__name__)
 _cfg_cache = None
 
 def _league_cfg():
-    """The active-league LeagueConfig, resolved LAZILY and cached. Must not be
-    built at import (see _ratings_scale note). Used only by the CLI calibrate
-    path (single league per process), so the process-level cache is safe."""
+    """The active-league LeagueConfig, resolved lazily and keyed by league_dir.
+    Must not be built at import (see _ratings_scale note). Rebuilds whenever
+    the active league changes so multi-league calls and tests never leak a
+    previous league's settings (#20)."""
     global _cfg_cache
-    if _cfg_cache is None:
-        _cfg_cache = LeagueConfig()
+    cur_dir = get_league_dir()
+    if _cfg_cache is None or _cfg_cache.league_dir != cur_dir:
+        _cfg_cache = LeagueConfig(base_dir=cur_dir)
     return _cfg_cache
 
 def _ratings_scale():
@@ -1323,7 +1325,7 @@ def _calibrate_years_to_mlb(conn):
 
 
 # ---------------------------------------------------------------------------
-# COMPOSITE_TO_WAR regression (runs in calibrate pass 2)
+# COMPOSITE_TO_WAR regression (reads latest_ratings or scored ratings_history fallback)
 # ---------------------------------------------------------------------------
 
 def _calibrate_composite_to_war(conn, game_year, role_map):
@@ -1338,16 +1340,36 @@ def _calibrate_composite_to_war(conn, game_year, role_map):
     year_lo = game_year - CALIBRATION_YEARS - 1
     year_hi = game_year - 1
 
-    # Check if composite_score data exists at all
+    # Check latest_ratings first; when calibrate runs on a new game_date before
+    # evaluation_engine populates latest_ratings.composite_score, pull only
+    # composite_score from the newest scored ratings_history snapshot while
+    # keeping latest_ratings for current schema/positional/pitch columns (#20).
     check = conn.execute(
         "SELECT COUNT(*) FROM latest_ratings WHERE composite_score IS NOT NULL"
     ).fetchone()[0]
+    comp_expr = "r.composite_score"
+    hist_join = ""
+    snap_params: tuple = ()
     if check < MIN_REGRESSION_N:
-        return None, None
+        try:
+            snap_row = conn.execute(
+                "SELECT snapshot_date FROM ratings_history "
+                "WHERE composite_score IS NOT NULL "
+                "GROUP BY snapshot_date HAVING COUNT(*) >= ? "
+                "ORDER BY snapshot_date DESC LIMIT 1",
+                (MIN_REGRESSION_N,),
+            ).fetchone()
+        except Exception:
+            snap_row = None
+        if not snap_row:
+            return None, None
+        comp_expr = "h.composite_score"
+        hist_join = " JOIN ratings_history h ON h.player_id = r.player_id AND h.snapshot_date = ?"
+        snap_params = (snap_row[0],)
 
     # Hitters
-    hitter_rows = conn.execute("""
-        SELECT r.player_id, r.composite_score, r.pot, p.age, p.pos, p.role,
+    hitter_rows = conn.execute(f"""
+        SELECT r.player_id, {comp_expr} AS composite_score, r.pot, p.age, p.pos, p.role,
                r.pot_c, r.pot_ss, r.pot_second_b, r.pot_third_b, r.pot_first_b,
                r.pot_lf, r.pot_cf, r.pot_rf,
                r.c, r.ss, r.second_b, r.third_b, r.first_b, r.lf, r.cf, r.rf,
@@ -1356,32 +1378,32 @@ def _calibrate_composite_to_war(conn, game_year, role_map):
                r.pot_splt, r.pot_cutt, r.pot_cir_chg, r.pot_scr, r.pot_frk,
                r.pot_kncrv, r.pot_knbl,
                bs.war
-        FROM latest_ratings r
+        FROM latest_ratings r{hist_join}
         JOIN players p ON r.player_id = p.player_id
         JOIN mlb_batting_stats bs ON bs.player_id = p.player_id
         WHERE p.level = 1 AND bs.split_id = 1
           AND bs.year > ? AND bs.year <= ? AND bs.ab >= 300
-          AND r.composite_score IS NOT NULL
-    """, (year_lo, year_hi)).fetchall()
+          AND {comp_expr} IS NOT NULL
+    """, snap_params + (year_lo, year_hi)).fetchall()
 
     # Pitchers
-    pitcher_rows = conn.execute("""
-        SELECT r.player_id, r.composite_score, r.pot, p.age, p.pos, p.role,
+    pitcher_rows = conn.execute(f"""
+        SELECT r.player_id, {comp_expr} AS composite_score, r.pot, p.age, p.pos, p.role,
                r.stm,
                r.pot_fst, r.pot_snk, r.pot_crv, r.pot_sld, r.pot_chg,
                r.pot_splt, r.pot_cutt, r.pot_cir_chg, r.pot_scr, r.pot_frk,
                r.pot_kncrv, r.pot_knbl,
                (ps.war + COALESCE(ps.ra9war, ps.war)) / 2.0 as war,
                ps.gs, ps.ip
-        FROM latest_ratings r
+        FROM latest_ratings r{hist_join}
         JOIN players p ON r.player_id = p.player_id
         JOIN mlb_pitching_stats ps ON ps.player_id = p.player_id
         WHERE p.level = 1 AND ps.split_id = 1
           AND ps.year > ? AND ps.year <= ?
-          AND r.composite_score IS NOT NULL
+          AND {comp_expr} IS NOT NULL
           AND ((p.role IN (12,13) AND ps.ip >= 20 AND ps.gs <= 3)
                OR (COALESCE(p.role,0) NOT IN (12,13) AND ps.ip >= 40))
-    """, (year_lo, year_hi)).fetchall()
+    """, snap_params + (year_lo, year_hi)).fetchall()
 
     bucket_data = defaultdict(list)
     for r in hitter_rows:
@@ -2047,6 +2069,8 @@ def _calibrate_positional_models(conn):
 # ---------------------------------------------------------------------------
 
 def calibrate(dry_run=False):
+    global _cfg_cache
+    _cfg_cache = None
     league_dir = get_league_dir()
     conn = _get_connection(league_dir)
 
@@ -2229,12 +2253,19 @@ def calibrate(dry_run=False):
 
     conn.close()
 
-    # Step 5: PAP scale (2× stdev of surplus_yr1)
+    # Step 5: PAP scale (2× stdev of surplus_yr1). Read the latest stored
+    # eval_date rather than strictly game_date so pass 1 on a new game date
+    # (before fv_calc writes new rows) uses the previous run's distribution
+    # instead of falling back to $25M (#20).
     pap_scale = 25_000_000  # fallback
     conn2 = _get_connection(league_dir)
+    latest_ed_row = conn2.execute(
+        "SELECT MAX(eval_date) FROM player_surplus WHERE surplus_yr1 IS NOT NULL"
+    ).fetchone()
+    pap_ed = latest_ed_row[0] if latest_ed_row and latest_ed_row[0] else game_date
     yr1_rows = conn2.execute(
         "SELECT surplus_yr1 FROM player_surplus WHERE surplus_yr1 IS NOT NULL AND eval_date=?",
-        (game_date,)).fetchall()
+        (pap_ed,)).fetchall()
     conn2.close()
     if len(yr1_rows) >= 30:
         import statistics

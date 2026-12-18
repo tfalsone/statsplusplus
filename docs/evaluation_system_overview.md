@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 123 (review fix rounds §7a, §7b, §7f, §7h final, §7i, §7l, §7n; Pearson constant-column fix)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 126 (dev_speed pre-evaluation pass & calibrate pass-1 convergence, `#19`/`#20`)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -809,22 +809,22 @@ because later stages read the output of earlier stages.
    refresh (pull data from the StatsPlus API)
        │
        ▼
-   calibrate — pass 1
-       Derive per-league tool weights and the run-space parameters.
-       Write to tool_weights.json.
+   calibrate
+       Derive per-league tool weights, run-space parameters, OVR_TO_WAR, PAP_SCALE
+       (reading latest stored player_surplus eval_date), and COMPOSITE_TO_WAR (reading
+       latest_ratings or falling back to newest scored ratings_history snapshot on a
+       new game date; report output only since item 1 — the value path does not read it).
+       Write tool_weights.json and model_weights.json.
        │
        ▼
    evaluation_engine.run()
        Compute composite, ceiling, and component scores for every player.
-       Write to the ratings table.
-       │
-       ▼
-   calibrate — pass 2
-       Regress composite against WAR. Write COMPOSITE_TO_WAR (hitter buckets) to model_weights.json
-       (report output only since item 1; the value path does not read it).
+       Write to the ratings table and ratings_history.
        │
        ▼
    fv_calc.run()
+       Compute the dev_speed metric first (from canonical PlayerInputs buckets, inside an outer
+       transaction so dev_speed and player_evaluation stay atomic) and reload dev_pace_map.
        Compute FV and surplus for every player, through evaluation.service.evaluate
        (the risk column stays and is written NULL; displays read Bust %, Upside and the upside label)
        (implementation: data/evaluation_run.py).
@@ -832,7 +832,6 @@ because later stages read the output of earlier stages.
        The path has two WAR figures per year: war (with the playing-time ramp; surplus uses it)
        and war_rate (full-season talent WAR, no ramp; the depth chart and spring use it).
    The realized year WAR is also multiplied by the league's usage factor `u` (`data/usage_factor.py`, weights key `USAGE_FACTOR`): the expected usage of an ex-ante regular, zero seasons included, over the basis the WAR is priced at (hitters: the PA >= 300 hitters of the runs-to-WAR anchor; pitchers: starters with 10+ GS, relievers with 20+ IP), capped at 1, one value per role, flat in age. Calibrate measures it for all three roles over the last 8 complete seasons and shrinks it toward the pooled `USAGE_PRIOR` by `n / (n + 300)`, but the value path applies it to hitters only (`USAGE_APPLIED`): the pitchers' basis already averages pitchers who pitched, so their u is stored as evidence and used as 1. A hitter's arbitration fit is priced on `peak_war x u` (the fit is trained on record WAR, which includes lost time). `war_rate`, `peak_war`, FV and fv_continuous do not use it; a league without the key has `u = 1` until its next calibration.
-       Compute the dev_speed metric.
        │
        ▼
    outcome_validation.run(rates=False)   (report only, never changes a value)

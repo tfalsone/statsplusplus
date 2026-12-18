@@ -15,7 +15,6 @@ from statsplusplus.data.season_clock import determine_phase
 from statsplusplus.utils.positions import display_pos as _display_pos
 from statsplusplus.evaluation import service as _svc
 from statsplusplus.utils.positions import ROLE_MAP
-from statsplusplus.config.league_config import DEFAULT_MINIMUM_SALARY
 from statsplusplus.data.db import ORG_ID_SQL
 from web_league_context import outcome_chips as _outcome_chips  # the list chip (chip C, finalization §5m)
 from web_league_context import (get_db, get_cfg, team_abbr_map, team_names_map,
@@ -701,7 +700,8 @@ def get_contracts(team_id):
             "is_major": is_major,
         })
 
-    display = [c for c in out if c["is_major"] and (c["salary"] > DEFAULT_MINIMUM_SALARY or c["years_left"] > 1)]
+    min_sal = get_eval_ctx().league_minimum
+    display = [c for c in out if c["is_major"] and (c["salary"] > min_sal or c["years_left"] > 1)]
     display.sort(key=lambda x: -x["salary"])
     total_payroll = sum(c["salary"] for c in out if c["is_major"])
     return display, total_payroll

@@ -82,6 +82,20 @@ def hitter_paths_for(ctx: EvaluationContext, env: EvalEnv) -> Any:
     return env.hitter_paths
 
 
+def load_dev_pace_map(conn: Any) -> dict[int, tuple[float, float]]:
+    """Load dev_speed (z, confidence_weight) for the development-pace projection (P3)."""
+    dev_pace_map: dict[int, tuple[float, float]] = {}
+    try:
+        conf_w = {"High": 1.0, "Medium": 0.6, "Low": 0.3}
+        for r in conn.execute("SELECT player_id, z, confidence FROM dev_speed WHERE available=1"):
+            if r[1] is not None:
+                dev_pace_map[r[0]] = (r[1], conf_w.get(r[2], 0.3))
+    except Exception as e:
+        logger.warning("dev_speed unreadable (development pace stays neutral): %s", e)
+        dev_pace_map = {}
+    return dev_pace_map
+
+
 def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
     """Load the league-wide inputs of an evaluation run."""
     from statsplusplus.evaluation.war import load_stat_history
@@ -101,16 +115,7 @@ def build_env(conn: Any, ctx: EvaluationContext) -> EvalEnv:
     bat_hist, pit_hist, two_way = load_stat_history(
         conn, game_date, dh_rule=cfg.settings.get("dh_rule", "Universal DH"))
 
-    # Prior-run dev_speed z/confidence for the development-pace projection (P3).
-    dev_pace_map: dict[int, tuple[float, float]] = {}
-    try:
-        conf_w = {"High": 1.0, "Medium": 0.6, "Low": 0.3}
-        for r in conn.execute("SELECT player_id, z, confidence FROM dev_speed WHERE available=1"):
-            if r[1] is not None:
-                dev_pace_map[r[0]] = (r[1], conf_w.get(r[2], 0.3))
-    except Exception as e:
-        logger.warning("dev_speed unreadable (development pace stays neutral): %s", e)
-        dev_pace_map = {}
+    dev_pace_map = load_dev_pace_map(conn)
 
     # The uploaded draft pool names the amateurs even where the game's draft_eligible flag is unset.
     draft_pool: frozenset[int] = frozenset()
@@ -756,8 +761,9 @@ def _value_pass(
             facet_runs = facet_runs_from_grades(
                 p.get("offensive_grade"), p.get("baserunning_value"), p.get("defensive_value"))
 
-        # Development pace (P3): map the player's prior dev_speed z to a clamped
-        # growth-rate modifier. Bat-driven development only; TIMING, not ceiling.
+        # Development pace (P3): map the player's current-run dev_speed z (computed
+        # before evaluate in fv_calc) to a clamped growth-rate modifier. Bat-driven
+        # development only; TIMING, not ceiling.
         dev_pace = 1.0
         if bucket not in ("SP", "RP") and pid in env.dev_pace_map:
             from statsplusplus.evaluation.facet_runs import dev_pace_from_z

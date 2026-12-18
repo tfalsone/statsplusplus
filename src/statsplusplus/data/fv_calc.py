@@ -31,8 +31,11 @@ def run(league_dir: Path | None = None) -> None:
         league_dir: Path to the league data directory. If None, resolves
             from the active league in app_config.json.
     """
+    from dataclasses import replace
     from statsplusplus.config.evaluation_context import load_evaluation_context
     from statsplusplus.data.db import get_connection as _get_conn, init_schema as _init_schema
+    from statsplusplus.data.evaluation_run import in_league_organizations, load_dev_pace_map
+    from statsplusplus.data.player_inputs import load_player_inputs
     from statsplusplus.evaluation.service import build_env, evaluate
     if league_dir is None:
         from statsplusplus.config.league_context import get_league_dir
@@ -42,16 +45,46 @@ def run(league_dir: Path | None = None) -> None:
     _init_schema(league_dir)
     ctx = load_evaluation_context(league_dir)
     env = build_env(conn, ctx)
+
+    # Compute current-run dev_speed BEFORE evaluation inside an explicit outer
+    # transaction so development-pace projections (P3) read this refresh's
+    # ratings_history immediately (#19) while keeping dev_speed and
+    # player_evaluation atomic: if evaluate() raises or returns empty on a DB
+    # with stored evaluations, dev_speed rolls back instead of committing early.
+    pre_inputs = load_player_inputs(
+        conn, env.role_map, None, with_history=False,
+        use_custom_scores=env.use_custom_scores, ratings_scale=ctx.ratings_scale,
+    )
+    tids = env.cfg.mlb_team_ids
+    pre_inputs = [
+        i for i in pre_inputs
+        if i.level is not None and str(i.level) not in ("7", "8")
+        and (not tids or in_league_organizations(i.row, tids))
+    ]
     market: dict = {}
-    evaluations = evaluate(conn, None, ctx, env=env, market=market)
-    _store_market_rate(league_dir, market)
+    try:
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        if pre_inputs:
+            _run_dev_speed_savepoint(conn, env.game_date, {i.player_id: (i.bucket, i.age) for i in pre_inputs})
+            env = replace(env, dev_pace_map=load_dev_pace_map(conn))
 
-    _store_evaluations(conn, evaluations, env.game_date)
-    _store_arb_fits(conn, ctx, env)
-    _create_legacy_views(conn, env.game_date)
-
-    conn.commit()
-    conn.close()
+        evaluations = evaluate(conn, None, ctx, env=env, market=market)
+        if not evaluations and conn.execute("SELECT COUNT(*) FROM player_evaluation").fetchone()[0]:
+            logger.error("fv_calc produced no evaluations for a league that has stored ones: the stored rows are kept")
+            conn.rollback()
+            return
+        _store_market_rate(league_dir, market)
+        _store_evaluations(conn, evaluations, env.game_date)
+        _store_arb_fits(conn, ctx, env)
+        _create_legacy_views(conn, env.game_date)
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    finally:
+        conn.close()
 
     n_prospects = sum(1 for e in evaluations.values() if e.fv is not None)
     print(f"fv_calc: {n_prospects} prospects evaluated — eval_date {env.game_date}")
@@ -101,8 +134,20 @@ def _insert_sql(table: str, cols: tuple[str, ...]) -> str:
     return f"INSERT OR REPLACE INTO {table} ({', '.join(cols)}) VALUES ({','.join('?' * len(cols))})"
 
 
+def _run_dev_speed_savepoint(conn, game_date: str, bucket_map: dict) -> None:
+    """Run ``_compute_dev_speed_pass`` inside a SAVEPOINT so a failure leaves prior rows intact."""
+    conn.execute("SAVEPOINT dev_speed_pass")
+    try:
+        _compute_dev_speed_pass(conn, game_date, bucket_map)
+    except Exception as e:
+        conn.execute("ROLLBACK TO dev_speed_pass")
+        logger.warning(f"dev-speed pass failed (non-fatal, dev_speed left as it was): {e}")
+    finally:
+        conn.execute("RELEASE dev_speed_pass")
+
+
 def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
-    """Replace ``player_evaluation`` and ``player_value_path`` with ``evaluations``; refresh dev-speed. Every row is
+    """Replace ``player_evaluation`` and ``player_value_path`` with ``evaluations``. Every row is
     stamped with ``MODEL_EPOCH``."""
     from statsplusplus.evaluation.constants import MODEL_EPOCH
     conn.execute("""CREATE TABLE IF NOT EXISTS player_evaluation (
@@ -144,17 +189,6 @@ def _store_evaluations(conn, evaluations: dict, game_date: str) -> None:
              [r for r in (e.outcome_view_row(MODEL_EPOCH) for e in evaluations.values()) if r is not None]),
         ):
             conn.executemany(_insert_sql(table, cols), rows)
-
-    # A SAVEPOINT: a failure part-way through the pass (after it cleared dev_speed) rolls the table back instead of
-    # committing it empty.
-    conn.execute("SAVEPOINT dev_speed_pass")
-    try:
-        _compute_dev_speed_pass(conn, game_date, {pid: (e.bucket, e.age) for pid, e in evaluations.items()})
-    except Exception as e:
-        conn.execute("ROLLBACK TO dev_speed_pass")
-        logger.warning(f"dev-speed pass failed (non-fatal, dev_speed left as it was): {e}")
-    finally:
-        conn.execute("RELEASE dev_speed_pass")
 
     conn.commit()
 
@@ -216,7 +250,7 @@ def _compute_dev_speed_pass(conn, game_date: str, bucket_map: dict) -> None:
     Loads longitudinal ratings_history, builds a per (bucket, age-band) baseline
     from the full population, computes each player's trailing-window dev-speed,
     and writes the `dev_speed` table. Buckets come from bucket_map (canonical
-    assign_bucket, computed in the main loop). See dev_speed.py + the spec.
+    assign_bucket / pitcher_role from PlayerInputs, computed before evaluate()).
     """
     from collections import defaultdict
     from statsplusplus.evaluation import dev_speed as ds
