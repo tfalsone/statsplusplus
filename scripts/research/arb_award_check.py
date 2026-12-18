@@ -31,7 +31,8 @@ import eval_baseline as eb  # noqa: E402
 from statsplusplus.config.evaluation_context import load_evaluation_context  # noqa: E402
 from statsplusplus.data import evaluation_run as er  # noqa: E402
 from statsplusplus.data.arb_fit import contract_season  # noqa: E402
-from statsplusplus.evaluation.arb import arb_salary, service_time  # noqa: E402
+from statsplusplus.data.service_time import service_time  # noqa: E402
+from statsplusplus.evaluation.arb import arb_salary  # noqa: E402
 from statsplusplus.evaluation.war import stat_peak_war  # noqa: E402
 
 LEAGUES = ("vmlb", "emlb")

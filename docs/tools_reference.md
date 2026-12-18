@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (settings route validation & refresh-lock guard, `#16`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (research script imports updated for data.service_time, `#46`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -961,7 +961,7 @@ each function below delegates to the module named, so a model change swaps in on
 | Group | Functions |
 |---|---|
 | Batch | `run_batch(league_dir)` (`fv_calc.run`; the settings page's re-evaluation after a ratings-scale change) |
-| Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`arb.estimate_control` with the league minimum and arbitration type from `ctx`), `projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)` (the one arbitration salary reader: the stored league fit on stored peak WAR, never below the prior salary; the composite curve without a stored fit; the perpetual model in perpetual leagues), `payroll_adjusted_performance(ctx, war, salary, team_games)` |
+| Contract projection | `service_time(conn, pid)`, `team_control(conn, ctx, pid, age, salary, bucket=None)` (`data.service_time.estimate_control` with the league minimum and arbitration type from `ctx`), `projected_arb_salary(conn, ctx, pid, arb_year, prior_salary)` (the one arbitration salary reader: the stored league fit on stored peak WAR, never below the prior salary; the composite curve without a stored fit; the perpetual model in perpetual leagues), `payroll_adjusted_performance(ctx, war, salary, team_games)` |
 | Outcome odds, point prices | `outcome_display(conn, ctx, pid, *, fv, age, level, bucket, ...)` (the Career Outcome panel payload stored with the outcome view, `player_outcome_view`, plus the position-average marker; None without one; the other arguments are ignored), `outcome_chart(view, fv_continuous)` / `current_grade_chart(peak_war)` (the player page's FV outcome chart), `outcome_chip(view, fv_continuous, fv_grade)` (the list chip), `grade5(value)` (the app's 5-point grade, half up: one copy in `outcome_view.grade5`, also behind `presentation.grade5` and the hover's `player_views.g5`), `hitter_outcome_probs(dist, bucket, ctx=None)` / `pitcher_outcome_probs(dist, bucket, ctx=None)` (the odds payload of a distribution; same definitions; with `ctx` the position-average marker), `price_fv_point(ctx, fv, ..., conn=None)` (the draft board's upside value; with `conn` it prices arbitration on the stored `arb_fit`, as the batch, plus the perpetual model and the hitters' anchor chain), `aging_multiplier(ctx, age, bucket)`, `chain_war_of_score(ctx, score, bucket)` (a hitter's chain WAR at a composite score; None for pitchers or without run-space calibration), `position_average_war(ctx, bucket)` (the panel's marker: the chain at 52, pitchers the spine at 52 tools), `comp_war(ctx, ev)` (a prospect comp's ratings WAR: hitters the chain, pitchers the stored spine tool WAR) |
 | Player-page projection displays (§6z) | `peer_bell(pool, now, *, bucket, detail, potential, war_pool=None)` (pitchers pass the pool's peak WAR), `tool_projections(detail, tools)` (keys `stuff` / `movement` / `hra` / `control` for the tools, `pitch:<column>` for the pitch rails of §6z5; since §7b every edge on a 5-point level, `rail_geometry`, and one hover text per level, `rail_hover`, with per-level odds from `level_odds` + `round_to_100`), `fan_chart(history, *, age, now, bucket, pos_avg, detail, potential, aging)`, `outlook_panel(view, fv_continuous, fv_grade=None)`, `no_development_rails(tools)`, `aging_composites(ctx, path, bucket)`, `comp_markers(picks)`, `pct_text(p)` (whole percent, "under 1%", "essentially never"; the one odds form of §7i) (all from the stored outcome view's `detail` or value path, `evaluation/player_views.py`), `display_defensive_value(row, bucket, scale)` (the display Defense grade of a listed first baseman) |
 | Roster what-ifs | `slot_facet_runs(ctx, raw, eligible, slot_def_bucket, *, age, readiness, pa, lg_woba)` (`evaluation.slot_facets`), `projection_calibration(conn, pyth_exp)`, `project_team(contribs, calib)`, `player_contribution(...)` |
@@ -1245,7 +1245,7 @@ aging_mult(33, 'SP')                  # → float (multiplier on peak WAR)
 war = stat_peak_war(pid, 'SP', bat_hist, pit_hist)
 ```
 
-`load_stat_history` includes the current year's stats with a `season_pct` field
+`statsplusplus.data.stat_history.load_stat_history` includes the current year's stats with a `season_pct` field
 (games_played / 162). Offseason game dates (month ≥ 11) get season_pct = 1.0.
 Mid-season dates get proportional completion.
 
@@ -1260,9 +1260,8 @@ values from the `players` table (`mlb_service_days / 172.0`), falling back to th
 games-based heuristic when the data isn't available (pre-Phase 1 leagues).
 
 ```python
-from statsplusplus.evaluation.arb import (
-    arb_salary, arb_salary_perpetual, estimate_service_time, estimate_control,
-)
+from statsplusplus.evaluation.arb import arb_salary, arb_salary_perpetual
+from statsplusplus.data.service_time import service_time, estimate_service_time, estimate_control
 
 # FA leagues: exponential base + raise model
 arb_salary(60, 'SS', arb_year=1, prior_salary=825000, min_sal=825000)  # → int

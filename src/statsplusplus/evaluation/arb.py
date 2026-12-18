@@ -144,7 +144,7 @@ def arb_salary_perpetual(
 
 
 # ---------------------------------------------------------------------------
-# Service time estimation (requires DB access)
+# Service time & control-period pure helpers (DB readers live in data/service_time.py)
 # ---------------------------------------------------------------------------
 
 
@@ -231,28 +231,8 @@ def _coerce_days(raw: Any) -> Optional[int]:
         return None
 
 
-def service_time(conn: Any, player_id: int) -> ServiceTime:
-    """Resolve a player's MLB service time — the single source of truth.
-
-    Reads cumulative `mlb_service_days` from the players table and derives every
-    representation callers need (fractional years, completed years, display
-    days). Falls back to the games-based heuristic only when the API provides no
-    MLB service data.
-
-    Args:
-        conn: SQLite connection.
-        player_id: Player ID.
-
-    Returns:
-        A ``ServiceTime``. ``exact`` is False when the value came from the
-        games-based fallback.
-    """
-    row = conn.execute(
-        "SELECT mlb_service_days FROM players WHERE player_id=?",
-        (player_id,),
-    ).fetchone()
-    days = _coerce_days(row[0]) if row else None
-
+def service_time_from_days(days: Optional[int], *, fallback_years: float = 0.0) -> ServiceTime:
+    """Build a ``ServiceTime`` from cumulative service days, or from fallback years when absent."""
     if days is not None:
         completed = days // SERVICE_DAYS_PER_YEAR
         return ServiceTime(
@@ -263,37 +243,22 @@ def service_time(conn: Any, player_id: int) -> ServiceTime:
             exact=True,
         )
 
-    # No MLB service data — estimate fractional years from games played.
-    est = _estimate_service_time_from_games(conn, player_id)
-    completed = int(est)
-    total = int(round(est * SERVICE_DAYS_PER_YEAR))
+    completed = int(fallback_years)
+    total = int(round(fallback_years * SERVICE_DAYS_PER_YEAR))
     return ServiceTime(
         total_days=total,
-        years=est,
+        years=fallback_years,
         completed_years=completed,
         remainder_days=max(0, total - completed * SERVICE_DAYS_PER_YEAR),
         exact=False,
     )
 
 
-def estimate_service_time(conn: Any, player_id: int) -> float:
-    """Fractional MLB service years. Thin wrapper over ``service_time``.
-
-    Retained for callers that only need the fractional-year scalar.
-    """
-    return service_time(conn, player_id).years
-
-
-def _estimate_service_time_from_games(conn: Any, player_id: int) -> float:
-    """Estimate fractional MLB service years from games played."""
-    bat_by_year: dict[int, int] = {row[0]: row[1] for row in conn.execute(
-        "SELECT year, SUM(g) FROM mlb_batting_stats WHERE player_id=? AND split_id=1 GROUP BY year",
-        (player_id,)).fetchall()}
-
-    pit_by_year: dict[int, tuple[int, int]] = {row[0]: (row[1], row[2]) for row in conn.execute(
-        "SELECT year, SUM(g), SUM(gs) FROM mlb_pitching_stats WHERE player_id=? AND split_id=1 GROUP BY year",
-        (player_id,)).fetchall()}
-
+def estimate_service_years_from_games(
+    bat_by_year: dict[int, int],
+    pit_by_year: dict[int, tuple[int, int]],
+) -> float:
+    """Estimate fractional MLB service years from per-season games/starts totals."""
     total = 0.0
     for yr in set(bat_by_year) | set(pit_by_year):
         bat_frac = bat_by_year.get(yr, 0) / SERVICE_GAMES_HITTER
@@ -316,31 +281,19 @@ def arb_year_offset(svc_years: int) -> int:
     return ARB_ELIGIBILITY_SERVICE_YEARS - int(svc_years)
 
 
-def estimate_control(
-    conn: Any,
-    player_id: int,
+def estimate_control_from_service(
+    svc: ServiceTime,
     age: int,
     salary: int,
     min_sal: int,
     perpetual_arb: bool = False,
     bucket: Optional[str] = None,
 ) -> tuple[Optional[int], Optional[list[None]], int]:
-    """Estimate remaining team control years and salary schedule.
+    """Pure remaining team control and salary-schedule estimation from resolved ``ServiceTime``.
 
-    Args:
-        conn: SQLite connection.
-        player_id: Player ID.
-        age: Player's current age.
-        salary: Current salary.
-        min_sal: League minimum salary.
-        perpetual_arb: Whether the league uses perpetual arb (no free agency).
-        bucket: Positional bucket (unused currently, reserved for future).
-
-    Returns:
-        Tuple of (remaining_years, salary_schedule, pre_arb_years_left).
-        Returns (None, None, None) if player appears to be a free agent.
+    DB-backed callers use ``statsplusplus.data.service_time.estimate_control`` (or
+    ``statsplusplus.evaluation.service.team_control``).
     """
-    svc = service_time(conn, player_id)
     svc_years = svc.completed_years  # only completed years reduce control
 
     # NOTE: Super Two is NOT modeled. Arb eligibility uses a flat 3 completed

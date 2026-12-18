@@ -45,7 +45,7 @@ def arb_sample(conn: sqlite3.Connection, pit_hist: dict[int, list[dict[str, Any]
                min_sal: float) -> list[tuple[float, int, float, str]]:
     """``(record WAR, arbitration year, ln(salary / minimum), role)`` of the league's standard-arbitration pitchers; role
     = SP or RP in his latest MLB season (10+ starts = SP), used only for the smearing factor's role test."""
-    from statsplusplus.evaluation.arb import service_time
+    from statsplusplus.data.service_time import service_time
     from statsplusplus.evaluation.war import stat_peak_war
     season = contract_season(conn)
     if season is None or min_sal <= 0:
@@ -122,7 +122,7 @@ def hitter_arb_sample(conn: sqlite3.Connection, bat_hist: dict[int, list[dict[st
                       two_way: set[int], min_sal: float) -> list[tuple[float, int, float]]:
     """``(record WAR, arbitration year, ln(salary / minimum))`` of the league's standard-arbitration hitters (a player with
     batting history and no pitching history, or a two-way player), by the rule of ``arb_sample``."""
-    from statsplusplus.evaluation.arb import service_time
+    from statsplusplus.data.service_time import service_time
     from statsplusplus.evaluation.war import stat_peak_war
     season = contract_season(conn)
     if season is None or min_sal <= 0:

@@ -112,7 +112,7 @@ def heldout(lg: str, before: str, after: str, out: list[str], verdict: dict[str,
 
 def golden(lg: str, before: str, after: str, out: list[str]) -> None:
     from statsplusplus.data.usage_factor import _complete_years, _lines
-    from statsplusplus.evaluation.arb import service_time
+    from statsplusplus.data.service_time import service_time
     from statsplusplus.evaluation.service import projected_arb_salary
     out.append(f"\n## {lg}: golden copies {before} -> {after}\n")
     res: dict[str, Any] = {}

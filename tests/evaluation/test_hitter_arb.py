@@ -33,7 +33,7 @@ def _league(n: int, a: float, b: float, c: float, noise: float = 0.0):
 @pytest.fixture
 def patched(monkeypatch):
     def install(wars, years):
-        monkeypatch.setattr("statsplusplus.evaluation.arb.service_time",
+        monkeypatch.setattr("statsplusplus.data.service_time.service_time",
                             lambda conn, pid: SimpleNamespace(exact=pid in years, completed_years=years.get(pid, 0) + 2))
         monkeypatch.setattr("statsplusplus.evaluation.war.stat_peak_war",
                             lambda pid, bucket, bat, pit, two_way=None: wars.get(pid))

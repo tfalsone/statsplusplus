@@ -3,7 +3,7 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (4) and `P2` (26)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#25`–`#47`, `#52`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P1` (4) and `P2` (24)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#25`–`#45`, `#52`–`#55`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
 - **`P3` (47) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
@@ -26,7 +26,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (26 — GitHub `#26`–`#47`, `#52`–`#55`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (24 — GitHub `#26`–`#45`, `#52`–`#55`)
 
 ### Model & Validation
 
@@ -113,14 +113,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#45](https://github.com/tfalsone/statsplusplus/issues/45) — Implement Release Pipeline Stages 2–4: zip artifact boot test, Playwright UI check, and live-API canary** *(`ci` / `.github/workflows` / `Standard`)*
   - **Scope:** Stage 1 CI (`.github/workflows/ci.yml`: 3.10–3.13 pytest, blocking `mypy`, `check_docs --strict`) and CI-gated releases (`.github/workflows/release.yml`) are live. Remaining from `docs/testing_pipeline_design.md`: Stage 2 zip-extract boot validation, Stage 3 headless Playwright fixture check, Stage 4 scheduled/manual `pytest -m live_api` canary.
   - **Done when:** Stage 2 extracts actual built zip in clean env and verifies route 200s; Stage 3 Playwright job passes with zero console errors; Stage 4 canary runs via `workflow_dispatch` (graceful when secret unset).
-
-- [ ] **[#46](https://github.com/tfalsone/statsplusplus/issues/46) — Move SQL readers out of `evaluation/arb.py` and `evaluation/war.py` into `data/`** *(`tech-debt` / `evaluation, data` / `Standard`)*
-  - **Scope:** `tests/test_architecture.py:262-266` still allowlists `evaluation/arb.py` (`conn.execute` at `L250, 289, 293`) and `evaluation/war.py` (`L272, 283, 289`) in `EVAL_DB_ALLOWED`.
-  - **Done when:** `EVAL_DB_ALLOWED` shrinks to `service.py` only; `pytest tests/test_architecture.py` and full suite pass with zero behavioral change.
-
-- [ ] **[#47](https://github.com/tfalsone/statsplusplus/issues/47) — Add missing behavioral regression tests: def-curve centering, `_league_pos_rankings`, and `get_depth_chart` edge cases** *(`tech-debt` / `tests` / `Standard`)*
-  - **Scope:** Pitcher stat-blending, OVR-less fixtures, and `ratings_history` write invariants (`tests/data/test_history_write.py`) have shipped. Remaining concrete gaps: (1) zero tests for `facet_runs.calibrate_grade_runs_curve(..., center_grade=...)` and `centered_clamp` in `tests/evaluation/test_defensive_runs.py`; (2) zero coverage for `web/team_queries.py:_league_pos_rankings`; (3) `tests/test_team_queries.py:314-332` `get_depth_chart` tests are shape-only without NULL-OVR / missing-eval / future-year behavioral assertions.
-  - **Done when:** New behavioral tests fail if centering/clamping, positional ranking, or depth-chart fallback logic is mutated, and pass in hermetic `pytest -m "not live_api"`.
 
 - [ ] **[#52](https://github.com/tfalsone/statsplusplus/issues/52) — Ingest `/finances` (budget, payroll, cash, revenue, market, fan interest) and wire into Offseason/Team pages** *(`enhancement, api` / `data, web-ui` / `Standard`)*
   - **Scope:** Wrap `/finances/` CSV (`year`/`lid` repeatable up to 25), store authoritative multi-year team finances in SQLite (`team_finances`, non-fatal when disabled), auto-seed Offseason FA budget (keeping manual override), and enrich Team Finances & Division Rival comparison (`#35`).

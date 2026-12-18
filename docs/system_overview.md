@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (contract extensions, settings validation & lock guard, model_epoch dev_speed gate, pitcher true_ceiling, `#15`/`#16`/`#17`/`#24`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (pure evaluation/arb.py & evaluation/war.py SQL extraction, `#46`/`#47`)
 
 ## Purpose
 

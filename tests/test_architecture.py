@@ -64,6 +64,8 @@ EVAL_DATA_MODULES = {
     "statsplusplus.data.hitter_perf_data",
     "statsplusplus.data.arb_fit",
     "statsplusplus.data.usage_factor",
+    "statsplusplus.data.service_time",
+    "statsplusplus.data.stat_history",
 }
 # The pitcher model's pure modules (step 9): covered by rules 1 and 5 through the ``evaluation`` package; listed so a
 # rename or move out of the package fails a test instead of dropping out of the rules silently.
@@ -256,13 +258,10 @@ def test_arbitration_consumers_use_the_service() -> None:
         assert _calls(ROOT / rel, "projected_arb_salary"), rel
 
 
-# Modules of ``statsplusplus.evaluation`` allowed to touch the database today. Everything else in the package is pure
-# (no ``sqlite3`` import, no ``.execute`` / ``.executemany`` call). The two model modules are deferred moves
-# (review §7a R1#8, task list): their SQL readers go to ``data/`` and the pure math stays.
+# Modules of ``statsplusplus.evaluation`` allowed to touch the database. Everything else in the package is pure
+# (no ``sqlite3`` import, no ``.execute`` / ``.executemany`` call).
 EVAL_DB_ALLOWED = {
     "src/statsplusplus/evaluation/service.py": "the package's one I/O edge (the facade web and CLI call)",
-    "src/statsplusplus/evaluation/arb.py": "service-time and control readers (players, mlb_* stats); move to data/",
-    "src/statsplusplus/evaluation/war.py": "load_stat_history reads the mlb_* stat views; move to data/",
 }
 
 

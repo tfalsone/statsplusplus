@@ -77,14 +77,14 @@ def run_batch(league_dir: Path) -> None:
 
 def service_time(conn: Any, player_id: int) -> Any:
     """The player's MLB service time (``arb.ServiceTime``)."""
-    from statsplusplus.evaluation.arb import service_time as _st
+    from statsplusplus.data.service_time import service_time as _st
     return _st(conn, player_id)
 
 
 def team_control(conn: Any, ctx: EvaluationContext, player_id: int, age: int, salary: int,
                  bucket: Optional[str] = None) -> tuple[Optional[int], Optional[list[None]], int]:
     """(remaining control years, salary schedule, pre-arb years left) for a one-year contract."""
-    from statsplusplus.evaluation.arb import estimate_control
+    from statsplusplus.data.service_time import estimate_control
     return estimate_control(conn, player_id, age, salary, min_sal=ctx.league_minimum,
                             perpetual_arb=ctx.perpetual_arb, bucket=bucket)
 
