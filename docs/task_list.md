@@ -4,7 +4,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 **How this backlog is tracked:**
 - **`P1` (3) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (36) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
+- **`P3` (55) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#64`, `#67`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -105,7 +105,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (36)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (55)
 
 ### Web UI Polish & Minor Features
 
@@ -258,9 +258,90 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** Major original bottlenecks (composites, FV, surplus, outcome views) are now pre-computed during refresh (`ALLOWLIST_PIN = 0`). Profile `/team/<tid>`, `/player/<pid>`, `/league`, `/offseason` against a real-sized DB first; if any exceed `<1s`, target remaining on-the-fly hotspots (`web/percentiles.py`, `_league_pos_rankings`, `get_depth_chart`) with `(league_dir, eval_date/last_updated)`-keyed caching.
   - **Done when:** Recorded before/after benchmark; any added cache passes cross-league and post-refresh invalidation tests and meets `<1s` target.
 
+
+### Fork Review (from `fokoba/statsplusplus`; filed as GitHub Issues)
+
+Source: fork review of the `fokoba/statsplusplus` fork. Fork code is reference only; each item is re-derived on `main`.
+
+- [ ] **[#64](https://github.com/tfalsone/statsplusplus/issues/64) — Knuckle-curve pitchers are bucketed as starters by the low-stamina exception** *(`bug` / `model` / `S`)*
+  - **Scope:** `utils/positions.py` `assign_bucket` grants the starter exception for `PotKnbl >= 45` or `PotKncrv >= 45`; a knuckle curve is an ordinary breaking pitch.
+  - **Done when:** Restrict to `PotKnbl`; tests for 2-pitch Kncrv→RP, true knuckleballer→SP; per-league bucket-change count reported first.
+
+- [ ] **[#67](https://github.com/tfalsone/statsplusplus/issues/67) — `calc_pap` uses a fixed $25M scale, so PAP collapses to 5.0 in low-dollar leagues** *(`bug` / `model` / `S`; suspected)*
+  - **Scope:** `surplus.py` default `pap_scale=25_000_000`; `service.py` passes no scale.
+  - **Done when:** Fallback scales with dollars-per-WAR; calibrated leagues byte-identical on `eval_baseline`.
+
+- [ ] **[#68](https://github.com/tfalsone/statsplusplus/issues/68) — `latest_ratings` view uses a global `MAX(snapshot_date)`; the engine uses per-player MAX** *(`bug` / `data` / `S`; suspected)*
+  - **Scope:** `data/db.py` view vs `data/player_inputs.py`; diverge only on a partial newest snapshot.
+  - **Done when:** Decide if partial snapshots occur; if so, guarded migration to per-player MAX plus fixture sync; else document and close.
+
+- [ ] **[#69](https://github.com/tfalsone/statsplusplus/issues/69) — Contracts and Finances should start at the contracts' current year after season rollover** *(`bug` / `web-ui` / `S`; suspected)*
+  - **Scope:** No `_contract_year` helper on `main`; reproduce on an offseason snapshot copy.
+  - **Done when:** Reproduced or closed; headers and totals match the contracts' actual year after rollover.
+
+- [ ] **[#70](https://github.com/tfalsone/statsplusplus/issues/70) — Recent Games: include postseason games, tagged PS** *(`enhancement` / `web-ui` / `S`)*
+  - **Scope:** Queries filter `game_type=0`; `season_clock.py` already treats 3 as postseason.
+  - **Done when:** Playoff games shown with a PS tag; standings and phase detection unchanged.
+
+- [ ] **[#71](https://github.com/tfalsone/statsplusplus/issues/71) — Show Current / Next / 3-Year surplus on player page, Contracts and team summary** *(`enhancement` / `web-ui` / `M`)*
+  - **Scope:** Slice the existing per-year breakdown; respect in-season pro-rating, signed surplus, and prospect outcome averages. One compact row.
+  - **Done when:** Figures reconcile with the Surplus Projection panel; mockup first.
+
+- [ ] **[#72](https://github.com/tfalsone/statsplusplus/issues/72) — WAR pace: on-pace projection for the current season (display only)** *(`enhancement` / `web-ui` / `M`)*
+  - **Scope:** Current-team stats only, injury-aware, final WAR once the season ends; use league games-per-season (not `/162.0`); never feeds FV.
+  - **Done when:** Spec and mockup approved, then implementation.
+
+- [ ] **[#73](https://github.com/tfalsone/statsplusplus/issues/73) — Tests: harden the round-trip composite test and make live canary tests league-agnostic** *(`tech-debt` / `data` / `S`)*
+  - **Scope:** `tests/test_evaluation_engine.py` tolerance `<= 26` can flake (fork saw ~31); canaries should derive season and a single-stint player.
+  - **Done when:** Tight justified tolerance or removal if dead code; canaries pass on any league. Relates to #45.
+
+- [ ] **[#74](https://github.com/tfalsone/statsplusplus/issues/74) — Investigate: international-complex (level 8) players have no FV and are absent from Farm Surplus** *(`enhancement` / `model, data` / `S`; decision needed)*
+  - **Scope:** Level 8 is not evaluated by design; fork changed this for own-org complex players.
+  - **Done when:** Product decision, then cross-league before/after if adopted.
+
+- [ ] **[#75](https://github.com/tfalsone/statsplusplus/issues/75) — Investigate: `r.league_id > 0` filters in depth chart, positional rankings, farm and trade targets** *(`bug` / `data` / `S`; suspected)*
+  - **Scope:** Fork reports empty results from NULL `league_id`; verify on snapshot copies only.
+  - **Done when:** Counts by `league_id` confirm or refute; fix with failing test if real.
+
+- [ ] **[#76](https://github.com/tfalsone/statsplusplus/issues/76) — Add Candidates view: rank waiver and free-agent pickups against my roster** *(`enhancement` / `web-ui` / `L`)*
+  - **Scope:** Gap audit versus Waivers tab, FA panel and 'Need room?' list; rank with current FV, peak WAR, signed surplus, Upside/Bust.
+  - **Done when:** Gap audit and real-data mockup approved before code.
+
+- [ ] **[#98](https://github.com/tfalsone/statsplusplus/issues/98) — Investigate: unsigned free agents valued at $0 surplus?** *(bug, area:model / `X`)*
+  - **Scope:** Fork found unsigned players valued at $0 surplus; not traced on main.
+  - **Done when:** Reproduce or close.
+
+- [ ] **[#101](https://github.com/tfalsone/statsplusplus/issues/101) — Team page Defense tab: ratings, potential and observed defense per position** *(enhancement, area:web-ui / `X`)*
+  - **Scope:** Team-page view of defensive ratings, potential and observed defense using main's defensive-runs model.
+  - **Done when:** Mockup approved, then implementation; reconciles with composite defense term.
+
+- [ ] **[#102](https://github.com/tfalsone/statsplusplus/issues/102) — Alerts page: waiver/DFA/FA pickups that beat my roster, with a new-since-last-visit nav badge** *(enhancement, area:web-ui / `X`)*
+  - **Scope:** Alerts for pickups better than the roster, with a new-since-last-visit badge.
+  - **Done when:** Define 'better than incumbent' with Add Candidates (#76); mockup first.
+
+- [ ] **[#103](https://github.com/tfalsone/statsplusplus/issues/103) — Projected WAR by team table ($ per WAR efficiency across all teams)** *(enhancement, area:web-ui / `X`)*
+  - **Scope:** League-wide projected WAR and $/WAR by team table; skip the fork's league-specific planner.
+  - **Done when:** Table reconciles with team summary figures; mockup first.
+
+- [ ] **[#104](https://github.com/tfalsone/statsplusplus/issues/104) — Small table additions: scouting-confidence column, Rule 5 filter, vR/vL composites on All MiLB, pitcher-hitting toggle** *(enhancement, area:web-ui / `X`)*
+  - **Scope:** Four small independent table/filter additions (scouting confidence, Rule 5 filter, vR/vL, pitcher-hitting toggle).
+  - **Done when:** Each item shipped separately with a test and a smoke-route check.
+
+- [ ] **[#105](https://github.com/tfalsone/statsplusplus/issues/105) — Luck columns on Hitters/Pitchers tabs as plain 'running hot / cold' tags** *(enhancement, area:web-ui / `X`)*
+  - **Scope:** Plain hot/cold tags on team tabs; avoid duplicating the player-page tags.
+  - **Done when:** Gap audit versus the player page, then a small mockup.
+
+- [ ] **[#106](https://github.com/tfalsone/statsplusplus/issues/106) — Draft tab: show position-player potentials and fielding tools for pitchers** *(enhancement, area:web-ui / `X`)*
+  - **Scope:** Pitcher prospects' position-player potentials in the draft detail panel.
+  - **Done when:** Panel shows potentials/tools with a tag; no refresh changes.
+
+- [ ] **[#107](https://github.com/tfalsone/statsplusplus/issues/107) — Investigate: spring/depth-chart bullpen drops the sixth tagged reliever** *(bug, area:web-ui / `X`)*
+  - **Scope:** Check whether main's pen drops the sixth tagged reliever.
+  - **Done when:** Failing test or closed as not applicable.
+
 ---
 
-## Future — Data-Gated Research, Major Epics & Long-Term Backlog (23)
+## Future — Data-Gated Research, Major Epics & Long-Term Backlog (45)
 
 ### Data-Gated Model Research (waiting on 2–3+ clean seasons of `ratings_history`)
 
@@ -359,6 +440,97 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **Decision (`Needs Repro/Decision`): preview UI overhaul mockups before committing to incremental polish** *(`enhancement` / `web-ui` / `X`; UI: `visual-interactive`)*
   - **Scope:** Current dark navy/coral tokens were just formalized in `docs/frontend_guide.md:14-48`. Incremental polish is likely the right default, but keep open to preview 2–3 standalone HTML mockups (typography, density, visual hierarchy) before deciding whether to overhaul or close in favor of per-page polish.
   - **Done when:** 2–3 standalone HTML mockups across `/team`, `/league`, and `/player` reviewed; explicit decision recorded before editing `web/static/style.css`.
+
+
+### Fork Review Decisions (from `fokoba/statsplusplus`; filed as GitHub Issues)
+
+- [ ] **[#77](https://github.com/tfalsone/statsplusplus/issues/77) — Research: ballpark fit as a discovery signal** *(`enhancement` / `model` / `X`)*
+  - **Scope:** Park-factor fit for hitters and pitchers, kept out of FV, composite and surplus; GM wording; verify the real park export.
+  - **Done when:** Prototype on copies with per-player before/after evidence before any app code.
+
+- [ ] **[#78](https://github.com/tfalsone/statsplusplus/issues/78) — Decision: international amateur valuation page (scout reports, bid planning)** *(`enhancement` / `web-ui` / `X`)*
+  - **Scope:** Fork relies on manual scout-report uploads; main is moving to API ingestion; bid fractions are unvalidated.
+  - **Done when:** Owner decides scope; then Standard-lane spec with mockup.
+
+- [ ] **[#79](https://github.com/tfalsone/statsplusplus/issues/79) — Decision: Trade Center what-if tools (race simulation, deadline win value, partner finder)** *(`enhancement` / `web-ui` / `X`)*
+  - **Scope:** Needs plain GM wording, decision-first layout and league revenue data (`#52` landed in PR #113).
+  - **Done when:** Owner decides whether wanted (`#52` is now available).
+
+- [ ] **[#81](https://github.com/tfalsone/statsplusplus/issues/81) — Decision: ingest local OOTP export files (ratings sync, retired/40-man overlay, transactions)** *(enhancement, question / `X`)*
+  - **Scope:** Fork ingests local OOTP exports (ratings CSV, retired/ON40, transactions) with hardcoded folders; main is API-first (#52, #53).
+  - **Done when:** Owner decides if an opt-in export-folder setting is in scope and which piece goes first.
+
+- [ ] **[#82](https://github.com/tfalsone/statsplusplus/issues/82) — Decision: Custom Upload (score any OOTP roster CSV standalone)** *(enhancement, question / `X`)*
+  - **Scope:** Fork scores uploaded OOTP CSV rosters via a separate code path; overlaps #37.
+  - **Done when:** Owner decides CSV pools vs DB-only (#37); if yes, adapter design before code.
+
+- [ ] **[#83](https://github.com/tfalsone/statsplusplus/issues/83) — Decision: Team Compare (my roster vs one other team)** *(enhancement, question / `X`)*
+  - **Scope:** Fork compares my roster to one other team; overlaps #34/#35.
+  - **Done when:** Owner decides: fold into #34/#35 or drop.
+
+- [ ] **[#84](https://github.com/tfalsone/statsplusplus/issues/84) — Decision: surface OOTP personality Type and development flags** *(enhancement, question / `X`)*
+  - **Scope:** Fork shows OOTP personality Type from local exports and infers it from traits; inference conflicts with 'ratings are authoritative'.
+  - **Done when:** Check whether the API exposes Type; adopt display only if so; skip inference.
+
+- [ ] **[#85](https://github.com/tfalsone/statsplusplus/issues/85) — Decision: should the game's Rule 5 eligibility export override our service-time rule?** *(enhancement, question / `X`)*
+  - **Scope:** Fork claims our Rule 5 service rule over-flags in PPL; main validated on vMLB.
+  - **Done when:** Measure the rule against the game's export on 2+ leagues; fix the rule input or close.
+
+- [ ] **[#86](https://github.com/tfalsone/statsplusplus/issues/86) — Decision: frozen draft-day potential/FV columns on the Draft tab** *(enhancement, question / `X`)*
+  - **Scope:** Fork snapshots draft-day Pot/FV for later comparison; value depends on FV changing post-draft.
+  - **Done when:** Owner decides; if yes, design with `#53` (landed in PR #113) supplying pick order.
+
+- [ ] **[#87](https://github.com/tfalsone/statsplusplus/issues/87) — Decision: persistent per-league player exclusions list** *(enhancement, question / `X`)*
+  - **Scope:** Fork keeps a per-league exclusion list for retired/career-ending players still listed by StatsPlus.
+  - **Done when:** Owner decides if a generic exclusion mechanism is wanted; evidence of the API issue first.
+
+- [ ] **[#88](https://github.com/tfalsone/statsplusplus/issues/88) — Decision: track retained salary on traded contracts** *(enhancement, question / `X`)*
+  - **Scope:** Fork stores retained salary per player; main has only a manual per-trade percent.
+  - **Done when:** Identify an authoritative data source, else close.
+
+- [ ] **[#89](https://github.com/tfalsone/statsplusplus/issues/89) — Decision: Season Pulse page (record vs true talent) and stretch-run rotation planner** *(enhancement, question / `X`)*
+  - **Scope:** Fork's Season Pulse and rotation planner; display-only, jargon and scraping concerns.
+  - **Done when:** Owner decides; if yes, mockup first.
+
+- [ ] **[#90](https://github.com/tfalsone/statsplusplus/issues/90) — Decision: Front Office page (revenue and payroll efficiency)** *(enhancement, question / `X`)*
+  - **Scope:** Fork's revenue/payroll efficiency page (`#52` `/finances` landed in PR #113).
+  - **Done when:** Owner decides scope and mockup.
+
+- [ ] **[#91](https://github.com/tfalsone/statsplusplus/issues/91) — Decision: Trade Winners & Losers page (/trades)** *(enhancement, question / `X`)*
+  - **Scope:** Fork rates completed trades from local transaction logs; main has no source.
+  - **Done when:** Owner decides; source of trade data first.
+
+- [ ] **[#92](https://github.com/tfalsone/statsplusplus/issues/92) — Decision: playoff odds and standings badge** *(enhancement, question / `X`)*
+  - **Scope:** Fork scrapes playoff odds with a cookie; main is token-only.
+  - **Done when:** Decide whether a locally computed estimate is wanted; else close.
+
+- [ ] **[#93](https://github.com/tfalsone/statsplusplus/issues/93) — Investigate: coaching staff import ('All Personnel')** *(enhancement, question / `X`)*
+  - **Scope:** Fork has a coaching staff import bundled in one large commit; source unknown.
+  - **Done when:** Identify source and decision value; then decide.
+
+- [ ] **[#94](https://github.com/tfalsone/statsplusplus/issues/94) — Decision: standalone Lineup Optimizer page** *(enhancement, question / `X`)*
+  - **Scope:** Fork's Lineup Optimizer duplicates the Spring builder; park view needs park fit.
+  - **Done when:** Owner decides; fold into #38 or drop.
+
+- [ ] **[#95](https://github.com/tfalsone/statsplusplus/issues/95) — Decision: 'Behind schedule' development tag** *(enhancement, question / `X`)*
+  - **Scope:** Fork tags prospects ahead/behind schedule; must be ratings-only to fit our principles.
+  - **Done when:** Owner decides; ratings-only definition or skip.
+
+- [ ] **[#96](https://github.com/tfalsone/statsplusplus/issues/96) — Investigate: per-league peak age instead of hardcoded 27/28** *(enhancement, question / `X`)*
+  - **Scope:** Peak age is hardcoded; fork derives it per league. Overlaps #26.
+  - **Done when:** Fold into #26 or prototype separately with before/after evidence.
+
+- [ ] **[#97](https://github.com/tfalsone/statsplusplus/issues/97) — Investigate: minor-league pay for league-minimum contracts in prospect surplus** *(enhancement, question / `X`)*
+  - **Scope:** Fork charges 16.5% of salary for minor-league min deals; main uses a $0 floor.
+  - **Done when:** Prototype comparison on copies; decide keep $0 or adopt.
+
+- [ ] **[#99](https://github.com/tfalsone/statsplusplus/issues/99) — Decision: Scouting Targets and Best Available pages** *(enhancement, question / `X`)*
+  - **Scope:** Fork's Scouting Targets / Best Available pages overlap Add Candidates and Rule 5.
+  - **Done when:** Owner decides; fold into the Add Candidates work or drop.
+
+- [ ] **[#100](https://github.com/tfalsone/statsplusplus/issues/100) — Decision: farm sub-FV-40 and low-surplus prospect toggles** *(enhancement, question / `X`)*
+  - **Scope:** Fork toggles for sub-FV-40 and sub-$10k prospects; threshold is scale-dependent.
+  - **Done when:** Owner decides; per-league threshold if yes.
 
 ---
 
