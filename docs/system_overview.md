@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (Trade tab package partial and cash step, `#66`)
 
 ## Purpose
 
@@ -649,7 +649,7 @@ MLB players use a three-tab layout (Overview / Stats / Contract). Prospects disp
 | `web/templates/team.html` | Team page — standings, stats, roster, contracts, farm |
 | `web/templates/_prospect_macros.html` | Shared prospect-display macros (finalization §5m: `chip` renders chip C, the range chip, from the row's stored `chip`, a segment with `zero` set drawn dim (an empty segment, or a Bust share below 0.5 %, §5r); `grade5` uses `presentation.grade5`, FV's rounding): `risk_tag` ("Upside 60 High · 18% bust": Upside and its upside risk label; "Run a refresh to compute odds" when `bust_pct` is NULL, never the stored risk), `if_works`, `bust_color`, `grade5`; imported by every prospect list |
 | `web/templates/player.html` | Player detail template with macros (`grade`, `pctile_grid`) and `toggleSplits()` JS |
-| `web/templates/league.html` | League page — vitals KPIs, standings, power rankings, prospects tab, standings tab (expanded + H2H matrix), rankings tab, Advanced tab (beeswarm distribution ↔ 2D scatter, framework-free SVG), trade tab, draft tab (side-by-side layout: board left, detail/picks sidebar right, settings modal with per-round-group sliders) |
+| `web/templates/league.html` | League page — vitals KPIs, standings, power rankings, prospects tab, standings tab (expanded + H2H matrix), rankings tab, Advanced tab (beeswarm distribution ↔ 2D scatter, framework-free SVG), trade tab (each side's package panel is the `_trade_package.html` partial: cards scroll under a 70vh cap, the total and cash row stay visible, and the cash step follows the league money unit), draft tab (side-by-side layout: board left, detail/picks sidebar right, settings modal with per-round-group sliders) |
 | `web/static/style.css` | Dark theme, grade bar tiers, percentile styling, rank coloring, draft bar chart styles |
 | `web/static/sort.js` | Client-side table sorting (numeric, string, positional spectrum) with smart rank renumbering |
 

@@ -718,15 +718,7 @@
         <option value="">Select Organization</option>
       </select>
 
-      <div class="trade-package">
-        <div class="trade-cards" id="cards-{{ side }}"></div>
-        <div class="trade-side-total" id="total-{{ side }}"></div>
-        <div class="trade-cash">
-          <label>Cash $</label>
-          <input type="number" min="0" step="100000" value="0"
-                 id="cash-{{ side }}" onchange="updateCash('{{ side }}')">
-        </div>
-      </div>
+      {% include '_trade_package.html' %}
 
       <div class="trade-roster-controls" id="controls-{{ side }}" style="display:none">
         <div class="trade-level-tabs" id="levels-{{ side }}"></div>
