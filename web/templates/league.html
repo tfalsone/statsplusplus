@@ -1149,7 +1149,8 @@ function upside5(p) {
 function chipHTML(c) {
   if (!c) return '<span class="text-dim">—</span>';
   const segs = c.segments.map(s => `<span class="chipc-seg chipc-${s.kind}${s.zero ? ' chipc-zero' : ''}"></span>`).join('');
-  const tip = `Half or more of his outcomes: ${c.run}&#10;Most likely grade: ${c.most_likely}&#10;` +
+  const mlLine = c.most_likely ? `Most likely grade: ${c.most_likely}&#10;` : '';
+  const tip = `Half or more of his outcomes: ${c.run}&#10;${mlLine}` +
     `FV ${c.fv}: His expected grade, counting the chance he doesn't make it&#10;` +
     `Upside ${c.upside}: 1 in 10 chance he reaches this grade or better&#10;Bust: ${c.segments[0].pct}%`;
   return `<span class="chipc" title="${tip}"><span class="chipc-bar">${segs}` +

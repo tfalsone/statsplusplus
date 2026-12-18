@@ -4,7 +4,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 **How this backlog is tracked:**
 - **`P1` (3) and `P2` (19)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#44`–`#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (48) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
+- **`P3` (43) and `Future` (23)** live here cleanly scoped and ready to promote into GitHub Issues when prioritized.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -109,21 +109,9 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (48)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (43)
 
 ### Web UI Polish & Minor Features
-
-- [ ] **Don't label "Bust" as "Most likely grade" in prospect chip tooltips (+ clean up unused `outcome_chart`)** *(`enhancement` / `web-ui` / `S`)*
-  - **Scope:** Player page §6z `outlook_panel` already dropped the bar tag, but `evaluation/outcome_view.py:34-36, 127-137` still puts `"Most likely grade: Bust"` in prospect chip tooltips (`_prospect_macros.html:32`, `league.html:1150`). Also retire unused `outcome_chart` (`web/player_queries.py:1611`).
-  - **Done when:** Unit test asserts `outcome_view.chip()` never prints `Most likely grade: Bust` when non-Bust buckets exist; web smoke passes.
-
-- [ ] **Add plain hover tooltip for unprojected learning pitches (`<= 25` current)** *(`enhancement` / `web-ui` / `S`)*
-  - **Scope:** `outcome_detail.py:286-289` skips pitches with `cur <= 25`, leaving `rail_row` (`player.html:22-25`) with no hover even when potential > current. Emit a plain hover message (`"new pitch, not projected yet"`) in `player_views.tool_projections`.
-  - **Done when:** Unit + HTML test confirms a `20/55` pitch displays the tooltip without drawing projection rail segments.
-
-- [ ] **Use plain grade bar (or document why) for BABIP Allow in pitcher ratings panel** *(`tech-debt` / `web-ui` / `S`)*
-  - **Scope:** `web/templates/player.html:60` wraps `BABIP Allow` in `tool()` even though `pbabip` is held fixed and never projected (`pitcher_dist.py:287`). Switch to `grade()` or document the intentional `tool()` fallback.
-  - **Done when:** Pitcher ratings panel renders cleanly with and without PBABIP; web smoke passes.
 
 - [ ] **Surface stamina-based SP/RP role hint in team/farm depth views for `<20 IP` low-stamina pitchers** *(`enhancement` / `web-ui, cli` / `S`)*
   - **Scope:** MLB reliever usage is fixed (`pitcher_role.py`) and stamina is intentionally excluded from `bucket` (Decision P2). Reuse `offseason_queries._pitcher_role`'s display hint (`st < 40` → RP, `st < 48` → swing) in `web/team_queries.py` depth/farm views and fix stale comment at `offseason_queries.py:254`.
@@ -140,14 +128,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **Surface calibration confidence / sample sizes (`calibration_n`) and pooled-fallback indicators in the UI** *(`enhancement` / `web-ui` / `S`)*
   - **Scope:** `calibrate.py` persists `calibration_n` and logs pooled-spine fallbacks, but `web/` never displays them. Show calibration date, sample sizes, and pooled/prior-only status in Settings/League diagnostics (plus evaluate small-sample prior shrinkage on hitter offensive weights).
   - **Done when:** Settings/diagnostics view renders `calibration_n`, date, and fallback flags, verified by route/template test.
-
-- [ ] **Surface "Already up to date" status and add `--force` refresh option in web UI** *(`enhancement` / `web-ui` / `S`)*
-  - **Scope:** `web/api_routes.py:886-906` ignores `"Already up to date"` in `refresh.py` stdout and prints `"Refreshed to <date>"`, and `POST /refresh` accepts no `force` flag (`base.html:153-157`). Surface the skipped status and add a low-friction Force re-pull option.
-  - **Done when:** Unit tests verify `--force` forwards iff `force=true`, and skipped runs report `"Already up to date"`.
-
-- [ ] **Trade calculator (CLI & web): flag stat-vs-ratings WAR divergence (`>1.5 WAR`)** *(`enhancement` / `cli, web-ui` / `S`)*
-  - **Scope:** `player_evaluation` already stores `tool_war` and `stat_war`, yet `scripts/trade_calculator.py:152, 176` and `web/trade_queries.py:191` hardcode `"flags": []` (CLI `L236` already prints `d['flags']`). Populate a directional flag when `|stat_war - tool_war| > 1.5`.
-  - **Done when:** Unit tests cover `>1.5`, `<=1.5`, and `stat_war is None` in both CLI and web trade payloads.
 
 - [ ] **Player Development tab: rating change summary bullets, level promotion markers, and responsive SVG charts** *(`enhancement` / `web-ui, data` / `Standard`; UI: `visual-interactive`)*
   - **Scope:** Enhance `web/templates/player.html:834-989, 1283-1362`: (1) concise rating-change bullets respecting `model_epoch`; (2) persist `level` in `ratings_history` (`data/db.py:256-285`) and plot promotion markers on the x-axis; (3) make `.dev-chart-svg` genuinely responsive at 375px/768px (replacing fixed `height:220px`).

@@ -477,6 +477,14 @@ def no_development(cur: float) -> dict[str, Any]:
     return {"cur": lv, "pot": lv, "segments": [], "notch": None, "a": lv, "n": None, "b": lv, "c": lv, "hover": hover}
 
 
+def unprojected_pitch(cur: float, pot: float) -> dict[str, Any]:
+    """A learning pitch (``cur <= PITCH_MIN_CUR``, ``pot > cur``) skipped by pitch development simulation:
+    draws no projection rail segments and shows a plain hover tooltip across the bar."""
+    lv = g5(cur)
+    hover = json.dumps([[20.0, 80.0, "new pitch, not projected yet"]], separators=(",", ":"), ensure_ascii=False)
+    return {"cur": lv, "pot": g5(pot), "segments": [], "notch": None, "a": lv, "n": None, "b": lv, "c": lv, "hover": hover}
+
+
 def no_development_rails(tools: Mapping[str, tuple[Any, Any]]) -> dict[str, dict[str, Any]]:
     """§7l: a player with no stored projection whose tools are all at potential (to the 5-point level) has no development to
     draw: every rated row (tools and pitches, ``pitch:`` keys) reads "no development projected". Pitches do not count for
@@ -498,11 +506,6 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
     if not detail:
         return {}
     out: dict[str, dict[str, Any]] = {}
-    for col, t in (detail.get("pitches") or {}).items():
-        cp = tools.get("pitch:" + col)
-        if cp and cp[0] is not None and cp[1] is not None:
-            row = pitch_projection(cp[0], max(cp[0], cp[1]), t["share"], t.get("share50"))
-            out["pitch:" + col] = row or no_development(cp[0])
     if detail.get("kind") == "hitter":
         for key, (c, p) in tools.items():
             if c is None or p is None:
@@ -514,6 +517,17 @@ def tool_projections(detail: Optional[Mapping[str, Any]], tools: Mapping[str, tu
                 row = tool_projection(c, max(c, p), detail["share_at"], detail["share_curve"], detail["pot_odds"])
             out[key] = row or no_development(c)
         return out
+    for col, t in (detail.get("pitches") or {}).items():
+        cp = tools.get("pitch:" + col)
+        if cp and cp[0] is not None and cp[1] is not None:
+            row = pitch_projection(cp[0], max(cp[0], cp[1]), t["share"], t.get("share50"))
+            out["pitch:" + col] = row or no_development(cp[0])
+    from statsplusplus.evaluation.development_pitches import PITCH_MIN_CUR
+    for key, (c, p) in tools.items():
+        if not key.startswith("pitch:") or key in out or c is None or p is None:
+            continue
+        if float(c) <= PITCH_MIN_CUR and float(p) > float(c):
+            out[key] = unprojected_pitch(c, p)
     mv = "hra" if detail.get("movement_tool") == "hra" else "movement"
     for tool, t in (detail.get("tools") or {}).items():
         key = mv if tool == "movement" else tool

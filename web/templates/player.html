@@ -57,7 +57,7 @@
       <tr><td>Stuff</td><td>{{ tool("Stuff", r.stuff[0], r.stuff[1], "stuff") }}</td></tr>
       <tr><td>Movement</td><td>{{ tool("Movement", r.movement[0], r.movement[1], "movement") }}</td></tr>
       {% if r.hra is defined and r.hra %}<tr class="grade-sub"><td>HR Allow</td><td>{{ tool("HR Allow", r.hra[0], r.hra[1], "hra") }}</td></tr>{% endif %}
-      {% if r.pbabip is defined and r.pbabip %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ tool("BABIP Allow", r.pbabip[0], r.pbabip[1], "pbabip") }}</td></tr>{% endif %}
+      {% if r.pbabip is defined and r.pbabip %}<tr class="grade-sub"><td>BABIP Allow</td><td>{{ grade(r.pbabip[0], r.pbabip[1]) }}</td></tr>{% endif %}
       <tr><td>Control</td><td>{{ tool("Control", r.control[0], r.control[1], "control") }}</td></tr>
       <tr><td>Stamina</td><td>{{ grade(r.stamina) }}</td></tr>
       {% if r.gb is defined %}<tr><td>GB%</td><td style="text-align:left; padding-left:4px; font-weight:600; font-size:12px">{{ r.gb }}% <span style="font-weight:400; font-size:11px; color:var(--text-dim); margin-left:6px">{{ r.gb_label }}</span></td></tr>{% endif %}

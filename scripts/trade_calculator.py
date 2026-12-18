@@ -29,7 +29,7 @@ from statsplusplus.config.league_context import get_league_dir, get_active_leagu
 from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.data.db import get_connection
-from statsplusplus.presentation import grade5
+from statsplusplus.presentation import grade5, war_divergence_flags
 
 league_dir = get_league_dir(get_active_league_slug())
 _cfg = LeagueConfig(base_dir=league_dir)
@@ -149,7 +149,7 @@ def value_player(spec):
             "years_left": pe.years_control or 1,
             "total_surplus": total_surplus,
             "retention_pct": retention,
-            "flags": [],
+            "flags": war_divergence_flags(pe.tool_war, pe.stat_war),
         }}
 
     # What-if: the batch model with the overrides applied. A missing bucket comes from the
@@ -173,7 +173,7 @@ def value_player(spec):
         "years_left": ev.years_control,
         "total_surplus": total_surplus,
         "retention_pct": retention,
-        "flags": [],
+        "flags": war_divergence_flags(ev.tool_war, ev.stat_war),
     }}
 
 # ---------------------------------------------------------------------------
