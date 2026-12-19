@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Recent Games includes postseason games (`#70`)
+
+- **Postseason games appear in the team page Recent Games panel**, tagged with a small `PS` badge in the date cell (tooltip "Postseason game"). `web/team_queries.py:get_recent_games` now reads `game_type` 0 and 3, adds a `postseason` flag to each row, and keys the running pitcher W-L and save tallies by pitcher and game type, so a postseason row shows the postseason record. Display only; the record breakdown, L10/streak, standings and season phase queries are unchanged and no stored values change.
+- Tests: `tests/test_recent_games_postseason.py`.
+
 ## Session 126 — Trade tab cash step and capped package panel (`#66`)
 
 - **Cash step follows the league money unit.** The Trade tab cash input steps by 1,000 in a thousands-unit league and keeps 100,000 otherwise; cash stays whole dollars. The `Cash $` label is now associated with its input (`for="cash-{side}"`).

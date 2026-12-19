@@ -279,10 +279,6 @@ Source: fork review of the `fokoba/statsplusplus` fork. Fork code is reference o
   - **Scope:** No `_contract_year` helper on `main`; reproduce on an offseason snapshot copy.
   - **Done when:** Reproduced or closed; headers and totals match the contracts' actual year after rollover.
 
-- [ ] **[#70](https://github.com/tfalsone/statsplusplus/issues/70) — Recent Games: include postseason games, tagged PS** *(`enhancement` / `web-ui` / `S`)*
-  - **Scope:** Queries filter `game_type=0`; `season_clock.py` already treats 3 as postseason.
-  - **Done when:** Playoff games shown with a PS tag; standings and phase detection unchanged.
-
 - [ ] **[#71](https://github.com/tfalsone/statsplusplus/issues/71) — Show Current / Next / 3-Year surplus on player page, Contracts and team summary** *(`enhancement` / `web-ui` / `M`)*
   - **Scope:** Slice the existing per-year breakdown; respect in-season pro-rating, signed surplus, and prospect outcome averages. One compact row.
   - **Done when:** Figures reconcile with the Surplus Projection panel; mockup first.
