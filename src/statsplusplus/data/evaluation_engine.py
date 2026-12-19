@@ -440,8 +440,8 @@ def derive_composite_from_components(
     <= 50, offensive tools >= 35, offensive-tool spread <= 25). It does not
     model the baserunning and defense share shifts, the sub-MLB floor penalty,
     the speed x contact synergy or the imbalance penalty, so profiles that
-    trigger them recompose higher than the direct composite (by up to about
-    26 points on the extreme grid profiles checked).
+    trigger them recompose higher than the direct composite (the profile pinned in
+    ``test_known_gap_with_active_penalties`` recomposes 21 points higher).
 
     When called with clamped integer component scores (the public 20-80
     values), the result may differ by up to ±1 at the scale boundaries due

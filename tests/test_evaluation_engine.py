@@ -2453,8 +2453,11 @@ _BUCKET_DEFENSE_KEYS = {
     "2B": ["IFR", "IFE", "IFA", "TDP"],
     "3B": ["IFR", "IFE", "IFA", "TDP"],
     "CF": ["OFR", "OFE", "OFA"],
-    "COF": ["OFR", "OFE", "OFA"],
 }
+# 1B and COF are deliberately absent: both carry defense weight 0.0 in
+# DEFAULT_TOOL_WEIGHTS, so no defense tools are drawn for them. (COF has no
+# "COF" key in DEFENSIVE_WEIGHTS, only COF_LF/COF_RF, so _round_trip falls back
+# to the SS map for it; with weight 0.0 that map never affects the result.)
 
 
 def _unadjusted_defense_for_bucket(bucket):
@@ -2484,7 +2487,22 @@ def _recombination_for(w):
 
 
 def _round_trip(tools, bucket, defense):
-    """Return (direct composite, composite recomposed from raw components)."""
+    """Return (direct composite, composite recomposed from raw components).
+
+    Pins composite.HITTER_IMBALANCE_SPREAD_THRESHOLD to the shipped constant:
+    evaluation_engine._run_impl overwrites that module global with the league's
+    calibrated value (setattr, never restored), and any earlier test that runs
+    the pipeline would otherwise leak its value into the "spread <= 25" regime.
+    """
+    import statsplusplus.evaluation.composite as _composite
+    from statsplusplus.evaluation.constants import HITTER_IMBALANCE_SPREAD_THRESHOLD
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_composite, "HITTER_IMBALANCE_SPREAD_THRESHOLD",
+                   HITTER_IMBALANCE_SPREAD_THRESHOLD)
+        return _round_trip_unpinned(tools, bucket, defense)
+
+
+def _round_trip_unpinned(tools, bucket, defense):
     w = DEFAULT_TOOL_WEIGHTS["hitter"][bucket]
     dw_map = DEFENSIVE_WEIGHTS.get(bucket, DEFENSIVE_WEIGHTS.get("SS", {}))
     composite = compute_composite_hitter(tools, w, defense, dw_map)
@@ -2516,12 +2534,14 @@ class TestCompositeDecompositionRoundTrip:
     def test_round_trip_matches_when_adjustments_inactive(self, tools, bucket, data):
         """**Validates: Requirements 3.3, 3.4**
 
-        Empty-defense buckets: COF and 1B have defense weight 0.0, so a
-        missing defensive component (def_raw None) costs no share, and the
-        renormalization in derive_composite_from_components is a no-op. That is
-        why they stay in the strategy. A bucket with a positive defense weight
-        and no defense data would diverge (compute_composite_hitter does not
-        renormalize); test_empty_defense_buckets_have_zero_weight guards that.
+        Empty-defense buckets: COF and 1B get no defense tools drawn and have
+        defense weight 0.0 in DEFAULT_TOOL_WEIGHTS (evaluation_engine.py). With defense empty, defensive_value_raw returns None, which
+        derive_composite_from_components treats as no defense share; because
+        the defense share is already 0.0 there is nothing to redistribute, so
+        its handling of a missing component is a no-op for them. A bucket with
+        a positive defense weight and no defense data would diverge, since
+        compute_composite_hitter does not renormalize; the test
+        test_empty_defense_buckets_have_zero_weight guards that.
         """
         defense = data.draw(_unadjusted_defense_for_bucket(bucket))
         composite, recomposed = _round_trip(tools, bucket, defense)
@@ -2531,10 +2551,14 @@ class TestCompositeDecompositionRoundTrip:
         )
 
     def test_empty_defense_buckets_have_zero_weight(self):
-        """Buckets with no defensive weights must carry no defense share."""
+        """Buckets without drawn defense tools (1B, COF) carry defense weight 0.0,
+        and every other hitter bucket has drawn defense keys."""
         for bucket, w in DEFAULT_TOOL_WEIGHTS["hitter"].items():
-            if bucket not in DEFENSIVE_WEIGHTS:
+            if bucket in _BUCKET_DEFENSE_KEYS:
+                assert w.get("defense", 0.0) > 0.0, bucket
+            else:
                 assert w.get("defense", 0.0) == 0.0, bucket
+        assert {"1B", "COF"} <= set(DEFAULT_TOOL_WEIGHTS["hitter"]) - set(_BUCKET_DEFENSE_KEYS)
 
     def test_known_gap_with_active_penalties(self):
         """One fixed profile with active adjustments: the recombined value is

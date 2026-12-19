@@ -24,7 +24,12 @@ pytestmark = pytest.mark.live_api
 
 @pytest.fixture(scope="module")
 def season():
-    return int(client.get_date()[:4])
+    """Year of the league date; falls back to the previous year when the new
+    season has no batting rows yet (right after a season rollover)."""
+    year = int(client.get_date()[:4])
+    if not client.get_player_batting_stats(year=year, split=1):
+        year -= 1
+    return year
 
 
 def _single_stint_pid(rows):
@@ -34,7 +39,9 @@ def _single_stint_pid(rows):
     counts = {}
     for r in rows:
         counts[r["player_id"]] = counts.get(r["player_id"], 0) + 1
-    return next(pid for pid, n in counts.items() if n == 1)
+    pid = next((pid for pid, n in counts.items() if n == 1), None)
+    assert pid is not None, "No single-stint player found among the sampled stats rows"
+    return pid
 
 
 @pytest.fixture(scope="module")
@@ -133,7 +140,7 @@ def test_get_teams_have_ids():
     """Every team row carries an ID (the old check looked for eMLB's Angels,
     team 44, which only exists in that league)."""
     result = client.get_teams()
-    ids = [t.get("ID") or t.get("id") for t in result]
+    ids = [t["ID"] if t.get("ID") is not None else t.get("id") for t in result]
     assert ids and all(isinstance(i, int) for i in ids), "Teams missing integer IDs"
     assert len(set(ids)) == len(ids), "Duplicate team IDs"
 
