@@ -6,7 +6,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ## Session 126 — PAP scales with dollars-per-WAR in thousands leagues (`#67`)
 
-- **PAP no longer collapses near 5 in a thousands-denominated league.** `payroll_adjusted_performance` (`evaluation/service.py`) passed no scale to `calc_pap`, so every league used the $25M default; with $/WAR near $20K to $30K every score landed between about 4.9 and 5.1. In a league whose minimum salary is below $100K (the `money_unit` test), the scale is now `25_000_000 * (dollars_per_war / 9_000_000)`. A missing or non-positive $/WAR keeps the default. A millions league is unchanged to the cent, and `calc_pap` keeps its default. Display only; no stored value changes.
+- **PAP no longer collapses near 5 in a thousands-denominated league.** `payroll_adjusted_performance` (`evaluation/service.py`) passed no scale to `calc_pap`, so every league used the $25M default; with $/WAR near $20K to $30K every score landed between about 4.9 and 5.1. In a league whose minimum salary is below $100K (the `money_unit` test), the scale is now `PAP_DEFAULT_SCALE * (dollars_per_war / PAP_BASELINE_DPW)` ($25M at $9M per WAR, both named in `evaluation/surplus.py`). A missing or non-positive $/WAR keeps the default. A millions league is unchanged to the cent, and `calc_pap` keeps its default. Display only; no stored value changes.
 - Not changed: the calibrated `PAP_SCALE` that `calibrate.py` writes is still unread (follow-up), as is the dead write itself.
 - Tests: `tests/test_pap_scale.py`.
 

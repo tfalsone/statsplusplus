@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues, `#67`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues; PAP constants named in evaluation/surplus.py, `#67`)
 
 ## Purpose
 

@@ -4,7 +4,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 **How this backlog is tracked:**
 - **`P1` (3) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (55) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#64`, `#67`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
+- **`P3` (56) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#64`, `#67`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -105,7 +105,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (55)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (56)
 
 ### Web UI Polish & Minor Features
 
@@ -257,6 +257,10 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **Profile web page loads post-`v1.26` and cache/precompute percentiles and depth-chart rankings** *(`perf` / `web-ui` / `Standard`)*
   - **Scope:** Major original bottlenecks (composites, FV, surplus, outcome views) are now pre-computed during refresh (`ALLOWLIST_PIN = 0`). Profile `/team/<tid>`, `/player/<pid>`, `/league`, `/offseason` against a real-sized DB first; if any exceed `<1s`, target remaining on-the-fly hotspots (`web/percentiles.py`, `_league_pos_rankings`, `get_depth_chart`) with `(league_dir, eval_date/last_updated)`-keyed caching.
   - **Done when:** Recorded before/after benchmark; any added cache passes cross-league and post-refresh invalidation tests and meets `<1s` target.
+
+- [ ] **Wire or remove the dead `PAP_SCALE` calibrate write/read** *(`tech-debt` / `model` / `S`)*
+  - **Scope:** `data/calibrate.py` computes and writes `PAP_SCALE` into the calibration output, but nothing reads it; `calc_pap` takes its scale from the `pap_scale` argument (default `PAP_DEFAULT_SCALE`, scaled by dollars-per-WAR in thousands leagues).
+  - **Done when:** Either `payroll_adjusted_performance` reads the calibrated value (calibrated leagues checked against `eval_baseline`), or the write and its report block are deleted.
 
 
 ### Fork Review (from `fokoba/statsplusplus`; filed as GitHub Issues)
