@@ -37,6 +37,20 @@ def test_calc_pap_default_scale_is_25m(dpw, salary):
     assert calc_pap(2.0, salary, 162, dpw) == _expected(2.0, salary, 162, dpw, 25_000_000)
 
 
+def test_calc_pap_hard_coded_worked_example():
+    # 3.0 WAR over 81 of 162 games annualizes to 6.0 WAR; at $9M/WAR that is $54M, less a $4M salary = $50M surplus.
+    # PAP = 5 + 5 * tanh(50M / 25M) = 5 + 5 * tanh(2) = 5 + 5 * 0.96402758 = 9.82.
+    assert calc_pap(3.0, 4_000_000, 81, 9_000_000) == 9.82
+
+
+def test_thousands_league_hard_coded_worked_example(base_ctx):
+    # 6.0 annualized WAR at 20,000/WAR = 120,000, less a 30,000 salary = 90,000 surplus.
+    # Scale = 25M * (20,000 / 9M) = 55,555.56; 90,000 / 55,555.56 = 1.62; tanh(1.62) = 0.92467.
+    # PAP = 5 + 5 * 0.92467 = 9.62.
+    ctx = replace(base_ctx, dollars_per_war=20_000, league_minimum=500)
+    assert payroll_adjusted_performance(ctx, 3.0, 30_000, 81) == 9.62
+
+
 def test_calc_pap_collapses_at_low_dpw_with_default_scale():
     # The reported symptom: at $20K/WAR the default $25M scale pins PAP near 5.
     assert 4.9 <= calc_pap(6.0, 30_000, 162, 20_000) <= 5.1

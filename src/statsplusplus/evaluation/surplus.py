@@ -301,12 +301,17 @@ def market_value(war: float, dpw: int, min_sal: int) -> float:
 # Main prospect surplus calculation
 # ---------------------------------------------------------------------------
 
+# PAP squash scale tuned for a millions league, and the $/WAR it was tuned at. Thousands leagues scale by dpw / baseline.
+PAP_DEFAULT_SCALE = 25_000_000
+PAP_BASELINE_DPW = 9_000_000
+
+
 def calc_pap(
     war: float | None,
     salary: int | float,
     team_games: int | None,
     dpw: int | float,
-    pap_scale: float = 25_000_000,
+    pap_scale: float = PAP_DEFAULT_SCALE,
 ) -> float | None:
     """Compute Payroll-Adjusted Performance score (1-10 scale).
 

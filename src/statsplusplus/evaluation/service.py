@@ -136,11 +136,11 @@ def payroll_adjusted_performance(ctx: EvaluationContext, war: Optional[float], s
     (minimum below $100K, the ``money_unit`` test) surplus is orders of magnitude smaller and every score would sit
     near 5, so the scale shrinks in proportion to $/WAR there. A millions league keeps the default (unchanged).
     """
-    from statsplusplus.evaluation.surplus import calc_pap
+    from statsplusplus.evaluation.surplus import PAP_BASELINE_DPW, PAP_DEFAULT_SCALE, calc_pap
     from statsplusplus.utils.formatting import MONEY_UNIT_K, money_unit
     dpw = ctx.dollars_per_war
     if money_unit(ctx.league_minimum) == MONEY_UNIT_K and dpw and dpw > 0:
-        return calc_pap(war, salary, team_games, dpw, pap_scale=25_000_000 * (dpw / 9_000_000))
+        return calc_pap(war, salary, team_games, dpw, pap_scale=PAP_DEFAULT_SCALE * (dpw / PAP_BASELINE_DPW))
     return calc_pap(war, salary, team_games, dpw)
 
 

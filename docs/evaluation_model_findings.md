@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues, evaluation/service.py; no accuracy change, `#67`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (removed row_factory mutations in evaluation/service.py — no accuracy change)
 > **Scope note:** The **Model Accuracy** tables are the Session 122 release-gate measurement (old `f38bd0c` vs
 > new `6cf46b1`, finalization STATUS §5n / §5o). The empirical WAR-driver findings, defense/aging insights and
 > calibration architecture below date from Session 79 and remain broadly valid. For current pipeline
