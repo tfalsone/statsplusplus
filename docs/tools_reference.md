@@ -1183,7 +1183,7 @@ from evaluation_engine import (
     compute_defensive_value,    # Defensive component (positional defensive tools)
     compute_durability_score,   # Durability component (SP stamina)
     compute_component_ceilings, # Component-level ceilings from potential tools
-    derive_composite_from_components,  # Verify decomposition is lossless (inverse of composite)
+    derive_composite_from_components,  # Recombine raw components; matches the direct composite only when its post-blend adjustments are inactive
     stat_to_2080,               # Convert league-normalized stat (OPS+) to 20-80 scale
     pitcher_stat_to_2080,       # Asymmetric pitcher stat conversion (steeper above-avg slope)
     _tool_transform,            # Non-linear piecewise tool transformation (exported for tests)
