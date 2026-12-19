@@ -81,18 +81,22 @@ def test_pitcher_tallies_separate_per_game_type(with_postseason):
     assert rows[f"{YEAR}-10-06"]["wp"]["stat"] == "(2-0)"
 
 
-def test_record_l10_streak_phase_unchanged_by_postseason_rows(db_conn, opp_only):
+def test_record_l10_streak_unchanged_and_phase_reads_postseason(db_conn, opp_only):
+    """Record/L10/streak/standings ignore type-3 rows. Phase deliberately reads them (types 0 and 3)."""
+    in_post = f"{YEAR}-10-07"  # after the seeded type-3 games, within the 10-day recency window
+
     def snapshot():
         return (
             team_queries.get_record_breakdown(TEAM_ID),
             team_queries.get_standings(),
             team_queries.get_power_rankings(),  # carries L10 and streak
-            team_queries._determine_phase(db_conn, f"{YEAR}-04-05", YEAR),
         )
 
     before = snapshot()
     assert before[0] is not None  # the regular-season rows are really being counted
     assert before[2] and before[2][0]["l10"] != "-"
+    # Regular rows only: the last played game is ~6 months back, so the phase is over.
+    assert team_queries._determine_phase(db_conn, in_post, YEAR) == "Offseason"
     for gid, date, gt, r0, r1, w, l in _POST:
         db_conn.execute(
             "INSERT INTO games (game_id, home_team, away_team, date, runs0, runs1, game_type, played, "
@@ -101,6 +105,7 @@ def test_record_l10_streak_phase_unchanged_by_postseason_rows(db_conn, opp_only)
     db_conn.commit()
     try:
         assert snapshot() == before
+        assert team_queries._determine_phase(db_conn, in_post, YEAR) == "Postseason"
     finally:
         db_conn.execute("DELETE FROM games WHERE game_id IN (101, 102)")
         db_conn.commit()
