@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (test hygiene: round-trip composite test and docstring, `#73`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (test hygiene: round-trip composite test, docstring and review round 1, `#73`)
 
 ## Purpose
 
