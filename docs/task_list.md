@@ -267,10 +267,6 @@ Source: fork review of the `fokoba/statsplusplus` fork. Fork code is reference o
   - **Scope:** `utils/positions.py` `assign_bucket` grants the starter exception for `PotKnbl >= 45` or `PotKncrv >= 45`; a knuckle curve is an ordinary breaking pitch.
   - **Done when:** Restrict to `PotKnbl`; tests for 2-pitch Kncrv→RP, true knuckleballer→SP; per-league bucket-change count reported first.
 
-- [ ] **[#67](https://github.com/tfalsone/statsplusplus/issues/67) — `calc_pap` uses a fixed $25M scale, so PAP collapses to 5.0 in low-dollar leagues** *(`bug` / `model` / `S`; suspected)*
-  - **Scope:** `surplus.py` default `pap_scale=25_000_000`; `service.py` passes no scale.
-  - **Done when:** Fallback scales with dollars-per-WAR; calibrated leagues byte-identical on `eval_baseline`.
-
 - [ ] **[#68](https://github.com/tfalsone/statsplusplus/issues/68) — `latest_ratings` view uses a global `MAX(snapshot_date)`; the engine uses per-player MAX** *(`bug` / `data` / `S`; suspected)*
   - **Scope:** `data/db.py` view vs `data/player_inputs.py`; diverge only on a partial newest snapshot.
   - **Done when:** Decide if partial snapshots occur; if so, guarded migration to per-player MAX plus fixture sync; else document and close.

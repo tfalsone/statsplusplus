@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — PAP scales with dollars-per-WAR in thousands leagues (`#67`)
+
+- **PAP no longer collapses near 5 in a thousands-denominated league.** `payroll_adjusted_performance` (`evaluation/service.py`) passed no scale to `calc_pap`, so every league used the $25M default; with $/WAR near $20K to $30K every score landed between about 4.9 and 5.1. In a league whose minimum salary is below $100K (the `money_unit` test), the scale is now `25_000_000 * (dollars_per_war / 9_000_000)`. A missing or non-positive $/WAR keeps the default. A millions league is unchanged to the cent, and `calc_pap` keeps its default. Display only; no stored value changes.
+- Not changed: the calibrated `PAP_SCALE` that `calibrate.py` writes is still unread (follow-up), as is the dead write itself.
+- Tests: `tests/test_pap_scale.py`.
+
 ## Session 126 — Trade tab cash step and capped package panel (`#66`)
 
 - **Cash step follows the league money unit.** The Trade tab cash input steps by 1,000 in a thousands-unit league and keeps 100,000 otherwise; cash stays whole dollars. The `Cash $` label is now associated with its input (`for="cash-{side}"`).
