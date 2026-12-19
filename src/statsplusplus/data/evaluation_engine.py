@@ -434,9 +434,14 @@ def derive_composite_from_components(
 
     When called with the **raw unclamped** component values (as floats from
     ``offensive_grade_raw``, ``baserunning_value_raw``,
-    ``defensive_value_raw``), the result is identical to
-    ``compute_composite_hitter`` for the same inputs — the decomposition is
-    lossless.
+    ``defensive_value_raw``), the result matches the grade-space
+    ``compute_composite_hitter`` for the same inputs only when that function's
+    post-blend adjustments are inactive (contact <= 50, best defensive tool
+    <= 50, offensive tools >= 35, offensive-tool spread <= 25). It does not
+    model the baserunning and defense share shifts, the sub-MLB floor penalty,
+    the speed x contact synergy or the imbalance penalty, so profiles that
+    trigger them recompose higher than the direct composite (by up to about
+    26 points on the extreme grid profiles checked).
 
     When called with clamped integer component scores (the public 20-80
     values), the result may differ by up to ±1 at the scale boundaries due
