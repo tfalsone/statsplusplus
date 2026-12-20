@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Test hygiene: round-trip composite test and league-agnostic live canaries (`#73`)
+
+- **Round-trip composite test is now tight.** `TestCompositeDecompositionRoundTrip` replaces the loose `<= 26` tolerance with a strategy that keeps the five post-blend adjustments in `compute_composite_hitter` switched off (contact <= 50, best defensive tool <= 50, offensive tools >= 35, offensive-tool spread <= 25) and asserts `abs(recomposed - composite) <= 1`. One fixed profile with active adjustments pins the known gap (positive and below 40). Empty-defense buckets (COF, 1B) stay in the strategy with no defense tools drawn because their defense weight is 0.0; a test guards that assumption. The round trip pins the imbalance-spread threshold so an earlier pipeline run cannot change it.
+- **`derive_composite_from_components` docstring** no longer claims the result is "identical" or "lossless". It matches the direct composite only when those adjustments are inactive. It cites the one pinned profile (21 points higher) instead of a grid maximum. The function is still unused outside tests; behavior is unchanged.
+- **Live API canary tests derive the season and sample player.** `tests/test_client.py` takes the season from `client.get_date()` and picks a single-stint player instead of hardcoding a year, player IDs and one league's team 44. The tests stay marked `live_api` and need a token; CI deselects them.
+- Tests and one docstring only; no stored values change.
+
 ## Session 126 — Trade tab cash step and capped package panel (`#66`)
 
 - **Cash step follows the league money unit.** The Trade tab cash input steps by 1,000 in a thousands-unit league and keeps 100,000 otherwise; cash stays whole dollars. The `Cash $` label is now associated with its input (`for="cash-{side}"`).

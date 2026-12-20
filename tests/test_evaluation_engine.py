@@ -2423,80 +2423,153 @@ class TestPartialToolsProduceValidScores:
 # ===================================================================
 
 
+# `compute_composite_hitter` applies five adjustments after the share-weighted
+# blend that `derive_composite_from_components` does not model. The strategy
+# below keeps every one of them switched off (conditions from
+# evaluation/composite.py):
+#   1. baserunning share shift   -> only when contact > 50
+#   2. elite-defense share shift -> only when the best defensive tool > 50
+#   3. sub-MLB floor penalty     -> only when an offensive tool < 35
+#   4. speed x contact synergy   -> only when speed > 45 AND contact > 50
+#   5. imbalance penalty         -> only when the offensive-tool spread > 25
+# The floor and spread checks read the four offensive tools only, so the
+# baserunning tools stay free over 20-80.
+@st.composite
+def _unadjusted_hitter_tools(draw):
+    lo = draw(st.integers(min_value=35, max_value=50))
+    tools = {
+        "contact": draw(st.integers(min_value=lo, max_value=min(lo + 25, 50))),
+    }
+    for k in ("gap", "power", "eye"):
+        tools[k] = draw(st.integers(min_value=lo, max_value=lo + 25))
+    for k in ("speed", "steal", "stl_rt"):
+        tools[k] = draw(tool_rating)
+    return tools
+
+
+_BUCKET_DEFENSE_KEYS = {
+    "C": ["CFrm", "CBlk", "CArm"],
+    "SS": ["IFR", "IFE", "IFA", "TDP"],
+    "2B": ["IFR", "IFE", "IFA", "TDP"],
+    "3B": ["IFR", "IFE", "IFA", "TDP"],
+    "CF": ["OFR", "OFE", "OFA"],
+}
+# 1B and COF are deliberately absent: both carry defense weight 0.0 in
+# DEFAULT_TOOL_WEIGHTS, so no defense tools are drawn for them. (COF has no
+# "COF" key in DEFENSIVE_WEIGHTS, only COF_LF/COF_RF, so _round_trip falls back
+# to the SS map for it; with weight 0.0 that map never affects the result.)
+
+
+def _unadjusted_defense_for_bucket(bucket):
+    """Defense tools capped at 50 so the elite-defense shift stays off."""
+    capped = st.integers(min_value=20, max_value=50)
+    keys = _BUCKET_DEFENSE_KEYS.get(bucket, [])
+    return st.fixed_dictionaries({k: capped for k in keys}) if keys else st.just({})
+
+
+def _recombination_for(w):
+    """Position shares derived from a weight profile, as compute_composite_hitter does."""
+    defense_weight = w.get("defense", 0.0)
+    off_w = sum(w.get(k, 0.0) for k in ("contact", "gap", "power", "eye"))
+    br_w = sum(w.get(k, 0.0) for k in ("speed", "steal", "stl_rt"))
+    tool_w_total = off_w + br_w
+    if tool_w_total > 0:
+        offense_share = off_w / tool_w_total * (1.0 - defense_weight)
+        baserunning_share = br_w / tool_w_total * (1.0 - defense_weight)
+    else:
+        offense_share = 1.0 - defense_weight
+        baserunning_share = 0.0
+    return {
+        "offense": offense_share,
+        "defense": defense_weight,
+        "baserunning": baserunning_share,
+    }
+
+
+def _round_trip(tools, bucket, defense):
+    """Return (direct composite, composite recomposed from raw components).
+
+    Pins composite.HITTER_IMBALANCE_SPREAD_THRESHOLD to the shipped constant:
+    evaluation_engine._run_impl overwrites that module global with the league's
+    calibrated value (setattr, never restored), and any earlier test that runs
+    the pipeline would otherwise leak its value into the "spread <= 25" regime.
+    """
+    import statsplusplus.evaluation.composite as _composite
+    from statsplusplus.evaluation.constants import HITTER_IMBALANCE_SPREAD_THRESHOLD
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_composite, "HITTER_IMBALANCE_SPREAD_THRESHOLD",
+                   HITTER_IMBALANCE_SPREAD_THRESHOLD)
+        return _round_trip_unpinned(tools, bucket, defense)
+
+
+def _round_trip_unpinned(tools, bucket, defense):
+    w = DEFAULT_TOOL_WEIGHTS["hitter"][bucket]
+    dw_map = DEFENSIVE_WEIGHTS.get(bucket, DEFENSIVE_WEIGHTS.get("SS", {}))
+    composite = compute_composite_hitter(tools, w, defense, dw_map)
+    off_raw = offensive_grade_raw(tools, w)
+    br_raw = baserunning_value_raw(tools, w)
+    def_raw = defensive_value_raw(defense, dw_map)
+    recomposed = derive_composite_from_components(
+        off_raw if off_raw is not None else 0.0,
+        br_raw,
+        def_raw,
+        _recombination_for(w),
+    )
+    return composite, recomposed
+
+
 class TestCompositeDecompositionRoundTrip:
     """Property 3: Composite decomposition round-trip.
 
-    For any valid hitter tools, weights, defense, def_weights, and
-    recombination shares, derive_composite_from_components(off, br, def, recom)
-    must equal compute_composite_hitter(tools, weights, defense, def_weights).
+    When the five post-blend adjustments in compute_composite_hitter are
+    inactive, derive_composite_from_components on the raw component values
+    reproduces the direct grade-space composite. Both round the same share
+    arithmetic and clamp to 20-80; +/-1 allows for float summation order.
+    With the adjustments active the two intentionally differ, which
+    test_known_gap_with_active_penalties pins.
     """
 
-    @settings(max_examples=100)
-    @given(hitter_tools_st, hitter_bucket_st, st.data())
-    def test_round_trip_equals_composite(self, tools, bucket, data):
-        """**Validates: Requirements 3.3, 3.4** — Decomposing into components
-        and recombining produces the same value as compute_composite_hitter."""
-        w = DEFAULT_TOOL_WEIGHTS["hitter"][bucket]
-        dw_map = DEFENSIVE_WEIGHTS.get(bucket, DEFENSIVE_WEIGHTS.get("SS", {}))
-        defense = data.draw(_def_tools_for_bucket(bucket)) if dw_map else {}
+    @settings(max_examples=200)
+    @given(_unadjusted_hitter_tools(), hitter_bucket_st, st.data())
+    def test_round_trip_matches_when_adjustments_inactive(self, tools, bucket, data):
+        """**Validates: Requirements 3.3, 3.4**
 
-        # Step 1: Compute composite directly
-        composite = compute_composite_hitter(tools, w, defense, dw_map)
-
-        # Step 2: Compute the raw (unclamped) component values
-        off_raw = offensive_grade_raw(tools, w)
-        br_raw = baserunning_value_raw(tools, w)
-        def_raw = defensive_value_raw(defense, dw_map)
-
-        # Step 3: Derive recombination shares from the weights.
-        # The defense share comes directly from the weight dict.
-        # The remaining (1 - defense_share) is split between offense and
-        # baserunning proportionally to their summed tool weights.
-        defense_weight = w.get("defense", 0.0)
-
-        offensive_keys = ("contact", "gap", "power", "eye")
-        baserunning_keys = ("speed", "steal", "stl_rt")
-
-        off_w = sum(w.get(k, 0.0) for k in offensive_keys)
-        br_w = sum(w.get(k, 0.0) for k in baserunning_keys)
-        tool_w_total = off_w + br_w
-
-        if tool_w_total > 0:
-            offense_share = off_w / tool_w_total * (1.0 - defense_weight)
-            baserunning_share = br_w / tool_w_total * (1.0 - defense_weight)
-        else:
-            offense_share = 1.0 - defense_weight
-            baserunning_share = 0.0
-
-        recombination = {
-            "offense": offense_share,
-            "defense": defense_weight,
-            "baserunning": baserunning_share,
-        }
-
-        # Step 4: Recombine from raw component values — this must be
-        # exactly lossless since no per-component clamping occurs.
-        recomposed = derive_composite_from_components(
-            off_raw if off_raw is not None else 0.0,
-            br_raw,
-            def_raw,
-            recombination,
+        Empty-defense buckets: COF and 1B get no defense tools drawn and have
+        defense weight 0.0 in DEFAULT_TOOL_WEIGHTS (evaluation_engine.py). With defense empty, defensive_value_raw returns None, which
+        derive_composite_from_components treats as no defense share; because
+        the defense share is already 0.0 there is nothing to redistribute, so
+        its handling of a missing component is a no-op for them. A bucket with
+        a positive defense weight and no defense data would diverge, since
+        compute_composite_hitter does not renormalize; the test
+        test_empty_defense_buckets_have_zero_weight guards that.
+        """
+        defense = data.draw(_unadjusted_defense_for_bucket(bucket))
+        composite, recomposed = _round_trip(tools, bucket, defense)
+        assert abs(recomposed - composite) <= 1, (
+            f"Round-trip mismatch for bucket={bucket}: tools={tools}, "
+            f"defense={defense}, composite={composite}, recomposed={recomposed}"
         )
 
-        # Step 5: Assert near-equality — the decomposition is lossless for
-        # the weighted-average portion, but the direct composite additionally
-        # applies the sub-MLB floor penalty and the tool-imbalance penalty,
-        # which the recombination does not capture. The per-tool transform
-        # curves (Session 82) amplify standout tools more than the old global
-        # transform, so an extreme profile (e.g. one 80 tool, rest at 20)
-        # widens that gap slightly. Tolerance covers the max floor + imbalance
-        # penalty under the amplified transform.
-        assert abs(recomposed - composite) <= 26, (
-            f"Round-trip mismatch for bucket={bucket}: "
-            f"composite={composite}, recomposed={recomposed}, "
-            f"off_raw={off_raw}, br_raw={br_raw}, def_raw={def_raw}, "
-            f"recombination={recombination}"
-        )
+    def test_empty_defense_buckets_have_zero_weight(self):
+        """Buckets without drawn defense tools (1B, COF) carry defense weight 0.0,
+        and every other hitter bucket has drawn defense keys."""
+        for bucket, w in DEFAULT_TOOL_WEIGHTS["hitter"].items():
+            if bucket in _BUCKET_DEFENSE_KEYS:
+                assert w.get("defense", 0.0) > 0.0, bucket
+            else:
+                assert w.get("defense", 0.0) == 0.0, bucket
+        assert {"1B", "COF"} <= set(DEFAULT_TOOL_WEIGHTS["hitter"]) - set(_BUCKET_DEFENSE_KEYS)
+
+    def test_known_gap_with_active_penalties(self):
+        """One fixed profile with active adjustments: the recombined value is
+        higher than the direct composite because the floor and imbalance
+        penalties and the contact baserunning shift are not modelled by
+        derive_composite_from_components. The gap is real but bounded."""
+        tools = {"contact": 80, "gap": 80, "power": 20, "eye": 20,
+                 "speed": 23, "steal": 23, "stl_rt": 56}
+        defense = {"OFR": 50, "OFE": 50, "OFA": 50}
+        composite, recomposed = _round_trip(tools, "CF", defense)
+        assert 0 < recomposed - composite < 40, (composite, recomposed)
 
 
 # Feature: evaluation-engine-reframe, Property 7: RP durability is always None
