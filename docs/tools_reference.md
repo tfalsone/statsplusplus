@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (Upcoming Free Agents panel in perpetual-arb leagues, `#65`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (Recent Games includes postseason games, `#70`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1399,7 +1399,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `get_surplus_leaders(team_id)` | Top surplus contributors (MLB + farm) |
 | `get_age_distribution(team_id)` | Roster age breakdown |
 | `get_record_breakdown(team_id)` | W/L by month, home/away, vs division, etc. |
-| `get_recent_games(team_id, n)` | Last N games with scores, pitchers, opponents |
+| `get_recent_games(team_id, n)` | Last N games (regular season and postseason) with scores, pitchers, opponents; each row has a `postseason` flag and pitcher records are tallied per game type |
 | `get_stat_leaders(team_id)` | Team-internal stat leaders by category |
 | `get_depth_chart(team_id)` | Positional depth with WAR projections |
 | `get_draft_org_depth(team_id)` | Per-position positive surplus totals (MLB + farm split) for draft needs panel. Returns `{pos: {mlb, farm, total}}` in $M. |

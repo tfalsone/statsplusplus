@@ -1045,11 +1045,11 @@ def get_recent_games(team_id, n=10):
     rows = conn.execute("""
         SELECT g.date, g.home_team, g.away_team, g.runs0, g.runs1,
                g.winning_pitcher, g.losing_pitcher, g.save_pitcher,
-               th.name as home_name, ta.name as away_name
+               th.name as home_name, ta.name as away_name, g.game_type
         FROM games g
         JOIN teams th ON g.home_team = th.team_id
         JOIN teams ta ON g.away_team = ta.team_id
-        WHERE (g.home_team=? OR g.away_team=?) AND g.played=1 AND g.game_type=0
+        WHERE (g.home_team=? OR g.away_team=?) AND g.played=1 AND g.game_type IN (0, 3)
           AND g.date LIKE ?
         ORDER BY g.date DESC, g.game_id DESC LIMIT ?
     """, (team_id, team_id, f"{year}%", n)).fetchall()
@@ -1071,42 +1071,43 @@ def get_recent_games(team_id, n=10):
         ph2 = ",".join("?" * len(pids))
         pid_list = list(pids)
         all_games = conn.execute(f"""
-            SELECT date, winning_pitcher, losing_pitcher, save_pitcher
-            FROM games WHERE date LIKE ? AND played=1 AND game_type=0
+            SELECT date, winning_pitcher, losing_pitcher, save_pitcher, game_type
+            FROM games WHERE date LIKE ? AND played=1 AND game_type IN (0, 3)
               AND (winning_pitcher IN ({ph2}) OR losing_pitcher IN ({ph2}) OR save_pitcher IN ({ph2}))
             ORDER BY date, game_id
         """, [f"{year}%"] + pid_list * 3).fetchall()
     else:
         all_games = []
 
-    # Build cumulative counts keyed by (pid, date) -> count after that date's games
+    # Build cumulative counts keyed by (pid, game_type) so postseason records stay separate from the regular
+    # season; snapshots are keyed by (pid, game_type, date) -> count after that date's games
     from collections import defaultdict
     pw, pl, ps = defaultdict(int), defaultdict(int), defaultdict(int)
-    pw_at, pl_at, ps_at = {}, {}, {}  # (pid, date) -> running total
+    pw_at, pl_at, ps_at = {}, {}, {}
     for g in all_games:
-        d = g[0]
+        d, gt = g[0], g[4]
         if g[1] in pids:
-            pw[g[1]] += 1
+            pw[(g[1], gt)] += 1
         if g[2] in pids:
-            pl[g[2]] += 1
+            pl[(g[2], gt)] += 1
         if g[3] and g[3] in pids:
-            ps[g[3]] += 1
+            ps[(g[3], gt)] += 1
         # Update running totals for any pitcher who appeared in this game
         for slot in (g[1], g[2], g[3]):
             if slot and slot in pids:
-                pw_at[(slot, d)] = pw[slot]
-                pl_at[(slot, d)] = pl[slot]
-                ps_at[(slot, d)] = ps[slot]
+                pw_at[(slot, gt, d)] = pw[(slot, gt)]
+                pl_at[(slot, gt, d)] = pl[(slot, gt)]
+                ps_at[(slot, gt, d)] = ps[(slot, gt)]
 
-    def _pfmt(pid, date, mode):
+    def _pfmt(pid, date, mode, gt):
         if not pid or pid not in pname:
             return None
         name = pname[pid]
         if mode == "sv":
-            stat = f"({ps_at.get((pid, date), 0)})"
+            stat = f"({ps_at.get((pid, gt, date), 0)})"
         else:
-            w = pw_at.get((pid, date), 0)
-            l = pl_at.get((pid, date), 0)
+            w = pw_at.get((pid, gt, date), 0)
+            l = pl_at.get((pid, gt, date), 0)
             stat = f"({w}-{l})"
         return {"pid": pid, "name": name, "stat": stat}
 
@@ -1124,9 +1125,10 @@ def get_recent_games(team_id, n=10):
             "opp": opp_name, "opp_tid": opp_tid,
             "team_runs": team_runs, "opp_runs": opp_runs,
             "wl": wl,
-            "wp": _pfmt(r[5], r[0], "wl"),
-            "lp": _pfmt(r[6], r[0], "wl"),
-            "sv": _pfmt(r[7], r[0], "sv") if r[7] else "",
+            "postseason": r[10] == 3,
+            "wp": _pfmt(r[5], r[0], "wl", r[10]),
+            "lp": _pfmt(r[6], r[0], "wl", r[10]),
+            "sv": _pfmt(r[7], r[0], "sv", r[10]) if r[7] else "",
         })
     return out
 

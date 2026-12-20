@@ -4,7 +4,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 **How this backlog is tracked:**
 - **`P1` (3) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (54) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#68`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
+- **`P3` (53) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#68`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -106,7 +106,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (54)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (53)
 
 ### Web UI Polish & Minor Features
 
@@ -276,10 +276,6 @@ Source: fork review of the `fokoba/statsplusplus` fork. Fork code is reference o
 - [ ] **[#69](https://github.com/tfalsone/statsplusplus/issues/69) — Contracts and Finances should start at the contracts' current year after season rollover** *(`bug` / `web-ui` / `S`; suspected)*
   - **Scope:** No `_contract_year` helper on `main`; reproduce on an offseason snapshot copy.
   - **Done when:** Reproduced or closed; headers and totals match the contracts' actual year after rollover.
-
-- [ ] **[#70](https://github.com/tfalsone/statsplusplus/issues/70) — Recent Games: include postseason games, tagged PS** *(`enhancement` / `web-ui` / `S`)*
-  - **Scope:** Queries filter `game_type=0`; `season_clock.py` already treats 3 as postseason.
-  - **Done when:** Playoff games shown with a PS tag; standings and phase detection unchanged.
 
 - [ ] **[#71](https://github.com/tfalsone/statsplusplus/issues/71) — Show Current / Next / 3-Year surplus on player page, Contracts and team summary** *(`enhancement` / `web-ui` / `M`)*
   - **Scope:** Slice the existing per-year breakdown; respect in-season pro-rating, signed surplus, and prospect outcome averages. One compact row.

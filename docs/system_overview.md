@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues; PAP constants named in evaluation/surplus.py, `#67`; test hygiene, `#73`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues; PAP constants named in evaluation/surplus.py, `#67`; Recent Games postseason, `#70`; test hygiene, `#73`)
 
 ## Purpose
 
@@ -609,7 +609,7 @@ Local Flask app at `web/`. Dark theme, monospace font, no CSS/JS frameworks.
 Tabbed layout (Main / Depth Chart / Organization / Hitters / Pitchers / Contracts / Finances / Player Development) with client-side JS tab switching. Page title (`<h1>`) shows full team name. Summary bar persists across all tabs.
 
 - **Summary bar** — game date, MLB surplus, farm surplus, FV 50+ count, payroll, roster composition (SP/RP/Pos counts)
-- **Main tab** — division standings (pythagorean W/L, viewed team highlighted, team names linked) and team batting/pitching stats side-by-side with league rank out of the league's N teams (top-5 bright green, bottom-5 red). Record breakdown panel (Overall/Home/Away/vs Division/1-Run/L10/Streak). Recent games panel (last 10 with linked opponents and pitchers with running records).
+- **Main tab** — division standings (pythagorean W/L, viewed team highlighted, team names linked) and team batting/pitching stats side-by-side with league rank out of the league's N teams (top-5 bright green, bottom-5 red). Record breakdown panel (Overall/Home/Away/vs Division/1-Run/L10/Streak). Recent games panel (last 10 with linked opponents and pitchers with running records; postseason games are included and tagged `PS`, and pitcher records are counted separately for the regular season and the postseason; the record breakdown, L10/streak and standings still use regular-season games only, while the season phase already reads postseason games).
 - **Roster tab** — position players and pitchers sorted by WAR (Pos/Role first column), surplus leaders (MLB + farm combined, top 15 by surplus)
 - **Contracts tab** — MLB contracts only (`is_major=1`) sorted by salary with surplus/option flags, upcoming free agents (multi-year deals expiring within 2 years, or age 30+ on 1-year deals — excludes pre-arb/arb players with team control)
 - **Finances tab** — committed payroll table with 6-year horizon. Per-player salary by year with TO/PO option markers and NTC badges. Arb/pre-arb projections shown in italics with `est` superscript. Pre-arb summary row for min-salary players with no projected future. Total committed row in footer.
