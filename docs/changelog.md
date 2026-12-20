@@ -4,6 +4,10 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Manual live-API canary workflow (`#45`, Stage 4)
+
+- **New `.github/workflows/live-api-canary.yml`**, `workflow_dispatch` only. It installs the dev extras on Python 3.12 and runs `pytest -m live_api tests/test_client.py -q` with `STATSPLUS_TOKEN` and `STATSPLUS_LEAGUE_URL` taken from repository secrets. With no token set it writes a notice and passes without running, so it is safe before the owner adds the secrets. Existing workflows and check names are unchanged. CI, tests and stored values are unaffected.
+
 ## Session 126 — PAP scales with dollars-per-WAR in thousands leagues (`#67`)
 
 - **PAP no longer collapses near 5 in a thousands-denominated league.** `payroll_adjusted_performance` (`evaluation/service.py`) passed no scale to `calc_pap`, so every league used the $25M default; with $/WAR near $20K to $30K every score landed between about 4.9 and 5.1. In a league whose minimum salary is below $100K (the `money_unit` test), the scale is now `PAP_DEFAULT_SCALE * (dollars_per_war / PAP_BASELINE_DPW)` ($25M at $9M per WAR, both named in `evaluation/surplus.py`). A missing or non-positive $/WAR keeps the default. A millions league is unchanged to the cent, and `calc_pap` keeps its default. Display only; no stored value changes.
