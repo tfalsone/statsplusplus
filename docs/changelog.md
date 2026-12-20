@@ -18,6 +18,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 - **Feedback API blueprint (`web/feedback_routes.py`, registered in `web/app.py`).** Added `GET /api/feedback/context`, `POST /api/feedback/preview`, `POST /api/feedback/submit` (strictly gated on Developer Mode, `403` when off; `502` fallback with prefilled GitHub URL + markdown on `gh` failure), and `POST /api/dev-mode` (`409` when env-locked), with same-origin + JSON CSRF checks and `_EXEMPT_PREFIXES` / pre-onboarding exemptions so feedback works on every route.
 - Tests: `tests/test_feedback.py`.
 
+## Session 126 — Release zip boot test, Stage 2 of the pipeline (`#45`)
+
+- **New CI job `release zip boot test`.** It builds the release zip, extracts it clean, runs the extracted `start.sh` against the fixture league in a temp data dir, requests the smoke routes and checks that the launcher reported the install and `MANIFEST.txt` shipped. It also runs as part of the release `verify` gate. It is not in the required checks.
+- **Zip build moved to `scripts/build_release_zip.sh`**, called by `release.yml` and the new job so both build the same zip (same excludes, same `MANIFEST.txt`, same artifact name). No app code or stored value changes.
+- Run locally with `scripts/ci_zip_boot_test.sh` (temp dirs only).
+
 ## Session 126 — Draft org depth: characterization and a default-off secondary-position credit seam (`#41`, slice 1)
 
 - **No behavior change.** `get_draft_org_depth` output is unchanged by default. New tests (`tests/test_org_depth_characterization.py`) pin its `mlb`/`farm`/`total`/`ratio` values from fixed evaluation rows, the league-average normalization by team count (including the 16-team fallback), and the free-agent need flag (`_team_need_positions`, ratio below 1.0).
