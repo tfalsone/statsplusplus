@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Draft org depth: characterization and a default-off secondary-position credit seam (`#41`, slice 1)
+
+- **No behavior change.** `get_draft_org_depth` output is unchanged by default. New tests (`tests/test_org_depth_characterization.py`) pin its `mlb`/`farm`/`total`/`ratio` values from fixed evaluation rows, the league-average normalization by team count (including the 16-team fallback), and the free-agent need flag (`_team_need_positions`, ratio below 1.0).
+- **Seam, off and wired nowhere.** `get_draft_org_depth(team_id, secondary=False, secondary_weight=None)`: only with `secondary=True` (and an explicit weight) does it credit a player to secondary positions, using `utils/positions.secondary_bucket_credits(row, w, threshold_rule)`. A secondary position qualifies when the player's potential grade there meets that position's entry bar (provisional, in `SECONDARY_ENTRY_BARS`). The credit splits: qualifying positions share `w` equally and the stored bucket keeps `1 - w`, so total surplus is conserved. The same function builds the team and league sums, so the league average stays calibrated.
+- New read-only store functions `positive_surplus_player_rows` and `positive_prospect_surplus_player_rows` return per-player rows with the same filters as the bucket aggregates. `assign_bucket`, stored buckets, FV and surplus are untouched.
+- Turning it on is blocked on the owner's decisions: the weight, which grades count as secondary, whether credit splits or duplicates, and whether the draft board's org-needs heuristic follows.
+- Tests: `tests/test_org_depth_characterization.py`, `tests/test_secondary_bucket_credits.py`.
+
 ## Session 126 — Depth-chart positions and PA cap (`#28`)
 
 - **Utility men keep the positions they played.** `assign_diamond_positions` dropped any position under 3 fielding games and then spread the player over every position his ratings allow. When every observed position is under the threshold (for example 2, 2 and 2 games at SS, 2B and 3B), the player is now weighted by those observed games. The same applies to the remainder of a DH-primary player with only sub-threshold fielding. The ratings fallback is only for a player with no fielding data. The 3-game threshold and the 10% top-up for single-position bench players are unchanged.

@@ -384,6 +384,48 @@ def positive_surplus_by_bucket(conn: Any, eval_date: str, team_id: Optional[int]
     return [(r[0], r[1]) for r in rows]
 
 
+_SECONDARY_GRADE_SQL = ("lr.pot_c, lr.pot_ss, lr.pot_second_b, lr.pot_third_b, "
+                        "lr.pot_first_b, lr.pot_lf, lr.pot_cf, lr.pot_rf")
+_SECONDARY_GRADE_KEYS = ("pot_c", "pot_ss", "pot_second_b", "pot_third_b", "pot_first_b", "pot_lf", "pot_cf", "pot_rf")
+
+
+def _player_rows(cursor_rows: Iterable[Any]) -> list[dict[str, Any]]:
+    keys = ("player_id", "bucket", "surplus") + _SECONDARY_GRADE_KEYS
+    return [dict(zip(keys, r)) for r in cursor_rows]
+
+
+def positive_surplus_player_rows(
+    conn: Any, eval_date: str, team_id: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """Per-player rows behind ``positive_surplus_by_bucket``: same filters, one dict per player.
+
+    Keys: ``player_id``, ``bucket``, ``surplus`` and the potential position grades
+    ``pot_c`` ... ``pot_rf`` from the latest ratings snapshot (``None`` when he has none).
+    """
+    sql = (f"SELECT ps.player_id, ps.bucket, ps.surplus, {_SECONDARY_GRADE_SQL} FROM player_surplus ps "
+           "LEFT JOIN latest_ratings lr ON lr.player_id = ps.player_id WHERE ps.eval_date=? AND ps.surplus > 0")
+    params: tuple[Any, ...] = (eval_date,)
+    if team_id is not None:
+        sql += " AND ps.team_id=?"
+        params = (eval_date, team_id)
+    return _player_rows(conn.execute(sql, params).fetchall())
+
+
+def positive_prospect_surplus_player_rows(
+    conn: Any, eval_date: str, org_id: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """Per-player rows behind ``positive_prospect_surplus_by_bucket`` (same filters, same keys)."""
+    from statsplusplus.data.db import ORG_ID_SQL
+    sql = (f"SELECT pf.player_id, pf.bucket, pf.prospect_surplus, {_SECONDARY_GRADE_SQL} FROM prospect_fv pf "
+           "JOIN players p ON pf.player_id = p.player_id LEFT JOIN latest_ratings lr ON lr.player_id = pf.player_id "
+           "WHERE pf.eval_date=? AND p.level != '1' AND pf.prospect_surplus > 0")
+    params: tuple[Any, ...] = (eval_date,)
+    if org_id is not None:
+        sql += f" AND {ORG_ID_SQL}=?"
+        params = (eval_date, org_id)
+    return _player_rows(conn.execute(sql, params).fetchall())
+
+
 def positive_prospect_surplus_by_bucket(
     conn: Any, eval_date: str, org_id: Optional[int] = None,
 ) -> list[tuple[str, int]]:
