@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (Recent Games includes postseason games, `#70`; secondary-position credit seam, default off, `#41`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (Recent Games includes postseason games, `#70`; depth-chart sub-threshold games and PA cap, `#28`; secondary-position credit seam, default off, `#41`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1032,7 +1032,7 @@ draft-board profile pill (hitter and legacy-pitcher variants). Functions: `bust_
 ### `statsplusplus.projections`
 
 Pure helpers for the depth chart and spring page (moved from `scripts/projections.py` in Phase R step R7):
-`assign_diamond_positions`, `viable_positions`, `identify_dh_candidates`, `allocate_playing_time`,
+`assign_diamond_positions` (a player whose every observed position is under the 3-game threshold is weighted by the games he did play; the ratings fallback is for players with no fielding data), `viable_positions`, `identify_dh_candidates`, `allocate_playing_time` (its last pass re-applies the per-player PA cap of 654, 517 for a catcher, 98% of a slot for a DH-primary player after backups take redistributed PA; a bounded loop), `backfill_dh(pos_result, team_pa=None)` (the DH time the primary DH leaves open, limited to each player's headroom under the same cap; the depth chart calls it),
 `allocate_pitcher_time(sp, rp, team_ip=None, staff_ip=None)` (`staff_ip` = (rotation IP, bullpen IP) from the league's
 history replaces the generic 62 / 38 split; the depth chart passes `team_queries._depth_chart_staff_ip`), `roster_availability(players, ctx, year_offsets)` (team-option / non-tender decisions from
 `war_by_offset`, the stored value path's `war_rate`), `project_ops_plus` / `project_ops_plus_splits` (ratings -> OPS+,
