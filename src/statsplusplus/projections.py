@@ -183,6 +183,13 @@ def assign_diamond_positions(player: dict[str, Any], fielding_games: Optional[di
     if fielding_games:
         field_pos: dict[str, float] = {POS_NUM_MAP[p]: g for p, g in fielding_games.items()
                      if p in POS_NUM_MAP and p != 10 and g >= 3}
+        if not field_pos:
+            # Every observed position is under the 3-game threshold (e.g. a
+            # utility man with 2/2/2 games). Weight by what he actually played
+            # rather than discarding it; the ratings fallback is only for
+            # players with no fielding data at all.
+            field_pos = {POS_NUM_MAP[p]: g for p, g in fielding_games.items()
+                         if p in POS_NUM_MAP and p != 10 and g and g > 0}
 
         # Detect DH-primary: if player has many more batting games than fielding games,
         # they're DHing most of the time (e.g. Vlad Jr, Devers, Yordan Alvarez).
@@ -450,20 +457,24 @@ def allocate_playing_time(players_by_pos: dict[str, list[dict[str, Any]]], team_
 
     # Pass 3: build final output, redistributing excess PA to backups
     result: dict[str, list[dict[str, Any]]] = {}
+    fshares: dict[str, list[float]] = {}  # unrounded shares, parallel to result
     for pos in FIELD_POSITIONS:
         entries = raw.get(pos, [])
         if not entries:
             result[pos] = []
+            fshares[pos] = []
             continue
 
         pos_pa = pos_pa_map.get(pos, team_pa / 9)
         excess = 0.0
         allocated = []
+        fs: list[float] = []
 
         for i, (p, share) in enumerate(entries):
             pid = p["player_id"]
             scale = player_scale.get(pid, 1.0)
             adj_share = share * scale
+            fs.append(adj_share)
             excess += share - adj_share  # accumulate what this player gave up
 
             p_out = {k: v for k, v in p.items() if not k.startswith("_eff")}
@@ -473,20 +484,184 @@ def allocate_playing_time(players_by_pos: dict[str, list[dict[str, Any]]], team_
 
         # Redistribute excess to backups who aren't themselves capped
         if excess > 0 and len(allocated) > 1:
-            backups = [b for b in allocated[1:] if b["player_id"] not in player_scale]
-            if not backups:
-                backups = allocated[1:]  # fallback: spread among all backups
-            backup_war = sum(max(b.get("war_proj", 0) * b.get("level_discount", 1.0), 0.01)
-                            for b in backups)
-            for b in backups:
+            bk_idx = [j for j in range(1, len(allocated))
+                      if allocated[j]["player_id"] not in player_scale]
+            if not bk_idx:
+                bk_idx = list(range(1, len(allocated)))  # fallback: spread among all backups
+            backup_war = sum(max(allocated[j].get("war_proj", 0)
+                                 * allocated[j].get("level_discount", 1.0), 0.01) for j in bk_idx)
+            for j in bk_idx:
+                b = allocated[j]
                 bw = max(b.get("war_proj", 0) * b.get("level_discount", 1.0), 0.01)
                 extra_share = excess * (bw / backup_war)
                 b["pa"] += round(pos_pa * extra_share)
                 b["pt_pct"] = round(b["pt_pct"] + extra_share * 100, 1)
+                fs[j] += extra_share
 
         result[pos] = allocated
+        fshares[pos] = fs
+
+    # Pass 4: pass-3 redistribution can push a backup (e.g. one listed at several
+    # positions) back over the per-player cap. Re-apply the cap until stable.
+    _recap_playing_time(result, fshares, pos_pa_map, pos_pa_base, MAX_PA, MAX_PA_C)
 
     return result
+
+
+_RECAP_MAX_ITERS = 8
+
+
+def _player_pa_caps(result: dict[str, list[dict[str, Any]]], pa_of: Any,
+                    pos_pa_base: float, max_pa: float,
+                    max_pa_c: float) -> tuple[dict[Any, float], dict[Any, float]]:
+    """Per-player (total PA, cap). ``pa_of(pos, i)`` gives entry i's PA at pos.
+
+    Cap rules: catcher (listed at C) ``max_pa_c``; DH-primary (over half his PA
+    at DH) 98% of a slot; otherwise ``max_pa``.
+    """
+    totals: dict[Any, float] = {}
+    dh_pa: dict[Any, float] = {}
+    catchers = set()
+    for pos, entries in result.items():
+        for i, e in enumerate(entries):
+            pid = e["player_id"]
+            pa = pa_of(pos, i)
+            totals[pid] = totals.get(pid, 0.0) + pa
+            if pos == "DH":
+                dh_pa[pid] = dh_pa.get(pid, 0.0) + pa
+            if pos == "C":
+                catchers.add(pid)
+    caps: dict[Any, float] = {}
+    for pid, total in totals.items():
+        if pid in catchers:
+            caps[pid] = max_pa_c
+        elif dh_pa.get(pid, 0.0) > total * 0.50:
+            caps[pid] = round(pos_pa_base * 0.98)
+        else:
+            caps[pid] = max_pa
+    return totals, caps
+
+
+def _recap_playing_time(result: dict[str, list[dict[str, Any]]], fshares: dict[str, list[float]],
+                        pos_pa_map: dict[str, float], pos_pa_base: float,
+                        max_pa: float, max_pa_c: float) -> None:
+    """Enforce the per-player PA cap on already-allocated ``result`` (in place).
+
+    Excess from an over-cap player goes to that position's other backups,
+    weighted by WAR. The loop is bounded; the last few rounds clamp without
+    redistributing, so nobody is left over the cap. Entries are rewritten only
+    when a violation exists, so compliant allocations keep their rounding.
+    """
+    def over_cap() -> dict[Any, float]:
+        totals, caps = _player_pa_caps(
+            result, lambda pos, i: pos_pa_map.get(pos, pos_pa_base) * fshares[pos][i],
+            pos_pa_base, max_pa, max_pa_c)
+        return {pid: caps[pid] / t for pid, t in totals.items() if t > caps[pid] + 1e-6}
+
+    scales = over_cap()
+    if not scales:
+        return
+    for it in range(_RECAP_MAX_ITERS + 4):
+        redistribute = it < _RECAP_MAX_ITERS
+        for pos, entries in result.items():
+            fs = fshares[pos]
+            excess = 0.0
+            for i, e in enumerate(entries):
+                sc = scales.get(e["player_id"])
+                if sc is not None:
+                    excess += fs[i] * (1 - sc)
+                    fs[i] *= sc
+            if redistribute and excess > 0:
+                rec = [i for i, e in enumerate(entries)
+                       if i > 0 and e["player_id"] not in scales]
+                weights = {i: max(entries[i].get("war_proj", 0)
+                                  * entries[i].get("level_discount", 1.0), 0.01) for i in rec}
+                wsum = sum(weights.values())
+                for i in rec:
+                    fs[i] += excess * weights[i] / wsum
+        scales = over_cap()
+        if not scales:
+            break
+    for pos, entries in result.items():
+        pos_pa = pos_pa_map.get(pos, pos_pa_base)
+        for e, sh in zip(entries, fshares[pos]):
+            e["pa"] = round(pos_pa * sh)
+            e["pt_pct"] = round(sh * 100, 1)
+
+
+# Defensive opportunity cost of DHing a player from each position (DH backfill).
+_DH_DEF_PEN = {"C": 15, "SS": 12, "CF": 12, "2B": 6, "3B": 4, "LF": 2, "RF": 2, "1B": 0}
+
+
+def backfill_dh(pos_result: dict[str, list[dict[str, Any]]], team_pa: Optional[float] = None) -> None:
+    """Fill DH playing time the primary DH leaves open, in place.
+
+    When the primary DH rests, a field player DHs. Bat-first players at
+    non-premium positions are preferred; elite CF/SS/C rarely DH. A player's
+    DH PA are limited to his remaining headroom under the per-player cap, so
+    nobody is listed beyond a season's worth of PA across positions.
+    """
+    team_pa = team_pa or DEFAULT_TEAM_PA
+    pos_pa = team_pa / 9
+    dh_players = pos_result.get("DH", [])
+    dh_gap = 100.0 - sum(p["pt_pct"] for p in dh_players)
+    if dh_gap <= 1.0:
+        return
+    totals: dict[Any, float] = {}
+    catchers = set()
+    for pos, entries in pos_result.items():
+        for e in entries:
+            totals[e["player_id"]] = totals.get(e["player_id"], 0) + e.get("pa", 0)
+            if pos == "C":
+                catchers.add(e["player_id"])
+
+    def headroom_pct(pid: Any) -> float:
+        cap = round(pos_pa * (0.75 if pid in catchers else 0.95))
+        return max(cap - totals.get(pid, 0), 0) / pos_pa * 100
+
+    candidates = []
+    seen = {p["player_id"] for p in dh_players}
+    for fpos in ["1B", "LF", "RF", "3B", "2B", "SS", "CF"]:
+        for p in pos_result.get(fpos, []):
+            if p["player_id"] in seen:
+                continue
+            seen.add(p["player_id"])
+            if headroom_pct(p["player_id"]) * pos_pa / 100 < 1:
+                continue  # already at his PA cap
+            ops = p.get("ovr_ops_plus", 0) or 0
+            war = p.get("war_proj", 0)
+            score = ops - _DH_DEF_PEN.get(fpos, 0) * max(war, 0.5)
+            candidates.append((p, score))
+    candidates.sort(key=lambda x: x[1], reverse=True)
+    top = candidates[:5]
+    granted = {id(p): 0.0 for p, _ in top}
+    remaining = dh_gap
+    active = list(top)
+    for _ in range(len(top) + 1):
+        if remaining <= 0.05 or not active:
+            break
+        total_s = sum(max(sc, 1) for _, sc in active) or 1
+        spent = 0.0
+        still = []
+        for p, sc in active:
+            room = headroom_pct(p["player_id"]) - granted[id(p)]
+            want = remaining * max(sc, 1) / total_s
+            give = min(want, room)
+            granted[id(p)] += give
+            spent += give
+            if room - give > 1e-9:
+                still.append((p, sc))
+        remaining -= spent
+        active = still
+    for p, _ in top:
+        share = granted[id(p)]
+        if share <= 0:
+            continue
+        dh_entry = {k: v for k, v in p.items() if not k.startswith("_")}
+        dh_entry["pt_pct"] = round(share, 1)
+        dh_entry["pa"] = round(pos_pa * share / 100)
+        dh_players.append(dh_entry)
+    pos_result["DH"] = dh_players
 
 
 def allocate_pitcher_time(sp_list: list[dict[str, Any]], rp_list: list[dict[str, Any]],

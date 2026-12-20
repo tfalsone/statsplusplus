@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Depth-chart positions and PA cap (`#28`)
+
+- **Utility men keep the positions they played.** `assign_diamond_positions` dropped any position under 3 fielding games and then spread the player over every position his ratings allow. When every observed position is under the threshold (for example 2, 2 and 2 games at SS, 2B and 3B), the player is now weighted by those observed games. The same applies to the remainder of a DH-primary player with only sub-threshold fielding. The ratings fallback is only for a player with no fielding data. The 3-game threshold and the 10% top-up for single-position bench players are unchanged.
+- **The per-player PA cap holds after redistribution.** `allocate_playing_time` passed excess PA to a position's backups without re-checking them, so a bench player listed at several positions could pass 654 PA (517 for a catcher). A final pass re-applies the cap (98% of a slot for a DH-primary player) in a bounded loop. PA that no backup can take stay unassigned, as already happens for a lone starter. An allocation with no violation is returned unchanged.
+- **The DH backfill respects the cap.** The depth chart's DH backfill moved into `projections.backfill_dh`. A player is limited to his remaining headroom, and a player already at the cap is not listed at DH.
+- Not changed: which slot a multi-position starter takes (still ranked by projected WAR), position assignment as a global problem, SP order and bench share pins, the spring builder and `pa_alloc`. Display only; the chart is computed per request and no stored values change.
+- Tests: `tests/test_depth_chart_allocation.py`.
+
 ## Session 126 — PAP scales with dollars-per-WAR in thousands leagues (`#67`)
 
 - **PAP no longer collapses near 5 in a thousands-denominated league.** `payroll_adjusted_performance` (`evaluation/service.py`) passed no scale to `calc_pap`, so every league used the $25M default; with $/WAR near $20K to $30K every score landed between about 4.9 and 5.1. In a league whose minimum salary is below $100K (the `money_unit` test), the scale is now `PAP_DEFAULT_SCALE * (dollars_per_war / PAP_BASELINE_DPW)` ($25M at $9M per WAR, both named in `evaluation/surplus.py`). A missing or non-positive $/WAR keeps the default. A millions league is unchanged to the cent, and `calc_pap` keeps its default. Display only; no stored value changes.

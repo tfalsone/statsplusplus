@@ -1487,7 +1487,7 @@ def get_depth_chart(team_id):
     from statsplusplus.projections import (
         project_ops_plus, project_ops_plus_splits,
         project_era, project_fip, project_ratings,
-        assign_diamond_positions, allocate_playing_time, allocate_pitcher_time,
+        assign_diamond_positions, allocate_playing_time, backfill_dh, allocate_pitcher_time,
         roster_availability, LEVEL_DISCOUNT, DEFAULT_TEAM_PA, DEFAULT_TEAM_IP,
     )
     _ectx = get_eval_ctx()
@@ -1821,38 +1821,9 @@ def get_depth_chart(team_id):
             players_by_pos.setdefault(pos, []).append(e)
         pos_result = allocate_playing_time(players_by_pos)
 
-        # Backfill DH: when the primary DH rests, a field player DHs.
-        # Prefer bat-first players (high OPS+) at non-premium positions.
-        # Elite defenders at CF/SS/C should almost never DH.
-        dh_players = pos_result.get("DH", [])
-        dh_used = sum(p["pt_pct"] for p in dh_players)
-        dh_gap = 100.0 - dh_used
-        if dh_gap > 1.0:
-            # Defensive position penalty: DHing an elite CF wastes his glove
-            _DEF_PEN = {"C": 15, "SS": 12, "CF": 12, "2B": 6, "3B": 4,
-                        "LF": 2, "RF": 2, "1B": 0}
-            field_candidates = []
-            seen = {p["player_id"] for p in dh_players}
-            for fpos in ["1B", "LF", "RF", "3B", "2B", "SS", "CF"]:
-                for p in pos_result.get(fpos, []):
-                    if p["player_id"] not in seen:
-                        seen.add(p["player_id"])
-                        ops = p.get("ovr_ops_plus", 0) or 0
-                        war = p.get("war_proj", 0)
-                        # DH score: bat quality minus defensive opportunity cost
-                        score = ops - _DEF_PEN.get(fpos, 0) * max(war, 0.5)
-                        field_candidates.append((p, fpos, score))
-            field_candidates.sort(key=lambda x: x[2], reverse=True)
-            top = field_candidates[:5]
-            total_s = sum(max(s, 1) for _, _, s in top) or 1
-            pos_pa = DEFAULT_TEAM_PA / 9
-            for p, fpos, score in top:
-                share = dh_gap * max(score, 1) / total_s
-                dh_entry = {k: v for k, v in p.items() if not k.startswith("_")}
-                dh_entry["pt_pct"] = round(share, 1)
-                dh_entry["pa"] = round(pos_pa * share / 100)
-                dh_players.append(dh_entry)
-            pos_result["DH"] = dh_players
+        # Backfill DH: when the primary DH rests, a field player DHs
+        # (capped per player; see projections.backfill_dh).
+        backfill_dh(pos_result)
 
         # Allocate pitcher time
         # SP prospects who can't crack the rotation move to the bullpen.
