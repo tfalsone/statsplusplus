@@ -141,7 +141,7 @@
             {% for g in recent_games %}
             <tr>
               <td><span class="{{ 'streak-w' if g.wl == 'W' else 'streak-l' }}">{{ g.wl }}</span></td>
-              <td>{{ g.date[5:] }}</td>
+              <td>{{ g.date[5:] }}{% if g.postseason %} <span class="game-ps" title="Postseason game">PS</span>{% endif %}</td>
               <td class="game-loc">{{ "vs" if g.home else "@" }}</td>
               <td class="left"><a class="team-link" href="/team/{{ g.opp_tid }}">{{ g.opp }}</a></td>
               <td><strong>{{ g.team_runs }}-{{ g.opp_runs }}</strong></td>

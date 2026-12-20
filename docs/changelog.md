@@ -4,6 +4,11 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Recent Games includes postseason games (`#70`)
+
+- **Postseason games appear in the team page Recent Games panel**, tagged with a small `PS` badge in the date cell (tooltip "Postseason game"). `web/team_queries.py:get_recent_games` now reads `game_type` 0 and 3, adds a `postseason` flag to each row, and keys the running pitcher W-L and save tallies by pitcher and game type, so a postseason row shows the postseason record. Display only; the record breakdown, L10/streak, standings and season phase queries are unchanged and no stored values change.
+- Tests: `tests/test_recent_games_postseason.py`.
+
 ## Session 126 — Test hygiene: round-trip composite test and league-agnostic live canaries (`#73`)
 
 - **Round-trip composite test is now tight.** `TestCompositeDecompositionRoundTrip` replaces the loose `<= 26` tolerance with a strategy that keeps the five post-blend adjustments in `compute_composite_hitter` switched off (contact <= 50, best defensive tool <= 50, offensive tools >= 35, offensive-tool spread <= 25) and asserts `abs(recomposed - composite) <= 1`. One fixed profile with active adjustments pins the known gap (positive and below 40). Empty-defense buckets (COF, 1B) stay in the strategy with no defense tools drawn because their defense weight is 0.0; a test guards that assumption. The round trip pins the imbalance-spread threshold so an earlier pipeline run cannot change it.
