@@ -4,7 +4,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 **How this backlog is tracked:**
 - **`P1` (3) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (56) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#64`, `#67`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
+- **`P3` (54) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#68`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
@@ -33,6 +33,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 - [ ] **[#27](https://github.com/tfalsone/statsplusplus/issues/27) — Implement tool-specific position eligibility gating and value-based bucket selection in `assign_bucket`** *(`model` / `evaluation` / `Standard`)*
   - **Scope:** `utils/positions.py:236-336` uses a fixed positional-grade priority cascade (`PotSS >= 50`, `PotCF >= 55`, `+10` drop-down overrides) without tool-specific viability gates (range for CF/SS, arm for 3B/RF) or value-based selection among eligible buckets. *(Note: `fv.positional_access_premium` referenced in old notes has been removed.)*
+  - **Pitcher branch (folded in from closed [#64](https://github.com/tfalsone/statsplusplus/issues/64)):** production buckets pitchers with `pitcher_role` (usage, never stamina or arsenal), so the pitcher branch of `assign_bucket` is reached only by `bucket_for_ratings_row`, `scripts/farm_analysis.py`, `scripts/comp_validate.py` and research scripts. It still treats `PotKncrv >= 45` like a knuckleball in its low-stamina starter exception. When this issue touches the function, retire the pitcher branch (preferred) or restrict that exception to `PotKnbl`; either way fix `docs/farm_analysis_guide.md` (it says `Stm >= 40` and lists Kncrv; the code uses 25). No stored values move.
   - **Done when:** Backtest across vMLB/PPL eliminates miscast low-range CF/SS without spurious COF→CF or 2B→SS flips, and held-out WAR / bucket-centering diagnostics do not regress.
 
 - [ ] **[#28](https://github.com/tfalsone/statsplusplus/issues/28) — Fix depth-chart playing time allocation edge cases (sub-3-game utility spray, bench squeeze, global assignment)** *(`enhancement` / `evaluation` / `Standard`)*
@@ -105,7 +106,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (56)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (54)
 
 ### Web UI Polish & Minor Features
 
@@ -267,9 +268,6 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 Source: fork review of the `fokoba/statsplusplus` fork. Fork code is reference only; each item is re-derived on `main`.
 
-- [ ] **[#64](https://github.com/tfalsone/statsplusplus/issues/64) — Knuckle-curve pitchers are bucketed as starters by the low-stamina exception** *(`bug` / `model` / `S`)*
-  - **Scope:** `utils/positions.py` `assign_bucket` grants the starter exception for `PotKnbl >= 45` or `PotKncrv >= 45`; a knuckle curve is an ordinary breaking pitch.
-  - **Done when:** Restrict to `PotKnbl`; tests for 2-pitch Kncrv→RP, true knuckleballer→SP; per-league bucket-change count reported first.
 
 - [ ] **[#68](https://github.com/tfalsone/statsplusplus/issues/68) — `latest_ratings` view uses a global `MAX(snapshot_date)`; the engine uses per-player MAX** *(`bug` / `data` / `S`; suspected)*
   - **Scope:** `data/db.py` view vs `data/player_inputs.py`; diverge only on a partial newest snapshot.
