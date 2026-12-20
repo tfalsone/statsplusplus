@@ -98,8 +98,8 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |
 | `client_reference.md` | StatsPlus API client and fields | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 126 (db.open_connection, parameterized arb_gate_report, DPW post-season skip alignment) |
-| `testing_pipeline_design.md` | CI/release pipeline (Stage 1 shipped; 2–4 roadmap) — `.github/workflows/` | Session 123 (review fix rounds §7a, §7b, §7f) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 126 (release zip scripts, `#45`) |
+| `testing_pipeline_design.md` | CI/release pipeline (Stages 1–2 shipped; 3–4 roadmap) — `.github/workflows/` | Session 126 (Stage 2 release zip boot test, `#45`) |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)
 

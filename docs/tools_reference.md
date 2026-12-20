@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (Recent Games includes postseason games, `#70`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (release zip scripts, `#45`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -349,6 +349,16 @@ The `/lgdata` affiliates are the level 2-6 leagues whose parent is the primary l
 warning.
 
 **Do not run during article writing.** Only run when the game date has advanced.
+
+### `scripts/build_release_zip.sh` and `scripts/ci_zip_boot_test.sh`
+
+`build_release_zip.sh <output.zip>` builds the release zip (exclude list plus a
+`MANIFEST.txt` generated from the zip's own contents). `release.yml` and the CI job
+`release zip boot test` both call it. `ci_zip_boot_test.sh` builds that zip, extracts it
+into a temp dir, runs the extracted `start.sh` against a fixture league in a temp
+`STATSPP_DATA_DIR`, requests the `tests/test_web_smoke.py` routes and kills the process
+group. Needs `zip`, `unzip`, `curl`, network and a free port 5001 (`BOOT_TEST_PORT`
+overrides it in the throwaway copy; `PYTHON` picks the interpreter, which needs pytest).
 
 ### `scripts/research/benchmark.py`
 

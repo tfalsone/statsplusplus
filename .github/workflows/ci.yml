@@ -83,3 +83,29 @@ jobs:
       # pyproject.toml; shrink that list rather than adding to it.
       - name: Run mypy
         run: mypy
+
+  # Stage 2 of the testing pipeline: the downloadable artifact must start.
+  # Builds the zip with the same script release.yml uses, extracts it clean,
+  # runs the extracted ./start.sh against the fixture league in a temp data
+  # dir, and checks the smoke routes. Not in the required checks (yet).
+  zip-boot:
+    name: release zip boot test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Only the route list import (tests/test_web_smoke.py) needs pytest here;
+      # the app itself is installed by the extracted start.sh into its own .venv.
+      - name: Install pytest (route list import)
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest==8.3.5
+
+      - name: Boot the release zip
+        run: scripts/ci_zip_boot_test.sh
