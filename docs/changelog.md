@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Draft org depth: characterization and a default-off secondary-position credit seam (`#41`, slice 1)
+
+- **No behavior change.** `get_draft_org_depth` output is unchanged by default. New tests (`tests/test_org_depth_characterization.py`) pin its `mlb`/`farm`/`total`/`ratio` values from fixed evaluation rows, the league-average normalization by team count (including the 16-team fallback), and the free-agent need flag (`_team_need_positions`, ratio below 1.0).
+- **Seam, off and wired nowhere.** `get_draft_org_depth(team_id, secondary=False, secondary_weight=None)`: only with `secondary=True` (and an explicit weight) does it credit a player to secondary positions, using `utils/positions.secondary_bucket_credits(row, w, threshold_rule)`. A secondary position qualifies when the player's potential grade there meets that position's entry bar (provisional, in `SECONDARY_ENTRY_BARS`). The credit splits: qualifying positions share `w` equally and the stored bucket keeps `1 - w`, so total surplus is conserved. The same function builds the team and league sums, so the league average stays calibrated.
+- New read-only store functions `positive_surplus_player_rows` and `positive_prospect_surplus_player_rows` return per-player rows with the same filters as the bucket aggregates. `assign_bucket`, stored buckets, FV and surplus are untouched.
+- Turning it on is blocked on the owner's decisions: the weight, which grades count as secondary, whether credit splits or duplicates, and whether the draft board's org-needs heuristic follows.
+- Tests: `tests/test_org_depth_characterization.py`, `tests/test_secondary_bucket_credits.py`.
+
 ## Session 126 — PAP scales with dollars-per-WAR in thousands leagues (`#67`)
 
 - **PAP no longer collapses near 5 in a thousands-denominated league.** `payroll_adjusted_performance` (`evaluation/service.py`) passed no scale to `calc_pap`, so every league used the $25M default; with $/WAR near $20K to $30K every score landed between about 4.9 and 5.1. In a league whose minimum salary is below $100K (the `money_unit` test), the scale is now `PAP_DEFAULT_SCALE * (dollars_per_war / PAP_BASELINE_DPW)` ($25M at $9M per WAR, both named in `evaluation/surplus.py`). A missing or non-positive $/WAR keeps the default. A millions league is unchanged to the cent, and `calc_pap` keeps its default. Display only; no stored value changes.

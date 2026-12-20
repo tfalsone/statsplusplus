@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues; PAP constants named in evaluation/surplus.py, `#67`; Recent Games postseason, `#70`; test hygiene, `#73`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues; PAP constants named in evaluation/surplus.py, `#67`; Recent Games postseason, `#70`; test hygiene, `#73`; secondary-position credit seam, default off, `#41`)
 
 ## Purpose
 
@@ -97,7 +97,7 @@ strengths/weaknesses, top WAR performers, farm top-prospects with per-level/
 affiliate season lines + WAR, and near-MLB "Knocking on the Door" contributors
 with role-scaled expected WAR via `get_season_review`), Arbitration (tender
 decisions, perpetual-arb-aware, `$/WAR`-scaled thresholds), Free Agency market
-board (unsigned + league-played FAs, need-flag via `get_draft_org_depth`, Proj
+board (unsigned + league-played FAs, need-flag via `get_draft_org_depth` primary-bucket ratio; its optional secondary-position credit is off and unwired, `#41`; Proj
 WAR via the shared `compute_player_value`), Extension candidates, and always-on
 Trades — all reuse existing valuation data. The chronological phase keys are
 `season_review, arbitration, options, free_agency, rule5, spring` (the route

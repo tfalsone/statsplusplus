@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 126 (Recent Games includes postseason games, `#70`)
+> **Writing standard:** prose · **Last verified against code:** Session 126 (Recent Games includes postseason games, `#70`; secondary-position credit seam, default off, `#41`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1008,7 +1008,8 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
   `get_arb_fit(conn, kind) -> ArbFit | None` (`kind` `pitcher` or `hitter`; the stored arbitration fit, `arb_fit`).
 - Lists and aggregates: `rookie_eligible_ids`, `evaluation_records` (column-name dicts for research scripts), `team_surplus_total`,
   `org_prospect_surplus_total`, `org_prospect_count`, `surplus_by_team`, `prospect_surplus_by_org`, `positive_surplus_by_bucket`,
-  `positive_prospect_surplus_by_bucket`.
+  `positive_prospect_surplus_by_bucket`, and the per-player rows behind the last two, `positive_surplus_player_rows` and
+  `positive_prospect_surplus_player_rows` (dicts with `player_id`, `bucket`, `surplus` and the `pot_*` position grades; used only by the default-off secondary credit).
 - The prospect ranking key, defined only here: `prospect_rank_order(alias='', fv_expr=None)` (SQL `ORDER BY` fragment), `prospect_rank_key(fv_continuous, peak_war)` (ascending Python sort key), `prospect_rank_score(...)` (one number). Order is `(fv_continuous, peak_war)` descending; `peak_war` is the unfloored expected peak WAR, so it orders the prospects the floored FV ties at 35.
 - `tests/test_architecture.py` rule 6 counts the string constants in `web/` and `scripts/` that still name those tables (a ratchet that only
   goes down; today's counts are in `tests/architecture_allowlist.py`).
@@ -1312,6 +1313,7 @@ from statsplusplus.utils.positions import (
     assign_bucket,    # Determine positional bucket from ratings dict
     bucket_for_ratings_row,  # Bucket for one fv_calc.RATINGS_SQL row (single-player paths)
     display_pos,      # Convert bucket to display string (COF → OF)
+    secondary_bucket_credits,  # {bucket: weight} split credit to secondary positions (default-off seam, `#41`)
     PITCH_FIELDS,     # Pitch rating field names
 )
 from statsplusplus.utils.formatting import (
@@ -1402,7 +1404,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `get_recent_games(team_id, n)` | Last N games (regular season and postseason) with scores, pitchers, opponents; each row has a `postseason` flag and pitcher records are tallied per game type |
 | `get_stat_leaders(team_id)` | Team-internal stat leaders by category |
 | `get_depth_chart(team_id)` | Positional depth with WAR projections |
-| `get_draft_org_depth(team_id)` | Per-position positive surplus totals (MLB + farm split) for draft needs panel. Returns `{pos: {mlb, farm, total}}` in $M. |
+| `get_draft_org_depth(team_id, secondary=False, secondary_weight=None)` | Per-position positive surplus totals (MLB + farm split) for draft needs panel. Returns `{pos: {mlb, farm, total, ratio}}` in $M. `secondary=True` (no caller sets it) also credits a player to the secondary positions his potential grades qualify for, splitting his surplus with the explicit `secondary_weight`; team and league sums use the same credit. |
 | `get_org_overview(team_id)` | Cross-level org summary: position depth, surplus leaders, retention priorities, payroll shape |
 | `get_farm_depth(team_id)` | Farm system depth by positional bucket |
 | `get_affiliates(team_id)` | List of minor league affiliates for an MLB team (team_id, name, level) |
