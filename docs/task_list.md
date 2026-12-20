@@ -3,7 +3,7 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (3) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P1` (3) and `P2` (19)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`, `#122`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
 - **`P3` (54) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#67`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
@@ -23,7 +23,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (18 — GitHub `#26`–`#42`, `#45`)
+## P2 — High-Value Features, Core Model/Perf/CI, API Upgrades & Test Gaps (19 — GitHub `#26`–`#42`, `#45`, `#122`)
 
 ### Model & Validation
 
@@ -93,6 +93,10 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **[#41](https://github.com/tfalsone/statsplusplus/issues/41) — Account for secondary defensive eligibility in draft org-depth needs calculation** *(`bug` / `draft, web-ui` / `Standard`)*
   - **Scope:** `web/team_queries.py:1318-1386` (`get_draft_org_depth`) aggregates `positive_surplus_by_bucket` strictly by primary evaluation bucket, ignoring secondary positions (e.g., SS with 65 `pot_third_b`), producing false-red `needs-gap` indicators on the Draft tab.
   - **Done when:** Unit test verifies secondary-eligible players credit discounted depth to secondary positions and league-average normalization stays calibrated.
+
+- [ ] **[#122](https://github.com/tfalsone/statsplusplus/issues/122) — Add opt-in Developer Tools & in-app feedback overlay to file GitHub issues with diagnostic metadata** *(`enhancement` / `web-ui, ops` / `Standard`; UI: `visual-interactive`)*
+  - **Scope:** Disabled by default; enabled via a Settings toggle / cookie (`web/templates/settings.html`, `web/settings_routes.py`) or env flag (`STATSPP_DEV_MODE=1`). Adds a global overlay trigger in `web/templates/base.html` reachable from any page to draft and submit a GitHub issue (`gh issue create` / token backend with markdown/URL fallback), auto-attaching sanitized route/tab/viewport context, app/league metadata (`version`, `game_date`, `eval_date`, `model_epoch`), recent JS errors, redacted `statspp.log` tail (reusing `/api/log`), and optional screenshot/DOM snapshot with pre-submit preview.
+  - **Done when:** Dev mode is off by default (API gated when disabled); overlay opens from any page, previews sanitized metadata (never leaking tokens/webhooks/local paths), creates issues cleanly with fallback when unauthenticated, and passes unit + Playwright/`axe-core` checks.
 
 ### Performance, Data, API & Ops/CI
 
