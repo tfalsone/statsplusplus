@@ -130,9 +130,18 @@ def projected_arb_salary(conn: Any, ctx: EvaluationContext, player_id: int, arb_
 
 def payroll_adjusted_performance(ctx: EvaluationContext, war: Optional[float], salary: float,
                                  team_games: Optional[int]) -> Optional[float]:
-    """Payroll-adjusted performance score (1-10, 5 = break-even) at the league's $/WAR."""
-    from statsplusplus.evaluation.surplus import calc_pap
-    return calc_pap(war, salary, team_games, ctx.dollars_per_war)
+    """Payroll-adjusted performance score (1-10, 5 = break-even) at the league's $/WAR.
+
+    ``calc_pap`` squashes surplus with a $25M scale, tuned for a millions league. In a thousands-denominated league
+    (minimum below $100K, the ``money_unit`` test) surplus is orders of magnitude smaller and every score would sit
+    near 5, so the scale shrinks in proportion to $/WAR there. A millions league keeps the default (unchanged).
+    """
+    from statsplusplus.evaluation.surplus import PAP_BASELINE_DPW, PAP_DEFAULT_SCALE, calc_pap
+    from statsplusplus.utils.formatting import MONEY_UNIT_K, money_unit
+    dpw = ctx.dollars_per_war
+    if money_unit(ctx.league_minimum) == MONEY_UNIT_K and dpw and dpw > 0:
+        return calc_pap(war, salary, team_games, dpw, pap_scale=PAP_DEFAULT_SCALE * (dpw / PAP_BASELINE_DPW))
+    return calc_pap(war, salary, team_games, dpw)
 
 
 # ---------------------------------------------------------------------------
