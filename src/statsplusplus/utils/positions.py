@@ -10,7 +10,7 @@ Single source of truth for:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from statsplusplus.models.player import PositionalBucket
 
@@ -334,6 +334,72 @@ def assign_bucket(
     pos_fallback = {"2": "C", "3": "1B", "4": "2B", "5": "3B", "6": "SS",
                     "7": "COF", "8": "CF", "9": "COF", "10": "COF"}
     return pos_fallback.get(pos_str, "1B")
+
+
+# Provisional secondary-position entry bars: the potential grade at which assign_bucket would
+# place a player at that bucket from the grade alone. Not calibrated; the production rule
+# and weight are an owner decision (#41), so nothing outside the default-off seam reads these.
+SECONDARY_ENTRY_BARS: dict[str, int] = {
+    "C": 45, "SS": 50, "2B": 50, "CF": 55, "COF": 45, "3B": 45, "1B": 45,
+}
+
+# Secondary bucket -> the ``ratings.pot_*`` columns that grade it (COF takes the better corner).
+_SECONDARY_GRADE_COLS: dict[str, tuple[str, ...]] = {
+    "C": ("pot_c",), "SS": ("pot_ss",), "2B": ("pot_second_b",), "3B": ("pot_third_b",),
+    "1B": ("pot_first_b",), "CF": ("pot_cf",), "COF": ("pot_lf", "pot_rf"),
+}
+
+
+def entry_bar_rule(bucket: str, grade: float) -> bool:
+    """Default threshold rule: the grade meets the bucket's ``SECONDARY_ENTRY_BARS`` entry bar."""
+    return grade >= SECONDARY_ENTRY_BARS[bucket]
+
+
+def secondary_bucket_credits(
+    row: dict[str, Any],
+    w: float,
+    threshold_rule: Callable[[str, float], bool] = entry_bar_rule,
+) -> dict[str, float]:
+    """Split a player's surplus credit between his stored bucket and qualifying secondary buckets.
+
+    A secondary bucket qualifies when ``threshold_rule(bucket, grade)`` holds for his potential
+    grade there (pitchers, the primary bucket itself and blank grades never qualify). The
+    qualifying buckets share weight ``w`` equally and the primary keeps ``1 - w``, so the
+    weights always sum to 1 (the credit conserves surplus). With no qualifying bucket the
+    result is ``{primary: 1.0}``.
+
+    Args:
+        row: Mapping with the stored ``bucket`` and ``pot_c`` ... ``pot_rf`` grades.
+        w: Share of the credit moved to secondary buckets, in [0, 1]. Passed explicitly:
+            no production value is chosen here.
+        threshold_rule: ``(bucket, grade) -> bool``; defaults to the entry-bar rule.
+
+    Returns:
+        ``{bucket: weight}``; empty when the row has no stored bucket.
+
+    Raises:
+        ValueError: ``w`` outside [0, 1].
+    """
+    if not 0.0 <= w <= 1.0:
+        raise ValueError(f"secondary weight must be in [0, 1], got {w}")
+    primary = row.get("bucket")
+    if not primary:
+        return {}
+    if primary in ("SP", "RP") or w == 0.0:
+        return {primary: 1.0}
+    qualifying = []
+    for bucket, cols in _SECONDARY_GRADE_COLS.items():
+        if bucket == primary:
+            continue
+        grades = [row[c] for c in cols if row.get(c)]
+        if grades and threshold_rule(bucket, max(grades)):
+            qualifying.append(bucket)
+    if not qualifying:
+        return {primary: 1.0}
+    credits = {primary: 1.0 - w}
+    for bucket in qualifying:
+        credits[bucket] = w / len(qualifying)
+    return credits
 
 
 def bucket_for_ratings_row(row: dict[str, Any], role_map: dict[Any, str]) -> str:

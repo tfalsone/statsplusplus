@@ -12,7 +12,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 from statsplusplus.data import evaluation_store as store
 from statsplusplus.data.season_clock import determine_phase
-from statsplusplus.utils.positions import display_pos as _display_pos
+from statsplusplus.utils.positions import display_pos as _display_pos, secondary_bucket_credits
 from statsplusplus.evaluation import service as _svc
 from statsplusplus.utils.positions import ROLE_MAP
 from statsplusplus.data.db import ORG_ID_SQL
@@ -1339,19 +1339,68 @@ def _league_pos_rankings(conn, year):
     return rankings
 
 
-def get_draft_org_depth(team_id):
+def _org_depth_key(bucket):
+    """Display key of a stored bucket in the org-depth panel (corner OF collapses into LF/RF)."""
+    return "LF/RF" if bucket in ("COF", "LF", "RF") else ("CF" if bucket == "CF" else _display_pos(bucket))
+
+
+def _credited_key_sums(rows, w):
+    """Sum player surplus by display key after the secondary-position split credit.
+
+    Each row's surplus is divided by ``secondary_bucket_credits(row, w)``; the weights sum to 1,
+    so the total over all keys equals the plain sum of the rows. Team and league sums must both
+    go through this one function so the league average stays calibrated to the team totals.
+    """
+    sums = {}
+    for r in rows:
+        for bucket, weight in secondary_bucket_credits(r, w).items():
+            key = _org_depth_key(bucket)
+            sums[key] = sums.get(key, 0.0) + (r["surplus"] or 0) * weight
+    return sums
+
+
+def get_draft_org_depth(team_id, secondary=False, secondary_weight=None):
     """Per-position positive surplus totals (MLB + farm) for the draft needs panel.
 
     Returns dict keyed by display position: {pos: {mlb: $M, farm: $M, total: $M}}
     Only counts positive surplus to avoid noise from bad contracts/low-ceiling prospects.
     Color thresholds are relative to the league average per position.
+
+    ``secondary=True`` (default off, wired nowhere) also credits a player's surplus to the
+    secondary positions his potential grades qualify for, splitting it by ``secondary_weight``
+    (required, no production value chosen). The same credit is applied to the team and the
+    league sums. With ``secondary=False`` the output is unchanged.
     """
+    if secondary and secondary_weight is None:
+        raise ValueError("secondary=True requires an explicit secondary_weight")
     conn = get_db()
     ed_s = store.latest_surplus_date(conn)
     ed_f = store.latest_prospect_date(conn)
 
     POS_ORDER = ["C", "1B", "2B", "3B", "SS", "LF/RF", "CF", "SP", "RP"]
     result = {p: {"mlb": 0.0, "farm": 0.0} for p in POS_ORDER}
+    league_avg = {p: 0.0 for p in POS_ORDER}
+    # Use the request-scoped mlb_team_ids() (web_league_context), not the raw
+    # league_config singleton — that singleton lazily caches whichever
+    # league's data it first computes for the life of the process and never
+    # invalidates on /switch-league, so it can silently return another
+    # league's (or a stale empty) team count here.
+    num_teams = len(mlb_team_ids()) or 16
+
+    if secondary:
+        for side, team_rows, league_rows in (
+            ("mlb", store.positive_surplus_player_rows(conn, ed_s, team_id),
+             store.positive_surplus_player_rows(conn, ed_s)),
+            ("farm", store.positive_prospect_surplus_player_rows(conn, ed_f, team_id),
+             store.positive_prospect_surplus_player_rows(conn, ed_f)),
+        ):
+            for key, total in _credited_key_sums(team_rows, secondary_weight).items():
+                if key in result:
+                    result[key][side] += total
+            for key, total in _credited_key_sums(league_rows, secondary_weight).items():
+                if key in league_avg:
+                    league_avg[key] += total / num_teams
+        return _org_depth_out(POS_ORDER, result, league_avg)
 
     # MLB: positive surplus by bucket
     for r in store.positive_surplus_by_bucket(conn, ed_s, team_id):
@@ -1372,15 +1421,7 @@ def get_draft_org_depth(team_id):
         if key in result:
             result[key]["farm"] += (r[1] or 0)
 
-    # Compute league average per position for relative thresholds.
-    # Use the request-scoped mlb_team_ids() (web_league_context), not the raw
-    # league_config singleton — that singleton lazily caches whichever
-    # league's data it first computes for the life of the process and never
-    # invalidates on /switch-league, so it can silently return another
-    # league's (or a stale empty) team count here.
-    num_teams = len(mlb_team_ids()) or 16
-
-    league_avg = {p: 0.0 for p in POS_ORDER}
+    # League average per position (relative thresholds): num_teams is computed above.
     for r in store.positive_surplus_by_bucket(conn, ed_s):
         bucket = r[0]
         if not bucket:
@@ -1397,7 +1438,11 @@ def get_draft_org_depth(team_id):
         if key in league_avg:
             league_avg[key] += (r[1] or 0) / num_teams
 
-    # Round and add total with league-relative indicator
+    return _org_depth_out(POS_ORDER, result, league_avg)
+
+
+def _org_depth_out(POS_ORDER, result, league_avg):
+    """Round and add total with league-relative indicator."""
     out = {}
     for pos in POS_ORDER:
         mlb = round(result[pos]["mlb"])
