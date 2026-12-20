@@ -6,10 +6,10 @@
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)
 > (`.github/workflows/ci.yml`, Sessions 95/110). The release zip build (`release.yml`)
-> is gated by CI (see "Release gate" below). Stages 2–4 (artifact-boot, Playwright, API canary) are not yet
-> built. The staged design below is the roadmap for the rest.
+> is gated by CI (see "Release gate" below). Stage 2 (release zip boot test) is **implemented**; Stages 3–4
+> (Playwright, API canary) are not yet built. The staged design below is the roadmap for the rest.
 
-Status: **Stage 1 shipped (Session 95); Stages 2–4 are the remaining roadmap.**
+Status: **Stages 1 (Session 95) and 2 (Session 126) shipped; Stages 3–4 are the remaining roadmap.**
 
 ## Context: what Stats++ is (and isn't)
 
@@ -80,12 +80,26 @@ GitHub Actions, no network.
   tests none. The original bug report was on 3.14.
 - Gate: green → mergeable.
 
-### Stage 2 — "Beta": artifact validation (on tag / pre-release)
-Build the release zip exactly as `release.yml` does, then in a clean container:
-- Run the real installer path from `start.sh` and assert the app imports/boots.
-- Run smoke tests against the extracted artifact. (Today the zip excludes
-  `tests/` — needs a shippable `tests/smoke/` or a checkout-based run.)
-- Gate: the thing users download actually starts.
+### Stage 2 — "Beta": artifact validation (implemented, Session 126)
+`ci.yml` job `release zip boot test` (`zip-boot`; it runs on every PR and as the release
+`verify` gate, and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
+- builds the zip with `scripts/build_release_zip.sh`, the same script `release.yml` calls
+  (exclude list and `MANIFEST.txt` from `unzip -Z1`), so the tested zip is the shipped zip;
+- extracts it into a clean temp dir and runs the extracted `./start.sh` (new `.venv`, real
+  `pip install -e .`) in its own process group, with `STATSPP_DATA_DIR` set to a temp dir
+  holding the fixture league (`tests/_fixture_league.py` from the checkout, because the zip
+  carries no fixture builder) and `STATSPP_LEAGUE`;
+- polls `127.0.0.1:5001`, requests every route in `tests/test_web_smoke.py` `_ROUTES`
+  (same bar: status below 500), asserts the launcher printed `Installed Stats++ v<version>.`,
+  `MANIFEST.txt` exists, and no `data/` appeared inside the install, then kills the process
+  group (the debug reloader forks a child).
+- Locally: `BOOT_TEST_PORT=<free port>` rewrites the port in the throwaway extraction when
+  5001 is busy; `PYTHON=` picks an interpreter that has pytest.
+- Not covered: `start.bat`, upgrade over an existing install, Windows.
+- Finding: the exclude list is expanded by the shell before `zip` sees it (unquoted
+  `$(printf ...)`), so `tests/*`-style patterns can match files in the working directory
+  instead of reaching `zip` as patterns. Published zips carry `tests/` subfolders and `.git`
+  entries. Kept as is to leave the shipped artifact unchanged; tracked for a follow-up.
 
 ### Stage 3 — "Gamma": frontend / rendering (pre-release, slower)
 Playwright (already used interactively — see `.playwright-mcp/`) promoted to a

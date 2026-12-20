@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 126 — Release zip boot test, Stage 2 of the pipeline (`#45`)
+
+- **New CI job `release zip boot test`.** It builds the release zip, extracts it clean, runs the extracted `start.sh` against the fixture league in a temp data dir, requests the smoke routes and checks that the launcher reported the install and `MANIFEST.txt` shipped. It also runs as part of the release `verify` gate. It is not in the required checks.
+- **Zip build moved to `scripts/build_release_zip.sh`**, called by `release.yml` and the new job so both build the same zip (same excludes, same `MANIFEST.txt`, same artifact name). No app code or stored value changes.
+- Run locally with `scripts/ci_zip_boot_test.sh` (temp dirs only).
+
 ## Session 126 — PAP scales with dollars-per-WAR in thousands leagues (`#67`)
 
 - **PAP no longer collapses near 5 in a thousands-denominated league.** `payroll_adjusted_performance` (`evaluation/service.py`) passed no scale to `calc_pap`, so every league used the $25M default; with $/WAR near $20K to $30K every score landed between about 4.9 and 5.1. In a league whose minimum salary is below $100K (the `money_unit` test), the scale is now `PAP_DEFAULT_SCALE * (dollars_per_war / PAP_BASELINE_DPW)` ($25M at $9M per WAR, both named in `evaluation/surplus.py`). A missing or non-positive $/WAR keeps the default. A millions league is unchanged to the cent, and `calc_pap` keeps its default. Display only; no stored value changes.
