@@ -1,15 +1,17 @@
 # Testing & Release Pipeline Design
 
 > **Status:** Living (partially implemented) · **Owns:** `.github/workflows/` (CI + release)
-> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 release zip boot test & retry, `#45`)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 release zip boot test & retry; Stage 4 canary workflow, `#45`)
 > **Progress:** Stage 1 (CI: pytest + mypy on the Python matrix, plus a
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)
 > (`.github/workflows/ci.yml`, Sessions 95/110). The release zip build (`release.yml`)
-> is gated by CI (see "Release gate" below). Stage 2 (release zip boot test) is **implemented**; Stages 3–4
-> (Playwright, API canary) are not yet built. The staged design below is the roadmap for the rest.
+> is gated by CI (see "Release gate" below). Stage 2 (release zip boot test) and
+> Stage 4 (the manual live-API canary, `.github/workflows/live-api-canary.yml`) are
+> **implemented**. Stage 3 (Playwright) is not yet built. The staged design below is
+> the roadmap for the rest.
 
-Status: **Stages 1 (Session 95) and 2 (Session 126) shipped; Stages 3–4 are the remaining roadmap.**
+Status: **Stages 1 (Session 95), 2 (Session 126), and 4 (Session 126) shipped; Stage 3 is the remaining roadmap.**
 
 ## Context: what Stats++ is (and isn't)
 
@@ -116,6 +118,27 @@ Can't run in public CI (token, live third party, rate limits). A scheduled or
 read-only, asserting: ratings CSV column count is a known format, `/date`
 responds, endpoints return expected shapes. Alerts when the external contract
 drifts *before* a user's refresh silently corrupts data.
+
+**Built (Session 126):** `.github/workflows/live-api-canary.yml`, trigger
+`workflow_dispatch` only (no push, pull request or schedule), not a required
+check, `contents: read` permissions, one ubuntu job on Python 3.12.
+
+- **Run it:** Actions tab, "Live API canary", "Run workflow". It runs
+  `pytest -m live_api tests/test_client.py -q`.
+- **Owner setup:** add two repository secrets, `STATSPLUS_TOKEN` and
+  `STATSPLUS_LEAGUE_URL`. The client reads exactly these environment variables
+  (`src/statsplusplus/client/statsplus.py`, `_resolve_creds`), so no data
+  directory is needed on the runner.
+- **Skip behavior:** a step maps the secrets to env and checks whether
+  `STATSPLUS_TOKEN` is empty (a job-level `if: secrets...` is not supported). If
+  it is empty the step writes a `::notice::` and exits 0, so the run is green
+  and clearly marked as skipped. A token without `STATSPLUS_LEAGUE_URL` fails
+  the run.
+- **Secrets:** never echoed. GitHub masks secret values in logs, which matters
+  because the client appends `?token=` to request URLs. Secrets are not exposed
+  to pull requests from forks.
+- **Scope:** the tests pick the season and a sample player from the live league,
+  so they need no league-specific constants.
 
 ## Priority order
 
