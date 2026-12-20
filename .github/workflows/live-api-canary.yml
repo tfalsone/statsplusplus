@@ -1,0 +1,43 @@
+name: Live API canary
+
+# Stage 4 of the testing pipeline (docs/testing_pipeline_design.md): validates
+# the StatsPlus API contract against the real service. Manual only; it never
+# runs on push, pull request or a schedule, and it is not a required check.
+# Needs repo secrets STATSPLUS_TOKEN and STATSPLUS_LEAGUE_URL. Without a token
+# the job skips cleanly (green) so a fresh fork or repo is not flagged red.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    name: live API canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Run live_api tests (skips when no token is configured)
+        env:
+          # A job-level `if: secrets.X` is not supported, so the secret is
+          # mapped to env and tested inside the step. Never echo these values.
+          STATSPLUS_TOKEN: ${{ secrets.STATSPLUS_TOKEN }}
+          STATSPLUS_LEAGUE_URL: ${{ secrets.STATSPLUS_LEAGUE_URL }}
+        run: |
+          if [ -z "$STATSPLUS_TOKEN" ]; then
+            echo "::notice::STATSPLUS_TOKEN secret is not set; skipping the live API canary."
+            exit 0
+          fi
+          if [ -z "$STATSPLUS_LEAGUE_URL" ]; then
+            echo "::error::STATSPLUS_LEAGUE_URL secret is not set."
+            exit 1
+          fi
+          pytest -m live_api tests/test_client.py -q
