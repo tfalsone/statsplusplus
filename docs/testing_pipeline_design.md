@@ -118,9 +118,10 @@ check, `contents: read` permissions, one ubuntu job on Python 3.12.
   it is empty the step writes a `::notice::` and exits 0, so the run is green
   and clearly marked as skipped. A token without `STATSPLUS_LEAGUE_URL` fails
   the run.
-- **Secrets:** never echoed. GitHub masks secret values in logs, which matters
-  because the client appends `?token=` to request URLs. Secrets are not exposed
-  to pull requests from forks.
+- **Secrets:** never echoed. The client sends the token in an
+  `Authorization: Bearer` header and does not log it; GitHub's masking of
+  secret values in logs is a backstop. Secrets are not exposed to pull
+  requests from forks.
 - **Scope:** the tests pick the season and a sample player from the live league,
   so they need no league-specific constants.
 
