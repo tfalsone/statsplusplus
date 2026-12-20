@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from statsplusplus.projections import allocate_playing_time, assign_diamond_positions
+from statsplusplus.projections import (allocate_playing_time, assign_diamond_positions,
+                                       backfill_dh)
 
 # --------------------------------------------------------------------------
 # helpers
@@ -159,3 +160,87 @@ def test_no_fielding_data_still_uses_ratings_fallback():
 def test_three_game_threshold_still_drops_thin_positions_when_others_qualify():
     out = _as_dict(assign_diamond_positions({"role": 0}, {6: 50, 4: 2}, 52))
     assert out == pytest.approx({"SS": 1.0})
+
+
+# --------------------------------------------------------------------------
+# cap bugs: pass-3 redistribution and the DH backfill
+# --------------------------------------------------------------------------
+
+MAX_PA = round(6200 / 9 * 0.95)
+MAX_PA_C = round(6200 / 9 * 0.75)
+MAX_PA_DH = round(6200 / 9 * 0.98)
+
+
+def _cap(pid, result):
+    if any(p["player_id"] == pid for p in result.get("C", [])):
+        return MAX_PA_C
+    total = pa_by_player(result)[pid]
+    dh = sum(p["pa"] for p in result.get("DH", []) if p["player_id"] == pid)
+    return MAX_PA_DH if dh > total * 0.5 else MAX_PA
+
+
+def _star_with_shared_bench():
+    """Star (pid 1) tops three slots, so pass 2 scales him down and hands the
+    excess to the backups. Bench man 20 backs all three slots; 21 backs 2B only."""
+    return {"2B": [mk(1, 4.0, 0.34), mk(20, 1.0, 0.5), mk(21, 0.8, 0.5)],
+            "3B": [mk(1, 4.0, 0.33), mk(20, 1.0, 0.5)],
+            "SS": [mk(1, 4.0, 0.33), mk(20, 1.0, 0.5)]}
+
+
+def test_bench_player_listed_at_several_positions_never_exceeds_cap():
+    res = allocate_playing_time(_star_with_shared_bench())
+    totals = pa_by_player(res)
+    for pid, total in totals.items():
+        assert total <= _cap(pid, res) + 1, (pid, total)
+    assert totals[20] <= MAX_PA + 1
+
+
+def test_cap_holds_for_catcher_listed_at_two_positions():
+    pbp = {"C": [mk(1, 3.0), mk(30, 1.0, 0.5)],
+           "1B": [mk(2, 3.0), mk(30, 1.0, 0.5)],
+           "DH": [mk(3, 2.0), mk(30, 1.0, 0.5)]}
+    res = allocate_playing_time(pbp)
+    assert pa_by_player(res)[30] <= MAX_PA_C + 1
+
+
+def test_cap_enforcement_is_stable_when_nobody_is_over_cap():
+    # the characterization roster has no violation, so output is untouched
+    res = allocate_playing_time(roster())
+    for pid, total in pa_by_player(res).items():
+        assert total <= _cap(pid, res) + 1
+
+
+def _chart_with_open_dh():
+    # pid 1 is a full-time 1B (at the cap) and the best bat; no primary DH.
+    ops = {1: 140, 2: 105, 3: 110}
+    pbp = {"1B": [mk(1, 4.0, ovr_ops_plus=ops[1]), mk(2, 0.5, ovr_ops_plus=ops[2])],
+           "LF": [mk(3, 1.5, ovr_ops_plus=ops[3])]}
+    return allocate_playing_time(pbp)
+
+
+def test_dh_backfill_does_not_double_list_a_player_at_his_cap():
+    res = _chart_with_open_dh()
+    at_cap = pa_by_player(res)[1]
+    assert at_cap >= MAX_PA - 1  # the full-time 1B is already at the cap
+    backfill_dh(res)
+    totals = pa_by_player(res)
+    assert totals[1] <= MAX_PA + 1
+    assert 1 not in [p["player_id"] for p in res["DH"]]
+    for pid, total in totals.items():
+        assert total <= MAX_PA + 1, (pid, total)
+
+
+def test_dh_backfill_still_fills_with_players_who_have_room():
+    res = _chart_with_open_dh()
+    backfill_dh(res)
+    dh = {p["player_id"]: p for p in res["DH"]}
+    assert dh, "players with headroom should pick up DH time"
+    assert all(p["pa"] > 0 for p in dh.values())
+
+
+def test_dh_backfill_noop_when_dh_is_full():
+    res = allocate_playing_time({"DH": [mk(9, 3.0)], "1B": [mk(1, 2.0)]})
+    res["DH"][0]["pt_pct"] = 100.0
+    before = [dict(p) for p in res["DH"]]
+    backfill_dh(res)
+    assert res["DH"] == before
