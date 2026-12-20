@@ -183,6 +183,13 @@ def assign_diamond_positions(player: dict[str, Any], fielding_games: Optional[di
     if fielding_games:
         field_pos: dict[str, float] = {POS_NUM_MAP[p]: g for p, g in fielding_games.items()
                      if p in POS_NUM_MAP and p != 10 and g >= 3}
+        if not field_pos:
+            # Every observed position is under the 3-game threshold (e.g. a
+            # utility man with 2/2/2 games). Weight by what he actually played
+            # rather than discarding it; the ratings fallback is only for
+            # players with no fielding data at all.
+            field_pos = {POS_NUM_MAP[p]: g for p, g in fielding_games.items()
+                         if p in POS_NUM_MAP and p != 10 and g and g > 0}
 
         # Detect DH-primary: if player has many more batting games than fielding games,
         # they're DHing most of the time (e.g. Vlad Jr, Devers, Yordan Alvarez).

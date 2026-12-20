@@ -122,3 +122,40 @@ def test_assign_single_position_bench_top_up_unchanged():
 
 def test_assign_pitchers_have_no_diamond_positions():
     assert assign_diamond_positions({"role": 11}) == []
+
+
+# --------------------------------------------------------------------------
+# edge case 1: every observed position is under the 3-game threshold
+# --------------------------------------------------------------------------
+
+_UTILITY = {"role": 0, "ss": 55, "second_b": 55, "third_b": 50, "first_b": 50,
+            "lf": 50, "rf": 50}
+
+
+def test_utility_man_with_2_2_2_games_is_weighted_by_observed_games():
+    out = _as_dict(assign_diamond_positions(_UTILITY, {6: 2, 4: 2, 5: 2}, 6))
+    assert out == pytest.approx({"SS": 1 / 3, "2B": 1 / 3, "3B": 1 / 3})
+
+
+def test_sub_threshold_games_are_weighted_unevenly_by_games():
+    out = _as_dict(assign_diamond_positions(_UTILITY, {6: 2, 4: 1}, 3))
+    assert out == pytest.approx({"SS": 2 / 3, "2B": 1 / 3})
+
+
+def test_dh_primary_remainder_follows_observed_sub_threshold_games():
+    out = _as_dict(assign_diamond_positions(_UTILITY, {6: 2, 4: 2, 5: 1}, 40))
+    assert out["DH"] == pytest.approx(35 / 40)
+    assert out["SS"] == pytest.approx(0.125 * 2 / 5)
+    assert out["2B"] == pytest.approx(0.125 * 2 / 5)
+    assert out["3B"] == pytest.approx(0.125 * 1 / 5)
+    assert set(out) == {"DH", "SS", "2B", "3B"}
+
+
+def test_no_fielding_data_still_uses_ratings_fallback():
+    out = _as_dict(assign_diamond_positions({"role": 0, "ss": 55, "second_b": 55}, {}, 0))
+    assert out == pytest.approx({"SS": 0.5, "2B": 0.5})
+
+
+def test_three_game_threshold_still_drops_thin_positions_when_others_qualify():
+    out = _as_dict(assign_diamond_positions({"role": 0}, {6: 50, 4: 2}, 52))
+    assert out == pytest.approx({"SS": 1.0})
