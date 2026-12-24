@@ -8,9 +8,11 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/assets/favicon-32.png">
   <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/dev_feedback.css">
   <script>window.MONEY_UNIT = {{ money_unit|default("M")|tojson }};</script>
   <script src="/static/money.js"></script>
   <script src="/static/sort.js" defer></script>
+  <script src="/static/dev_feedback.js" defer></script>
 </head>
 <body>
   <header>
@@ -82,8 +84,14 @@
   <footer class="app-footer">
     <span>Stats<span class="app-pp">++</span></span>
     <span class="footer-sep">·</span>
-    <a href="/changelog" id="footer-version">v<span id="footer-version-num">…</span></a>
+    <span id="footer-version" class="fb-footer-ver" title="Stats++ version">v<span id="footer-version-num">…</span></span>
+    <span class="footer-sep">·</span>
+    <a href="/changelog">Changelog</a>
+    <span class="footer-sep">·</span>
+    <button type="button" id="fb-footer-btn" class="fb-footer-link">Feedback</button>
   </footer>
+
+  {% include '_dev_feedback.html' %}
 
   <div id="whats-new-modal" class="modal-overlay hidden">
     <div class="modal whats-new-modal">

@@ -67,7 +67,10 @@ def _same_origin_url(raw_url: str) -> bool:
         return False
     if not parsed.netloc:
         return False
-    return _norm_host_port(scheme, parsed.netloc) == _norm_host_port(req_scheme, request.host or "")
+    try:
+        return _norm_host_port(scheme, parsed.netloc) == _norm_host_port(req_scheme, request.host or "")
+    except ValueError:
+        return False
 
 
 def _require_same_origin_json():

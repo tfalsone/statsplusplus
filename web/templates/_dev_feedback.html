@@ -1,0 +1,109 @@
+{% set _dev_mode = dev_mode|default(false) %}
+{% set _dev_locked = dev_mode_env_locked|default(false) %}
+<script type="application/json" id="fb-bootstrap">{{ {"dev_mode": _dev_mode, "env_locked": _dev_locked}|tojson }}</script>
+
+{% if _dev_mode %}
+<button type="button" class="fb-fab" id="fb-fab" aria-label="Open Developer Feedback">
+  <span>✦ Dev Feedback</span>
+  <span class="fb-kbd">Alt+Shift+F</span>
+</button>
+{% endif %}
+
+<div class="fb-backdrop fb-hidden" id="fb-backdrop" role="dialog" aria-modal="true" aria-labelledby="fb-heading" aria-hidden="true">
+  <div class="fb-drawer">
+    <div class="fb-header">
+      <div class="fb-title-group">
+        <h3 id="fb-heading" class="fb-heading">Send Feedback</h3>
+        <span class="fb-badge{% if not _dev_mode %} fb-badge-user{% endif %}" id="fb-mode-badge">{{ 'DEV · checking gh…' if _dev_mode else 'GitHub · Prefilled URL' }}</span>
+      </div>
+      <button type="button" class="fb-close" id="fb-close-btn" aria-label="Close feedback drawer">×</button>
+    </div>
+
+    <div class="fb-tabs" role="tablist" aria-label="Feedback mode">
+      <button type="button" class="fb-tab fb-tab-active" id="fb-tab-compose" role="tab" aria-selected="true" aria-controls="fb-pane-compose" tabindex="0">Compose</button>
+      <button type="button" class="fb-tab" id="fb-tab-preview" role="tab" aria-selected="false" aria-controls="fb-pane-preview" tabindex="-1">Preview Markdown</button>
+    </div>
+
+    <div class="fb-body" id="fb-pane-compose" role="tabpanel" aria-labelledby="fb-tab-compose">
+      <div class="fb-alert fb-hidden" id="fb-validation" role="alert"></div>
+
+      <div class="fb-field">
+        <label class="fb-label" for="fb-title">Title</label>
+        <input id="fb-title" class="fb-input" type="text" maxlength="200" autocomplete="off" placeholder="Short summary of the bug or idea">
+      </div>
+
+      <div class="fb-field" role="group" aria-labelledby="fb-kind-lbl">
+        <span id="fb-kind-lbl" class="fb-label">Kind</span>
+        <div class="fb-chip-row" data-fb-group="kind">
+          <button type="button" class="fb-chip fb-selected fb-bug" data-value="bug" aria-pressed="true">bug</button>
+          <button type="button" class="fb-chip" data-value="enhancement" aria-pressed="false">enhancement</button>
+          <button type="button" class="fb-chip" data-value="question" aria-pressed="false">question</button>
+        </div>
+      </div>
+
+      <div class="fb-field fb-dev-only{% if not _dev_mode %} fb-hidden{% endif %}" role="group" aria-labelledby="fb-prio-lbl">
+        <span id="fb-prio-lbl" class="fb-label">Priority</span>
+        <div class="fb-chip-row" data-fb-group="priority">
+          <button type="button" class="fb-chip" data-value="priority:P1" aria-pressed="false">P1</button>
+          <button type="button" class="fb-chip fb-selected" data-value="priority:P2" aria-pressed="true">P2</button>
+          <button type="button" class="fb-chip" data-value="priority:P3" aria-pressed="false">P3</button>
+          <button type="button" class="fb-chip" data-value="priority:future" aria-pressed="false">Future</button>
+        </div>
+      </div>
+
+      <div class="fb-field fb-dev-only{% if not _dev_mode %} fb-hidden{% endif %}" role="group" aria-labelledby="fb-area-lbl">
+        <span id="fb-area-lbl" class="fb-label">Area <span id="fb-area-hint" class="fb-label-hint"></span></span>
+        <div class="fb-chip-row" data-fb-group="area">
+          <button type="button" class="fb-chip fb-selected" data-value="area:web-ui" aria-pressed="true">area:web-ui</button>
+          <button type="button" class="fb-chip" data-value="area:model" aria-pressed="false">area:model</button>
+          <button type="button" class="fb-chip" data-value="area:data" aria-pressed="false">area:data</button>
+          <button type="button" class="fb-chip" data-value="area:ops" aria-pressed="false">area:ops</button>
+          <button type="button" class="fb-chip" data-value="area:cli" aria-pressed="false">area:cli</button>
+        </div>
+      </div>
+
+      <div class="fb-field">
+        <label class="fb-label" for="fb-desc">What happened / what should change?</label>
+        <textarea id="fb-desc" class="fb-textarea" maxlength="10000" placeholder="Steps to reproduce, expected behavior, or what you'd like changed…"></textarea>
+      </div>
+
+      <details class="fb-diag" open>
+        <summary class="fb-diag-summary">
+          <span>Attached Diagnostics</span>
+          <span class="fb-diag-count" id="fb-diag-count">4 of 4 selected</span>
+        </summary>
+        <div class="fb-diag-list">
+          <label class="fb-check">
+            <input type="checkbox" class="fb-diag-box" id="fb-inc-page" checked>
+            <span>Page &amp; UI State <span class="fb-check-meta" id="fb-meta-page">Loading context…</span></span>
+          </label>
+          <label class="fb-check">
+            <input type="checkbox" class="fb-diag-box" id="fb-inc-app" checked>
+            <span>App &amp; League Context <span class="fb-check-meta" id="fb-meta-app">Loading context…</span></span>
+          </label>
+          <label class="fb-check">
+            <input type="checkbox" class="fb-diag-box" id="fb-inc-js" checked>
+            <span>Client Console Errors <span class="fb-check-meta" id="fb-meta-js">0 uncaught errors since page load</span></span>
+          </label>
+          <label class="fb-check">
+            <input type="checkbox" class="fb-diag-box" id="fb-inc-log" checked>
+            <span>Redacted App Log Tail <span class="fb-check-meta" id="fb-meta-log">Loading context…</span></span>
+          </label>
+        </div>
+        <div class="fb-redaction-note">Tokens, cookies, webhook URLs, and local paths are automatically scrubbed.</div>
+      </details>
+    </div>
+
+    <div class="fb-body fb-hidden" id="fb-pane-preview" role="tabpanel" aria-labelledby="fb-tab-preview">
+      <div class="fb-preview" id="fb-md-preview">Loading preview…</div>
+    </div>
+
+    <div class="fb-footer">
+      <div class="fb-status" id="fb-status" role="status" aria-live="polite"></div>
+      <div class="fb-actions">
+        <button type="button" class="fb-btn" id="fb-copy-btn">Copy Markdown</button>
+        <button type="button" class="fb-btn fb-btn-primary" id="fb-submit-btn">{{ 'Create GitHub Issue' if _dev_mode else 'Open on GitHub ↗' }}</button>
+      </div>
+    </div>
+  </div>
+</div>

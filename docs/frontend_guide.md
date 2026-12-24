@@ -1,12 +1,12 @@
 # Frontend Design & Maintainability Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 124
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 127
 > Design tokens, shared templates/macros, modular UI architecture rules, and browser verification workflow. Verify when UI tokens, shared primitives, or frontend standards change.
 
 ## 1. Stack & Layout Shell
 
-- **Stack:** Flask + Jinja2 server-rendered templates (`web/templates/`), vanilla CSS (`web/static/style.css`), vanilla JS (`web/static/*.js`). No CSS or JS frameworks.
-- **Layout shell:** Every page extends `web/templates/base.html`, which renders the dark-theme header/nav (league switcher, My Team, Teams dropdown, League, optional Offseason, Settings, Update badge, global player search, Refresh button, StatsPlus session panel), injects `window.MONEY_UNIT`, and loads `/static/style.css`, `/static/money.js`, and `/static/sort.js` (`defer`).
+- **Stack:** Flask + Jinja2 server-rendered templates (`web/templates/`), vanilla CSS (`web/static/style.css`, scoped feature stylesheets such as `web/static/dev_feedback.css`), vanilla JS (`web/static/*.js`). No CSS or JS frameworks.
+- **Layout shell:** Every page extends `web/templates/base.html`, which renders the dark-theme header/nav (league switcher, My Team, Teams dropdown, League, optional Offseason, Settings, Update badge, global player search, Refresh button, StatsPlus session panel), footer (separated `#footer-version` text, `Changelog` link, and `Feedback` button), includes `_dev_feedback.html`, injects `window.MONEY_UNIT`, and loads `/static/style.css`, `/static/dev_feedback.css`, `/static/money.js`, `/static/sort.js` (`defer`), and `/static/dev_feedback.js` (`defer`).
 - **Read-only web boundary:** Routes read through `web/*_queries.py` (`queries.py`, `team_queries.py`, `player_queries.py`, `percentiles.py`, `trade_queries.py`, `offseason_queries.py`) and never embed business logic or direct DB writes in templates/routes.
 
 ---
@@ -59,6 +59,7 @@ Single source of truth for theme colors lives in `:root` at `web/static/style.cs
   - `if_works(p)` — renders `"Upside <grade5>"` with risk-band tooltip.
   - `chip(p)` — renders the 7-cell outcome range chip (Chip C: Bust + 40–65+ cells, FV diamond, Upside tick, run label) from stored `p.chip`.
 - **`_structure_editor.html`** — reusable interactive league/division drag-and-drop editor included by `settings.html` and `onboard.html` (expects `leagues`, `all_mlb_teams`, optional `cfg`). *Legacy note:* its inline `<script>` uses Jinja `| tojson`; do not copy that inline-script pattern for new partials.
+- **`_dev_feedback.html`** — global in-app feedback slide-over drawer + opt-in Developer Mode floating pill included by `base.html` (safe with `dev_mode|default(false)`), paired with scoped `web/static/dev_feedback.css` (`.fb-*` tokens only) and external `web/static/dev_feedback.js` reading `#fb-bootstrap` (`<script type="application/json">`).
 
 ### Jinja Globals & Filters (`web/app.py`)
 - **Global `pres`** (`src/statsplusplus/presentation.py`) — single adapter shared by web templates and CLI tools for display thresholds and labels (`grade5`, `bust_flag`, `bust_color`, `risk_color`, `upside_risk`, `BUST_FLAG_*`, `PROFILE_*` draft pill cutoffs).
@@ -67,6 +68,7 @@ Single source of truth for theme colors lives in `:root` at `web/static/style.cs
 ### Shared Client-Side JS (`web/static/`)
 - **`sort.js`** — binds click sorting to `th[data-sort]` (`num`, `pos`, or text), reads `data-sort-value` and `data-sort-best="low"`, smartly renumbers a leading `#` rank column, exposes `initSort(table)` for dynamically replaced `<thead>` elements, and provides `exportTableCSV(tableId, filename)`.
 - **`money.js`** — reads `window.MONEY_UNIT` (`"M"` or `"K"`, set by `base.html`) and exposes `spFmtMoney`, `spFmtUnit`, `spFmtSigned`, and `spFmtDraft`, mirroring `statsplusplus.utils.formatting`.
+- **`dev_feedback.js`** — powers the global feedback drawer, client JS-error ring buffer, W3C APG Dialog/Tabs keyboard controls, 5-click `#footer-version` Developer Tools unlock, and Settings Developer Mode toggle (`POST /api/dev-mode`).
 
 ---
 
@@ -81,7 +83,7 @@ Every non-trivial UI addition must follow these architectural rules so new panel
    - `<script type="application/json" id="...">` data islands parsed with `JSON.parse`, OR
    - `data-*` attributes on DOM elements, OR
    - JSON API endpoints under `web/api_routes.py`.
-   Existing legacy inline `<script>` blocks are syntax-checked by `tests/web/test_template_js_syntax.py` (`node --check`), which must remain green and shrink-only. *Note:* `tests/web/test_template_js_syntax.py` (`_SCRIPT`) currently sends every non-`src` `<script>` block to `node --check`, so the first PR introducing a `<script type="application/json">` data island must exclude `type="application/json"` in `_SCRIPT`.
+   Existing legacy inline `<script>` blocks are syntax-checked by `tests/web/test_template_js_syntax.py` (`node --check`), which excludes `type="application/json"` data islands and must remain green and shrink-only.
 5. **Accessible patterns:** Follow W3C WAI-ARIA APG and WCAG 2.1/2.2 AA (≥ 4.5:1 normal text contrast, ≥ 3:1 large text & UI controls, semantic landmarks, keyboard-operable controls).
 
 ---
