@@ -327,11 +327,15 @@ def test_api_dev_mode_toggle_env_lock_and_csrf_guards(feedback_client, monkeypat
     r_xs = client.post("/api/dev-mode", json={"enabled": True}, headers={"Sec-Fetch-Site": "cross-site"})
     assert r_xs.status_code == 403
 
-    # Foreign Origin and foreign Referer rejected
+    # Foreign Origin, foreign Referer, and malformed IPv6/port Origins rejected (never 500)
     r_orig = client.post("/api/dev-mode", json={"enabled": True}, headers={"Origin": "https://evil.example"})
     assert r_orig.status_code == 403
     r_ref = client.post("/api/dev-mode", json={"enabled": True}, headers={"Referer": "https://evil.example/pwn"})
     assert r_ref.status_code == 403
+    r_ipv6 = client.post("/api/dev-mode", json={"enabled": True}, headers={"Origin": "http://[::1"})
+    assert r_ipv6.status_code == 403
+    r_port = client.post("/api/dev-mode", json={"enabled": True}, headers={"Origin": "http://localhost:99999"})
+    assert r_port.status_code == 403
 
     # Non-bool payload rejected
     r_nonbool = client.post("/api/dev-mode", json={"enabled": "yes"})

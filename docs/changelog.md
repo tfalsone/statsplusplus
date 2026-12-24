@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 127 — In-app feedback overlay UI & opt-in Developer Mode (`#122`, slice 2)
+
+- **Modular feedback drawer & floating Dev pill (`web/templates/_dev_feedback.html`, `web/static/dev_feedback.css`, `web/static/dev_feedback.js`).** Added a right-hand slide-over feedback drawer (`460px`, `z-index: 1200`, `.fb-*`-scoped `:root`-token CSS, WCAG AAA primary CTA contrast, W3C APG Dialog/Tabs keyboard navigation, `<script type="application/json" id="fb-bootstrap">` data island) with Compose/Preview Markdown tabs, Kind/Priority/Area chips, collapsible sanitized diagnostics checklist, client JS-error ring buffer, `Copy Markdown`, prefilled GitHub URL submission (all users), and direct `gh issue create` submission with graceful `502` fallback (Developer Mode).
+- **Footer & Settings integration (`web/templates/base.html`, `web/templates/settings.html`).** Separated `#footer-version` text from the `Changelog` link, added a quiet footer `Feedback` button and Settings *About & Updates* `Send Feedback` button for all users, and added a hidden `#dev-tools` Developer Tools card unlocked via `/settings?dev=1` or clicking `#footer-version` 5 times within 3 seconds (respecting `STATSPP_DEV_MODE` env-lock).
+- **JS syntax ratchet (`tests/web/test_template_js_syntax.py`).** Updated `_SCRIPT` to exclude `type="application/json"` data islands while keeping executable inline `<script>` checks strict.
+- Tests & browser gate: `tests/web/test_feedback_ui.py`, `tests/web/test_template_js_syntax.py`, Playwright multi-route health + `axe-core` WCAG AA check on isolated fixture server.
+
 ## Session 127 — In-app feedback & Developer Mode backend (`#122`, slice 1)
 
 - **Privacy-safe feedback helpers (`src/statsplusplus/utils/feedback.py`).** Added `scrub_text()` (redacting active session StatsPlus tokens, `flask_secret_key`, Bearer/`Authorization`/`Cookie` headers, GitHub PATs, Discord webhooks, secret query params, and POSIX/Windows user-home paths), label allowlist filtering (stripping Priority/Area in standard mode), deterministic `build_issue_markdown()`, bounded `build_github_new_issue_url()` (`<= 6,000` chars), and `shell=False` stdin-piped `create_github_issue()` / `check_gh_available()`.

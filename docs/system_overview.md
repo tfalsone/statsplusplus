@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 127 (feedback & Developer Mode API backend, `#122` slice 1)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (feedback overlay UI & Developer Mode unlock, `#122` slice 2, review fix round 1)
 
 ## Purpose
 
@@ -588,7 +588,7 @@ Local Flask app at `web/`. Dark theme, monospace font, no CSS/JS frameworks.
 | `/team/<id>` | `team.html` or `team_minor.html` | MLB team page (roster, depth chart, contracts, farm) or minor league team page (notables, full roster). Detected by player level. |
 | `/league` | `league.html` | League overview (vitals KPIs, 2×3 division standings grid with WC badges, scrollable power rankings with score heatmap, hero leader cards with MLB/AL/NL toggle), top 100 prospects with side panel, Advanced stats tab (1D distribution / 2D scatter; stat OR current-rating axes via grouped optgroup; HR/FB% selectable; regression + goodness-oriented r/R², good-zone gradient, position/threshold filters, and a toggleable indicator suite — line/confidence band/outliers/quadrants/mean/good-zone/league-avg; click a point → player page), trade builder tab, draft tab with sim/upload |
 | `/player/<id>` | `player.html` | Player detail — ratings, stats, percentiles, contract, surplus projection |
-| `/settings` | `settings.html` | Team selector (`my_team_id` in `config/state.json`); league identity, financial, token and structure forms; a collapsed, hidden-by-default "Experimental: league development settings" form (`experimental_development` in `league_settings.json`; regime markers for the learned development rates, never rate multipliers) |
+| `/settings` | `settings.html` | Team selector (`my_team_id` in `config/state.json`); About & Updates (including `Send Feedback` drawer trigger); league identity, financial, token and structure forms; a collapsed, hidden-by-default "Experimental: league development settings" form (`experimental_development` in `league_settings.json`; regime markers for the learned development rates, never rate multipliers); and an opt-in **Developer Tools** card (`#dev-tools`, hidden unless `dev_mode` is enabled or `/settings?dev=1` is visited / `#footer-version` is clicked 5 times within 3s) |
 | `/refresh` | JSON | POST — starts background refresh (`refresh.py`); accepts optional `{"force": true}` JSON to forward `--force`. Returns 409 if already running. |
 | `/refresh/status` | JSON | GET — returns `{running, result, up_to_date, message}` for polling (surfaces `"Already up to date"` when skipped). |
 | `/api/player-search` | JSON | GET — autocomplete player search (`?q=`), up to 15 results. Used by nav search bar and trade tab. |
@@ -641,6 +641,7 @@ MLB players use a three-tab layout (Overview / Stats / Contract). Prospects disp
 |---|---|
 | `web/app.py` | Flask routes |
 | `web/feedback_routes.py` | In-app feedback & Developer Mode API blueprint (`/api/feedback/*`, `/api/dev-mode`) |
+| `web/templates/_dev_feedback.html`, `web/static/dev_feedback.{css,js}` | Modular slide-over feedback drawer, opt-in Dev Mode floating pill (`Alt+Shift+F`), client error ring buffer, and 5-click `#footer-version` unlock |
 | `web/queries.py` | State helpers, league queries (prospects, leaders, player search, draft pool), re-exports from extracted modules |
 | `web/team_queries.py` | Team-level queries — standings, roster, farm, contracts, surplus, age distribution, farm depth, depth chart, draft org depth |
 | `web/player_queries.py` | Player detail query — ratings, stats, splits, contract, surplus, personality, scouting summary |

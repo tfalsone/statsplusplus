@@ -92,7 +92,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | Document | Owns | Last verified |
 |---|---|---|
 | `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 126 (removed row_factory mutations in evaluation/service.py & pitcher_spine_data.py) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 127 (feedback & Developer Mode API backend, `#122` slice 1) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 127 (feedback overlay UI & Developer Mode unlock, `#122` slice 2, review fix round 1) |
 | `valuation_model.md` | Surplus/valuation model (plain language) | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |
 | `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 126 (removed row_factory mutations in evaluation/service.py — no accuracy change) |
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |

@@ -36,6 +36,7 @@
       </div>
       <button type="button" id="check-updates-btn">Check for updates</button>
       <button type="button" id="copy-version-btn" title="Copy your version + league for a bug report">Copy for bug report</button>
+      <button type="button" id="settings-send-feedback-btn" title="Open the in-app feedback drawer">Send Feedback</button>
     </div>
     <div class="form-row" style="align-items:center; margin-top:4px">
       <div style="flex:1; color:var(--text-dim); font-size:12px">
@@ -299,6 +300,33 @@
   <div class="panel settings-section">
     <a href="/onboard" class="nav-btn" style="text-decoration:none">+ Add Another League</a>
   </div>
+
+  {# ── Developer Tools (hidden unless dev_mode enabled or ?dev=1) ── #}
+  {% set _dev_mode = dev_mode|default(false) %}
+  {% set _dev_locked = dev_mode_env_locked|default(false) %}
+  {% if _dev_mode or request.args.get('dev') == '1' %}
+  <div class="panel settings-section fb-dev-card" id="dev-tools" tabindex="-1">
+    <h2>Developer Tools</h2>
+    <p class="fb-dev-note">
+      Enables the floating <strong>Dev Feedback</strong> shortcut (<code>Alt+Shift+F</code>), Priority/Area issue labels, git SHA diagnostics, and direct GitHub issue submission via local <code>gh</code> CLI.
+    </p>
+    <div class="fb-dev-row">
+      <label class="fb-dev-lbl" for="dev-mode-toggle">
+        Developer Mode
+        <span class="fb-dev-sub">Stored globally in <code>data/app_config.json</code> across all leagues.</span>
+      </label>
+      <label class="fb-dev-switch">
+        <input type="checkbox" class="fb-dev-toggle" id="dev-mode-toggle" {% if _dev_mode %}checked{% endif %}{% if _dev_locked %} disabled{% endif %}>
+        <span id="dev-mode-toggle-state">{{ 'On' if _dev_mode else 'Off' }}</span>
+      </label>
+    </div>
+    {% if _dev_locked %}
+    <div class="fb-dev-lock-badge">Controlled by STATSPP_DEV_MODE</div>
+    {% endif %}
+    <div class="fb-dev-meta" id="dev-mode-gh-status"></div>
+    <div class="fb-dev-meta" id="dev-mode-status" role="status" aria-live="polite"></div>
+  </div>
+  {% endif %}
 
 </div>
 

@@ -60,14 +60,15 @@ def _norm_host_port(scheme: str, netloc: str) -> tuple[str, int]:
 
 
 def _same_origin_url(raw_url: str) -> bool:
-    parsed = urlparse(raw_url)
-    scheme = (parsed.scheme or "").lower()
-    req_scheme = (request.scheme or "http").lower()
-    if scheme not in ("http", "https") or scheme != req_scheme:
+    try:
+        parsed = urlparse(raw_url)
+        scheme = (parsed.scheme or "").lower()
+        req_scheme = (request.scheme or "http").lower()
+        if scheme not in ("http", "https") or scheme != req_scheme or not parsed.netloc:
+            return False
+        return _norm_host_port(scheme, parsed.netloc) == _norm_host_port(req_scheme, request.host or "")
+    except ValueError:
         return False
-    if not parsed.netloc:
-        return False
-    return _norm_host_port(scheme, parsed.netloc) == _norm_host_port(req_scheme, request.host or "")
 
 
 def _require_same_origin_json():
