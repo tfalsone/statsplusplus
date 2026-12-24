@@ -310,15 +310,13 @@
     <p class="fb-dev-note">
       Enables the floating <strong>Dev Feedback</strong> shortcut (<code>Alt+Shift+F</code>), Priority/Area issue labels, git SHA diagnostics, and direct GitHub issue submission via local <code>gh</code> CLI.
     </p>
-    <div class="form-row">
-      <label for="dev-mode-toggle" style="flex:1">
+    <div class="fb-dev-row">
+      <label class="fb-dev-lbl" for="dev-mode-toggle">
         Developer Mode
-        <span style="display:block; color:var(--text-dim); font-weight:400; font-size:12px">
-          Stored globally in <code>data/app_config.json</code> across all leagues.
-        </span>
+        <span class="fb-dev-sub">Stored globally in <code>data/app_config.json</code> across all leagues.</span>
       </label>
-      <label class="switch">
-        <input type="checkbox" id="dev-mode-toggle" {% if _dev_mode %}checked{% endif %}{% if _dev_locked %} disabled{% endif %}>
+      <label class="fb-dev-switch">
+        <input type="checkbox" class="fb-dev-toggle" id="dev-mode-toggle" {% if _dev_mode %}checked{% endif %}{% if _dev_locked %} disabled{% endif %}>
         <span id="dev-mode-toggle-state">{{ 'On' if _dev_mode else 'Off' }}</span>
       </label>
     </div>
