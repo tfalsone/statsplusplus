@@ -24,7 +24,9 @@ from statsplusplus.config.league_context import (
     get_active_league_slug,
     get_app_config_path,
     get_data_dir,
+    get_dev_mode,
     get_league_dir,
+    is_dev_mode_env_locked,
 )
 from statsplusplus.utils.logging import get_logger, setup_logging
 
@@ -106,8 +108,10 @@ app.secret_key = _app_cfg["flask_secret_key"]
 # Register route blueprints
 from settings_routes import settings_bp
 from api_routes import api_bp
+from feedback_routes import feedback_bp
 app.register_blueprint(settings_bp)
 app.register_blueprint(api_bp)
+app.register_blueprint(feedback_bp)
 
 # Run DB schema migration on startup for all leagues (adds new columns if missing).
 # This is idempotent and fast (only ALTERs if columns are absent).
@@ -125,7 +129,7 @@ except Exception:
 _EXEMPT_PREFIXES = ("/settings", "/onboard", "/switch-league", "/refresh",
                     "/static", "/api/test-connection", "/api/game-date",
                     "/api/wipe-league", "/api/update-check", "/api/whats-new",
-                    "/changelog")
+                    "/api/feedback/", "/api/dev-mode", "/changelog")
 
 
 @app.before_request
@@ -139,7 +143,8 @@ def _set_league_context():
     slug = session.get("active_league") or get_active_league_slug()
     league_dir = get_league_dir(slug)
     settings_exist = (league_dir / "config" / "league_settings.json").exists()
-    if not settings_exist and not request.path.startswith(("/onboard", "/static")):
+    if not settings_exist and not request.path.startswith(
+            ("/onboard", "/static", "/api/feedback/", "/api/dev-mode")):
         return redirect("/onboard")
     cfg = LeagueConfig(base_dir=league_dir)
     g.league_slug = slug
@@ -226,6 +231,8 @@ def _inject_globals():
         "league_ready": getattr(g, "league_ready", False),
         "offseason_mode": offseason_mode,
         "money_unit": _money_unit(),
+        "dev_mode": get_dev_mode(),
+        "dev_mode_env_locked": is_dev_mode_env_locked(),
     }
 
 

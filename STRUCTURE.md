@@ -90,6 +90,7 @@ statsplusplus/
 │       ├── formatting.py               # fmt_money, fmt_ip, height_str, fmt_table
 │       ├── positions.py                # assign_bucket, display_pos, level maps, pitch fields
 │       ├── fileio.py                   # atomic_write_text (temp file + os.replace) for config writers
+│       ├── feedback.py                 # Privacy-safe feedback redaction, markdown builder, GitHub issue helpers (#122)
 │       └── logging.py                  # Centralized log config
 │
 ├── scripts/                    # CLI tools (import from package)
@@ -134,6 +135,7 @@ statsplusplus/
 │   ├── app.py                      # Core routes (team, league, player) + middleware
 │   ├── settings_routes.py          # Settings/onboarding blueprint
 │   ├── api_routes.py               # API/refresh blueprint
+│   ├── feedback_routes.py          # In-app feedback & Developer Mode API blueprint (#122)
 │   ├── web_league_context.py       # Request-scoped DB connection
 │   ├── queries.py                  # League-wide queries
 │   ├── team_queries.py             # Team-specific queries
