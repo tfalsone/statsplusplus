@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 127 — In-app feedback & Developer Mode backend (`#122`, slice 1)
+
+- **Privacy-safe feedback helpers (`src/statsplusplus/utils/feedback.py`).** Added `scrub_text()` (redacting active session StatsPlus tokens, `flask_secret_key`, Bearer/`Authorization`/`Cookie` headers, GitHub PATs, Discord webhooks, secret query params, and POSIX/Windows user-home paths), label allowlist filtering (stripping Priority/Area in standard mode), deterministic `build_issue_markdown()`, bounded `build_github_new_issue_url()` (`<= 6,000` chars), and `shell=False` stdin-piped `create_github_issue()` / `check_gh_available()`.
+- **Global Developer Mode persistence (`src/statsplusplus/config/league_context.py`).** Added `get_dev_mode()`, `is_dev_mode_env_locked()`, and atomic `set_dev_mode()` storing `"dev_mode"` in `app_config.json` (default `False`, overridable via `STATSPP_DEV_MODE`).
+- **Feedback API blueprint (`web/feedback_routes.py`, registered in `web/app.py`).** Added `GET /api/feedback/context`, `POST /api/feedback/preview`, `POST /api/feedback/submit` (strictly gated on Developer Mode, `403` when off; `502` fallback with prefilled GitHub URL + markdown on `gh` failure), and `POST /api/dev-mode` (`409` when env-locked), with same-origin + JSON CSRF checks and `_EXEMPT_PREFIXES` / pre-onboarding exemptions so feedback works on every route.
+- Tests: `tests/test_feedback.py`.
+
 ## Session 126 — Draft org depth: characterization and a default-off secondary-position credit seam (`#41`, slice 1)
 
 - **No behavior change.** `get_draft_org_depth` output is unchanged by default. New tests (`tests/test_org_depth_characterization.py`) pin its `mlb`/`farm`/`total`/`ratio` values from fixed evaluation rows, the league-average normalization by team count (including the 16-team fallback), and the free-agent need flag (`_team_need_positions`, ratio below 1.0).

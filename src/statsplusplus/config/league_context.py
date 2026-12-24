@@ -66,6 +66,84 @@ def _read_app_config() -> dict[str, str]:
     return {}
 
 
+_DEV_ENV_TRUE = frozenset({"1", "true", "yes", "on"})
+_DEV_ENV_FALSE = frozenset({"0", "false", "no", "off"})
+
+
+def _parse_dev_mode_env() -> bool | None:
+    raw = os.environ.get("STATSPP_DEV_MODE", "").strip().lower()
+    if raw in _DEV_ENV_TRUE:
+        return True
+    if raw in _DEV_ENV_FALSE:
+        return False
+    return None
+
+
+def is_dev_mode_env_locked() -> bool:
+    """Return True when ``STATSPP_DEV_MODE`` overrides ``app_config.json``."""
+    return _parse_dev_mode_env() is not None
+
+
+def get_dev_mode() -> bool:
+    """Return whether global Developer Mode is enabled.
+
+    Priority:
+      1. ``STATSPP_DEV_MODE`` environment variable (when set to 1/true/yes/on or 0/false/no/off)
+      2. ``app_config.json["dev_mode"]`` (raw JSON boolean)
+      3. ``False`` (disabled by default)
+    """
+    env_val = _parse_dev_mode_env()
+    if env_val is not None:
+        return env_val
+    cfg_path = get_app_config_path()
+    if cfg_path.exists():
+        try:
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return bool(raw.get("dev_mode", False))
+        except (json.JSONDecodeError, OSError):
+            return False
+    return False
+
+
+def set_dev_mode(enabled: bool) -> None:
+    """Atomically persist ``dev_mode`` in ``app_config.json``, preserving sibling keys."""
+    cfg_path = get_app_config_path()
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    data: dict[str, object] = {}
+    if cfg_path.exists():
+        try:
+            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = dict(loaded)
+        except (json.JSONDecodeError, OSError):
+            pass
+    data["dev_mode"] = bool(enabled)
+    payload = json.dumps(data, indent=2) + "\n"
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            dir=cfg_path.parent,
+            prefix=".app_config.",
+            suffix=".tmp",
+            delete=False,
+            encoding="utf-8",
+        ) as tf:
+            tmp_path = tf.name
+            tf.write(payload)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tmp_path, cfg_path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def get_active_league_slug() -> str:
     """Get the active league slug.
 

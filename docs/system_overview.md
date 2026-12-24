@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale in thousands leagues; PAP constants named in evaluation/surplus.py, `#67`; Recent Games postseason, `#70`; test hygiene, `#73`; depth-chart positions and PA cap, `#28`; secondary-position credit seam, default off, `#41`)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (feedback & Developer Mode API backend, `#122` slice 1)
 
 ## Purpose
 
@@ -640,6 +640,7 @@ MLB players use a three-tab layout (Overview / Stats / Contract). Prospects disp
 | File | Purpose |
 |---|---|
 | `web/app.py` | Flask routes |
+| `web/feedback_routes.py` | In-app feedback & Developer Mode API blueprint (`/api/feedback/*`, `/api/dev-mode`) |
 | `web/queries.py` | State helpers, league queries (prospects, leaders, player search, draft pool), re-exports from extracted modules |
 | `web/team_queries.py` | Team-level queries — standings, roster, farm, contracts, surplus, age distribution, farm depth, depth chart, draft org depth |
 | `web/player_queries.py` | Player detail query — ratings, stats, splits, contract, surplus, personality, scouting summary |
