@@ -1,7 +1,7 @@
 # Testing & Release Pipeline Design
 
 > **Status:** Living (partially implemented) · **Owns:** `.github/workflows/` (CI + release)
-> **Writing standard:** prose · **Last verified against code:** Session 123 (review fix rounds §7a, §7b)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 release zip boot test & retry, `#45`)
 > **Progress:** Stage 1 (CI: pytest + mypy on the Python matrix, plus a
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)
@@ -82,7 +82,8 @@ GitHub Actions, no network.
 
 ### Stage 2 — "Beta": artifact validation (implemented, Session 126)
 `ci.yml` job `release zip boot test` (`zip-boot`; it runs on every PR and as the release
-`verify` gate, and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
+`verify` gate, with a single retry on attempt 1 failure for transient pip/PyPI flakes,
+and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
 - builds the zip with `scripts/build_release_zip.sh`, the same script `release.yml` calls
   (exclude list and `MANIFEST.txt` from `unzip -Z1`), so the tested zip is the shipped zip;
 - extracts it into a clean temp dir and runs the extracted `./start.sh` (new `.venv`, real
