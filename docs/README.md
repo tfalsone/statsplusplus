@@ -99,7 +99,7 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `client_reference.md` | StatsPlus API client and fields | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 127 (feedback & Developer Mode API backend, `#122` slice 1; release zip scripts & boot test review tweaks, `#45`) |
-| `testing_pipeline_design.md` | CI/release pipeline (Stages 1, 2, and 4 shipped; Stage 3 roadmap) — `.github/workflows/` | Session 127 (Stage 2 release zip boot test & retry; Stage 4 canary workflow, `#45`) |
+| `testing_pipeline_design.md` | CI/release pipeline (Stages 1, 2, and 4 shipped; Stage 3 roadmap) — `.github/workflows/` | Session 127 (Stage 2 release zip boot test & retry; Stage 4 canary workflow: 30m timeout, trimmed secret checks, `#45`) |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)
 

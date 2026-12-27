@@ -1,7 +1,7 @@
 # Testing & Release Pipeline Design
 
 > **Status:** Living (partially implemented) · **Owns:** `.github/workflows/` (CI + release)
-> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 release zip boot test & retry; Stage 4 canary workflow, `#45`)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 release zip boot test & retry; Stage 4 canary workflow: 30m timeout, trimmed secret checks, `#45`)
 > **Progress:** Stage 1 (CI: pytest + mypy on the Python matrix, plus a
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)
@@ -121,19 +121,22 @@ drifts *before* a user's refresh silently corrupts data.
 
 **Built (Session 126):** `.github/workflows/live-api-canary.yml`, trigger
 `workflow_dispatch` only (no push, pull request or schedule), not a required
-check, `contents: read` permissions, one ubuntu job on Python 3.12.
+check, `contents: read` permissions, one ubuntu job on Python 3.12 (30-minute
+timeout for rate-limited/retried live requests).
 
 - **Run it:** Actions tab, "Live API canary", "Run workflow". It runs
   `pytest -m live_api tests/test_client.py -q`.
 - **Owner setup:** add two repository secrets, `STATSPLUS_TOKEN` and
-  `STATSPLUS_LEAGUE_URL`. The client reads exactly these environment variables
+  `STATSPLUS_LEAGUE_URL` (the **league slug**, e.g., `emlb`, not a full URL;
+  the client builds `https://statsplus.net/<slug>/api`). The client reads
+  exactly these environment variables
   (`src/statsplusplus/client/statsplus.py`, `_resolve_creds`), so no data
   directory is needed on the runner.
 - **Skip behavior:** a step maps the secrets to env and checks whether
-  `STATSPLUS_TOKEN` is empty (a job-level `if: secrets...` is not supported). If
-  it is empty the step writes a `::notice::` and exits 0, so the run is green
-  and clearly marked as skipped. A token without `STATSPLUS_LEAGUE_URL` fails
-  the run.
+  `STATSPLUS_TOKEN` is empty or whitespace-only (a job-level `if: secrets...`
+  is not supported). If so, the step writes a `::notice::` and exits 0, so the
+  run is green and clearly marked as skipped. A token without a non-blank
+  `STATSPLUS_LEAGUE_URL` fails the run.
 - **Secrets:** never echoed. The client sends the token in an
   `Authorization: Bearer` header and does not log it; GitHub's masking of
   secret values in logs is a backstop. Secrets are not exposed to pull

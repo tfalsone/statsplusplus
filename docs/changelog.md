@@ -20,7 +20,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ## Session 126 — Manual live-API canary workflow (`#45`, Stage 4)
 
-- **New `.github/workflows/live-api-canary.yml`**, `workflow_dispatch` only. It installs the dev extras on Python 3.12 and runs `pytest -m live_api tests/test_client.py -q` with `STATSPLUS_TOKEN` and `STATSPLUS_LEAGUE_URL` taken from repository secrets. With no token set it writes a notice and passes without running, so it is safe before the owner adds the secrets. Existing workflows and check names are unchanged. CI, tests and stored values are unaffected.
+- **New `.github/workflows/live-api-canary.yml`**, `workflow_dispatch` only (`timeout-minutes: 30`). It installs the dev extras on Python 3.12 and runs `pytest -m live_api tests/test_client.py -q` with `STATSPLUS_TOKEN` and `STATSPLUS_LEAGUE_URL` taken from repository secrets. With no token (or a whitespace-only token) set it writes a notice and passes without running, so it is safe before the owner adds the secrets; a missing or whitespace-only `STATSPLUS_LEAGUE_URL` fails the run. Existing workflows and check names are unchanged. CI, tests and stored values are unaffected.
 
 ## Session 126 — Release zip boot test, Stage 2 of the pipeline (`#45`)
 
