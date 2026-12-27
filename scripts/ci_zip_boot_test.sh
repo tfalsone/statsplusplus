@@ -27,18 +27,33 @@ RUN_TIMEOUT="${RUN_TIMEOUT:-900}"       # hard cap on the launcher process
 PY="${PYTHON:-python3}"   # interpreter for the fixture build (needs pytest)
 WORK="$(mktemp -d)"
 PGID=""
-fail() { echo "FAIL: $*" >&2; [ -f "$WORK/launcher.log" ] && { echo "--- launcher log tail ---" >&2; tail -n 40 "$WORK/launcher.log" >&2; }; exit 1; }
+fail() {
+    echo "FAIL: $*" >&2
+    if [ -f "$WORK/launcher.log" ]; then
+        echo "--- launcher log tail ---" >&2
+        tail -n 40 "$WORK/launcher.log" >&2
+    fi
+    if [ -f /tmp/spp_install.log ]; then
+        echo "--- /tmp/spp_install.log tail ---" >&2
+        tail -n 40 /tmp/spp_install.log >&2
+    fi
+    exit 1
+}
 
 cleanup() {
+    trap - EXIT INT TERM
     if [ -n "$PGID" ]; then
         # The Flask debug reloader forks a child; kill the whole group.
         kill -TERM -- "-$PGID" 2>/dev/null || true
         sleep 1
         kill -KILL -- "-$PGID" 2>/dev/null || true
+        PGID=""
     fi
     rm -rf "$WORK"
 }
 trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 if curl -s -o /dev/null -m 2 "$BASE/"; then
     fail "something already answers on port $PORT; stop it first"

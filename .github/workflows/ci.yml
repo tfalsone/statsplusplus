@@ -108,4 +108,8 @@ jobs:
           pip install pytest==8.3.5
 
       - name: Boot the release zip
-        run: scripts/ci_zip_boot_test.sh
+        run: |
+          if ! scripts/ci_zip_boot_test.sh; then
+            echo "::notice::Release zip boot test failed on attempt 1; retrying once in case of transient pip/PyPI network flake..."
+            scripts/ci_zip_boot_test.sh
+          fi
