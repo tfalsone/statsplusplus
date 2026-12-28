@@ -1,6 +1,6 @@
 # Frontend Design & Maintainability Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 128
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 137 (`_recent_form.html`, `recent_form.js`, `recent_form.css`, `#145`); Session 128
 > Design tokens, shared templates/macros, modular UI architecture rules, and browser verification workflow. Verify when UI tokens, shared primitives, or frontend standards change.
 
 ## 1. Stack & Layout Shell
@@ -59,6 +59,7 @@ Single source of truth for theme colors lives in `:root` at `web/static/style.cs
   - `if_works(p)` — renders `"Upside <grade5>"` with risk-band tooltip.
   - `chip(p)` — renders the 7-cell outcome range chip (Chip C: Bust + 40–65+ cells, FV diamond, Upside tick, run label) from stored `p.chip`.
 - **`_structure_editor.html`** — reusable interactive league/division drag-and-drop editor included by `settings.html` and `onboard.html` (expects `leagues`, `all_mlb_teams`, optional `cfg`). *Legacy note:* its inline `<script>` uses Jinja `| tojson`; do not copy that inline-script pattern for new partials.
+- **`_recent_form.html`** — the player page's "Recent form" panel shell (`#145`), included by `player.html` after the stats snapshot only when the player has stored plate appearances (`show_recent_form`). It is an empty `hidden` section carrying `data-endpoint` (from `url_for`), with the window and stat chip groups and a `?` disclosure for the standard stat name; no number and no inline script. Paired with scoped `web/static/recent_form.css` (`.rf-*`, `:root` tokens only) and external `web/static/recent_form.js`, which fetches `/api/player/<pid>/recent-form`, builds the chips from the route's list, and patches only this panel on a click (the page, scroll position and open panels stay), keeping focus on the clicked chip. It remembers the window and stat under the `statspp.recentForm` localStorage key (default last 100 PA, Results), hides the panel when the route has nothing to show, and shows loading and error (Try again) states. The chosen mockup is `docs/screenshots/145-recent-form/mockup.html`.
 - **`_dev_feedback.html`** — global in-app feedback slide-over drawer + opt-in Developer Mode floating pill included by `base.html` (safe with `dev_mode|default(false)`), paired with scoped `web/static/dev_feedback.css` (`.fb-*` tokens only) and external `web/static/dev_feedback.js` reading `#fb-bootstrap` (`<script type="application/json">`).
 
 ### Jinja Globals & Filters (`src/statsplusplus/web/app.py`)

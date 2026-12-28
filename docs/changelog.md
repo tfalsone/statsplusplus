@@ -4,6 +4,18 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 137 — Recent form panel on the player page (`#145`, slice 5, page half)
+
+A "Recent form" panel on the Overview tab of the player page, below the stats snapshot, for any player the league has stored plate appearances for (hitters, and pitchers read as batters faced).
+
+- **What a GM sees.** The title and one statement of the window ("last 100 PA", "last 100 BF"). Window chips 25, 50, 100 and 200, and stat chips Results, Contact quality, K%, BB% and OPS (Contact quality only when the league's own check of the model passed). Under them the recent value, his season and the league average side by side, a plain sentence ("better than the league average", read in the player's direction, so a pitcher's higher strikeout rate reads as better), and a trend line over the season with the league average dashed. A `?` button opens one sentence about the chosen stat, where the standard name (wOBA, xwOBA) and the note that walks include intentional walks live; the chips carry the same text as a tooltip. No other panel text uses a standard name.
+- **Behaviour.** A click on a chip fetches the numbers and patches only this panel: the page is not rebuilt, the scroll position and every open panel stay, and focus stays on the clicked chip. The window and stat are remembered in the browser (default: last 100 PA, Results). With fewer plate appearances than the window the panel says how many it has ("70 PA so far this season. The last 100 PA view starts at 100.") and shows the season and league values with no trend. The panel is not rendered for a player with no stored plate appearances and hides itself when the route has nothing to show. It has loading and error ("Try again") states.
+- **Files.** `web/templates/_recent_form.html` (empty shell, no number, no inline script, endpoint from `url_for`), `web/static/recent_form.js`, `web/static/recent_form.css` (every class `rf-`, design tokens only), `web/templates/player.html` (one include) and `src/statsplusplus/web/routes/player.py` (`show_recent_form`, two indexed lookups).
+- **Evidence.** `docs/screenshots/145-recent-form/`: the three mockup options built on a snapshot copy of a league with the saved sample ingested (A, scoreboard, was chosen), the chosen `mockup.html`, and real-page screenshots at desktop and narrow width for a hitter, a pitcher, a short series, loading and error states, the open note, and keyboard focus.
+- **Known layout limit.** Every page of the app is 844 px wide at a 390 px viewport (a recorded known issue of the UI sweep); the panel fits a 358 px column.
+- **Stored values.** None change. No schema change. The evaluation is untouched.
+- Tests: `tests/test_recent_form_page.py` (shell on a hitter and a pitcher, absent for a player with no plate appearances, hidden and number-free shell, static files served, no inline script or template syntax in the script, scoped selectors and no raw colours, the remembered key and default, no standard names in panel text).
+
 ## Session 136 — Recent form data and route (`#145`, slice 5, data half)
 
 The numbers behind the player page's "Recent form" panel. The panel itself (template, script, styles) is the next change; nothing on a page reads these yet.
