@@ -216,6 +216,10 @@ def wait_ready(base: str, proc: subprocess.Popen, timeout: int = 60) -> None:
 # Sweep
 # ---------------------------------------------------------------------------
 
+# Selectors of the affected nodes per route and rule, printed when a ratchet fails.
+AXE_DETAIL: dict[str, dict[str, list[str]]] = {}
+
+
 def sweep(base: str, axe_js: str) -> tuple[list[tuple[str, str]], list[str], dict[str, dict[str, int]]]:
     """Return (failures, warnings, axe_by_route)."""
     from playwright.sync_api import sync_playwright  # lazy: not a project dependency
@@ -223,6 +227,7 @@ def sweep(base: str, axe_js: str) -> tuple[list[tuple[str, str]], list[str], dic
     failures: list[tuple[str, str]] = []
     warnings: list[str] = []
     axe_by_route: dict[str, dict[str, int]] = {}
+    axe_detail: dict[str, dict[str, list[str]]] = AXE_DETAIL
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -271,6 +276,10 @@ def sweep(base: str, axe_js: str) -> tuple[list[tuple[str, str]], list[str], dic
                                 "axe.run(document, {runOnly: {type: 'tag', values: "
                                 "['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})")
                             axe_by_route[route] = summarize_axe(result["violations"])
+                            for v in result["violations"]:
+                                if v.get("impact") in AXE_IMPACTS:
+                                    axe_detail.setdefault(route, {})[v["id"]] = [
+                                        ".".join(map(str, n.get("target", []))) for n in v["nodes"]]
                     except Exception as exc:  # noqa: BLE001 - report, keep sweeping
                         fail("exception", f"{type(exc).__name__}: {str(exc)[:200]}")
                     finally:
@@ -349,8 +358,12 @@ def main(argv: list[str] | None = None) -> int:
         failures, old = split_known(sweep_failures, base_doc.get("known_issues", []))
         for m in old:
             print(f"KNOWN: {m}")
-        failures += [f"NEW axe violation: {m}"
-                     for m in compare_axe(axe, base_doc.get("routes", {}))]
+        new_axe = compare_axe(axe, base_doc.get("routes", {}))
+        failures += [f"NEW axe violation: {m}" for m in new_axe]
+        for route, rules in sorted(AXE_DETAIL.items()):
+            for rule, targets in sorted(rules.items()):
+                if any(m.startswith(f"{route}: axe '{rule}'") for m in new_axe):
+                    print(f"AXE detail {route} {rule}: {targets[:12]}")
     else:
         failures = [m for _, m in sweep_failures]
         failures.append(f"axe baseline missing: {BASELINE_PATH.relative_to(ROOT)} "
