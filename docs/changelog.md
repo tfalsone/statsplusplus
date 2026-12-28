@@ -6,7 +6,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ## Session 129 — Final-year contract salary uses the current signed year (`#134`, slice A)
 
-- **`src/statsplusplus/data/evaluation_run.py`.** The batch read a contract's first-year salary (`salaries[0]`) as this year's pay. `current_year` indexes the signed years, so for a player in the last year of a multi-year deal the minimum-deal test and the one-year arbitration salary used the wrong year (for example 5.7M instead of 16.2M). It now reads `salaries[current_year]` (bounds-guarded).
+- **`src/statsplusplus/data/evaluation_run.py`.** The batch read a contract's first-year salary (`salaries[0]`) as this year's pay. `current_year` indexes the signed years, so for a player in the last year of a multi-year deal the minimum-deal test and the one-year arbitration salary used the wrong year (for example 5.7M instead of 16.2M). It now reads `salaries[current_year]` (one later after the regular season). A stored contract row with no signed year left (stale, or the finished season was its last) is read as a one-year minimum deal that follows his service time, as it already was after the season.
 - **Stored values.** `player_evaluation` (`surplus`, `ctrl_type`, `years_control`) and `player_value_path` change only for players in the last year of a multi-year deal (more than one signed year, one left) who are before free agency and whose first-year and current-year salaries differ in the minimum-deal or arbitration-year test. Every other row is unchanged; the values refresh on the next run.
 - Tests: `tests/test_control_years.py`.
 
