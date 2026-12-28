@@ -520,6 +520,46 @@ CREATE TABLE IF NOT EXISTS league_meta (
     primary_league_id INTEGER
 );
 
+-- One row per plate appearance from /atbats (#145), accumulated by data/atbats_ingest.py (a background step after
+-- a refresh). The API serves only the current season and OOTP clears it at rollover, so history starts when
+-- ingestion starts. Display only: nothing in the evaluation reads this table. pa_id is the API's id: unique
+-- within the one season sampled; whether it repeats after a rollover is not verified, so the key is
+-- (season, pa_id). The API id is NOT chronological and no sequence column is stored: read a player's rows in
+-- (date, time, game_id, inning, outs, pa_id) order (a batter who bats twice in one inning cannot be ordered
+-- exactly). exit_velo, launch_angle and sprint_speed are NULL when there was no batted ball (the API sends 0).
+CREATE TABLE IF NOT EXISTS plate_appearances (
+    pa_id        INTEGER NOT NULL,
+    year         INTEGER,            -- season, from date; rows without a usable date are not stored
+    date         TEXT,
+    time         INTEGER,            -- game start HHMM (separates a doubleheader)
+    game_id      INTEGER,
+    game_type    INTEGER,
+    batter_id    INTEGER,
+    pitcher_id   INTEGER,
+    team_id      INTEGER,            -- the batter's team
+    inning       INTEGER,
+    outs         INTEGER,            -- outs before the PA
+    result       INTEGER,            -- outcome code (docs/client_reference.md)
+    sac          INTEGER,
+    hit_loc      INTEGER,
+    hit_xy       INTEGER,
+    exit_velo    REAL,               -- mph
+    launch_angle INTEGER,            -- degrees
+    sprint_speed INTEGER             -- ft/s
+);
+-- Its indexes are in SECONDARY_INDEXES (the unique (year, pa_id) key the upsert needs, batter, pitcher, game).
+
+-- What the last successful /atbats pull left unserved (one row): a hash of the current season's played games that
+-- still had no rows afterwards, whether the answer was empty, and when it happened (wall clock). The next refresh
+-- asks again when a new such game appears, and in any case a day after the last pull, since at-bat data can be
+-- imported after the games were played and OOTP clears it at rollover.
+CREATE TABLE IF NOT EXISTS atbats_pull (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    missing_sig TEXT,
+    was_empty   INTEGER,
+    pulled_at   TEXT
+);
+
 -- MLB stat views: top-level stats (league_id IS NULL) for the PRIMARY league
 -- only. When a co-resident top-level league exists (e.g. NPB in PPL, a separate
 -- non-primary level-1 league), its players' top-level stats also carry
@@ -626,6 +666,12 @@ SECONDARY_INDEXES: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_team_pitching_year_split ON team_pitching_stats(year, split_id)",
     "CREATE INDEX IF NOT EXISTS idx_games_home_played_date ON games(home_team, played, date)",
     "CREATE INDEX IF NOT EXISTS idx_games_away_played_date ON games(away_team, played, date)",
+    # plate_appearances (#145): the unique key the /atbats upsert conflicts on, one index per reader, and the
+    # game lookup behind "which played games still have no rows".
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_plate_appearances_season_pa ON plate_appearances(year, pa_id)",
+    "CREATE INDEX IF NOT EXISTS ix_plate_appearances_batter ON plate_appearances(batter_id, date, game_id)",
+    "CREATE INDEX IF NOT EXISTS ix_plate_appearances_pitcher ON plate_appearances(pitcher_id, date, game_id)",
+    "CREATE INDEX IF NOT EXISTS ix_plate_appearances_game ON plate_appearances(game_id)",
 )
 
 _ANALYZE_PROBE_TABLES: tuple[str, ...] = (

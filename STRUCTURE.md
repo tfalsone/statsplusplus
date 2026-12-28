@@ -57,6 +57,7 @@ statsplusplus/
 │   │   ├── db.py                       # Connection management, schema, all migrations
 │   │   ├── evaluation_engine.py        # Batch player evaluation (composite/ceiling)
 │   │   ├── refresh.py                  # API → DB pipeline
+│   │   ├── atbats_ingest.py            # /atbats plate appearances → plate_appearances (display only; runs as a detached background step after a refresh, with its own lock)
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json

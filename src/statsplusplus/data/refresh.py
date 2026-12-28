@@ -12,7 +12,7 @@ Targets the active league from data/app_config.json. Year defaults to the
 league's configured year.
 """
 
-import json, os, socket, sys
+import json, os, socket, subprocess, sys
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1027,13 +1027,39 @@ _REFRESH_LOCK_NAME = ".refresh.lock"
 _REFRESH_LOCK_MAX_AGE_SECS = 60 * 60  # 1 hour
 
 
+def _pid_alive_windows(pid: int, kernel32: Any = None) -> bool:
+    """Windows liveness check that never signals the process (``os.kill(pid, 0)`` TERMINATES it on Windows).
+
+    Opens the process with query-only access and reads its exit code (259 = still active). A process we cannot
+    open because access is denied exists; one that is gone (invalid parameter) does not. Anything unexpected
+    counts as alive, so a lock is never stolen on a guess.
+    """
+    import ctypes
+    try:
+        k = kernel32 if kernel32 is not None else ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = k.OpenProcess(0x1000, False, pid)           # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return bool(k.GetLastError() != 87)                # ERROR_INVALID_PARAMETER: no such process
+        try:
+            code = ctypes.c_ulong()
+            if not k.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259                           # STILL_ACTIVE
+        finally:
+            k.CloseHandle(handle)
+    except Exception:
+        return True
+
+
 def _pid_alive(pid: int) -> bool:
-    """Best-effort liveness check for a PID. On POSIX, signal 0 probes without
-    sending. If we cannot tell (Windows, permission error), assume ALIVE so we
-    never steal a lock from a running process on age grounds alone unless the
-    age ceiling also says it is stale."""
+    """Best-effort liveness check for a PID. On POSIX, signal 0 probes without sending. On Windows a real
+    process-handle check is used (signal 0 would kill the process). If we cannot tell, assume ALIVE so we
+    never steal a lock from a running process on age grounds alone unless the age ceiling also says it is
+    stale."""
     if pid <= 0:
         return False
+    if os.name == "nt":
+        return _pid_alive_windows(pid)
     try:
         os.kill(pid, 0)
         return True
@@ -1042,83 +1068,136 @@ def _pid_alive(pid: int) -> bool:
     except PermissionError:
         return True  # exists but owned by another user — alive
     except (AttributeError, OSError):
-        # os.kill unavailable (Windows) or other error — can't disprove liveness.
         return True
 
 
-def _refresh_lock_path(league_dir: Path) -> Path:
-    return league_dir / _REFRESH_LOCK_NAME
+def _refresh_lock_path(league_dir: Path, lock_name: str = _REFRESH_LOCK_NAME) -> Path:
+    return league_dir / lock_name
 
 
-def acquire_refresh_lock(league_dir: Path, force: bool = False) -> tuple[bool, str]:
-    """Acquire the per-league refresh lock.
+def _read_lock(path: Path) -> dict | None:
+    """The lock's contents, {} when unreadable or corrupt (reclaimable), None when it does not exist."""
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
 
-    Returns (ok, detail). On success the lock file is written with our PID and
-    start time; the caller MUST pair this with release_refresh_lock() in a
-    finally. On contention returns (False, human-readable reason).
 
-    A lock is reclaimed (overwritten) when:
+def _lock_state(existing: dict, now: datetime) -> tuple[bool, int, str, float | None]:
+    """(live, pid, started_at, age_secs) of a lock's contents: live = holder alive and not past the max age."""
+    pid = int(existing.get("pid", 0) or 0)
+    started = existing.get("started_at", "")
+    try:
+        age_secs: float | None = (now - datetime.fromisoformat(started)).total_seconds()
+    except (TypeError, ValueError):
+        age_secs = None
+    fresh = age_secs is not None and age_secs < _REFRESH_LOCK_MAX_AGE_SECS
+    return (_pid_alive(pid) and fresh), pid, started, age_secs
+
+
+def _refresh_lock_live(league_dir: Path, lock_name: str = _REFRESH_LOCK_NAME) -> bool:
+    """True when a live process holds the lock (read-only; never changes it)."""
+    existing = _read_lock(_refresh_lock_path(league_dir, lock_name))
+    return existing is not None and bool(existing) and _lock_state(existing, datetime.now(timezone.utc))[0]
+
+
+def _create_lock_exclusive(path: Path, payload: dict) -> bool:
+    """Create the lock file only if it does not exist, with its full contents already in place. False if it
+    exists. Writes a private temp file and hard-links it into place (atomic create-if-absent); a filesystem
+    without hard links falls back to an exclusive open."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(payload))
+    try:
+        try:
+            os.link(tmp, path)
+            return True
+        except FileExistsError:
+            return False
+        except OSError:
+            try:
+                fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                return False
+            with os.fdopen(fd, "w") as f:
+                f.write(json.dumps(payload))
+            return True
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def acquire_refresh_lock(league_dir: Path, force: bool = False,
+                         lock_name: str = _REFRESH_LOCK_NAME) -> tuple[bool, str]:
+    """Acquire the per-league lock ``lock_name`` (default: the refresh lock).
+
+    Returns (ok, detail). On success the lock file holds our PID and start time; the caller MUST pair this
+    with release_refresh_lock() in a finally. On contention returns (False, human-readable reason).
+
+    The lock is created atomically (create-if-absent), so two processes can never both think they hold it.
+    An existing lock is reclaimed (moved aside, then replaced) when:
       * its holder PID is no longer alive (crashed/killed run), or
       * it is older than _REFRESH_LOCK_MAX_AGE_SECS (stale), or
       * force=True (explicit --force override).
 
-    Per-league scope: OHBL and RRL have separate DBs and lock files, so they can
-    refresh concurrently. (The StatsPlus render limit is per-account, so two
-    concurrent leagues each pace independently — correctness is unaffected,
-    they just share the 1/min server budget.)
+    Per-league scope: OHBL and RRL have separate DBs and lock files, so they can refresh concurrently. (The
+    StatsPlus render limit is per-account, so two concurrent leagues each pace independently — correctness is
+    unaffected, they just share the 1/min server budget.)
     """
-    path = _refresh_lock_path(league_dir)
+    path = _refresh_lock_path(league_dir, lock_name)
     now = datetime.now(timezone.utc)
-    existing = None
-    if path.exists():
-        try:
-            existing = json.loads(path.read_text())
-        except (OSError, ValueError):
-            existing = {}  # unreadable/corrupt lock — treat as reclaimable
-        if not force:
-            pid = int(existing.get("pid", 0) or 0)
-            started = existing.get("started_at", "")
-            age_secs = None
-            try:
-                age_secs = (now - datetime.fromisoformat(started)).total_seconds()
-            except (TypeError, ValueError):
-                age_secs = None
-            alive = _pid_alive(pid)
-            fresh = age_secs is not None and age_secs < _REFRESH_LOCK_MAX_AGE_SECS
-            if alive and fresh:
+    payload = {"pid": os.getpid(), "started_at": now.isoformat(), "host": os.environ.get("HOSTNAME", "")}
+    what = "a refresh" if lock_name == _REFRESH_LOCK_NAME else f"another run ({lock_name})"
+    try:
+        for _ in range(3):
+            if _create_lock_exclusive(path, payload):
+                return True, f"acquired refresh lock (PID {os.getpid()})"
+            existing = _read_lock(path)
+            if existing is None:
+                continue                                      # it vanished between the attempt and the read
+            live, pid, started, age_secs = _lock_state(existing, now)
+            if live and not force:
                 when = started or "unknown time"
                 mins = f"{age_secs/60:.0f} min ago" if age_secs is not None else when
                 return False, (
-                    f"a refresh is already running for this league "
+                    f"{what} is already running for this league "
                     f"(PID {pid}, started {when}, {mins}). Wait for it to finish, "
                     f"or use --force to override a stuck run.")
-            # else: dead PID or stale age → reclaim below.
-            reason = "dead process" if not alive else "stale (exceeded max age)"
-            log.warning("Reclaiming %s refresh lock held by PID %s (%s)",
-                        "stale" if fresh else "old", pid, reason)
-        else:
-            log.warning("--force: overriding existing refresh lock (PID %s)",
-                        existing.get("pid"))
-    # Write (or overwrite) our lock atomically via a temp file + replace.
-    payload = {
-        "pid": os.getpid(),
-        "started_at": now.isoformat(),
-        "host": os.environ.get("HOSTNAME", ""),
-    }
-    try:
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload))
-        os.replace(tmp, path)
+            if force:
+                log.warning("--force: overriding existing lock %s (PID %s)", lock_name, existing.get("pid"))
+            else:
+                log.warning("Reclaiming %s lock %s held by PID %s (%s)", "stale" if live else "old", lock_name, pid,
+                            "dead process" if not _pid_alive(pid) else "stale (exceeded max age)")
+            # Move the judged lock aside atomically, so two reclaimers cannot both delete a lock the other just made.
+            aside = path.with_name(f"{path.name}.stale.{os.getpid()}")
+            try:
+                os.replace(path, aside)
+            except FileNotFoundError:
+                continue
+            moved = _read_lock(aside)
+            if moved != existing:
+                # We displaced a different (fresh) lock: put it back if the slot is still free, and give way.
+                try:
+                    os.link(aside, path)
+                except OSError:
+                    pass
+                aside.unlink(missing_ok=True)
+                return False, f"{what} is already running for this league (the lock changed hands)."
+            aside.unlink(missing_ok=True)
     except OSError as e:
         return False, f"could not write refresh lock ({e})"
-    return True, f"acquired refresh lock (PID {os.getpid()})"
+    return False, f"{what} is already running for this league (lock contention)."
 
 
-def release_refresh_lock(league_dir: Path) -> None:
+def release_refresh_lock(league_dir: Path, lock_name: str = _REFRESH_LOCK_NAME) -> None:
     """Release the lock, but only if it is ours (PID matches) — never remove a
     lock a reclaiming process took over from us. Safe to call unconditionally in
     a finally; a missing or foreign lock is a no-op."""
-    path = _refresh_lock_path(league_dir)
+    path = _refresh_lock_path(league_dir, lock_name)
     if not path.exists():
         return
     try:
@@ -2027,6 +2106,54 @@ def _run_outcome_validation(league_dir):
     _run_report(league_dir, rates=False)
 
 
+def _spawn_atbats_ingest(league_dir: Path) -> None:
+    """Start the /atbats ingest (#145) as a detached background process, only when a pull could add rows.
+
+    Deferred on purpose: the pull is paced (about 1 request per minute), downloads tens of MB and can retry,
+    so it must never delay a refresh, least of all a first one. The child holds its own lock
+    (``atbats_ingest.LOCK_NAME``), so overlapping spawns do nothing. Nothing is started while a refresh holds
+    its lock (the unchanged-date path runs without one), and never under pytest unless a test opts in with
+    ``STATSPP_ALLOW_ATBATS_SPAWN``. The parent returns at once and never raises.
+    """
+    try:
+        if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("STATSPP_ALLOW_ATBATS_SPAWN"):
+            return
+        if _refresh_lock_live(league_dir):
+            log.info("at-bats: a refresh is running, ingest not started")
+            return
+        from statsplusplus.data.atbats_ingest import atbats_needed
+        _init_schema(league_dir)
+        conn = _get_connection(league_dir)
+        try:
+            needed = atbats_needed(conn)
+        finally:
+            conn.close()
+        if not needed:
+            return
+        env = dict(os.environ)
+        env["STATSPP_LEAGUE"] = league_dir.name
+        env["STATSPP_DATA_DIR"] = str(league_dir.parent)
+        src = str(BASE / "src")
+        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        # The child is a new process with no memory of this refresh's paced requests: hand over the time of the last
+        # one so its first /atbats request waits out the window instead of drawing a 429.
+        last_render = client.last_render_epoch()
+        if last_render is not None:
+            env["STATSPP_LAST_RENDER_EPOCH"] = repr(last_render)
+        else:
+            env.pop("STATSPP_LAST_RENDER_EPOCH", None)
+        kw: dict[str, Any] = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, env=env, cwd=str(BASE))
+        if os.name == "nt":
+            kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        else:
+            kw["start_new_session"] = True
+        subprocess.Popen([sys.executable, "-m", "statsplusplus.data.atbats_ingest"], **kw)
+        log.info("at-bats: ingest started in the background")
+    except Exception as e:
+        log.warning("at-bats: could not start the background ingest (non-fatal): %s", e)
+
+
 def _maybe_refresh_token(league_dir: Path) -> None:
     """Silently rotate a persisted StatsPlus token via POST /tokenrefresh/.
 
@@ -2104,6 +2231,8 @@ def main():
             log.info("=== Up to date: game date %s unchanged since last refresh "
                      "(use --force to re-pull) ===", game_date)
             print(f"Already up to date (game date {game_date}). Use --force to re-pull.")
+            # A background at-bat pull that failed earlier is retried here, since no refresh will run.
+            _spawn_atbats_ingest(get_league_dir())
             return
 
         # Per-league refresh lock: refuse to start if another refresh for THIS
@@ -2142,6 +2271,9 @@ def main():
                 log.info("=== Pipeline complete (--no-fv: skipped eval/calibrate/fv) ===")
         finally:
             release_refresh_lock(lock_dir)
+        # Deferred: the at-bat pull is display-only, paced and large, so it starts in the background only once
+        # the refresh is complete and unlocked, and never delays the date gate, the model stages or a first refresh.
+        _spawn_atbats_ingest(lock_dir)
 
 
 if __name__ == "__main__":
