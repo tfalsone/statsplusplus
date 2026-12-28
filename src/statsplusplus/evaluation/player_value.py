@@ -211,21 +211,30 @@ def usage_factor(weights: Optional[ModelWeights], bucket: str) -> float:
     return min(1.0, float(node["u"])) if isinstance(node, dict) and node.get("u") is not None else 1.0
 
 
-def established_year_values(sp: list[float], kinds: list[str], buyout_pv: list[float], mult: float) -> list[float]:
+def established_year_values(
+    sp: list[float],
+    kinds: list[str],
+    buyout_pv: list[float],
+    mult: float,
+    guaranteed_mult: Optional[float] = None,
+) -> list[float]:
     """Each year's stored surplus for an established player, by the option the team holds on that year (§6f).
 
     ``sp`` is the year's present-value surplus (market value minus salary), ``kinds`` is "G" (guaranteed: a signed
     year, the current season, a player option), "T" (team option) or "A" (arbitration / pre-arb), ``buyout_pv`` the
-    present value of a team option year's buyout, ``mult`` the development x certainty x scarcity (x option) multiplier.
+    present value of a team option year's buyout, ``mult`` the development x certainty x scarcity (x option) multiplier,
+    and ``guaranteed_mult`` the multiplier applied to positive guaranteed-year blocks (defaults to ``mult`` when None;
+    ``compute_player_value`` passes the non-scarcity multiplier so positive guaranteed blocks exclude ``scar_mult``).
 
-    - Guaranteed years are one block. Their total counts as ``mult`` x total when positive (the multipliers discount
-      upside) and unscaled when negative (a liability is certain). Each year in the block takes the same factor, so
-      the years sum to the block even when they mix signs.
+    - Guaranteed years are one block. Their total counts as ``guaranteed_mult`` x total when positive and unscaled
+      (1.0x) when negative (a liability is certain). Each year in the block takes the same factor, so the years sum
+      to the block even when they mix signs.
     - A team option year counts ``mult`` x surplus when positive, else at worst minus its buyout (the team declines).
     - An arbitration / pre-arb year counts ``mult`` x max(surplus, 0) (non-tender or release).
     """
     block = sum(s for s, k in zip(sp, kinds) if k == "G")
-    g_scale = mult if block > 0 else 1.0
+    g_mult = mult if guaranteed_mult is None else guaranteed_mult
+    g_scale = g_mult if block > 0 else 1.0
     out: list[float] = []
     for s, k, b in zip(sp, kinds, buyout_pv):
         if k == "G":
@@ -262,7 +271,7 @@ def compute_player_value(
     weights: Optional[ModelWeights] = None,
     # Evaluation modifiers
     def_rating: Optional[int] = None,
-    scarcity_table: Optional[dict[int, float]] = None,
+    scarcity_table: Optional[Mapping[int, float]] = None,
     facet_runs: Optional[dict[str, float]] = None,
     dev_pace: float = 1.0,
     neutralize_prospect_risk: bool = False,
@@ -454,9 +463,13 @@ def compute_player_value(
     # --- Step 4: Compute evaluation discounts (fading with stat_confidence) ---
     raw_dev_discount = age_adjusted_discount(level, age, ovr=composite)
     raw_cert_mult = certainty_multiplier(composite, ceiling)
+    effective_scarcity_table = (
+        scarcity_table if scarcity_table is not None
+        else (weights.scarcity_mult if weights is not None else None)
+    )
     scar_mult = scarcity_multiplier(
         float(ceiling), bucket=bucket,
-        def_rating=def_rating, scarcity_table=scarcity_table,
+        def_rating=def_rating, scarcity_table=effective_scarcity_table,
     )
 
     # Fade prospect-style discounts as stat evidence accumulates
@@ -666,12 +679,20 @@ def compute_player_value(
     # --- Step 6: Apply evaluation multipliers ---
     # No reliever surplus discount (pitcher evaluation step 5 review, R2): a reliever's lower WAR on the reliever spine
     # and the absolute ladder already carries the role, so a further 0.35-0.65 multiplier counted it twice.
-    combined_mult = effective_dev_discount * effective_cert_mult * scar_mult * option_mult
+    non_scarcity_mult = effective_dev_discount * effective_cert_mult * option_mult
+    combined_mult = non_scarcity_mult * scar_mult
 
     if established_contracts:
         # An established player (no outcome distribution): guaranteed money is owed, so it is not floored at 0 (§6f).
-        # Each year is priced by the option the team holds on it (``established_year_values``); the years sum to the total.
-        contrib = established_year_values([e[3] for e in exact], year_kind, year_buyout_pv, combined_mult)
+        # Positive guaranteed-year blocks exclude scar_mult (priced symmetrically with negative guaranteed blocks at
+        # sc = 1.0); team options and arbitration/pre-arb years keep scar_mult.
+        contrib = established_year_values(
+            [e[3] for e in exact],
+            year_kind,
+            year_buyout_pv,
+            combined_mult,
+            guaranteed_mult=non_scarcity_mult,
+        )
         exact_total = sum(contrib)
         final_surplus = round(exact_total)
         for r, c in zip(rows, contrib):

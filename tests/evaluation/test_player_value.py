@@ -567,3 +567,42 @@ class TestPitcherPointPricing:
         assert shift > 0 and val(hi, shift) < val(hi)
         assert pitcher_penalty_war(hi, 0.0, -1.0) == 0.0
         assert pitcher_penalty_war(dist([-1.4, -1.3, -1.2]), 5.0, -1.0) >= 0.0      # below the floor: never negative
+
+
+class TestScarcityWeightsWiring:
+    """AC-5: compute_player_value reads weights.scarcity_mult when scarcity_table is None."""
+
+    def _prospect_args(self, **overrides):
+        args = dict(
+            fv_continuous=50.0, bucket="3B", age=21, level="AA",
+            composite=42, ceiling=50, career_pa=0, career_ip=0.0,
+            stat_war=None, years_control=6, salaries=[840_000] * 6,
+            dpw=7_000_000, min_sal=840_000,
+        )
+        args.update(overrides)
+        return args
+
+    def test_uses_weights_scarcity_mult_when_override_is_none(self):
+        from statsplusplus.evaluation.constants import ModelWeights
+        custom_weights = ModelWeights(raw={"SCARCITY_MULT": {"40": 0.0, "50": 0.85, "80": 1.0}})
+        default_res = compute_player_value(**self._prospect_args())
+        custom_res = compute_player_value(**self._prospect_args(weights=custom_weights))
+        assert default_res["scarcity_mult"] == pytest.approx(0.50)
+        assert custom_res["scarcity_mult"] == pytest.approx(0.85)
+        assert custom_res["surplus"] > default_res["surplus"]
+
+    def test_explicit_scarcity_table_overrides_weights(self):
+        from statsplusplus.evaluation.constants import ModelWeights
+        custom_weights = ModelWeights(raw={"SCARCITY_MULT": {"40": 0.0, "50": 0.85, "80": 1.0}})
+        explicit = {40: 0.0, 50: 0.25, 80: 1.0}
+        res = compute_player_value(**self._prospect_args(weights=custom_weights, scarcity_table=explicit))
+        assert res["scarcity_mult"] == pytest.approx(0.25)
+
+    def test_degenerate_or_malformed_weights_falls_back_to_default(self):
+        from statsplusplus.evaluation.constants import ModelWeights
+        default_res = compute_player_value(**self._prospect_args())
+        for bad in ({"40": 1.0, "80": 1.0}, {"bad": 0.0, "50": 0.5, "80": 1.0}):
+            w = ModelWeights(raw={"SCARCITY_MULT": bad})
+            res = compute_player_value(**self._prospect_args(weights=w))
+            assert res["scarcity_mult"] == pytest.approx(default_res["scarcity_mult"])
+            assert res["surplus"] == default_res["surplus"]
