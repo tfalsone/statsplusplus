@@ -116,18 +116,141 @@ def test_committed_baseline_is_valid_and_covers_every_route():
 
 
 def test_smoke_routes_match_profile_and_fixture_ids():
+    """SMOKE_ROUTES must equal the core smoke list in docs/frontend_guide.md (read from the
+    file, not a copy of the constant) and use ids that exist in the fixture league."""
+    import re
+
     import _fixture_league as fx
-    assert ui.SMOKE_ROUTES == [
-        "/", "/league", "/team/1", "/team/1/minors", "/player/100",
-        "/offseason", "/settings", "/changelog",
-    ]
+    guide = (_ROOT / "docs" / "frontend_guide.md").read_text(encoding="utf-8")
+    line = next(ln for ln in guide.splitlines() if "core smoke routes" in ln)
+    listed = re.findall(r"`(/[^`\s]*)`", line.split("core smoke routes", 1)[1])
+    assert listed, "could not parse the smoke route list from frontend_guide.md"
+    assert ui.SMOKE_ROUTES == listed
     assert f"/team/{fx.TEAM_ID}" in ui.SMOKE_ROUTES
+    assert f"/team/{fx.TEAM_ID}/minors" in ui.SMOKE_ROUTES
     assert f"/player/{fx.MLB_HITTER_ID}" in ui.SMOKE_ROUTES
 
 
 def test_viewports_and_overflow_policy():
     assert ui.VIEWPORTS == {"desktop": (1280, 800), "narrow": (390, 844)}
-    assert ui.OVERFLOW_FAILS == {"desktop"}   # narrow is a warning until pages are clean
+    assert ui.OVERFLOW_FAILS == {"desktop", "narrow"}   # narrow is ratcheted against known issues
+
+
+# --- message keys and baseline recording rules ---------------------------------
+
+def test_message_key_differs_per_message_and_is_stable():
+    a = ui.message_key("pageerror", "TypeError: x is null")
+    assert a == ui.message_key("pageerror", "TypeError: x is null")
+    assert a != ui.message_key("pageerror", "ReferenceError: y")
+    assert a.startswith("pageerror:") and len(a.split(":")[1]) == 8
+
+
+def test_different_pageerror_on_known_route_is_new():
+    known = [f"/league [desktop] {ui.message_key('pageerror', 'old')}"]
+    failures = [(f"/league [desktop] {ui.message_key('pageerror', 'other')}", "other")]
+    assert ui.split_known(failures, known) == (["other"], [])
+
+
+def test_failure_kind_parses_hashed_and_plain_keys():
+    assert ui.failure_kind("/team/1 [narrow] overflow") == "overflow"
+    assert ui.failure_kind("/a [desktop] console:0123abcd") == "console"
+    assert ui.failure_kind("/a [desktop] http") == "http"
+
+
+def test_unrecordable_flags_http_exception_static():
+    fs = [("/a [desktop] http", "m1"), ("/a [desktop] exception", "m2"),
+          ("/a [desktop] static", "m3"), ("/a [desktop] overflow", "ok"),
+          ("/a [desktop] pageerror:00000000", "ok"), ("/a [desktop] console:00000000", "ok")]
+    assert ui.unrecordable(fs) == ["m1", "m2", "m3"]
+
+
+# --- main() exit codes with a stubbed sweep --------------------------------------
+
+@pytest.fixture
+def stubbed(monkeypatch, tmp_path):
+    """main() with all browser/server plumbing stubbed; returns a setter for the sweep result."""
+    monkeypatch.delenv("UI_CHECK_SKIP", raising=False)
+    monkeypatch.setitem(sys.modules, "playwright", object())
+    monkeypatch.setattr(ui, "port_in_use", lambda base: False)
+    monkeypatch.setattr(ui, "build_fixture", lambda d: None)
+    monkeypatch.setattr(ui, "fetch_axe", lambda w: "")
+    monkeypatch.setattr(ui, "start_server", lambda *a, **k: None)
+    monkeypatch.setattr(ui, "wait_ready", lambda *a, **k: None)
+    monkeypatch.setattr(ui, "stop_server", lambda p: None)
+    baseline = tmp_path / "baseline.json"
+    monkeypatch.setattr(ui, "BASELINE_PATH", baseline)
+    state = {"failures": [], "axe": {}}
+    monkeypatch.setattr(ui, "sweep", lambda base, js: (state["failures"], [], state["axe"]))
+    return state, baseline
+
+
+def _write_baseline(path, known, routes=None):
+    path.write_text(ui.format_baseline(ui.AXE_VERSION, routes or {}, known), encoding="utf-8")
+
+
+def test_main_fails_on_new_failure(stubbed, capsys):
+    state, baseline = stubbed
+    _write_baseline(baseline, [])
+    state["failures"] = [("/a [desktop] http", "/a [desktop]: HTTP 500")]
+    assert ui.main([]) == 1
+    assert "HTTP 500" in capsys.readouterr().err
+
+
+def test_main_fails_on_new_narrow_overflow_route(stubbed, capsys):
+    state, baseline = stubbed
+    _write_baseline(baseline, ["/league [narrow] overflow"])
+    state["failures"] = [("/league [narrow] overflow", "known"), ("/settings [narrow] overflow", "new one")]
+    assert ui.main([]) == 1
+    captured = capsys.readouterr()
+    assert "new one" in captured.err and "KNOWN: known" in captured.out
+    assert "overflow [narrow]: 2/" in captured.out
+
+
+def test_main_passes_when_only_known_issues(stubbed, capsys):
+    state, baseline = stubbed
+    _write_baseline(baseline, ["/league [narrow] overflow"], {"/league": {"label": 1}})
+    state["failures"] = [("/league [narrow] overflow", "known")]
+    state["axe"] = {"/league": {"label": 1}}
+    assert ui.main([]) == 0
+    assert "KNOWN: known" in capsys.readouterr().out
+
+
+def test_main_fails_on_new_axe_violation(stubbed, capsys):
+    state, baseline = stubbed
+    _write_baseline(baseline, [], {"/league": {"label": 1}})
+    state["axe"] = {"/league": {"label": 2}}
+    assert ui.main([]) == 1
+    assert "NEW axe violation" in capsys.readouterr().err
+
+
+def test_main_fails_without_baseline(stubbed, capsys):
+    assert ui.main([]) == 1
+    assert "baseline missing" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("kind", ["http", "exception", "static"])
+def test_update_baseline_refuses_unrecordable_kinds(stubbed, capsys, kind):
+    state, baseline = stubbed
+    state["failures"] = [(f"/a [desktop] {kind}", f"/a [desktop]: {kind} broke"),
+                         ("/a [desktop] overflow", "ov")]
+    assert ui.main(["--update-baseline"]) == 1
+    assert "REFUSED" in capsys.readouterr().err
+    assert not baseline.exists()
+
+
+def test_update_baseline_records_recordable_kinds(stubbed):
+    state, baseline = stubbed
+    key = f"/league [desktop] {ui.message_key('pageerror', 'boom')}"
+    state["failures"] = [(key, "boom"), ("/league [narrow] overflow", "ov")]
+    state["axe"] = {"/league": {"label": 1}}
+    assert ui.main(["--update-baseline"]) == 0
+    doc = json.loads(baseline.read_text(encoding="utf-8"))
+    assert doc["known_issues"] == sorted([key, "/league [narrow] overflow"])
+    assert doc["routes"] == {"/league": {"label": 1}}
+
+
+def test_axe_integrity_constant_is_sha512():
+    assert ui.AXE_INTEGRITY.startswith("sha512-") and len(ui.AXE_INTEGRITY) == 7 + 88
 
 
 # --- CLI behavior without a browser -----------------------------------------
@@ -155,6 +278,11 @@ def test_missing_playwright_fails_clearly(monkeypatch, capsys):
 def test_ci_workflow_adds_ui_job_without_touching_required_names():
     text = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "name: UI sweep (Playwright)" in text
+    # A flaky browser job must never block a tagged release (release.yml verify = ci.yml).
+    job = text[text.index("  ui-sweep:"):]
+    assert "if: github.ref_type != 'tag'" in job
+    assert "permissions:\n      contents: read" in job
+    assert "continue-on-error" not in text
     for required in ("name: test (py${{ matrix.python-version }})",
                      "name: docs drift (check_docs)", "name: mypy"):
         assert text.count(required) == 1

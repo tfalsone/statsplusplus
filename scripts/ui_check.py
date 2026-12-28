@@ -7,12 +7,19 @@ real ``data/``), visits the smoke routes at desktop and narrow widths and checks
   * HTTP status < 400
   * zero ``console.error`` messages and zero uncaught ``pageerror`` exceptions
   * zero failed ``/static/*`` requests
-  * no document-level horizontal overflow (a failure at desktop, a WARNING at
-    narrow width until the existing pages are clean)
+  * no document-level horizontal overflow, at desktop and at narrow width (existing
+    overflowing routes are recorded as known issues; a NEW one fails)
   * axe-core critical/serious violations, ratcheted against a committed baseline
     (``tests/ui_axe_baseline.json``): only NEW violations fail. The same file lists
     ``known_issues`` (existing page problems found by the checks above, recorded but not
-    fixed by the PR that added this script); only NEW ones fail.
+    fixed by the PR that added this script); only NEW ones fail. Console and pageerror
+    keys carry a short hash of the message, so a different error on the same route is NEW.
+
+``--update-baseline`` records only console, pageerror and overflow findings as known and
+refuses (exit 1) when http, exception or static failures exist. Re-record the baseline from
+CI output (the sweep job log, with ``UI_CHECK_AXE_DETAIL=1``), not from a local run:
+geometry-dependent axe rules such as ``target-size`` count differently on a local machine
+and on the CI runner, and a local re-record would lower counts and make CI fail.
 
 Playwright is deliberately not a project dependency. Install it where you run
 this (CI does it inside the UI job)::
@@ -31,6 +38,8 @@ local ``axe.min.js``; otherwise ``npm pack axe-core@<pin>`` is used).
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import shutil
@@ -49,6 +58,8 @@ BASELINE_PATH = ROOT / "tests" / "ui_axe_baseline.json"
 
 SLUG = "_web_ovr"
 AXE_VERSION = "4.10.2"  # exact pin; bump deliberately and re-run --update-baseline
+# npm's dist.integrity of the pinned tarball (`npm view axe-core@4.10.2 dist.integrity`).
+AXE_INTEGRITY = ("sha512-RE3mdQ7P3FRSe7eqCWoeQ/Z9QXrtniSjp1wUjt5nRC3WIpz5rSCve6o3fsZ2aCpJtrZjSZgjwXAoTO5k4tEI0w==")
 DEFAULT_PORT = 5055
 SETTLE_MS = int(os.environ.get("UI_CHECK_SETTLE_MS", "1500"))
 
@@ -64,14 +75,23 @@ SMOKE_ROUTES = [
     "/changelog",
 ]
 VIEWPORTS = {"desktop": (1280, 800), "narrow": (390, 844)}
-# Viewports whose horizontal overflow fails the run. Narrow is a warning for now.
-OVERFLOW_FAILS = {"desktop"}
+# Viewports whose horizontal overflow fails the run (unless recorded as a known issue).
+OVERFLOW_FAILS = {"desktop", "narrow"}
+# Finding kinds that --update-baseline may record as known; anything else must be fixed.
+RECORDABLE_KINDS = {"console", "pageerror", "overflow"}
 AXE_IMPACTS = ("critical", "serious")
 
 
 # ---------------------------------------------------------------------------
 # Pure logic (unit-tested in tests/test_ui_check.py; no browser needed)
 # ---------------------------------------------------------------------------
+
+def _display(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
 
 def has_horizontal_overflow(scroll_width: int, client_width: int) -> bool:
     """True when the document scrolls horizontally (1px tolerance for rounding)."""
@@ -106,6 +126,22 @@ def compare_axe(current: dict[str, dict[str, int]],
             if count > allowed:
                 new.append(f"{route}: axe '{rule}' {count} node(s) (baseline {allowed})")
     return new
+
+
+def message_key(kind: str, message: str) -> str:
+    """Key suffix for console/pageerror: ``kind:<8 hex of sha1(message)>`` so a different
+    error on the same route is not silently accepted."""
+    return f"{kind}:{hashlib.sha1(message.encode('utf-8')).hexdigest()[:8]}"
+
+
+def failure_kind(key: str) -> str:
+    """Kind of a failure key ``"<route> [<viewport>] <kind>[:<hash>]"``."""
+    return key.split(" ", 2)[2].split(":", 1)[0]
+
+
+def unrecordable(failures: list[tuple[str, str]]) -> list[str]:
+    """Messages of failures that --update-baseline must refuse to record."""
+    return [m for k, m in failures if failure_kind(k) not in RECORDABLE_KINDS]
 
 
 def split_known(failures: list[tuple[str, str]],
@@ -166,6 +202,10 @@ def fetch_axe(workdir: Path) -> str:
     if res.returncode != 0:
         raise SystemExit(f"FAIL: npm pack axe-core@{AXE_VERSION} failed:\n{res.stderr}")
     tgz = workdir / res.stdout.strip().splitlines()[-1]
+    digest = "sha512-" + base64.b64encode(hashlib.sha512(tgz.read_bytes()).digest()).decode()
+    if digest != AXE_INTEGRITY:
+        raise SystemExit(f"FAIL: axe-core@{AXE_VERSION} tarball integrity mismatch "
+                         f"(got {digest}, expected {AXE_INTEGRITY})")
     with tarfile.open(tgz) as tar:
         member = tar.extractfile("package/axe.min.js")
         if member is None:
@@ -174,13 +214,23 @@ def fetch_axe(workdir: Path) -> str:
 
 
 def start_server(data_dir: str, port: int, log_path: Path) -> subprocess.Popen:
-    log = open(log_path, "wb")
     # New session => own process group, so the whole tree is killed on exit.
-    return subprocess.Popen(
-        [sys.executable, "-m", "flask", "--app", str(ROOT / "web" / "app.py"),
-         "run", "--host", "127.0.0.1", "--port", str(port)],
-        cwd=ROOT, env=_server_env(data_dir), stdout=log, stderr=subprocess.STDOUT,
-        start_new_session=True)
+    with open(log_path, "wb") as log:  # the child keeps its own dup of the handle
+        return subprocess.Popen(
+            [sys.executable, "-m", "flask", "--app", str(ROOT / "web" / "app.py"),
+             "run", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=ROOT, env=_server_env(data_dir), stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True)
+
+
+def port_in_use(base: str) -> bool:
+    try:
+        urllib.request.urlopen(base + "/", timeout=2)
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except OSError:
+        return False
 
 
 def stop_server(proc: subprocess.Popen | None) -> None:
@@ -238,8 +288,9 @@ def sweep(base: str, axe_js: str) -> tuple[list[tuple[str, str]], list[str], dic
                     page = ctx.new_page()
                     where = f"{route} [{vp_name}]"
 
-                    def fail(kind: str, msg: str, where: str = where) -> None:
-                        failures.append((f"{where} {kind}", f"{where}: {msg}"))
+                    def fail(kind: str, msg: str, where: str = where, raw: str = "") -> None:
+                        key = message_key(kind, raw) if raw else kind
+                        failures.append((f"{where} {key}", f"{where}: {msg}"))
                     console_errors: list[str] = []
                     page_errors: list[str] = []
                     bad_static: list[str] = []
@@ -258,9 +309,9 @@ def sweep(base: str, axe_js: str) -> tuple[list[tuple[str, str]], list[str], dic
                         if status >= 400 or status == 0:
                             fail("http", f"HTTP {status}")
                         for m in console_errors:
-                            fail("console", f"console.error: {m[:200]}")
+                            fail("console", f"console.error: {m[:200]}", raw=m[:200])
                         for m in page_errors:
-                            fail("pageerror", f"pageerror: {m[:200]}")
+                            fail("pageerror", f"pageerror: {m[:200]}", raw=m[:200])
                         for u in bad_static:
                             fail("static", f"failed static request: {u}")
                         sw, cw = page.evaluate(
@@ -294,7 +345,10 @@ def sweep(base: str, axe_js: str) -> tuple[list[tuple[str, str]], list[str], dic
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--update-baseline", action="store_true",
-                    help="rewrite tests/ui_axe_baseline.json from this run")
+                    help="rewrite tests/ui_axe_baseline.json from this run (records only "
+                         "console/pageerror/overflow; refuses on http/exception/static). "
+                         "Re-record from CI output (UI_CHECK_AXE_DETAIL=1): geometry rules "
+                         "like target-size differ between local and CI")
     ap.add_argument("--skip", action="store_true", help="exit 0 without running")
     args = ap.parse_args(argv)
 
@@ -310,18 +364,16 @@ def main(argv: list[str] | None = None) -> int:
 
     port = int(os.environ.get("UI_CHECK_PORT", DEFAULT_PORT))
     base = f"http://127.0.0.1:{port}"
-    try:
-        urllib.request.urlopen(base + "/", timeout=2)
+    if port_in_use(base):
         print(f"FAIL: something already answers on port {port}", file=sys.stderr)
         return 2
-    except urllib.error.HTTPError:
-        print(f"FAIL: something already answers on port {port}", file=sys.stderr)
-        return 2
-    except OSError:
-        pass
 
     work = Path(tempfile.mkdtemp(prefix="ui_check_"))
     proc: subprocess.Popen | None = None
+
+    def _on_signal(signum: int, _frame: object) -> None:
+        raise SystemExit(f"interrupted by signal {signum}")  # runs the cleanup below
+    old_handlers = {s: signal.signal(s, _on_signal) for s in (signal.SIGTERM, signal.SIGINT)}
     try:
         data_dir = str(work / "data")
         os.makedirs(data_dir)
@@ -344,14 +396,28 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         stop_server(proc)
         shutil.rmtree(work, ignore_errors=True)
+        for s, h in old_handlers.items():
+            signal.signal(s, h)
 
     for w in warnings:
         print(f"WARN: {w}")
+    for vp in VIEWPORTS:
+        over = [k.split(" ", 1)[0] for k, _ in sweep_failures
+                if k.endswith(" overflow") and f"[{vp}]" in k]
+        print(f"overflow [{vp}]: {len(over)}/{len(SMOKE_ROUTES)} routes"
+              + (f" ({', '.join(over)})" if over else ""))
     failures: list[str] = []
     if args.update_baseline:
+        blocked = unrecordable(sweep_failures)
+        if blocked:
+            for m in blocked:
+                print(f"FAIL: {m}", file=sys.stderr)
+            print("REFUSED: --update-baseline will not record http, exception or static "
+                  "failures as known; fix them first. Baseline not written.", file=sys.stderr)
+            return 1
         known = [k for k, _ in sweep_failures]
         BASELINE_PATH.write_text(format_baseline(AXE_VERSION, axe, known), encoding="utf-8")
-        print(f"baseline written: {BASELINE_PATH.relative_to(ROOT)} "
+        print(f"baseline written: {_display(BASELINE_PATH)} "
               f"({len(known)} known issue(s))")
         failures = [m for _, m in sweep_failures]
     elif BASELINE_PATH.exists():
@@ -367,14 +433,15 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"AXE detail {route} {rule}: {targets[:12]}")
     else:
         failures = [m for _, m in sweep_failures]
-        failures.append(f"axe baseline missing: {BASELINE_PATH.relative_to(ROOT)} "
+        failures.append(f"axe baseline missing: {_display(BASELINE_PATH)} "
                         "(run --update-baseline)")
     for f in failures:
         print(f"FAIL: {f}", file=sys.stderr)
     print(f"{len(failures)} failure(s), {len(warnings)} warning(s), "
           f"{len(SMOKE_ROUTES)} routes x {len(VIEWPORTS)} viewports")
     if args.update_baseline:
-        print("(--update-baseline: recorded the findings above as the baseline)")
+        print("(--update-baseline: recorded the findings above as the baseline; "
+              "re-record from CI output, not locally, see the module docstring)")
         return 0
     return 1 if failures else 0
 

@@ -117,14 +117,20 @@ jobs:
   # Stage 3 of the testing pipeline: headless-browser sweep of the smoke routes
   # on the fixture league (temp STATSPP_DATA_DIR, never real data). Fails on a
   # non-2xx/3xx page, console.error, pageerror, failed /static/* request,
-  # desktop horizontal overflow, or a NEW axe critical/serious violation versus
-  # tests/ui_axe_baseline.json. Not in the required checks (yet). Playwright is
-  # installed here only (it is not a project dependency). Versions are pinned
-  # and the browser install is retried once, because release.yml's `verify`
-  # calls this workflow and a flaky job here would block a tagged release.
+  # horizontal overflow (desktop or narrow) not recorded as a known issue, or a
+  # NEW axe critical/serious violation versus tests/ui_axe_baseline.json.
+  # Not in the required checks (yet). Playwright is installed here only (it is
+  # not a project dependency).
+  # release.yml's `verify` calls this workflow, so a flaky browser job would
+  # block a tagged release. It is therefore skipped on tag runs (a skipped job
+  # does not fail the called workflow, so `verify` stays green). Remove the
+  # `if:` guard after several consecutive green runs on main.
   ui-sweep:
     name: UI sweep (Playwright)
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5

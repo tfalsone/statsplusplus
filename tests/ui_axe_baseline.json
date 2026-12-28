@@ -5,8 +5,16 @@
     "serious"
   ],
   "known_issues": [
-    "/league [desktop] pageerror",
-    "/league [narrow] pageerror"
+    "/ [narrow] overflow",
+    "/changelog [narrow] overflow",
+    "/league [desktop] pageerror:fdc6affa",
+    "/league [narrow] overflow",
+    "/league [narrow] pageerror:fdc6affa",
+    "/offseason [narrow] overflow",
+    "/player/100 [narrow] overflow",
+    "/settings [narrow] overflow",
+    "/team/1 [narrow] overflow",
+    "/team/1/minors [narrow] overflow"
   ],
   "routes": {
     "/": {
