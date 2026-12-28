@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 131 — SQLite secondary indexes & read pragmas (`#142`, slice 1)
+
+- **`src/statsplusplus/data/db.py`.** `init_schema()` now runs under `open_connection()` (guarantees connection close on error), idempotently creates 20 secondary indexes (`SECONDARY_INDEXES`, sharing `_ORG_ID_EXPR` with `ORG_ID_SQL`) after all column migrations, and runs `ANALYZE` (`_maybe_analyze`) only when new indexes are created or `sqlite_stat1` is missing/empty on a populated DB. `get_connection()` sets per-connection `PRAGMA temp_store=MEMORY` (keeping `cache_size` at `-2000` and omitting `PRAGMA optimize` on reads). Zero query-result or UI behavior changes.
+- Tests: `tests/data/test_db_indexes.py`.
+
+---
+
 ## Session 131 — Deterministic route timing benchmark (`#142`, slice 2a)
 
 - **`scripts/research/route_bench.py`.** Added an offline deterministic benchmark harness that seeds a pinned 6-team / 330-player synthetic league (25 MLB + 30 MiLB across AAA/AA/A per team, 1 season stats, contracts, 60 games, ratings, evaluated via `fv_calc.run()`) under a temp `STATSPP_DATA_DIR`, stubs outbound `statsplus` client calls (`get_date`, `get_draft`, `get_draft_pool`), traces SQLite queries across every opened connection via a `sqlite3.Connection` subclass `set_trace_callback`, and reports cold TTFB, warm median TTFB (N=5), query counts, HTTP status, and response MD5 across all 8 smoke routes. Supports `--json`, `--baseline`, `--compare`, `--assert-warm-ms`, `--warm-runs`, and read-only `--league-dir`.

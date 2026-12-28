@@ -10,9 +10,9 @@ Public API:
 
 Design:
     - open_connection() commits on clean exit, rolls back on error, and always closes
-    - WAL mode enabled for concurrent reads during writes
+    - WAL mode enabled for concurrent reads during writes; temp_store=MEMORY per connection
     - latest_ratings view created on every connection for convenience
-    - Migrations are idempotent (safe to run repeatedly)
+    - Migrations, secondary indexes, and gated ANALYZE are idempotent (safe to run repeatedly)
 """
 
 from __future__ import annotations
@@ -39,6 +39,9 @@ def get_connection(league_dir: Optional[Path] = None) -> sqlite3.Connection:
 
     The connection is configured with:
     - WAL journal mode (concurrent reads during writes)
+    - ``PRAGMA temp_store=MEMORY`` (in-memory temp B-trees/sorts; ``cache_size``
+      stays at SQLite's ``-2000`` default; ``PRAGMA optimize`` is omitted to
+      avoid per-request write-lock contention)
     - sqlite3.Row factory (dict-like access by column name)
     - latest_ratings view (most recent snapshot only)
 
@@ -58,6 +61,10 @@ def get_connection(league_dir: Optional[Path] = None) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=30)
     conn.execute("PRAGMA journal_mode=WAL")
+    # Per-connection in-memory temp storage (compile-time SQLITE_TEMP_STORE=0/3
+    # cannot be overridden). Keep cache_size at SQLite's -2000 default (~2 MiB/conn)
+    # and skip PRAGMA optimize on reads (init_schema handles gated ANALYZE).
+    conn.execute("PRAGMA temp_store=MEMORY")
     conn.execute(
         "CREATE VIEW IF NOT EXISTS latest_ratings AS "
         "SELECT * FROM ratings "
@@ -588,7 +595,66 @@ CREATE VIEW IF NOT EXISTS mlb_fielding_stats AS
 # on right now). All three fall through 0 (OOTP writes 0, not NULL, for "none").
 #
 # `p` is the required table alias for the `players` row in the query.
-ORG_ID_SQL = "COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id)"
+_ORG_ID_EXPR = "COALESCE(NULLIF({p}organization_id,0), NULLIF({p}parent_team_id,0), {p}team_id)"
+ORG_ID_SQL = _ORG_ID_EXPR.format(p="p.")
+
+
+# ---------------------------------------------------------------------------
+# Secondary indexes & planner statistics
+# ---------------------------------------------------------------------------
+# Kept outside SCHEMA so they run after _migrate_players() and
+# _migrate_stats_league_id() on legacy databases.
+
+SECONDARY_INDEXES: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS idx_players_team_level ON players(team_id, level)",
+    "CREATE INDEX IF NOT EXISTS idx_players_level ON players(level)",
+    f"CREATE INDEX IF NOT EXISTS idx_players_org_expr ON players({_ORG_ID_EXPR.format(p='')})",
+    "CREATE INDEX IF NOT EXISTS idx_players_league_pid ON players(player_league_id, player_id)",
+    "CREATE INDEX IF NOT EXISTS idx_players_secondary ON players(player_id) WHERE is_on_secondary = 1",
+    "CREATE INDEX IF NOT EXISTS idx_players_waivers ON players(player_id) WHERE is_on_waivers = 1",
+    "CREATE INDEX IF NOT EXISTS idx_teams_parent_team_id ON teams(parent_team_id)",
+    "CREATE INDEX IF NOT EXISTS idx_ratings_snapshot_date ON ratings(snapshot_date)",
+    "CREATE INDEX IF NOT EXISTS idx_ratings_history_date ON ratings_history(snapshot_date, player_id)",
+    "CREATE INDEX IF NOT EXISTS idx_pe_eval_date_team_level ON player_evaluation(eval_date, team_id, level)",
+    "CREATE INDEX IF NOT EXISTS idx_pe_eval_date_fv ON player_evaluation(eval_date, fv)",
+    "CREATE INDEX IF NOT EXISTS idx_value_path_eval_date_pid ON player_value_path(eval_date, player_id)",
+    "CREATE INDEX IF NOT EXISTS idx_batting_year_split_league_team ON batting_stats(year, split_id, league_id, team_id)",
+    "CREATE INDEX IF NOT EXISTS idx_pitching_year_split_league_team ON pitching_stats(year, split_id, league_id, team_id)",
+    "CREATE INDEX IF NOT EXISTS idx_fielding_year_pos_team ON fielding_stats(year, position, team_id)",
+    "CREATE INDEX IF NOT EXISTS idx_fielding_team_year_pos ON fielding_stats(team_id, year, position)",
+    "CREATE INDEX IF NOT EXISTS idx_team_batting_year_split ON team_batting_stats(year, split_id)",
+    "CREATE INDEX IF NOT EXISTS idx_team_pitching_year_split ON team_pitching_stats(year, split_id)",
+    "CREATE INDEX IF NOT EXISTS idx_games_home_played_date ON games(home_team, played, date)",
+    "CREATE INDEX IF NOT EXISTS idx_games_away_played_date ON games(away_team, played, date)",
+)
+
+_ANALYZE_PROBE_TABLES: tuple[str, ...] = (
+    "players", "ratings", "ratings_history", "player_evaluation",
+    "batting_stats", "pitching_stats", "fielding_stats", "games",
+)
+
+
+def _create_indexes(conn: sqlite3.Connection) -> bool:
+    """Create secondary indexes idempotently; return True iff any new index was added."""
+    q = "SELECT name FROM sqlite_master WHERE type='index'"
+    before = {r[0] for r in conn.execute(q).fetchall()}
+    for stmt in SECONDARY_INDEXES:
+        conn.execute(stmt)
+    after = {r[0] for r in conn.execute(q).fetchall()}
+    return bool(after - before)
+
+
+def _maybe_analyze(conn: sqlite3.Connection, created_indexes: bool) -> None:
+    """Run ANALYZE iff new indexes were created or sqlite_stat1 is missing/empty on a populated DB."""
+    if not created_indexes:
+        has_stat1 = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sqlite_stat1'"
+        ).fetchone() is not None
+        if has_stat1 and conn.execute("SELECT 1 FROM sqlite_stat1 LIMIT 1").fetchone() is not None:
+            return
+    if not any(conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() is not None for t in _ANALYZE_PROBE_TABLES):
+        return
+    conn.execute("ANALYZE")
 
 
 def primary_league_predicate(
@@ -769,41 +835,42 @@ def _migrate_misc(conn: sqlite3.Connection) -> None:
 # ---------------------------------------------------------------------------
 
 def init_schema(league_dir: Optional[Path] = None) -> None:
-    """Initialize database schema and run all migrations.
+    """Initialize database schema, run migrations, and create secondary indexes.
 
-    Creates tables if they don't exist, adds any missing columns.
+    Creates tables if they don't exist, adds any missing columns, creates
+    secondary indexes, and runs gated ANALYZE when populated.
     Idempotent — safe to call on every startup.
 
     Args:
         league_dir: League data directory. If None, uses active league.
     """
-    conn = get_connection(league_dir)
-    # Recreate the mlb_* views every init: they're defined with primary-league
-    # scoping (via league_meta), and CREATE VIEW IF NOT EXISTS in SCHEMA would
-    # NOT update an existing DB's older (unscoped) view. Dropping first forces
-    # the current definition. Views are pure derivations — safe to drop/recreate.
-    for _v in ("mlb_batting_stats", "mlb_pitching_stats", "mlb_fielding_stats"):
-        conn.execute(f"DROP VIEW IF EXISTS {_v}")
-    # Same for the player_evaluation views: their column lists grow (e.g. the
-    # outcome-distribution fv_if_works / bust_pct / star_pct), and IF NOT EXISTS
-    # would leave an existing DB on the old list. Only drop actual views — very
-    # old DBs may still hold these names as tables (see _migrate_misc).
-    for _v in ("prospect_fv", "player_surplus", "evaluated_player"):
-        row = conn.execute("SELECT type FROM sqlite_master WHERE name=?", (_v,)).fetchone()
-        if row and row[0] == "view":
-            conn.execute(f"DROP VIEW {_v}")
-    conn.executescript(SCHEMA)
-    _backfill_affiliate_leagues(conn)
-    _migrate_players(conn)
-    _migrate_stats_league_id(conn)
-    _migrate_contracts(conn)
-    _migrate_misc(conn)
-    _migrate_ratings(conn)
-    _migrate_ratings_history(conn)
-    _migrate_outcome_view(conn)
-    _migrate_ratings_components(conn)
-    conn.commit()
-    conn.close()
+    with open_connection(league_dir) as conn:
+        # Recreate the mlb_* views every init: they're defined with primary-league
+        # scoping (via league_meta), and CREATE VIEW IF NOT EXISTS in SCHEMA would
+        # NOT update an existing DB's older (unscoped) view. Dropping first forces
+        # the current definition. Views are pure derivations — safe to drop/recreate.
+        for _v in ("mlb_batting_stats", "mlb_pitching_stats", "mlb_fielding_stats"):
+            conn.execute(f"DROP VIEW IF EXISTS {_v}")
+        # Same for the player_evaluation views: their column lists grow (e.g. the
+        # outcome-distribution fv_if_works / bust_pct / star_pct), and IF NOT EXISTS
+        # would leave an existing DB on the old list. Only drop actual views — very
+        # old DBs may still hold these names as tables (see _migrate_misc).
+        for _v in ("prospect_fv", "player_surplus", "evaluated_player"):
+            row = conn.execute("SELECT type FROM sqlite_master WHERE name=?", (_v,)).fetchone()
+            if row and row[0] == "view":
+                conn.execute(f"DROP VIEW {_v}")
+        conn.executescript(SCHEMA)
+        _backfill_affiliate_leagues(conn)
+        _migrate_players(conn)
+        _migrate_stats_league_id(conn)
+        _migrate_contracts(conn)
+        _migrate_misc(conn)
+        _migrate_ratings(conn)
+        _migrate_ratings_history(conn)
+        _migrate_outcome_view(conn)
+        _migrate_ratings_components(conn)
+        created = _create_indexes(conn)
+        _maybe_analyze(conn, created)
 
 
 def _backfill_affiliate_leagues(conn: sqlite3.Connection) -> None:
