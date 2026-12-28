@@ -61,7 +61,7 @@ Single source of truth for theme colors lives in `:root` at `web/static/style.cs
 - **`_structure_editor.html`** — reusable interactive league/division drag-and-drop editor included by `settings.html` and `onboard.html` (expects `leagues`, `all_mlb_teams`, optional `cfg`). *Legacy note:* its inline `<script>` uses Jinja `| tojson`; do not copy that inline-script pattern for new partials.
 - **`_dev_feedback.html`** — global in-app feedback slide-over drawer + opt-in Developer Mode floating pill included by `base.html` (safe with `dev_mode|default(false)`), paired with scoped `web/static/dev_feedback.css` (`.fb-*` tokens only) and external `web/static/dev_feedback.js` reading `#fb-bootstrap` (`<script type="application/json">`).
 
-### Jinja Globals & Filters (`web/app.py`)
+### Jinja Globals & Filters (`src/statsplusplus/web/app.py`)
 - **Global `pres`** (`src/statsplusplus/presentation.py`) — single adapter shared by web templates and CLI tools for display thresholds and labels (`grade5`, `bust_flag`, `bust_color`, `risk_color`, `upside_risk`, `BUST_FLAG_*`, `PROFILE_*` draft pill cutoffs).
 - **Filters:** `fmt_ip` (true decimal innings → `33.1`), `short` (`F. Last`), `money` (scale-free `$1.2M` / `$150K` / `$825`), `surplus` / `surplus_dash` / `surplus_n` (league-unit aware via `money_unit`).
 
