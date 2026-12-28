@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 131 (`get_atbats` client wrapper, `#145`, review follow-ups; no table or route yet); Session 130 (final-year contract salary reads the current signed year and a contract with no year left reads as a minimum deal, `#134`); Session 129 (`data/surplus_validation.py` runner, `#29`)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (SQLite secondary indexes, gated `ANALYZE`, and `temp_store=MEMORY` in `data/db.py`, `#142` slice 1; `get_atbats` client wrapper, `#145`, review follow-ups); Session 130 (final-year contract salary reads the current signed year and a contract with no year left reads as a minimum deal, `#134`); Session 129 (`data/surplus_validation.py` runner, `#29`)
 
 ## Purpose
 
@@ -326,7 +326,7 @@ and its per-year table), so his surplus is not a silent $0. His odds and outcome
 | `player_utils.py` | Shared evaluation logic — bucketing, FV calc, WAR/aging curves, normalization. |
 | `league_config.py` | Single abstraction for league-specific settings. Loads from `league_settings.json` + `state.json`. |
 | `constants.py` | Valuation tables — FV→WAR, OVR→WAR, aging curves, arb %, discount rates. |
-| `db.py` | DB connection, schema init, WAL mode, busy timeout. |
+| `db.py` | DB connection, schema init, 20 idempotent secondary indexes + gated `ANALYZE`, WAL mode, `temp_store=MEMORY`, `timeout=30`. |
 | `data.py` | Data access helpers (used by farm_analysis.py). |
 
 ---
@@ -519,8 +519,7 @@ The composite curve, `arb_model.arb_salary()`:
 values in the DB are stored as true decimal innings (`outs / 3`). ERA computed from outs
 (`er * 27 / outs`). Display uses `fmt_ip` Jinja filter (33.333 → "33.1").
 
-**SQLite WAL mode** — `db.py` enables WAL journal mode with 30s busy timeout. Allows
-concurrent reads during writes so the web UI stays browsable during background refreshes.
+**SQLite WAL mode, indexes & pragmas** — `db.py` opens connections with `sqlite3.connect(..., timeout=30)` (30s lock timeout), enables WAL journal mode (concurrent reads during writes so the web UI stays browsable during background refreshes), and sets per-connection `PRAGMA temp_store=MEMORY` (keeping `cache_size` at SQLite's `-2000` default and omitting `PRAGMA optimize` on reads). `init_schema()` runs under `open_connection()`, idempotently creates 20 secondary indexes (`SECONDARY_INDEXES`) after all column migrations, and executes `ANALYZE` (`_maybe_analyze`) only when new indexes were added or `sqlite_stat1` is missing/empty on a populated DB.
 
 **League configuration** — all league-specific settings (team IDs, divisions, mappings,
 year, pyth exponent, ratings scale) live in `config/league_settings.json` and are accessed via
