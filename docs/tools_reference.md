@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 129 (`scripts/depth_chart_pa_accuracy.py`, `#28`)
+> **Writing standard:** prose · **Last verified against code:** Session 129 (`scripts/depth_chart_pa_accuracy.py`, `#28`, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -147,7 +147,7 @@ python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league> --out
 python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league> --baseline base.json
 ```
 
-Output: per season, the share of hitters within 100 PA of actual and the share of starters whose slot is the position they played most. Ratings come from the earliest `ratings_history` snapshot of each season; seasons whose earliest snapshot is mid-season (skipped unless `--include-leaky`) or still in progress are not scored. The roster is the hitters who batted for the team, so compare runs with each other. Opens the database read-only; run it on a snapshot copy, never the live `data/` directory.
+Output: per season, the share of hitters within 100 PA of actual and the share of starters whose slot is the position they played most (DH when non-fielding games lead), with counts of dropped hitters (no ratings snapshot that season), late-snapshot hitters (on their own later snapshot) and traded hitters (left out of the PA share). Ratings come from the earliest `ratings_history` snapshot of each season. Seasons whose earliest snapshot is mid-season (skipped unless `--include-leaky`) or with under 95% of the prior season's played games are not scored. `--baseline` must come from the same league and `--include-leaky` mode (exit 2 otherwise). Exit 1 means nothing was scored. The report ends with its limits: strength is chain WAR of the snapshot composite rather than the stored value path, platoon splits are used only when `ratings_history` has split ratings, and the roster is the hitters who batted for the team, so compare runs with each other. Opens the database read-only; run it on a snapshot copy, never the live `data/` directory.
 
 ### `scripts/trade_assets.py`
 
