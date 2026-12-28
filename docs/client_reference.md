@@ -447,12 +447,12 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 | `game_id`, `league_id` | Game id and league id |
 | `date` | ISO date of the game |
 | `time` | Game start time as `HHMM`. `get_atbats()` parses it as an int like every numeric CSV column, so a morning time loses its leading zero (`0905` reads as `905`); no sample value was below 1000 |
-| `game_type` | Game type code; `0` was the bulk (regular season), `2` was dated before opening day (spring training, inferred), `4` and `8` are rare (inferred postseason) |
+| `game_type` | Game type code (inferred from dates): `0` regular season (2,645 games, opening day to the last day), `2` spring training (480 games before opening day), `4` and `8` one-day games in mid-July (80 and 89 PAs, an all-star and a showcase game). The rolling-stat reader keeps `0` only. No postseason game type appears in the sample (it ends on the last regular-season day), so the postseason code is unobserved and postseason PAs are left out for now |
 | `home_team` | Home team id |
 | `inning`, `outs`, `spot` | Inning, outs before the PA, batting-order slot 1 to 9 |
 | `balls`, `strikes` | Count when the PA ended (not a pitch sequence) |
 | `result` | PA outcome code, below |
-| `sac`, `pinch` | 0/1 flags: sacrifice, pinch hitter |
+| `sac`, `pinch` | 0/1 flags: sacrifice, pinch hitter. In the sample `sac` is 1 on results `2` (605 walks), `4` (689) and `5` (1,631) only, never on a hit or strikeout. Its meaning on a walk is not confirmed (it may mark an intentional walk); the sacrifice-fly and sacrifice-hit reading on outs is inferred |
 | `base1`, `base2`, `base3` | 0/1 runner on each base before the PA |
 | `close` | 0/1 close-game flag |
 | `run_diff` | Score difference (signed integer) |

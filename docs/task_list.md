@@ -179,7 +179,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 - [ ] **Explore `/atbats` Statcast & advanced split integration (`exit_velo`, `launch_angle`, `sprint_speed`, `hit_xy`, BvP)** *(`api, enhancement` / `data, web-ui` / `Standard`)*
   - **Scope:** `/atbats/` exposes current-season per-PA play-by-play with batted-ball Statcast columns (`sprint_speed` OOTP27+), count/base/leverage splits, batting-order `spot`, and BvP matchups (1 req/60s/team; wiped by OOTP at season rollover). Design compact archiving/aggregation and player-page Statcast/split surfacing.
   - **Done when:** Design spec settles rollover archiving & storage budget; client handles `"At-bat data has not been imported..."` cleanly; player-page batted-ball/split summary tested.
-  - **Progress (`#145`):** the client wrapper (slice 1) and the `plate_appearances` table with its incremental ingest (slice 2) are in. The rolling-stat module, the contact-quality model and the player-page panel are the remaining slices of `#145`.
+  - **Progress (`#145`):** the client wrapper (slice 1), the `plate_appearances` table with its incremental ingest (slice 2) and the pure rolling-stat module with its reader (slice 3) are in. The contact-quality model and the player-page panel are the remaining slices of `#145`.
 
 - [ ] **Ingest `/votes` for player award/HOF history, League Awards, and Offseason Season Review recap** *(`api, enhancement` / `data, web-ui` / `Standard`)*
   - **Scope:** Wrap `/votes/` (`allstar`, `gg`, `ss`, `mvp`, `cy`, `rookie`, `reliever`, `gm`, `hof`; multi-year JSON, token-only, 10 req/min/team; handles `"Voting is still open..."`) to display award/HOF voting badges on player pages and season-review summaries.
