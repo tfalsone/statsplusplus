@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (`get_atbats` client wrapper, `#145`, review follow-ups)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 
@@ -125,7 +125,7 @@ Data endpoints still return human-readable status/error messages as **HTTP `200`
 | `/playerpitchstatsv2` | `get_player_pitching_stats()` | `pitching_stats` | Same (`#55`) |
 | `/playerfieldstatsv2` | `get_player_fielding_stats()` | `fielding_stats` | Same (`#55`) |
 | `/finances` | `get_finances()` | `team_finances` table | Shipped (`#52`): non-fatal refresh upsert + Offseason FA budget auto-seed (manual override preserved) |
-| `/atbats` | — | — | **NEW:** Per-PA play-by-play with `exit_velo`, `launch_angle`, `sprint_speed` (OOTP27+), `hit_loc`, `hit_xy`, count, base state, batting-order `spot`, BvP. Current season only (`P3` in `task_list.md`) |
+| `/atbats` | `get_atbats()` | — | Per-PA play-by-play with `exit_velo`, `launch_angle`, `sprint_speed` (OOTP27+), `hit_loc`, `hit_xy`, count, base state, batting-order `spot`. Current season only, whole league in one response (about 25 MB for a full season). Columns and units in `client_reference.md`; not stored yet (`#145`) |
 | `/votes` | — | — | **NEW:** Multi-year GM award ballots (`allstar`, `gg`, `ss`, `mvp`, `cy`, `rookie`, `reliever`, `gm`, `hof`). Token-only (`P3` in `task_list.md`) |
 | `/draftv2` | `get_draft(lid=..., all_picks=...)` | Draft board / API | Shipped (`#53`, `#25`): `?all=1` full order + shared stale prior-draft pick filtering |
 | `/draftpool` | `get_draft_pool(lid=...)` | Live draft board | Shipped (`#53`): live undrafted pool + bonus demands (CSV upload fallback kept) |

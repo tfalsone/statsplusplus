@@ -25,6 +25,7 @@ Public API:
     get_draft_pool(lid) -> list[dict]
     get_finances(year, lid) -> list[dict]
     get_game_history(year, start, end, lid) -> list[dict]
+    get_atbats() -> list[dict]
     get_lgdata() -> dict
     get_tradeblock() -> dict
     get_ballparks(lid) -> dict
@@ -792,6 +793,25 @@ def get_game_history(
         lid=lid,
         extra={"start": start, "end": end},
     )
+
+
+_MSG_ATBATS_NOT_IMPORTED = "at-bat data has not been imported"
+
+
+def get_atbats() -> list[dict[str, Any]]:
+    """Fetch current-season per-plate-appearance play-by-play (token-only).
+
+    One row per PA for the whole league (see ``docs/client_reference.md``
+    for the column list and units). Returns ``[]`` when the league has no
+    at-bat data: the "has not been imported" message, a header-only CSV, or
+    an empty body. The endpoint is limited to about 1 request per 60 s per
+    team and the response is large (tens of MB for a full season), so callers
+    should fetch it at most once per refresh.
+    """
+    body = _get("/atbats/")
+    if _MSG_ATBATS_NOT_IMPORTED in body[:200].lower():
+        return []
+    return _parse_csv(body)
 
 
 def get_lgdata() -> Any:
