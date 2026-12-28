@@ -24,7 +24,9 @@ Inputs for season Y (what the depth chart would have known before opening day):
     unfinished.
   * model epoch: each row carries the model epoch its composite was written under (NULL = 0). Rows from
     another epoch than the current code's are excluded (counted) unless --allow-mixed-epochs is given; the
-    epoch mix of the rows used is reported per season. When the exclusion leaves nothing to score the report
+    epoch mix of the rows used is reported per season. The exclusion compares with the code's epoch
+    (``constants.MODEL_EPOCH``); the league's stored evaluation epoch is printed beside it for reference. When
+    the exclusion leaves nothing to score the report
     says so and the exit code is 1.
   * positions: ``assign_diamond_positions`` from year Y-1 fielding and batting games with that team, as the
     page does for year 1.
@@ -40,7 +42,9 @@ Limits (printed with every report):
   * roster: the hitters who batted for the team in Y (bench players who never batted are not known
     point-in-time). Absolute accuracy reads a little high; compare runs against each other.
   * traded hitters (batted for more than one team in Y) are allocated with each team but excluded from the
-    PA metric, since a full-season prediction does not fit a partial stint.
+    PA metric, since a full-season prediction does not fit a partial stint. Hitters the harness could not rate
+    (dropped, null composite, other epoch) are left out of the PA metric too: they are predicted 0 PA by
+    construction, so counting them would measure the exclusion, not the allocator.
   * calibration: the run-space calibration that turns a composite into WAR is today's, fit on data that
     includes the seasons being scored.
   * A before/after delta from this harness is a regression tripwire, not production-equivalent evidence: the
@@ -67,6 +71,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "src"))
 
 from statsplusplus.config.evaluation_context import load_evaluation_context  # noqa: E402
+from statsplusplus.data import evaluation_store as _store  # noqa: E402
 from statsplusplus.evaluation import service as _svc  # noqa: E402
 from statsplusplus.projections import (  # noqa: E402
     DEFAULT_TEAM_PA, allocate_playing_time, assign_diamond_positions, backfill_dh, project_ops_plus,
@@ -153,9 +158,12 @@ def _earliest_snapshots(conn: sqlite3.Connection) -> dict[int, str]:
         "SELECT substr(snapshot_date, 1, 4), MIN(snapshot_date) FROM ratings_history GROUP BY 1")}
 
 
-def has_split_columns(conn: sqlite3.Connection) -> bool:
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(ratings_history)")}
-    return set(SPLIT_COLS) <= cols
+def _history_columns(conn: sqlite3.Connection) -> set[str]:
+    return {r[1] for r in conn.execute("PRAGMA table_info(ratings_history)")}
+
+
+def has_split_columns(conn: sqlite3.Connection, cols: Optional[set[str]] = None) -> bool:
+    return set(SPLIT_COLS) <= (_history_columns(conn) if cols is None else cols)
 
 
 def _plus_days(date: str, days: int) -> str:
@@ -165,13 +173,16 @@ def _plus_days(date: str, days: int) -> str:
 
 def team_season_inputs(conn: sqlite3.Connection, ctx: Any, team_id: int, year: int, snap: str,
                        splits: bool, *, first_game: Optional[str] = None, epoch: Optional[int] = None,
-                       allow_mixed_epochs: bool = False) -> Optional[dict[str, Any]]:
+                       allow_mixed_epochs: bool = False, has_epoch: Optional[bool] = None
+                       ) -> Optional[dict[str, Any]]:
     """Allocator input and scoring context for one team-season, or None when the team had no batters.
 
     Keys: by_pos (allocator input), actual (PA), primary (slot started most), traded (ids who batted for
     another team too), dropped (hitters with no snapshot in the window), late_snapshot / late_dates (hitters on
-    their own later snapshot), null_composite, epoch_excluded, epochs ({epoch: hitters used}).
-    ``first_game`` caps the fallback at LATE_DAYS after it; ``epoch`` is the current model epoch.
+    their own later snapshot), null_composite, epoch_excluded, epochs ({epoch: hitters used}), unscored (ids of
+    the hitters not rated: dropped, null composite or other epoch).
+    ``first_game`` caps the fallback at LATE_DAYS after it; ``epoch`` is the code's model epoch; ``has_epoch``
+    says whether ratings_history has the model_epoch column (read once per league by ``run_league``).
     """
     epoch = _svc.model_epoch() if epoch is None else epoch
     cap = max(snap, _plus_days(first_game, LATE_DAYS)) if first_game else snap
@@ -200,7 +211,8 @@ def team_season_inputs(conn: sqlite3.Connection, ctx: Any, team_id: int, year: i
             seen_null.add(pid)
             continue
         rating_rows[pid] = r
-    has_epoch = "model_epoch" in {c[1] for c in conn.execute("PRAGMA table_info(ratings_history)")}
+    if has_epoch is None:
+        has_epoch = "model_epoch" in _history_columns(conn)
 
     def _games(y: int, col: str) -> tuple[dict[int, dict[int, int]], dict[int, int]]:
         fld: dict[int, dict[int, int]] = defaultdict(dict)
@@ -219,6 +231,7 @@ def team_season_inputs(conn: sqlite3.Connection, ctx: Any, team_id: int, year: i
 
     by_pos: dict[str, list[dict[str, Any]]] = {}
     dropped = null_comp = excluded = 0
+    unscored: set[int] = set()
     late_dates: list[str] = []
     epochs: dict[int, int] = defaultdict(int)
     for pid in ids:
@@ -226,6 +239,7 @@ def team_season_inputs(conn: sqlite3.Connection, ctx: Any, team_id: int, year: i
             continue
         r = rating_rows.get(pid)
         if r is None:
+            unscored.add(pid)
             if pid in seen_null:
                 null_comp += 1
             else:
@@ -233,6 +247,7 @@ def team_season_inputs(conn: sqlite3.Connection, ctx: Any, team_id: int, year: i
             continue
         row_epoch = (r["model_epoch"] or 0) if has_epoch else 0
         if row_epoch != epoch and not allow_mixed_epochs:
+            unscored.add(pid)
             excluded += 1
             continue
         epochs[row_epoch] += 1
@@ -254,7 +269,7 @@ def team_season_inputs(conn: sqlite3.Connection, ctx: Any, team_id: int, year: i
             by_pos.setdefault(pos, []).append(dict(base, pos_weight=w, level_discount=1.0))
     return {"by_pos": by_pos, "actual": actual, "primary": primary, "traded": traded, "dropped": dropped,
             "late_snapshot": len(late_dates), "late_dates": late_dates, "null_composite": null_comp,
-            "epoch_excluded": excluded, "epochs": dict(epochs)}
+            "epoch_excluded": excluded, "epochs": dict(epochs), "unscored": frozenset(unscored)}
 
 
 def _calibrated(ctx: Any) -> bool:
@@ -274,7 +289,10 @@ def run_league(league_dir: Path, include_leaky: bool = False, allow_mixed_epochs
     try:
         ctx = load_evaluation_context(league_dir)
         starts, snaps, played = _season_starts(conn), _earliest_snapshots(conn), _season_games(conn)
-        splits = has_split_columns(conn)
+        hist_cols = _history_columns(conn)
+        splits = has_split_columns(conn, hist_cols)
+        has_epoch = "model_epoch" in hist_cols
+        stored_epoch = _store.stored_model_epoch(conn)
         calibrated = _calibrated(ctx)
         epoch = _svc.model_epoch()
         seasons: list[dict[str, Any]] = []
@@ -300,7 +318,7 @@ def run_league(league_dir: Path, include_leaky: bool = False, allow_mixed_epochs
             for (tid,) in conn.execute(
                     "SELECT DISTINCT team_id FROM mlb_batting_stats WHERE year=? AND split_id=1", (year,)).fetchall():
                 built = team_season_inputs(conn, ctx, tid, year, snaps[year], splits, first_game=starts[year],
-                                           epoch=epoch, allow_mixed_epochs=allow_mixed_epochs)
+                                           epoch=epoch, allow_mixed_epochs=allow_mixed_epochs, has_epoch=has_epoch)
                 if built is None:
                     continue
                 for k in ("dropped", "late_snapshot", "null_composite", "epoch_excluded"):
@@ -316,7 +334,7 @@ def run_league(league_dir: Path, include_leaky: bool = False, allow_mixed_epochs
                     continue
                 res = allocate_playing_time(built["by_pos"], DEFAULT_TEAM_PA)
                 backfill_dh(res, DEFAULT_TEAM_PA)
-                s = score_team_season(res, built["actual"], built["primary"], built["traded"])
+                s = score_team_season(res, built["actual"], built["primary"], built["traded"] | built["unscored"])
                 s.update(team_seasons=1, traded=len(built["traded"]))
                 for k in ("hitters", "within", "starters", "slot_hits", "team_seasons", "traded"):
                     row[k] += s[k]
@@ -326,7 +344,8 @@ def run_league(league_dir: Path, include_leaky: bool = False, allow_mixed_epochs
     finally:
         conn.close()
     return {"league": league_dir.name, "include_leaky": include_leaky, "splits": splits,
-            "allow_mixed_epochs": allow_mixed_epochs, "current_epoch": epoch, "epochs": sorted(all_epochs),
+            "allow_mixed_epochs": allow_mixed_epochs, "current_epoch": epoch, "stored_epoch": stored_epoch,
+            "epochs": sorted(all_epochs),
             "seasons": seasons, "totals": totals, "per_team": per_team}
 
 
@@ -377,11 +396,14 @@ def format_report(rep: dict[str, Any], baseline: Optional[dict[str, Any]] = None
         out.append(f"nothing scored{why}")
     out.append(f"dropped = hitters with no ratings snapshot by {LATE_DAYS} days after the first game; late = on "
                f"their own later snapshot; null = only rows without a composite; epoch = rows from another model "
-               f"epoch, excluded; traded = batted for another team too")
+               f"epoch, excluded; traded = batted for another team too. Traded and unrated hitters are left out of "
+               f"within_100")
     out.append("mode: " + ("splits (split ratings from ratings_history)" if rep.get("splits") else
                            "WAR-only (no split ratings available)")
                + ("; mixed model epochs allowed" if rep.get("allow_mixed_epochs") else
                   f"; current model epoch {rep.get('current_epoch')} only"))
+    out.append(f"epochs: code model epoch {rep.get('current_epoch')} (used for the exclusion); "
+               f"stored evaluation epoch {rep.get('stored_epoch')}")
     out.append(TRIPWIRE)
     out.append("splits: " + ("built from ratings_history split ratings" if rep.get("splits") else
                              "not available point-in-time (ranking on WAR alone, no platoon floors)"))

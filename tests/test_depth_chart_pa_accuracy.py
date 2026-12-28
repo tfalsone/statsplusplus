@@ -68,7 +68,7 @@ POS = {"C": 2, "1B": 3, "2B": 4, "3B": 5, "SS": 6, "LF": 7, "CF": 8, "RF": 9}
 SNAP21 = "2021-03-01"
 
 
-def _build_league(tmp_path, splits=False, epoch="current"):
+def _build_league(tmp_path, splits=False, epoch="current", epoch_col=True):
     """Team 1, season 2021 (first game 2021-04-01, so the fallback window ends 2021-04-15):
     * 1-7: regulars on the season snapshot (pid 1 also has a later 2021 row that must not replace it);
     * 8: a regular whose 2021 row has a NULL model epoch (epoch 0, another epoch than the current one);
@@ -79,7 +79,8 @@ def _build_league(tmp_path, splits=False, epoch="current"):
     * 13: on the season snapshot with a NULL composite (null composite);
     * 14: a pinch hitter: 100 batting games but 20 starts, all 20 at 1B (slot by starts is 1B, by games DH).
     2021 is clean, 2022 leaky, 2023 has 3 of 10 games played. ``epoch`` sets every row's epoch ("current" by
-    default; an int puts every row on that epoch)."""
+    default; an int puts every row on that epoch); ``epoch_col=False`` builds ratings_history without the
+    model_epoch column (an install from before the stamp)."""
     lg = tmp_path / "lg"
     lg.mkdir()
     cur = h._svc.model_epoch()
@@ -104,10 +105,13 @@ def _build_league(tmp_path, splits=False, epoch="current"):
     snaps = {2021: SNAP21, 2022: "2022-06-01", 2023: "2023-03-01"}
 
     def add_row(pid, date, comp, ep, ratings):
-        cols = ["player_id", "snapshot_date", "composite_score", "model_epoch", *ratings]
+        cols = ["player_id", "snapshot_date", "composite_score", *(["model_epoch"] if epoch_col else []), *ratings]
+        vals = [pid, date, comp, *([ep] if epoch_col else []), *ratings.values()]
         conn.execute(f"INSERT INTO ratings_history ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                     [pid, date, comp, ep, *ratings.values()])
+                     vals)
 
+    if not epoch_col:
+        conn.execute("ALTER TABLE ratings_history DROP COLUMN model_epoch")
     for pid in range(1, 15):
         conn.execute("INSERT INTO players VALUES (?, 0)", (pid,))
         pos = "1B" if pid == 14 else regulars[(pid - 1) % 8][0]
@@ -317,3 +321,61 @@ def test_malformed_baseline_exits_2(tmp_path, stub_model, capsys):
     assert "cannot read baseline" in capsys.readouterr().err
     bad.write_text("[1, 2]")
     assert h.main(["--league-dir", str(lg), "--baseline", str(bad)]) == 2
+
+
+# --------------------------------------------------------------------------
+# #147 delta-review follow-ups (N1, N3, N4)
+# --------------------------------------------------------------------------
+
+def test_unrated_hitters_are_left_out_of_the_pa_metric(tmp_path, stub_model, monkeypatch):
+    # N1: a hitter the harness could not rate (epoch-excluded 8, dropped 9 and 10, null composite 13) is predicted
+    # 0 PA by construction; counting him would bias within_100 down by the exclusion itself.
+    lg = _build_league(tmp_path)
+    conn = h.open_read_only(lg)
+    built = h.team_season_inputs(conn, SimpleNamespace(ratings_scale="1-100"), 1, 2021, SNAP21, splits=False,
+                                 first_game="2021-04-01")
+    assert built["unscored"] == frozenset({8, 9, 10, 13})
+    seen = {}
+    real = h.score_team_season
+
+    def spy(res, actual, primary, exclude=frozenset()):
+        seen[frozenset(actual)] = exclude
+        return real(res, actual, primary, exclude)
+
+    monkeypatch.setattr(h, "score_team_season", spy)
+    h.run_league(lg)
+    team1 = next(ex for ids, ex in seen.items() if 1 in ids)
+    assert {8, 9, 10, 13, 11} <= team1               # unrated plus the traded hitter
+
+
+def test_report_prints_code_and_stored_evaluation_epochs(tmp_path, stub_model):
+    # N3: the fixture has no player_evaluation table, so the stored evaluation epoch reads 0
+    text = h.format_report(h.run_league(_build_league(tmp_path)))
+    assert f"code model epoch {h._svc.model_epoch()} (used for the exclusion)" in text
+    assert "stored evaluation epoch 0" in text
+
+
+def test_ratings_history_without_model_epoch_column(tmp_path, stub_model):
+    # N4: rows without the column read as epoch 0
+    lg = _build_league(tmp_path, epoch_col=False)
+    rep = h.run_league(lg)
+    s21 = next(s for s in rep["seasons"] if s["year"] == 2021)
+    assert s21["team_seasons"] == 0 and s21["epoch_excluded"] > 0
+    mixed = next(s for s in h.run_league(lg, allow_mixed_epochs=True)["seasons"] if s["year"] == 2021)
+    assert mixed["team_seasons"] == 2 and set(mixed["epochs"]) == {"0"}
+
+
+def test_table_info_is_read_once_per_league(tmp_path, stub_model, monkeypatch):
+    # N4: the PRAGMA is hoisted out of the per-team-season loop
+    lg = _build_league(tmp_path)
+    statements: list[str] = []
+    real_open = h.open_read_only
+
+    def traced(d):
+        conn = real_open(d)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    monkeypatch.setattr(h, "open_read_only", traced)
+    h.run_league(lg, include_leaky=True)
+    assert sum("table_info(ratings_history)" in st for st in statements) <= 2
