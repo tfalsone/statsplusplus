@@ -213,3 +213,79 @@ def test_create_app_registers_pinned_57_routes_and_7_blueprints():
     assert actual == _EXPECTED_ROUTE_INVENTORY
     assert not (_ROOT / "src" / "statsplusplus" / "web" / "routes" / "api.py").exists()
     assert not (_ROOT / "src" / "statsplusplus" / "web" / "routes" / "settings.py").exists()
+
+
+def test_web_app_shim_zero_import_side_effects_and_lazy_app(tmp_path):
+    """AC-2: Bare `import app` performs zero writes to STATSPP_DATA_DIR and does
+    not run init_schema; accessing `app.app` lazily initializes via create_app()."""
+    import sqlite3
+    import subprocess
+
+    data_dir = tmp_path / "isolated_data"
+    dummy_league = data_dir / "dummy"
+    dummy_league.mkdir(parents=True)
+    # Empty sqlite file — init_schema would create tables inside it if called on bare import.
+    db_path = dummy_league / "league.db"
+    sqlite3.connect(db_path).close()
+
+    env = dict(os.environ)
+    env["STATSPP_DATA_DIR"] = str(data_dir)
+    env["PYTHONPATH"] = f"{_ROOT / 'src'}{os.pathsep}{_ROOT / 'web'}"
+
+    script = (
+        "import sqlite3\n"
+        "from pathlib import Path\n"
+        "import app\n"
+        "from statsplusplus.web import app as pkg_web\n"
+        "assert app.create_app is pkg_web.create_app\n"
+        "assert app.log is pkg_web.log\n"
+        f"dd = Path({str(data_dir)!r})\n"
+        "assert not (dd / 'app_config.json').exists(), 'bare import wrote app_config.json'\n"
+        "assert not (dd / 'logs' / 'statspp.log').exists(), 'bare import wrote statspp.log'\n"
+        "conn = sqlite3.connect(dd / 'dummy' / 'league.db')\n"
+        "tables = conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()\n"
+        "conn.close()\n"
+        "assert tables == [], f'bare import ran init_schema: {tables}'\n"
+        # Now trigger PEP 562 lazy initialization via `app.app`
+        "flask_app = app.app\n"
+        "assert flask_app is app.app\n"
+        "rules = [r for r in flask_app.url_map.iter_rules() if r.endpoint != 'static']\n"
+        "assert len(rules) == 57\n"
+        "assert (dd / 'app_config.json').exists()\n"
+        "assert (dd / 'logs' / 'statspp.log').exists()\n"
+        "conn = sqlite3.connect(dd / 'dummy' / 'league.db')\n"
+        "tables_after = conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()\n"
+        "conn.close()\n"
+        "assert len(tables_after) > 0, 'lazy app.app did not run init_schema'\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_spp_web_main_binds_localhost_and_delegates_to_create_app(monkeypatch):
+    """AC-2: statsplusplus.web.app:main (spp-web) calls create_app() and binds localhost:5001."""
+    from statsplusplus.web import app as pkg_web
+
+    calls: list[dict] = []
+
+    class _FakeApp:
+        def run(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(pkg_web, "create_app", lambda: _FakeApp())
+    pkg_web.main()
+    assert calls == [{"host": "127.0.0.1", "port": 5001, "debug": True}]
+
+
+def test_web_app_shim_preserves_port_5001_main_block():
+    """AC-2 & AC-6: web/app.py delegates to create_app() and preserves literal `port=5001)`."""
+    src = (_ROOT / "web" / "app.py").read_text(encoding="utf-8")
+    assert "create_app().run(" in src
+    assert "port=5001)" in src
