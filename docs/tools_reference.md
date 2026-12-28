@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 127 (feedback & Developer Mode API backend, `#122` slice 1; release zip scripts & boot test review tweaks, `#45`)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (release zip quoted excludes & zip-content assertions, `#128`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -352,14 +352,18 @@ warning.
 
 ### `scripts/build_release_zip.sh` and `scripts/ci_zip_boot_test.sh`
 
-`build_release_zip.sh <output.zip>` builds the release zip (exclude list plus a
-`MANIFEST.txt` generated from the zip's own contents). `release.yml` and the CI job
-`release zip boot test` both call it. `ci_zip_boot_test.sh` builds that zip, extracts it
-into a temp dir, runs the extracted `start.sh` against a fixture league in a temp
-`STATSPP_DATA_DIR`, requests the `tests/test_web_smoke.py` routes, prints launcher and
-`/tmp/spp_install.log` tails on failure, and kills the process group on `EXIT`/`INT`/`TERM`.
-Needs `zip`, `unzip`, `curl`, network and a free port 5001 (`BOOT_TEST_PORT`
-overrides it in the throwaway copy; `PYTHON` picks the interpreter, which needs pytest).
+`build_release_zip.sh <output.zip>` builds the release zip (passing `_EXCLUDES` via a
+quoted `-x "$pat"` argument array so bash never glob-expands exclude patterns, excluding both
+`dir/*` and bare `dir/` entries for dev/cache dirs, trapping `EXIT`/`INT`/`TERM` for temp
+cleanup, and generating `MANIFEST.txt` from the zip's own contents). `release.yml` and the CI
+job `release zip boot test` both call it. `ci_zip_boot_test.sh` builds that zip, extracts it
+into a temp dir, asserts both `unzip -Z1` and `MANIFEST.txt` contain zero excluded entries and
+include all core shipped files, clears stale `/tmp/spp_install.log` before launching and on
+cleanup, runs the extracted `start.sh` against a fixture league in a temp `STATSPP_DATA_DIR`,
+requests the `tests/test_web_smoke.py` routes, prints launcher and `/tmp/spp_install.log`
+tails on failure, and kills the process group on `EXIT`/`INT`/`TERM`. Needs `zip`, `unzip`,
+`curl`, network and a free port 5001 (`BOOT_TEST_PORT` overrides it in the throwaway copy;
+`PYTHON` picks the interpreter, which needs pytest).
 
 ### `scripts/research/benchmark.py`
 

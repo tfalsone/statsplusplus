@@ -1,7 +1,7 @@
 # Testing & Release Pipeline Design
 
 > **Status:** Living (partially implemented) · **Owns:** `.github/workflows/` (CI + release)
-> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 release zip boot test & retry; Stage 4 canary workflow: 30m timeout, trimmed secret checks, `#45`)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 quoted release zip excludes & zip-content assertions, `#128`)
 > **Progress:** Stage 1 (CI: pytest + mypy on the Python matrix, plus a
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)
@@ -87,11 +87,20 @@ GitHub Actions, no network.
 `verify` gate, with a single retry on attempt 1 failure for transient pip/PyPI flakes,
 and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
 - builds the zip with `scripts/build_release_zip.sh`, the same script `release.yml` calls
-  (exclude list and `MANIFEST.txt` from `unzip -Z1`), so the tested zip is the shipped zip;
-- extracts it into a clean temp dir and runs the extracted `./start.sh` (new `.venv`, real
-  `pip install -e .`) in its own process group, with `STATSPP_DATA_DIR` set to a temp dir
-  holding the fixture league (`tests/_fixture_league.py` from the checkout, because the zip
-  carries no fixture builder) and `STATSPP_LEAGUE`;
+  (passing `_EXCLUDES` via a quoted `-x "$pat"` array so bash never glob-expands exclude
+  patterns before `zip` sees them, excluding both `dir/*` and bare `dir/` entries for dev/cache
+  directories, and generating `MANIFEST.txt` from `unzip -Z1`), so the tested zip is the
+  shipped zip;
+- extracts it into a clean temp dir and verifies both `unzip -Z1` and `MANIFEST.txt` contain
+  zero excluded entries (`.git`, `tests`, `scripts/research`, `data`, `.venv`, `.kiro`,
+  `.playwright-mcp`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.hypothesis`, `.pyc`/`.pyo`,
+  `.egg-info`, `.env`, `.gitignore`, `Zone.Identifier`) and include core shipped files
+  (`pyproject.toml`, `start.sh`, `prune_stale.py`, `src/statsplusplus/__init__.py`,
+  `web/app.py`, `MANIFEST.txt`) (`#128`);
+- clears stale `/tmp/spp_install.log` before launching and in `cleanup()`, then runs the
+  extracted `./start.sh` (new `.venv`, real `pip install -e .`) in its own process group, with
+  `STATSPP_DATA_DIR` set to a temp dir holding the fixture league (`tests/_fixture_league.py`
+  from the checkout, because the zip carries no fixture builder) and `STATSPP_LEAGUE`;
 - polls `127.0.0.1:5001`, requests every route in `tests/test_web_smoke.py` `_ROUTES`
   (same bar: status below 500), asserts the launcher printed `Installed Stats++ v<version>.`,
   `MANIFEST.txt` exists, and no `data/` appeared inside the install, then kills the process
@@ -99,10 +108,6 @@ and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
 - Locally: `BOOT_TEST_PORT=<free port>` rewrites the port in the throwaway extraction when
   5001 is busy; `PYTHON=` picks an interpreter that has pytest.
 - Not covered: `start.bat`, upgrade over an existing install, Windows.
-- Finding: the exclude list is expanded by the shell before `zip` sees it (unquoted
-  `$(printf ...)`), so `tests/*`-style patterns can match files in the working directory
-  instead of reaching `zip` as patterns. Published zips carry `tests/` subfolders and `.git`
-  entries. Kept as is to leave the shipped artifact unchanged; tracked for a follow-up.
 
 ### Stage 3 — "Gamma": frontend / rendering (pre-release, slower)
 Playwright (already used interactively — see `.playwright-mcp/`) promoted to a

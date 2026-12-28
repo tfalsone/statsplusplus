@@ -108,6 +108,8 @@ statsplusplus/
 │   ├── roster_analysis.py          # Roster scaffold generator
 │   ├── comp_validate.py            # Comp-based FV validation CLI (comps from statsplusplus.data.comps)
 │   ├── check_docs.py               # Documentation staleness checker (ownership map in docs/README.md)
+│   ├── build_release_zip.sh        # Release zip builder (quoted -x excludes + generated MANIFEST.txt; used by release.yml and CI boot test)
+│   ├── ci_zip_boot_test.sh         # Stage 2 release zip boot test (zip/MANIFEST content checks, clean extract, start.sh, smoke routes)
 │   ├── release.py                  # Release helper: bump, whats_new, commit, tag, Discord embed
 │   └── research/                   # Research tier: model research, calibration, validation (may use model internals;
 │       │                           #   nothing outside this directory imports it — tests/test_architecture.py; not shipped
