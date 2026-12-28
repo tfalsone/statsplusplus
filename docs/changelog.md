@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 129 — Surplus validation suite, slice 1 (`#29`)
+
+- **`data/surplus_validation.py`.** One runner (`python3 -m statsplusplus.data.surplus_validation [--league SLUG] [--json]`) opens a league DB read-only and prints a pass / warn / fail / skip report. Slice 1 has three checks over stored evaluations: prospect surplus follows FV (Spearman, plus the lowest-FV prospects sitting at or below the median), hitter positions at the same FV stay within 1.67x of each other (SP and RP reported separately), and surplus does not rise with age inside an FV band (one band may violate). Thresholds are module constants. The suite reports and never tunes, writes nothing, and changes no stored value. A check with too little data reports `skip`; a check that raises reports `fail` without stopping the others. The exit code is 1 only on `fail`.
+- Tests: `tests/data/test_surplus_validation.py`.
+
+---
+
 ## Session 128 — Playwright UI sweep, testing pipeline Stage 3 (`#45`)
 
 - **`scripts/ui_check.py`.** Boots Flask on a fixture league in a temp data dir, sweeps the smoke routes at desktop and narrow widths, and fails on HTTP errors, `console.error`, `pageerror`, failed `/static/*` requests and horizontal overflow at desktop and narrow width. Existing findings are recorded as known issues (console and pageerror keys include a message hash); new ones fail.
