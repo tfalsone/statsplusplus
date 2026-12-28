@@ -5,7 +5,7 @@ Rules (imports found with ``ast``, including in-function imports):
      ``data.evaluation_store`` and ``config.evaluation_context``. Exempt: the research tier
      ``scripts/research/`` (model research, calibration and validation tools, which work on
      model internals by design).
-  2. ``web/`` never imports ``scripts/`` modules.
+  2. ``web/`` and ``src/statsplusplus/web/`` never import ``scripts/`` modules.
   7. Nothing outside ``scripts/research/`` (``web/``, production ``scripts/``, ``src/``) imports a
      research-tier module.
   3. Nothing in ``src/`` outside ``statsplusplus.web`` imports ``flask``.
@@ -161,7 +161,7 @@ def scan() -> set[tuple[str, str, str]]:
         for m in mods:
             if _eval_target(m, mods) and not rel.startswith(RESEARCH_DIR):
                 found.add((RULE_EVAL, rel, m))
-            if rel.startswith("web/") and (m.split(".")[0] in script_stems or m.startswith("scripts.")):
+            if rel.startswith(("web/", "src/statsplusplus/web/")) and (m.split(".")[0] in script_stems or m.startswith("scripts.")):
                 found.add((RULE_SCRIPTS, rel, m.split(".")[0] if not m.startswith("scripts.") else m))
     for path in _py_files("src"):
         tree = ast.parse(path.read_text(), filename=str(path))
@@ -309,6 +309,22 @@ def test_stored_table_reads_never_grow() -> None:
 def test_facade_modules_exist() -> None:
     for f in FACADES:
         assert (ROOT / "src" / (f.replace(".", "/") + ".py")).exists(), f
+
+
+def test_rule_scripts_covers_src_statsplusplus_web(tmp_path: Path, monkeypatch) -> None:
+    """Rule 2 (A2-3): src/statsplusplus/web/ modules are also barred from importing scripts/."""
+    import sys
+
+    (tmp_path / "scripts").mkdir(parents=True)
+    (tmp_path / "scripts" / "sample_tool.py").write_text("X = 1\n")
+    pkg_web = tmp_path / "src" / "statsplusplus" / "web" / "routes"
+    pkg_web.mkdir(parents=True)
+    (pkg_web / "bad_route.py").write_text("import sample_tool\nimport scripts.other_tool\n")
+
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    violations = scan()
+    assert (RULE_SCRIPTS, "src/statsplusplus/web/routes/bad_route.py", "sample_tool") in violations
+    assert (RULE_SCRIPTS, "src/statsplusplus/web/routes/bad_route.py", "scripts.other_tool") in violations
 
 
 if __name__ == "__main__":      # regenerate: python tests/test_architecture.py > tests/architecture_allowlist.py

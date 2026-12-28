@@ -295,6 +295,9 @@ class TestAppFactory:
             r_onboard = client.get("/onboard")
             assert r_onboard.status_code == 200
 
+            r_static = client.get("/static/dev_feedback.css")
+            assert r_static.status_code == 200
+
             r_fb = client.get("/api/feedback/context")
             assert r_fb.status_code == 200
 
@@ -367,3 +370,169 @@ class TestAppFactory:
         app.testing = True
         with pytest.raises(RuntimeError, match="synthetic boom"):
             client.get("/api/log")
+
+
+class TestSecretKeyPersistence:
+    """A2-1: _ensure_secret_key recovers from corrupt/non-dict/OSError config and writes atomically."""
+
+    def test_recovers_from_corrupt_json(self, tmp_path, monkeypatch):
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text("{corrupt json")
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        int(key1, 16)
+        assert json.loads(cfg_path.read_text(encoding="utf-8")) == {"flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    @pytest.mark.parametrize("raw", ["[1, 2, 3]", "null", '"scalar"'])
+    def test_recovers_from_non_dict_json(self, tmp_path, monkeypatch, raw):
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text(raw)
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        assert json.loads(cfg_path.read_text(encoding="utf-8")) == {"flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    def test_recovers_from_invalid_utf8_bytes(self, tmp_path, monkeypatch):
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_bytes(b"\xff\xfe\x00")
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        int(key1, 16)
+        assert json.loads(cfg_path.read_text(encoding="utf-8")) == {"flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    @pytest.mark.parametrize("bad_val", ["", "   ", 123, None])
+    def test_replaces_invalid_or_blank_secret_key(self, tmp_path, monkeypatch, bad_val):
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text(json.dumps({"active_league": "emlb", "flask_secret_key": bad_val}))
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        int(key1, 16)
+        saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assert saved == {"active_league": "emlb", "flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    def test_oserror_on_read_returns_ephemeral_key_without_overwriting(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        import logging
+        from pathlib import Path
+        import statsplusplus.web.app as web_app_mod
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        original_payload = json.dumps({"active_league": "emlb", "statsplus_token": "tok123"})
+        cfg_path.write_text(original_payload, encoding="utf-8")
+
+        real_read_text = Path.read_text
+
+        def _flaky_read(self, *args, **kwargs):
+            if self == cfg_path:
+                raise OSError("unreadable config")
+            return real_read_text(self, *args, **kwargs)
+
+        write_calls = []
+
+        def _spy_write(path, text):
+            write_calls.append((path, text))
+
+        monkeypatch.setattr(Path, "read_text", _flaky_read)
+        monkeypatch.setattr(web_app_mod, "atomic_write_text", _spy_write)
+
+        with caplog.at_level(logging.WARNING, logger="statspp.web"):
+            key = web_app_mod._ensure_secret_key()
+
+        assert isinstance(key, str) and len(key) == 64
+        int(key, 16)
+        assert write_calls == []
+        assert real_read_text(cfg_path, encoding="utf-8") == original_payload
+        matching = [
+            r for r in caplog.records
+            if r.name == "statspp.web"
+            and r.levelno == logging.WARNING
+            and "unreadable config" in r.getMessage()
+        ]
+        assert len(matching) == 1
+
+    def test_uses_atomic_write_and_preserves_sibling_keys(self, tmp_path, monkeypatch):
+        import statsplusplus.web.app as web_app_mod
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text(json.dumps({"active_league": "emlb"}))
+
+        calls = []
+        real_atomic = web_app_mod.atomic_write_text
+
+        def _spy(path, text):
+            calls.append((path, text))
+            return real_atomic(path, text)
+
+        monkeypatch.setattr(web_app_mod, "atomic_write_text", _spy)
+
+        key1 = web_app_mod._ensure_secret_key()
+        assert len(calls) == 1
+        assert calls[0][0] == cfg_path
+        saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assert saved["active_league"] == "emlb"
+        assert saved["flask_secret_key"] == key1
+        assert not list(tmp_path.glob("*.tmp"))
+
+        # Subsequent call returns persisted key without rewriting
+        key2 = web_app_mod._ensure_secret_key()
+        assert key2 == key1
+        assert len(calls) == 1
+
+
+def test_offseason_spring_warning_uses_statspp_web_logger(app, monkeypatch, caplog):
+    """A2-2: Spring projection failure logs warning on statspp.web (not bare web)."""
+    import logging
+    import api_routes
+    import offseason_queries as osq
+    import queries
+    import statsplusplus.web.routes.pages as pages_mod
+
+    monkeypatch.setattr(queries, "get_my_team_id", lambda: 44)
+    monkeypatch.setattr(osq, "get_arbitration", lambda tid: {})
+    monkeypatch.setattr(osq, "get_market_board", lambda tid: {})
+    monkeypatch.setattr(osq, "get_extension_candidates", lambda tid: {})
+    monkeypatch.setattr(osq, "get_option_decisions", lambda tid: {})
+    monkeypatch.setattr(osq, "get_rule5", lambda tid: {})
+    monkeypatch.setattr(osq, "get_season_review", lambda tid: {})
+    monkeypatch.setattr(osq, "panels_for_phase", lambda phase: {})
+    monkeypatch.setattr(api_routes, "finance_payload", lambda tid: {})
+
+    def _boom(_tid):
+        raise RuntimeError("synthetic spring boom")
+
+    monkeypatch.setattr(osq, "load_spring_plan", _boom)
+    monkeypatch.setattr(pages_mod, "render_template", lambda tpl, **kw: "ok")
+
+    with caplog.at_level(logging.WARNING, logger="statspp.web"):
+        resp = app.test_client().get("/offseason")
+
+    assert resp.status_code == 200
+    matching = [
+        r for r in caplog.records
+        if r.name == "statspp.web"
+        and r.levelno == logging.WARNING
+        and "spring projection failed: synthetic spring boom" in r.getMessage()
+    ]
+    assert len(matching) == 1

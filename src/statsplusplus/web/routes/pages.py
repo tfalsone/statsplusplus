@@ -6,11 +6,11 @@ Handles /, /dashboard, /offseason, and /changelog.
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 
 from flask import Blueprint, g, redirect, render_template
 
+from statsplusplus.utils.logging import get_logger
 from statsplusplus.web.context import get_cfg
 
 bp = Blueprint("pages", __name__)
@@ -115,7 +115,7 @@ def offseason():
             spring = osq.get_spring_projection(tid)
             spring["saved"] = None
     except Exception as _e:
-        logging.getLogger("web").warning("spring projection failed: %s", _e)
+        get_logger("web").warning("spring projection failed: %s", _e)
         spring = None
     ln = cfg.settings.get("league", "League")
     # Current manual sub-phase (empty = show all panels)

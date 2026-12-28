@@ -36,6 +36,7 @@ from statsplusplus.config.league_context import (
     is_dev_mode_env_locked,
 )
 from statsplusplus.utils import formatting as fmt
+from statsplusplus.utils.fileio import atomic_write_text
 from statsplusplus.utils.logging import get_logger, setup_logging
 from statsplusplus.web.context import close_conn
 
@@ -91,12 +92,29 @@ def _fmt_surplus_num(ctx, val):
 def _ensure_secret_key() -> str:
     """Load or generate and persist the Flask session secret key in app_config.json."""
     app_cfg_path = get_app_config_path()
-    app_cfg = json.loads(app_cfg_path.read_text()) if app_cfg_path.exists() else {}
-    if "flask_secret_key" not in app_cfg:
-        app_cfg["flask_secret_key"] = secrets.token_hex(32)
-        app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        app_cfg_path.write_text(json.dumps(app_cfg, indent=2) + "\n")
-    return str(app_cfg["flask_secret_key"])
+    app_cfg: dict[str, object] = {}
+    if app_cfg_path.exists():
+        try:
+            loaded = json.loads(app_cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                app_cfg = dict(loaded)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            pass
+        except OSError as exc:
+            log.warning(
+                "Could not read %s (%s); using ephemeral Flask secret key",
+                app_cfg_path,
+                exc,
+            )
+            return secrets.token_hex(32)
+    existing = app_cfg.get("flask_secret_key")
+    if isinstance(existing, str) and bool(existing.strip()):
+        return existing
+    key = secrets.token_hex(32)
+    app_cfg["flask_secret_key"] = key
+    app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(app_cfg_path, json.dumps(app_cfg, indent=2) + "\n")
+    return key
 
 
 def _init_league_schemas() -> None:
