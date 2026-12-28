@@ -53,7 +53,7 @@ def test_synthetic_benchmark_baseline_and_cross_run_parity(tmp_path: Path) -> No
         assert entry["cold_queries"] >= 0 and entry["queries"] >= 0
         if route != "/":
             assert entry["cold_queries"] > 0 and entry["queries"] > 0, (route, entry)
-        assert len(entry["md5"]) == 32
+        assert len(entry["md5"]) == 32 and entry["warm_match"] is True
     assert routes["/team/1"]["queries"] >= 50 and routes["/team/1/minors"]["queries"] >= 100
     assert _snapshot_tree(ROOT / "data") == data_before
 
@@ -71,10 +71,14 @@ def test_league_dir_read_only_and_failure_gates(tmp_path: Path, monkeypatch) -> 
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert _snapshot_tree(league_dir) == before
 
-    bad = json.loads(baseline.read_text())
-    bad["routes"]["/settings"]["md5"] = "0" * 32
-    bad_path = tmp_path / "bad_base.json"
-    bad_path.write_text(json.dumps(bad))
-    assert _run_bench("--league-dir", str(league_dir), "--compare", str(bad_path), "--warm-runs", "1").returncode == 1
+    for name, mut in (("bad_md5.json", lambda d: d["routes"]["/settings"].__setitem__("md5", "0" * 32)),
+                      ("bad_status.json", lambda d: d["routes"]["/settings"].__setitem__("status", 404))):
+        data = json.loads(baseline.read_text())
+        mut(data)
+        p = tmp_path / name
+        p.write_text(json.dumps(data))
+        assert _run_bench("--league-dir", str(league_dir), "--compare", str(p), "--warm-runs", "1").returncode == 1
+    (tmp_path / "invalid.json").write_text("{}")
+    assert _run_bench("--league-dir", str(league_dir), "--compare", str(tmp_path / "invalid.json"), "--warm-runs", "1").returncode != 0
     assert _run_bench("--league-dir", str(league_dir), "--assert-warm-ms", "0.0001", "--warm-runs", "1").returncode == 1
     assert _snapshot_tree(league_dir) == before

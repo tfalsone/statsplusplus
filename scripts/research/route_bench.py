@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Deterministic offline route timing & SQLite query-count benchmark.
 
-Seeds a pinned synthetic league (6 MLB teams x 25 MLB + 30 MiLB = 330 players,
-1 season stats, contracts, 60 games, ratings, evaluated via ``fv_calc.run()``)
-under a temp ``STATSPP_DATA_DIR``, stubs outbound StatsPlus API calls, traces
-SQLite queries across every opened connection, and reports cold TTFB, warm
-median TTFB (N=5), query counts, HTTP status, and response MD5 on 8 smoke routes.
+Seeds a synthetic 6-team / 330-player league (150 MLB + 180 MiLB, 60 games,
+evaluated via ``fv_calc.run()``) under a temp ``STATSPP_DATA_DIR``, stubs
+StatsPlus API calls, traces all SQLite connections, and checks 8 smoke routes.
 """
 from __future__ import annotations
 
@@ -49,20 +47,15 @@ def _write_config(league_dir: Path) -> None:
         "league": "Benchmark League", "statsplus_slug": "bench", "ratings_scale": "20-80",
         "minimum_salary": 720000, "default_team_id": 1, "wild_cards_per_league": 1,
         "teams": {str(tid): {"name": n, "abbr": a} for tid, n, a in TEAMS},
-        "leagues": [{"name": "BL", "short": "BL", "color": "#50b4ff",
-                     "divisions": {"East": [1, 2, 3], "West": [4, 5, 6]}}],
-        "minor_leagues": [{"lid": int(lv), "name": t, "level": int(lv),
-                           "batting_avg": {"obp": 0.325, "slg": 0.410},
+        "leagues": [{"name": "BL", "short": "BL", "color": "#50b4ff", "divisions": {"East": [1, 2, 3], "West": [4, 5, 6]}}],
+        "minor_leagues": [{"lid": int(lv), "name": t, "level": int(lv), "batting_avg": {"obp": 0.325, "slg": 0.410},
                            "pitching_avg": {"era": 4.10}} for lv, t, _, _ in _MILB_LEVELS],
     }))
-    (cfg / "state.json").write_text(json.dumps(
-        {"game_date": GAME_DATE, "year": YEAR, "my_team_id": 1, "offseason_mode": True}))
+    (cfg / "state.json").write_text(json.dumps({"game_date": GAME_DATE, "year": YEAR, "my_team_id": 1, "offseason_mode": True}))
     (cfg / "league_averages.json").write_text(json.dumps({
         "dollar_per_war": 8_000_000,
-        "batting": {"avg": 0.260, "obp": 0.330, "slg": 0.420, "ops": 0.750, "iso": 0.160,
-                    "babip": 0.295, "k_pct": 22.0, "bb_pct": 8.5, "hr": 22, "sb": 10, "woba": 0.320},
-        "pitching": {"era": 4.00, "fip": 4.05, "k_pct": 22.0, "bb_pct": 8.0,
-                     "babip": 0.295, "whip": 1.28, "k9": 8.5, "bb9": 3.0},
+        "batting": {"avg": 0.260, "obp": 0.330, "slg": 0.420, "ops": 0.750, "iso": 0.160, "babip": 0.295, "k_pct": 22.0, "bb_pct": 8.5, "hr": 22, "sb": 10, "woba": 0.320},
+        "pitching": {"era": 4.00, "fip": 4.05, "k_pct": 22.0, "bb_pct": 8.0, "babip": 0.295, "whip": 1.28, "k9": 8.5, "bb9": 3.0},
     }))
 
 
@@ -106,8 +99,7 @@ def _seed_synthetic_league(data_dir: Path) -> Path:
         lg_id = None if lvl == "1" else int(lvl)
         if role not in (11, 12, 13):
             pa, hr = (240 if lvl == "1" else 200), 5 + (seed % 11)
-            ab = pa - 24
-            h = int(ab * (0.245 + (seed % 7) * 0.01))
+            ab, h = pa - 24, int((pa - 24) * (0.245 + (seed % 7) * 0.01))
             _ins("batting_stats", player_id=pid, year=YEAR, team_id=tid, split_id=1, league_id=lg_id, pa=pa, ab=ab,
                  h=h, d=12, t=1, hr=hr, r=32, rbi=34, bb=22, k=48, sb=4, g=60, avg=round(h / ab, 3),
                  obp=round((h + 22) / pa, 3), slg=round((h + 12 + hr * 3) / ab, 3), war=round(0.4 + (seed % 6) * 0.35, 2))
@@ -115,8 +107,7 @@ def _seed_synthetic_league(data_dir: Path) -> Path:
                 _ins("fielding_stats", player_id=pid, year=YEAR, team_id=tid, position=pos, g=55, gs=52,
                      ip=460.0, tc=140, a=60, po=76, e=4, dp=12, zr=round(-1.0 + (seed % 5) * 0.8, 1))
         else:
-            outs = 270 if role == 11 else 96
-            er = int(outs / 27 * (3.2 + (seed % 6) * 0.35))
+            outs, er = (270 if role == 11 else 96), int((270 if role == 11 else 96) / 27 * (3.2 + (seed % 6) * 0.35))
             _ins("pitching_stats", player_id=pid, year=YEAR, team_id=tid, split_id=1, league_id=lg_id,
                  ip=round(outs / 3.0, 1), outs=outs, g=14 if role == 11 else 28, gs=14 if role == 11 else 0,
                  era=round(er * 27.0 / outs, 2), k=int(outs * 0.32), bb=int(outs * 0.10), ha=int(outs * 0.28),
@@ -140,12 +131,9 @@ def _seed_synthetic_league(data_dir: Path) -> Path:
     pairs = [(a, b) for a in range(1, 7) for b in range(a + 1, 7)]
     for gid in range(1, 61):
         home, away = pairs[(gid - 1) % len(pairs)]
-        if (gid - 1) // len(pairs) % 2:
-            home, away = away, home
-        _ins("games", game_id=gid, home_team=home, away_team=away,
-             date=f"{YEAR}-{4 + (gid - 1) // 20:02d}-{1 + (gid - 1) % 20:02d}",
+        if (gid - 1) // len(pairs) % 2: home, away = away, home
+        _ins("games", game_id=gid, home_team=home, away_team=away, date=f"{YEAR}-{4 + (gid - 1) // 20:02d}-{1 + (gid - 1) % 20:02d}",
              runs0=2 + (gid % 6), runs1=1 + ((gid * 3) % 6), game_type=0, played=1)
-
     conn.commit()
     conn.close()
     with contextlib.redirect_stdout(io.StringIO()):
@@ -181,21 +169,25 @@ def run_benchmark(league_dir_arg: Path | None, warm_runs: int) -> dict[str, Any]
 
     def _traced_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
         kwargs.setdefault("factory", _TracedConnection)
-        return orig_connect(*args, **kwargs)
+        conn = orig_connect(*args, **kwargs)
+        if not isinstance(conn, _TracedConnection):
+            conn.set_trace_callback(_TracedConnection._on_sql)
+        return conn
 
-    with tempfile.TemporaryDirectory(prefix="spp_route_bench_") as tmp:
-        data_dir = Path(tmp)
-        os.environ["STATSPP_DATA_DIR"] = str(data_dir)
-        league_dir = _copy_league_readonly(league_dir_arg, data_dir) if league_dir_arg else _seed_synthetic_league(data_dir)
-        os.environ["STATSPP_LEAGUE"] = league_dir.name
-        (data_dir / "app_config.json").write_text(json.dumps(
-            {"active_league": league_dir.name, "flask_secret_key": "0" * 64}))
-        counts = _collect_counts(league_dir)
-        sp_client.get_date = lambda: GAME_DATE  # type: ignore[assignment]
-        sp_client.get_draft = lambda lid=None, all_picks=False: []  # type: ignore[assignment]
-        sp_client.get_draft_pool = lambda lid=None: []  # type: ignore[assignment]
-        sqlite3.connect = _traced_connect  # type: ignore[assignment]
-        try:
+    try:
+        with tempfile.TemporaryDirectory(prefix="spp_route_bench_") as tmp:
+            data_dir = Path(tmp)
+            os.environ["STATSPP_DATA_DIR"] = str(data_dir)
+            league_dir = _copy_league_readonly(league_dir_arg, data_dir) if league_dir_arg else _seed_synthetic_league(data_dir)
+            os.environ["STATSPP_LEAGUE"] = league_dir.name
+            (data_dir / "app_config.json").write_text(json.dumps({"active_league": league_dir.name, "flask_secret_key": "0" * 64}))
+            counts = _collect_counts(league_dir)
+            state_p = league_dir / "config" / "state.json"
+            game_date = (json.loads(state_p.read_text()).get("game_date") or GAME_DATE) if state_p.is_file() else GAME_DATE
+            sp_client.get_date = lambda: game_date  # type: ignore[assignment]
+            sp_client.get_draft = lambda lid=None, all_picks=False: []  # type: ignore[assignment]
+            sp_client.get_draft_pool = lambda lid=None: []  # type: ignore[assignment]
+            sqlite3.connect = _traced_connect  # type: ignore[assignment]
             from statsplusplus.web.app import create_app
 
             flask_app = create_app(init_db=False)
@@ -204,32 +196,31 @@ def run_benchmark(league_dir_arg: Path | None, warm_runs: int) -> dict[str, Any]
             data_b, root_b = str(data_dir).encode(), str(REPO).encode()
             with flask_app.test_client() as client:
                 for route in SMOKE_ROUTES:
-                    def _hit() -> tuple[float, int, int, bytes]:
+                    def _hit() -> tuple[float, int, int, str, int]:
                         _TRACE["count"], _TRACE["active"] = 0, True
                         t0 = time.perf_counter()
                         try:
                             resp = client.get(route)
                         finally:
-                            ms = (time.perf_counter() - t0) * 1000.0
-                            _TRACE["active"] = False
+                            ms, _TRACE["active"] = (time.perf_counter() - t0) * 1000.0, False
                         body = resp.get_data().replace(data_b, b"<DATA_DIR>").replace(root_b, b"<ROOT>")
-                        return ms, int(_TRACE["count"]), resp.status_code, body
+                        return ms, int(_TRACE["count"]), resp.status_code, hashlib.md5(body).hexdigest(), len(body)
 
-                    cold_ms, cold_q, status, body = _hit()
+                    cold_ms, cold_q, status, md5, nbytes = _hit()
                     warm = [_hit() for _ in range(warm_runs)]
-                    warm_ms = [round(m, 2) for m, _, _, _ in warm]
+                    warm_ms = [round(m, 2) for m, _, _, _, _ in warm]
                     routes_out[route] = {
                         "status": status, "cold_ms": round(cold_ms, 2),
-                        "warm_median_ms": round(float(statistics.median(warm_ms)), 2),
-                        "warm_ms": warm_ms, "cold_queries": cold_q,
-                        "queries": int(statistics.median(q for _, q, _, _ in warm)),
-                        "md5": hashlib.md5(body).hexdigest(), "bytes": len(body),
+                        "warm_median_ms": round(float(statistics.median(warm_ms)), 2), "warm_ms": warm_ms,
+                        "cold_queries": cold_q, "queries": int(statistics.median(q for _, q, _, _, _ in warm)),
+                        "md5": md5, "bytes": nbytes,
+                        "warm_match": all(s == status and h == md5 for _, _, s, h, _ in warm),
                     }
-        finally:
-            sqlite3.connect = orig_connect  # type: ignore[assignment]
-            sp_client.get_date, sp_client.get_draft, sp_client.get_draft_pool = orig_client  # type: ignore[assignment]
-            for k, v in orig_env.items():
-                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    finally:
+        sqlite3.connect = orig_connect  # type: ignore[assignment]
+        sp_client.get_date, sp_client.get_draft, sp_client.get_draft_pool = orig_client  # type: ignore[assignment]
+        for k, v in orig_env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
     return {"schema_version": 1, "warm_runs": warm_runs, "fixture_counts": counts, "routes": routes_out,
             "fixture": f"league-dir:{league_dir_arg.resolve().name}" if league_dir_arg else "synthetic-6t-330p"}
@@ -239,16 +230,18 @@ def _print_table(result: dict[str, Any], baseline: dict[str, Any] | None) -> Non
     if baseline is None:
         print("| Route | Status | Cold ms | Warm med ms | Cold Q | Warm Q | MD5 |\n| :--- | ---: | ---: | ---: | ---: | ---: | :--- |")
         for route, r in result["routes"].items():
-            print(f"| `{route}` | {r['status']} | {r['cold_ms']:.2f} | {r['warm_median_ms']:.2f} | {r['cold_queries']} | {r['queries']} | `{r['md5'][:12]}` |")
+            tag = "" if r.get("warm_match", True) else " (WARM DRIFT)"
+            print(f"| `{route}` | {r['status']} | {r['cold_ms']:.2f} | {r['warm_median_ms']:.2f} | {r['cold_queries']} | {r['queries']} | `{r['md5'][:12]}`{tag} |")
         return
     print("| Route | Status | Base warm ms | Cur warm ms | Delta | Base Q | Cur Q | MD5 parity |\n| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |")
-    base = baseline.get("routes", {})
+    base = baseline["routes"]
     for route, r in result["routes"].items():
         b = base.get(route, {})
         b_ms, b_q = b.get("warm_median_ms", 0.0), b.get("queries", 0)
         pct = ((r["warm_median_ms"] - b_ms) / b_ms * 100.0) if b_ms else 0.0
         st = f"{r['status']}" if r["status"] == b.get("status") else f"{b.get('status')}->{r['status']}"
-        print(f"| `{route}` | {st} | {b_ms:.2f} | {r['warm_median_ms']:.2f} | {pct:+.1f}% | {b_q} | {r['queries']} | {'MATCH' if r['md5'] == b.get('md5') else 'DIFF'} |")
+        parity = "MATCH" if (r["md5"] == b.get("md5") and r.get("warm_match", True)) else "DIFF"
+        print(f"| `{route}` | {st} | {b_ms:.2f} | {r['warm_median_ms']:.2f} | {pct:+.1f}% | {b_q} | {r['queries']} | {parity} |")
 
 
 def main() -> int:
@@ -261,20 +254,27 @@ def main() -> int:
     ap.add_argument("--warm-runs", type=int, default=5, help="Warm requests per route (default: 5).")
     args = ap.parse_args()
 
+    baseline: dict[str, Any] | None = None
+    if args.compare:
+        loaded = json.loads(args.compare.read_text())
+        if not isinstance(loaded, dict) or not isinstance(loaded.get("routes"), dict):
+            sys.exit(f"error: invalid baseline JSON in {args.compare} (expected dict with 'routes' mapping)")
+        baseline = loaded
     result = run_benchmark(args.league_dir, max(1, args.warm_runs))
     if args.baseline:
         args.baseline.parent.mkdir(parents=True, exist_ok=True)
         args.baseline.write_text(json.dumps(result, indent=2) + "\n")
-    baseline = json.loads(args.compare.read_text()) if args.compare else None
     print(json.dumps(result, indent=2)) if args.json else _print_table(result, baseline)
-    cur, base = result["routes"], (baseline or {}).get("routes", {})
-    mismatches = sum(1 for k in (set(cur) | set(base)) if baseline and (
-        cur.get(k, {}).get("status") != base.get(k, {}).get("status")
-        or cur.get(k, {}).get("md5") != base.get(k, {}).get("md5")))
+    cur = result["routes"]
+    mismatches = 0 if baseline is None else sum(
+        1 for k in (set(cur) | set(baseline["routes"]))
+        if cur.get(k, {}).get("status") != baseline["routes"].get(k, {}).get("status")
+        or cur.get(k, {}).get("md5") != baseline["routes"].get(k, {}).get("md5"))
+    warm_drift = [k for k, r in cur.items() if not r.get("warm_match", True)]
     slow = [k for k, r in cur.items() if args.assert_warm_ms is not None and r["warm_median_ms"] > args.assert_warm_ms]
-    if slow:
-        print(f"FAIL: warm median TTFB exceeded {args.assert_warm_ms}ms on: {', '.join(slow)}", file=sys.stderr)
-    return 1 if (mismatches or slow) else 0
+    if warm_drift: print(f"FAIL: warm response drifted from cold on: {', '.join(warm_drift)}", file=sys.stderr)
+    if slow: print(f"FAIL: warm median TTFB exceeded {args.assert_warm_ms}ms on: {', '.join(slow)}", file=sys.stderr)
+    return 1 if (mismatches or warm_drift or slow) else 0
 
 
 if __name__ == "__main__":
