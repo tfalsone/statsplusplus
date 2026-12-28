@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 131 — `/atbats` client wrapper (`#145`, slice 1)
+
+- **`src/statsplusplus/client/statsplus.py`.** New `get_atbats()` fetches the league's per-plate-appearance rows and parses them like the other CSV endpoints. It returns an empty list for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. Nothing calls it yet; no table, refresh step or page uses it.
+- **`docs/client_reference.md`.** Records the 32 columns and units from one real response, the inferred `result` codes, that the batted-ball fields (`exit_velo`, `launch_angle`, `sprint_speed`) are present, and which advanced metrics the data supports (hard-hit, sweet-spot, barrel, batted-ball mix, results-based rates) and does not (chase, whiff, squared-up).
+- **Stored values.** None change.
+- Tests: `tests/test_client_atbats.py` (fixture `tests/fixtures/atbats_sample.csv`, a 21-row subset of the real response).
+
+---
+
 ## Session 130 — Final-year contract salary uses the current signed year (`#134`, slice A)
 
 - **`src/statsplusplus/data/evaluation_run.py`.** The batch read a contract's first-year salary (`salaries[0]`) as this year's pay. `current_year` indexes the signed years, so for a player in the last year of a multi-year deal the minimum-deal test and the one-year arbitration salary used the wrong year (for example 5.7M instead of 16.2M). It now reads `salaries[current_year]` (one later after the regular season). A stored contract row with no signed year left (stale, or the finished season was its last) is read as a one-year minimum deal that follows his service time, as it already was after the season.

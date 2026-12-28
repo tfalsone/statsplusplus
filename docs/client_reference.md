@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (`get_atbats`, `#145`)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -430,6 +430,55 @@ Authoritative OOTP team finances (`team_id`, `year`, `payroll`, `budget`, `cash`
 
 ---
 
+## At-bats
+
+### `get_atbats() -> list[dict]`
+Current-season per-plate-appearance play-by-play from `/atbats/` (token only, about 1 request per 60 s per team). Not stored or called by `refresh.py` yet (`#145`). Returns `[]` for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. The response is `text/plain` CSV.
+
+**Sample (one real response, one league with imported data, requested once with no parameters):** 240,011 rows, 25.1 MB, one full season (spring training through the last regular-season day) for the whole league in a single response. `id` is unique per row. One league id appeared, so the sample covers only the main league. Expect a full-season pull of tens of MB per league, and no incremental filter is known, so fetch it at most once per refresh.
+
+**Columns (32), in response order.** Types and units are read from the sample. Codes marked *inferred* are not documented by the API; they come from how the sample's counts, exit velocity, launch angle and RBI behave per code.
+
+| Column | Meaning |
+|---|---|
+| `id` | PA id, unique per row (stable key) |
+| `player_id`, `pitcher_id` | Batter and pitcher player ids |
+| `team_id` | Batter's team id (64 distinct values against 36 distinct `home_team` values, so it is not limited to the main league's teams; not investigated) |
+| `game_id`, `league_id` | Game id and league id |
+| `date` | ISO date of the game |
+| `time` | Game start time as `HHMM` |
+| `game_type` | Game type code; `0` was the bulk (regular season), `2` was dated before opening day (spring training, inferred), `4` and `8` are rare (inferred postseason) |
+| `home_team` | Home team id |
+| `inning`, `outs`, `spot` | Inning, outs before the PA, batting-order slot 1 to 9 |
+| `balls`, `strikes` | Count when the PA ended (not a pitch sequence) |
+| `result` | PA outcome code, below |
+| `sac`, `pinch` | 0/1 flags: sacrifice, pinch hitter |
+| `base1`, `base2`, `base3` | 0/1 runner on each base before the PA |
+| `close` | 0/1 close-game flag |
+| `run_diff` | Score difference (signed integer) |
+| `rbi`, `r`, `sb`, `cs` | RBI on the PA, batter scored, steals, caught stealing |
+| `hit_loc` | Integer 0 to 138 (101 distinct values); it is non-zero on strikeouts too, so it is not a batted-ball-only field. Meaning not determined |
+| `hit_xy` | Single integer 0 to 255, probably an encoded batted-ball location (not decoded). 255 on 32% of rows, including nearly every strikeout and 382 batted balls; treat 255 as "no location" |
+| `exit_velo` | Exit velocity in mph (float; 0.0 when there is no batted ball). 1st to 99th percentile 46 to 116, maximum 126.8 |
+| `launch_angle` | Launch angle in degrees, integer, -75 to 88; 0 when there is no batted ball (1,470 batted balls also read exactly 0) |
+| `sprint_speed` | Batter's sprint speed in ft/s, integer 25 to 33; 0 when there is no batted ball |
+
+**`result` codes (inferred):** `1` strikeout, `2` walk, `4` ground-ball out, `5` air out (fly or line), `6` single, `7` double, `8` triple, `9` home run, `10` hit by pitch, `11` rare (40 rows, probably interference). Evidence: `1` always has 2 strikes and no batted ball; `2` has 3 balls on 97% of rows; `4` averages launch angle -28 and `5` +44; `6` to `9` have rising exit velocity (89, 97, 98, 106 mph) and RBI (0.2, 0.4, 0.6, 1.6); `10` and `11` have no batted ball. Confirm against the game's own box score before relying on `10` and `11`.
+
+**Statcast-style fields: present.** `exit_velo`, `launch_angle` and `sprint_speed` are filled on all 162,448 batted balls (every result code `4` to `9`, plus 6 of 20,845 walks), and zero otherwise. That is enough for an exit-velocity / launch-angle expected-wOBA model and for hard-hit, sweet-spot and barrel rates. A sample from an older OOTP version may lack them; check the columns before use.
+
+**Which "probably not" metrics the sample supports:**
+
+| Metric | Supported | Why |
+|---|---|---|
+| Chase rate | No | No pitch location, swing or take per pitch; only the final count |
+| Whiff rate | No | No per-pitch swing or miss result; `result` `1` is only the strikeout |
+| Squared-up rate | No | Needs bat speed and pitch speed; neither column exists |
+| Hard-hit, sweet-spot, barrel, batted-ball mix, spray, sprint speed | Yes | `exit_velo`, `launch_angle`, `hit_xy`, `sprint_speed` (`hit_loc` and `hit_xy` are not decoded yet) |
+| K%, BB%, wOBA and OPS from results | Yes | `result` codes above (traded players are one `player_id` across teams) |
+
+---
+
 ## Notes
 
 ### What IS Available via API
@@ -477,7 +526,7 @@ Authoritative OOTP team finances (`team_id`, `year`, `payroll`, `budget`, `cash`
 | `/contract` (core + incentives/options) | `get_contracts()` | ✅ | ✅ |
 | `/contractextension` | `get_contract_extensions()` | ✅ | ✅ |
 | `/finances` | `get_finances()` | ✅ (`team_finances`) | ✅ (non-fatal, `#52`) |
-| `/atbats` | — | ❌ | ❌ (`P3`) |
+| `/atbats` | `get_atbats()` | ❌ | ❌ (`P3`, `#145`) |
 | `/votes` | — | ❌ | ❌ (`P3`) |
 | `/ratings` (current scouted) | `get_ratings()` | ✅ | ✅ |
 | `/ratings` (OSA `&osa=1` / past `&date=`) | `get_ratings(date=..., osa=...)` | ✅ (`ratings_history` via `spp-backfill-ratings`) | CLI (`#54`) |
