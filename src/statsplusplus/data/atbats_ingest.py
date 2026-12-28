@@ -44,7 +44,7 @@ def _num(v: Any) -> Any:
     return v if isinstance(v, (int, float)) else None
 
 
-def _row(r: dict[str, Any]) -> tuple:
+def _row(r: dict[str, Any]) -> tuple[Any, ...]:
     date = r.get("date")
     ev = _num(r.get("exit_velo"))
     batted = ev is not None and ev > 0
@@ -62,7 +62,7 @@ def _row(r: dict[str, Any]) -> tuple:
 def upsert_plate_appearances(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> int:
     """Insert or replace PA rows keyed on (season, PA id). Returns the number of rows processed."""
     n = 0
-    batch: list[tuple] = []
+    batch: list[tuple[Any, ...]] = []
     for r in rows:
         if r.get("id") is None:
             continue
