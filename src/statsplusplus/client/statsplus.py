@@ -458,22 +458,22 @@ def _get(path: str, params: Optional[dict[str, Any]] = None) -> str:
     return result
 
 
+def _coerce(v: Any) -> Any:
+    """CSV cell to int, else float, else the string unchanged."""
+    try:
+        return int(v)
+    except (ValueError, TypeError):
+        try:
+            return float(v)
+        except (ValueError, TypeError):
+            return v
+
+
 def _parse_csv(text: str) -> list[dict[str, Any]]:
     if not text.strip():
         return []
-    rows: list[dict[str, Any]] = []
-    for row in csv.DictReader(io.StringIO(text)):
-        coerced: dict[str, Any] = {}
-        for k, v in row.items():
-            try:
-                coerced[k] = int(v)
-            except (ValueError, TypeError):
-                try:
-                    coerced[k] = float(v)
-                except (ValueError, TypeError):
-                    coerced[k] = v
-        rows.append(coerced)
-    return rows
+    return [{k: _coerce(v) for k, v in row.items()}
+            for row in csv.DictReader(io.StringIO(text))]
 
 
 def _csv(path: str, params: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
@@ -807,16 +807,6 @@ def _atbats_body() -> str:
     if _MSG_ATBATS_NOT_IMPORTED in body[:200].lower():
         return ""
     return body
-
-
-def _coerce(v: Any) -> Any:
-    try:
-        return int(v)
-    except (ValueError, TypeError):
-        try:
-            return float(v)
-        except (ValueError, TypeError):
-            return v
 
 
 def iter_atbats() -> Iterator[dict[str, Any]]:

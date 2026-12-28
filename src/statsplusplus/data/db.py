@@ -513,15 +513,16 @@ CREATE TABLE IF NOT EXISTS league_meta (
     primary_league_id INTEGER
 );
 
--- One row per plate appearance from /atbats (#145), accumulated by data/atbats_ingest.py after each refresh.
--- The API serves only the current season and OOTP clears it at rollover, so history starts when ingestion
--- starts. Display only: nothing in the evaluation reads this table. pa_id is the API's id (unique within a
--- season; ids can repeat across seasons), so the key is (season, pa_id). The API id is NOT chronological: read
--- a player's rows in (date, time, game_id, inning, outs, pa_id) order. exit_velo, launch_angle and sprint_speed
--- are NULL when there was no batted ball (the API sends 0 there).
+-- One row per plate appearance from /atbats (#145), accumulated by data/atbats_ingest.py (a background step after
+-- a refresh). The API serves only the current season and OOTP clears it at rollover, so history starts when
+-- ingestion starts. Display only: nothing in the evaluation reads this table. pa_id is the API's id: unique
+-- within the one season sampled; whether it repeats after a rollover is not verified, so the key is
+-- (season, pa_id). The API id is NOT chronological and no sequence column is stored: read a player's rows in
+-- (date, time, game_id, inning, outs, pa_id) order (a batter who bats twice in one inning cannot be ordered
+-- exactly). exit_velo, launch_angle and sprint_speed are NULL when there was no batted ball (the API sends 0).
 CREATE TABLE IF NOT EXISTS plate_appearances (
     pa_id        INTEGER NOT NULL,
-    year         INTEGER,            -- season, from date; NULL only when the date is unusable
+    year         INTEGER,            -- season, from date; rows without a usable date are not stored
     date         TEXT,
     time         INTEGER,            -- game start HHMM (separates a doubleheader)
     game_id      INTEGER,
@@ -539,9 +540,20 @@ CREATE TABLE IF NOT EXISTS plate_appearances (
     launch_angle INTEGER,            -- degrees
     sprint_speed INTEGER             -- ft/s
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_plate_appearances_key ON plate_appearances (COALESCE(year, 0), pa_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_plate_appearances_season_pa ON plate_appearances (year, pa_id);
 CREATE INDEX IF NOT EXISTS ix_plate_appearances_batter  ON plate_appearances (batter_id, date, game_id);
 CREATE INDEX IF NOT EXISTS ix_plate_appearances_pitcher ON plate_appearances (pitcher_id, date, game_id);
+CREATE INDEX IF NOT EXISTS ix_plate_appearances_game    ON plate_appearances (game_id);
+
+-- What the last successful /atbats pull left unserved (one row): a hash of the played games that still had no
+-- rows afterwards, so the next refresh asks again only when a new such game appears, and the game date of an
+-- empty answer (a league with no at-bat data is asked again only after a week of game dates).
+CREATE TABLE IF NOT EXISTS atbats_pull (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    missing_sig TEXT,
+    empty_date  TEXT,
+    pulled_at   TEXT
+);
 
 -- MLB stat views: top-level stats (league_id IS NULL) for the PRIMARY league
 -- only. When a co-resident top-level league exists (e.g. NPB in PPL, a separate

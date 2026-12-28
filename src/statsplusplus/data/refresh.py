@@ -12,7 +12,7 @@ Targets the active league from data/app_config.json. Year defaults to the
 league's configured year.
 """
 
-import json, os, socket, sys
+import json, os, socket, subprocess, sys
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1046,11 +1046,12 @@ def _pid_alive(pid: int) -> bool:
         return True
 
 
-def _refresh_lock_path(league_dir: Path) -> Path:
-    return league_dir / _REFRESH_LOCK_NAME
+def _refresh_lock_path(league_dir: Path, lock_name: str = _REFRESH_LOCK_NAME) -> Path:
+    return league_dir / lock_name
 
 
-def acquire_refresh_lock(league_dir: Path, force: bool = False) -> tuple[bool, str]:
+def acquire_refresh_lock(league_dir: Path, force: bool = False,
+                         lock_name: str = _REFRESH_LOCK_NAME) -> tuple[bool, str]:
     """Acquire the per-league refresh lock.
 
     Returns (ok, detail). On success the lock file is written with our PID and
@@ -1067,7 +1068,7 @@ def acquire_refresh_lock(league_dir: Path, force: bool = False) -> tuple[bool, s
     concurrent leagues each pace independently — correctness is unaffected,
     they just share the 1/min server budget.)
     """
-    path = _refresh_lock_path(league_dir)
+    path = _refresh_lock_path(league_dir, lock_name)
     now = datetime.now(timezone.utc)
     existing = None
     if path.exists():
@@ -1114,11 +1115,11 @@ def acquire_refresh_lock(league_dir: Path, force: bool = False) -> tuple[bool, s
     return True, f"acquired refresh lock (PID {os.getpid()})"
 
 
-def release_refresh_lock(league_dir: Path) -> None:
+def release_refresh_lock(league_dir: Path, lock_name: str = _REFRESH_LOCK_NAME) -> None:
     """Release the lock, but only if it is ours (PID matches) — never remove a
     lock a reclaiming process took over from us. Safe to call unconditionally in
     a finally; a missing or foreign lock is a no-op."""
-    path = _refresh_lock_path(league_dir)
+    path = _refresh_lock_path(league_dir, lock_name)
     if not path.exists():
         return
     try:
@@ -2027,14 +2028,39 @@ def _run_outcome_validation(league_dir):
     _run_report(league_dir, rates=False)
 
 
-def _run_atbats(league_dir: Path) -> None:
-    """Store new /atbats plate appearances (#145). Runs last, after the refresh is marked complete and inside the
-    per-league lock, so a slow or failing pull can never block or fail the refresh itself."""
-    from statsplusplus.data.atbats_ingest import ingest_atbats
+def _spawn_atbats_ingest(league_dir: Path) -> None:
+    """Start the /atbats ingest (#145) as a detached background process, only when a pull could add rows.
+
+    Deferred on purpose: the pull is paced (about 1 request per minute), downloads tens of MB and can retry,
+    so it must never delay a refresh, least of all a first one. The child holds its own lock
+    (``atbats_ingest.LOCK_NAME``), so overlapping spawns do nothing and a refresh running meanwhile is not
+    blocked. The parent returns at once. Never raises.
+    """
     try:
-        ingest_atbats(league_dir, client)
-    except Exception as e:  # ingest_atbats already swallows pull errors; this guards the rest
-        log.warning("at-bats step failed (non-fatal): %s", e)
+        from statsplusplus.data.atbats_ingest import atbats_needed
+        _init_schema(league_dir)
+        conn = _get_connection(league_dir)
+        try:
+            needed = atbats_needed(conn)
+        finally:
+            conn.close()
+        if not needed:
+            return
+        env = dict(os.environ)
+        env["STATSPP_LEAGUE"] = league_dir.name
+        env["STATSPP_DATA_DIR"] = str(league_dir.parent)
+        src = str(BASE / "src")
+        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        kw: dict[str, Any] = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, env=env, cwd=str(BASE))
+        if os.name == "nt":
+            kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        else:
+            kw["start_new_session"] = True
+        subprocess.Popen([sys.executable, "-m", "statsplusplus.data.atbats_ingest"], **kw)
+        log.info("at-bats: ingest started in the background")
+    except Exception as e:
+        log.warning("at-bats: could not start the background ingest (non-fatal): %s", e)
 
 
 def _maybe_refresh_token(league_dir: Path) -> None:
@@ -2114,6 +2140,8 @@ def main():
             log.info("=== Up to date: game date %s unchanged since last refresh "
                      "(use --force to re-pull) ===", game_date)
             print(f"Already up to date (game date {game_date}). Use --force to re-pull.")
+            # A background at-bat pull that failed earlier is retried here, since no refresh will run.
+            _spawn_atbats_ingest(get_league_dir())
             return
 
         # Per-league refresh lock: refuse to start if another refresh for THIS
@@ -2150,11 +2178,11 @@ def main():
             else:
                 mark_refresh_complete(game_date)
                 log.info("=== Pipeline complete (--no-fv: skipped eval/calibrate/fv) ===")
-            # After the completion marker: the at-bat pull is display-only and paced (1 request per minute), so it
-            # never delays the date gate, the model stages or a first refresh's results.
-            _timed("at-bats", _run_atbats, lock_dir)
         finally:
             release_refresh_lock(lock_dir)
+        # Deferred: the at-bat pull is display-only, paced and large, so it starts in the background only once
+        # the refresh is complete and unlocked, and never delays the date gate, the model stages or a first refresh.
+        _spawn_atbats_ingest(lock_dir)
 
 
 if __name__ == "__main__":
