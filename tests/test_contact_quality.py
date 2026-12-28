@@ -499,3 +499,17 @@ def test_the_sprint_check_uses_only_batted_balls():
     rows = [ball(None, None, K_, date=f"2034-07-{1 + i % 28:02d}") | {"sprint_speed": 0} for i in range(2000)]
     rows += [ball(80.0 + i % 10, 5, S if i % 3 == 0 else GO, date=f"2034-06-{1 + i % 28:02d}") | {"sprint_speed": 26 + i % 6} for i in range(400)]
     assert "ground balls on the later part" in mod.sprint_check(rows, W)    # late strikeouts must not take the whole test part
+
+
+def test_the_model_totals_for_a_league_reference_are_worked_out_by_hand():
+    """Three bins: 10 home runs (20.0), 30 ground outs next to them (0.0) and 40 ground outs far away (0.0).
+
+    League mean 20/80 = 0.25. Bin A: prior (0 + 20 x 0.25) / (30 + 20) = 0.1, value (20 + 20 x 0.1) / 30 = 0.7333.
+    Bin B: prior (20 + 5) / 30 = 0.8333, value (0 + 20 x 0.8333) / 50 = 0.3333. Bin C has no neighbour: prior 0.25,
+    value (0 + 20 x 0.25) / 60 = 0.08333. Summed over the balls: 10 x 0.7333 + 30 x 0.3333 + 40 x 0.08333 = 20.6667.
+    """
+    rows = [ball(100.0, 28, HR)] * 10 + [ball(95.0, 34, GO)] * 30 + [ball(60.0, -30, GO)] * 40
+    m = cq.fit(rows, W)
+    assert m.total_actual() == pytest.approx(20.0)
+    assert m.total_expected() == pytest.approx(20.0 + 2 / 3)
+    assert m.total_expected() == pytest.approx(sum(m.predict(r["exit_velo"], r["launch_angle"]) for r in rows))

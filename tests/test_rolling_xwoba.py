@@ -64,6 +64,12 @@ def test_xwoba_needs_weights_and_a_model():
         rs.rolling_stat(r, 1, "xwoba", expected=expected_of)
 
 
+def test_a_player_series_has_no_calibrated_league_value_for_contact_quality():
+    r = rows([(S, 95.0, 12, 0)] * 3)
+    assert rs.rolling_stat(r, 1, "woba", weights=LEAGUE).league == 0.320       # the calibration's last full season
+    assert rs.rolling_stat(r, 1, "xwoba", weights=LEAGUE, expected=expected_of).league is None
+
+
 def test_xwoba_has_the_direction_and_the_note_of_woba():
     r = rows([(S, 95.0, 12, 0)] * 3)
     hit = rs.rolling_stat(r, 1, "xwoba", weights=LEAGUE, expected=expected_of)
@@ -97,9 +103,13 @@ def test_league_stat_is_the_stat_of_the_whole_mix():
     assert rs.league_stat(mix, "ops") == pytest.approx(70 / 100 + 60 / 90)
 
 
-def test_the_league_reference_of_contact_quality_is_the_league_woba():
+def test_the_league_reference_of_contact_quality_swaps_the_balls_in_play_for_their_modelled_value():
+    # 60 singles (0.9 each, 54.0) and 10 walks (7.0) and 30 strikeouts; the model gives the 60 balls 0.5 each (30.0)
     mix = [(S, 0, 60), (K, 0, 30), (BB, 0, 10)]
-    assert rs.league_stat(mix, "xwoba", weights=LEAGUE) == rs.league_stat(mix, "woba", weights=LEAGUE)
+    got = rs.league_stat(mix, "xwoba", weights=LEAGUE, batted=(30.0, 54.0))      # (modelled sum, actual sum)
+    assert got == pytest.approx((54.0 + 7.0 - 54.0 + 30.0) / 100)
+    assert got != pytest.approx(rs.league_stat(mix, "woba", weights=LEAGUE))
+    assert rs.league_stat(mix, "xwoba", weights=LEAGUE) is None                   # no model: no value, not wOBA by another name
 
 
 def test_league_stat_counts_a_flagged_air_out_as_a_sacrifice_fly():

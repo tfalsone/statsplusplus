@@ -155,22 +155,25 @@ def has_plate_appearances(conn: sqlite3.Connection, player_id: int, side: str) -
     column = _SIDE_COLUMN[side]            # a fixed column name, never built from the caller's input
     try:
         return conn.execute(f"SELECT 1 FROM plate_appearances WHERE {column} = ? LIMIT 1", (player_id,)).fetchone() is not None
-    except sqlite3.OperationalError:       # a league that has never ingested has no table
-        return False
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):    # a league that has never ingested has no table
+            return False
+        raise                              # a locked or damaged database is a fault, not "nothing to show"
 
 
 def league_result_mix(conn: sqlite3.Connection, season: int, ttl: float = CONTACT_TTL) -> list[tuple[int, int, int]]:
     """The league's regular-season PAs for a season as ``(result code, sacrifice flag, count)``, the league reference.
 
     One grouped read of the season; kept in memory per process for ``ttl`` seconds so a page view does not aggregate
-    again (an in-memory database is never cached). Read-only.
+    again (an in-memory database is never cached). A NULL result is code -1, which ``rolling_stats`` counts as a plate
+    appearance and nothing else, as it does in a player's series. Read-only.
     """
     path = _db_file(conn)
 
     def read() -> list[tuple[int, int, int]]:
         return [(int(r[0]), int(r[1] or 0), int(r[2])) for r in conn.execute(
-            "SELECT result, sac, COUNT(*) FROM plate_appearances WHERE year = ? AND game_type = ? "
-            "AND result IS NOT NULL GROUP BY result, sac", (season, REGULAR_SEASON))]
+            "SELECT COALESCE(result, -1), sac, COUNT(*) FROM plate_appearances WHERE year = ? AND game_type = ? "
+            "GROUP BY COALESCE(result, -1), sac", (season, REGULAR_SEASON))]
 
     if path is None:
         return read()

@@ -47,7 +47,10 @@ RESULT_CODES: dict[int, dict[str, Any]] = {
 }
 _AIR_OUT = 5
 _GROUND_OUT = 4
+# The calibrated wOBA a ``RollingResult.league`` carries (the last full season). The Recent form panel does not use it:
+# it counts the league from this season's own plate appearances (``league_stat``, LEAGUE_SEASON_LABEL).
 LEAGUE_REFERENCE_LABEL = "League average, last full season"
+LEAGUE_SEASON_LABEL = "League average, this season so far"
 # Shown with the stat wherever it is displayed (the API has no intentional-walk flag).
 NOTES: dict[str, str] = {s: "Walks include intentional walks (the data does not separate them)."
                          for s in ("woba", "xwoba", "obp", "ops", "bb_pct")}
@@ -96,7 +99,7 @@ class RollingResult:
     enough: bool               # n >= window; when False there is no current value and no trend
     current: Optional[float]   # the stat over the last `window` PAs
     season: Optional[float]    # the stat over the whole series
-    league: Optional[float]    # the league's value for the stat when calibrated (wOBA only), else None; see LEAGUE_REFERENCE_LABEL
+    league: Optional[float]    # the calibration's league wOBA (last full season) for "woba" only, else None; see LEAGUE_REFERENCE_LABEL
     higher_is_better: bool     # for the player: false for a batter's K% and for every opposing stat a pitcher allows
     points: tuple[TrendPoint, ...]
 
@@ -166,25 +169,40 @@ def _value(stat: str, c: Mapping[str, float], weights: Optional[LeagueWoba]) -> 
     return _ratio(num, c["ab"] + c["bb"] + c["hbp"] + c["sf"])
 
 
-def league_stat(mix: Iterable[tuple[int, int, int]], stat: str, *,
-                weights: Optional[LeagueWoba] = None) -> Optional[float]:
+def league_stat(mix: Iterable[tuple[int, int, int]], stat: str, *, weights: Optional[LeagueWoba] = None,
+                batted: Optional[tuple[float, float]] = None) -> Optional[float]:
     """A stat over a whole league's result mix: ``(result code, sacrifice flag, count)`` per group.
 
-    The league reference of the panel, so it counts exactly as a player's series does. Contact quality's reference is
-    the league's wOBA: the model is fit on the league's own batted balls, so its average over them is theirs. None when
-    the mix is empty, or for wOBA when there are no weights.
+    The league reference of the panel, so it counts exactly as a player's series does (a result the API sent as NULL
+    arrives as a code no stat knows and is a plate appearance and nothing else, as in a series).
+
+    Contact quality (``xwoba``) counts the league's balls in play at the model's value for each and everything else at
+    what happened, as a player's value does. ``batted`` is ``(modelled sum, actual sum)`` over those balls
+    (``ContactModel.total_expected`` and ``total_actual``): the mix's actual wOBA numerator has the balls' actual sum
+    taken out and their modelled sum put in. It is not the league's wOBA (the model shrinks each bin toward its
+    neighbours), and without ``batted`` there is no value.
+
+    None when the mix is empty, or for wOBA and contact quality when there are no weights.
     """
     if stat not in ALL_STATS:
         raise ValueError(f"unknown stat {stat!r}; expected one of {ALL_STATS}")
-    stat = "woba" if stat == "xwoba" else stat
-    if stat == "woba" and weights is None:
+    if stat in ("woba", "xwoba") and weights is None:
+        return None
+    if stat == "xwoba" and batted is None:
         return None
     c = dict.fromkeys(_COUNT_KEYS, 0)
     for result, sac, n in mix:
         e = _events({"result": result, "sac": sac})
         for k in _COUNT_KEYS:
             c[k] += e[k] * n
-    return _value(stat, c, weights) if c["pa"] else None
+    if not c["pa"]:
+        return None
+    if stat == "xwoba":
+        assert weights is not None and batted is not None
+        expected_sum, actual_sum = batted
+        full = dict(c, xnum=_actual_woba(c, weights.weights) - actual_sum + expected_sum)
+        return _value("xwoba", full, weights)
+    return _value(stat, c, weights)
 
 
 def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: int, stat: str, *,
@@ -232,7 +250,7 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
         return {k: prefix[k][hi] - prefix[k][lo] for k in (*_COUNT_KEYS, "xnum")}
 
     season = _value(stat, counts(0, n), weights) if n else None
-    league = weights.lg_woba if (stat in ("woba", "xwoba") and weights is not None) else None
+    league = weights.lg_woba if (stat == "woba" and weights is not None) else None
     unit = _UNITS[side]
     better = _BATTER_HIGHER_IS_BETTER[stat] == (side == "batter")
     if n < window:
