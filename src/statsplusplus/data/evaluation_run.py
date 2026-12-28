@@ -701,12 +701,11 @@ def _value_pass(
                 nxt = c.current_year + contract_skip
                 if nxt < min(c.years, len(c.salaries)):
                     contract_salary = c.salaries[nxt] or 0
-                elif contract_skip:
-                    # The finished season is behind him and none is left: his contract is up, so he follows his
-                    # service time like a one-year minimum deal.
-                    contract_salary = 0
                 else:
-                    contract_salary = c.salaries[0] or 0
+                    # No signed year is left (the finished season was the last, or the stored row is stale): his
+                    # contract is up, so he follows his service time like a one-year minimum deal. A blank salary
+                    # also reads as the minimum (``or 0``), as the schedule loop below does (``or min_sal``).
+                    contract_salary = 0
                 if contract_years_left == 1:
                     from statsplusplus.data.service_time import service_time as _svc
                     svc_years = _svc(conn, pid).completed_years

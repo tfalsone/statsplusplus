@@ -20,7 +20,8 @@ from statsplusplus.config.evaluation_context import load_evaluation_context  # n
 from statsplusplus.data.db import get_connection  # noqa: E402
 from statsplusplus.evaluation.arb import pre_arb_years_left  # noqa: E402
 from statsplusplus.evaluation.constants import SERVICE_DAYS_PER_YEAR  # noqa: E402
-from statsplusplus.evaluation.service import evaluate  # noqa: E402
+from statsplusplus.data.season_clock import PHASE_OFF, SeasonClock  # noqa: E402
+from statsplusplus.evaluation.service import build_env, evaluate  # noqa: E402
 
 SLUG = "_control_years_test"
 PID = 100                    # Joe Hitter: MLB CF, 360 career AB (the contract branch)
@@ -111,8 +112,10 @@ def test_service_6_one_year_deal_stays_a_one_year_contract(league):
     assert ev.ctrl_type == "contract" and ev.years_control == 1 and sal == [4_000_000]
 
 
-def _evaluate_multiyear(ld, *, service_years, salaries, current_year):
-    """Joe Hitter on a multi-year deal: ``salaries`` per signed year, ``current_year`` 0-indexed into them."""
+
+def _evaluate_multiyear(ld, *, service_years, salaries, current_year, years=None, season_over=False):
+    """Joe Hitter on a multi-year deal: ``salaries`` per signed year, ``current_year`` 0-indexed into them.
+    ``season_over`` evaluates after the regular season (the contract's ``current_year`` still indexes the finished one)."""
     conn = get_connection(ld)
     conn.execute("UPDATE players SET mlb_service_days=? WHERE player_id=?",
                  (service_years * SERVICE_DAYS_PER_YEAR + 10, PID))
@@ -121,9 +124,13 @@ def _evaluate_multiyear(ld, *, service_years, salaries, current_year):
     marks = ", ".join("?" for _ in salaries)
     conn.execute("INSERT INTO contracts (player_id, team_id, contract_team_id, is_major, season_year, years, "
                  f"current_year, {cols}) VALUES (?, 1, 1, 1, 2033, ?, ?, {marks})",
-                 (PID, len(salaries), current_year, *salaries))
+                 (PID, years or len(salaries), current_year, *salaries))
     conn.commit()
-    ev = evaluate(conn, [PID], load_evaluation_context(ld))[PID]
+    ctx = load_evaluation_context(ld)
+    env = build_env(conn, ctx)
+    if season_over:
+        env.clock = SeasonClock(phase=PHASE_OFF, year=2033, over=True, shift=0, scheduled=None)
+    ev = evaluate(conn, [PID], ctx, env=env)[PID]
     conn.close()
     return ev, [round(y.salary) for y in ev.path]
 
@@ -136,7 +143,33 @@ def test_final_year_of_multiyear_deal_uses_current_year_salary(league):
 
 
 def test_multiyear_deal_not_misread_as_minimum_deal(league):
-    """A final year above the minimum after a minimum first year is not a minimum deal (arbitration by service)."""
-    ev, sal = _evaluate_multiyear(league, service_years=3, salaries=(MIN_SAL, 5_000_000, 5_000_000), current_year=2)
-    assert ev.ctrl_type == "arb"
+    """A final year above the minimum after a minimum first year is an arbitration-year deal at his known salary.
+    Service 2 tells the two readings apart: read as a minimum deal he is "pre-arb" with a fitted year-0 salary."""
+    ev, sal = _evaluate_multiyear(league, service_years=2, salaries=(MIN_SAL, 5_000_000, 5_000_000), current_year=2)
+    assert ev.ctrl_type == "arb", ev.ctrl_type
     assert sal[0] == 5_000_000, sal
+
+
+def test_final_year_after_the_season_uses_the_next_signed_year(league):
+    """After the regular season ``current_year`` still indexes the finished year, so the year to price is the next one."""
+    ev, sal = _evaluate_multiyear(league, service_years=5, salaries=(800_000, 5_700_000, 16_200_000), current_year=1,
+                                  season_over=True)
+    assert ev.ctrl_type == "arb"
+    assert sal[0] == 16_200_000, sal
+
+
+def test_final_year_with_six_service_years_is_a_contract_at_that_salary(league):
+    """Six completed years, last year of a deal that began at the minimum: control is the one contract year."""
+    ev, sal = _evaluate_multiyear(league, service_years=6, salaries=(MIN_SAL, 5_700_000, 16_200_000), current_year=2)
+    assert ev.ctrl_type == "contract" and ev.years_control == 1
+    assert sal == [16_200_000], sal
+
+
+def test_expired_contract_row_is_read_as_a_minimum_deal(league):
+    """A stored row whose ``current_year`` is past its last signed year has no year to price: he follows his
+    service time like a one-year minimum deal, not his first-year salary."""
+    stale_ev, stale = _evaluate_multiyear(league, service_years=4, salaries=(5_000_000, 5_000_000, 5_000_000),
+                                          current_year=3, years=3)
+    min_ev, minimum = _evaluate(league, service_years=4, contract=(1, MIN_SAL))
+    assert (stale_ev.ctrl_type, stale_ev.years_control) == (min_ev.ctrl_type, min_ev.years_control)
+    assert stale == minimum and stale[0] != 5_000_000, (stale, minimum)
