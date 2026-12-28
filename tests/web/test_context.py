@@ -367,3 +367,82 @@ class TestAppFactory:
         app.testing = True
         with pytest.raises(RuntimeError, match="synthetic boom"):
             client.get("/api/log")
+
+
+class TestSecretKeyPersistence:
+    """A2-1: _ensure_secret_key recovers from corrupt/non-dict/OSError config and writes atomically."""
+
+    def test_recovers_from_corrupt_json(self, tmp_path, monkeypatch):
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text("{corrupt json")
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        int(key1, 16)
+        assert json.loads(cfg_path.read_text(encoding="utf-8")) == {"flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    @pytest.mark.parametrize("raw", ["[1, 2, 3]", "null", '"scalar"'])
+    def test_recovers_from_non_dict_json(self, tmp_path, monkeypatch, raw):
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text(raw)
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        assert json.loads(cfg_path.read_text(encoding="utf-8")) == {"flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    def test_recovers_from_oserror_on_read(self, tmp_path, monkeypatch):
+        from pathlib import Path
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text("{}")
+
+        real_read_text = Path.read_text
+
+        def _flaky_read(self, *args, **kwargs):
+            if self == cfg_path:
+                raise OSError("unreadable config")
+            return real_read_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", _flaky_read)
+        key = _ensure_secret_key()
+        assert isinstance(key, str) and len(key) == 64
+        assert json.loads(real_read_text(cfg_path, encoding="utf-8")) == {"flask_secret_key": key}
+
+    def test_uses_atomic_write_and_preserves_sibling_keys(self, tmp_path, monkeypatch):
+        import statsplusplus.web.app as web_app_mod
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text(json.dumps({"active_league": "emlb"}))
+
+        calls = []
+        real_atomic = web_app_mod.atomic_write_text
+
+        def _spy(path, text):
+            calls.append((path, text))
+            return real_atomic(path, text)
+
+        monkeypatch.setattr(web_app_mod, "atomic_write_text", _spy)
+
+        key1 = web_app_mod._ensure_secret_key()
+        assert len(calls) == 1
+        assert calls[0][0] == cfg_path
+        saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assert saved["active_league"] == "emlb"
+        assert saved["flask_secret_key"] == key1
+        assert not list(tmp_path.glob("*.tmp"))
+
+        # Subsequent call returns persisted key without rewriting
+        key2 = web_app_mod._ensure_secret_key()
+        assert key2 == key1
+        assert len(calls) == 1
