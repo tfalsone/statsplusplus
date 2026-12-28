@@ -134,7 +134,8 @@ statsplusplus/
 │       ├── pitch_mix_test.py           # Does the pitch mix change stuff development beyond the stuff rate (research check)
 │       ├── pitcher_{common,spine,development,performance}.py # Pitcher evaluation research (spine, development by tool and pitch, performance modifier)
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
-│       └── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
+│       ├── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
+│       └── route_bench.py              # Offline route TTFB, all-connection SQLite query count, and MD5 benchmark on synthetic or read-only league copies
 │
 ├── web/                        # Flask web application (launcher shim, legacy blueprints, queries, templates, static)
 │   ├── app.py                      # Thin backward-compatible launcher shim (PEP 562 lazy app → statsplusplus.web.app.create_app)
