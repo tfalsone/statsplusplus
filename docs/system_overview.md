@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 129 (#29 surplus validation runner, read-only report; no model change)
+> **Writing standard:** prose · **Last verified against code:** Session 129 (`data/surplus_validation.py` runner, `#29`)
 
 ## Purpose
 
@@ -303,6 +303,7 @@ and its per-year table), so his surplus is not a silent $0. His odds and outcome
 | Script | Purpose |
 |---|---|
 | `data/refresh.py` (package; `python3 -m statsplusplus.data.refresh`) | Pulls data from StatsPlus API into DB (all teams). |
+| `data/surplus_validation.py` (package; `python3 -m statsplusplus.data.surplus_validation [--league SLUG] [--json]`) | Read-only report of pass / warn / fail / skip checks on stored surplus (prospects, cross-position, age at fixed FV). Reports only; a league with no stored evaluation skips every check. |
 | `data/fv_calc.py` (package; `python3 -m statsplusplus.data.fv_calc`) | Computes FV for all prospects + surplus for all MLB players. Uses composite_score/ceiling_score when available, falls back to OVR/POT. About 14 s on an eMLB-size league with the outcome distributions (budget R-E2: 15.2 s). |
 | `data/evaluation_engine.py` (package) | Custom player evaluation — computes Composite_Score, Ceiling_Score, Tool_Only_Score from tool ratings. Non-linear piecewise tool transform, WAR-derived recombination shares, asymmetric pitcher stat blend, SP innings-volume adjustment. Component-level scores (offensive_grade, baserunning_value, defensive_value, durability_score) and component ceilings. Component-level regression for weight derivation. Two-way player handling. Age-weighted ceiling blend, POT soft cap. Pure functions + batch pipeline. |
 | `farm_analysis.py` | Farm scaffold for the managed org (`my_team_id`) — ranked prospects, grade tables, FV history, dev signals. |
