@@ -42,25 +42,9 @@ jobs:
           VERSION=${GITHUB_REF#refs/tags/}
           ZIPNAME="statsplusplus-${VERSION}.zip"
 
-          _EXCLUDES=(
-            ".git/*" ".gitignore" "data/*"
-            "__pycache__/*" "*/__pycache__/*" "*.pyc"
-            ".kiro/*" ".playwright-mcp/*" "tests/*"
-            "docs/screenshots/*" "assets/screenshots/*"
-            "assets/*.png" "assets/*.jpg" "samples/*"
-            "scripts/research/*"
-            "*.Zone.Identifier" ".venv/*" "MANIFEST.txt"
-          )
-
-          # Create a clean zip excluding dev/runtime files
-          zip -r "$ZIPNAME" . $(printf -- '-x %s ' "${_EXCLUDES[@]}")
-
-          # Generate MANIFEST.txt from the zip's own contents so it can never
-          # drift from what actually ships. Sorted, one relative path per line.
-          # The launcher uses this to prune stale files left over from a prior
-          # version extracted over the top of this one.
-          unzip -Z1 "$ZIPNAME" | grep -v '/$' | sort > MANIFEST.txt
-          zip "$ZIPNAME" MANIFEST.txt
+          # Exclude list + MANIFEST.txt live in one script, shared with the
+          # CI "release zip boot test" so the tested zip is the shipped zip.
+          scripts/build_release_zip.sh "$ZIPNAME"
 
           echo "ZIPNAME=$ZIPNAME" >> $GITHUB_ENV
           echo "VERSION=$VERSION" >> $GITHUB_ENV
