@@ -1,7 +1,7 @@
 # StatsPlus API — Wiki Analysis & Coverage Matrix
 
 > **Status:** Living · **Owns:** API endpoint coverage and field usage (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 131 (`/atbats` stored into `plate_appearances`, `#145` slice 2)
+> **Writing standard:** prose · **Last verified against code:** Session 132 (`/atbats` stored into `plate_appearances`, `#145` slice 2)
 
 Analysis of the live StatsPlus API documentation compared against `src/statsplusplus/client/statsplus.py` and `src/statsplusplus/data/refresh.py`. Captures authentication, status codes, rate limits, caching, full endpoint coverage, field-level gaps, and tracked follow-ups.
 

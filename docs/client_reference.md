@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 131 (`/atbats` ingest, `#145` slice 2)
+> **Writing standard:** prose · **Last verified against code:** Session 132 (`/atbats` ingest, `#145` slice 2)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -433,7 +433,7 @@ Authoritative OOTP team finances (`team_id`, `year`, `payroll`, `budget`, `cash`
 ## At-bats
 
 ### `iter_atbats()` and `get_atbats() -> list[dict]`
-Current-season per-plate-appearance play-by-play from `/atbats/` (token only, about 1 request per 60 s per team). `iter_atbats()` yields the rows one at a time and is what `data/atbats_ingest.py` uses; `get_atbats()` returns the same rows as a list. `/atbats` shares the render pacing window with the other 1-per-minute endpoints (`_RENDER_PATHS`) and its payload is never memoized by the per-refresh render cache. `refresh.py:main` stores the rows into `plate_appearances` after the refresh is marked complete (`#145`). Both return no rows (`[]`) for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. The response is `text/plain` CSV.
+Current-season per-plate-appearance play-by-play from `/atbats/` (token only, about 1 request per 60 s per team). `iter_atbats()` yields the rows one at a time and is what `data/atbats_ingest.py` uses; `get_atbats()` returns the same rows as a list. `/atbats` shares the render pacing window with the other 1-per-minute endpoints (`_RENDER_PATHS`) and its payload is never memoized by the per-refresh render cache. `refresh.py:main` starts a detached background process (`python -m statsplusplus.data.atbats_ingest`) once the refresh is complete and its lock is released, and that process stores the rows into `plate_appearances` under its own lock (`#145`); the pull never delays a refresh. Both return no rows (`[]`) for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. The response is `text/plain` CSV.
 
 **Sample (one real response, one league with imported data, requested once with no parameters).** The figures below were observed in one full response and cannot be reproduced from the 21-row test fixture: 240,011 rows, 25.1 MB, one full season (spring training through the last regular-season day) for the whole league in a single response. `id` is unique per row. One league id appeared, so the sample covers only the main league. Expect a full-season pull of tens of MB per league, and no incremental filter is known, so fetch it at most once per refresh. The body is held as one string (about 25 MB here) and `iter_atbats()` parses it row by row; the ingest stored the whole sample with a process peak of about 150 MB, where `get_atbats()` would build all 240,011 dicts at once and is meant for small pulls and tests.
 
@@ -441,7 +441,7 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 
 | Column | Meaning |
 |---|---|
-| `id` | PA id, unique per row. It is not chronological (not increasing with date or inning) and the sample's ids run to about 478,000 for 240,011 rows, so the id space is wider than the rows served. OOTP clears the table at rollover, so the same id can recur in a later season |
+| `id` | PA id, unique per row. It is not chronological (not increasing with date or inning) and the sample's ids run to about 478,000 for 240,011 rows, so the id space is wider than the rows served. Whether ids repeat after a rollover has not been observed (only one season was sampled); the stored key includes the season as a precaution. There is no stored sequence: order a player's rows by date, time, game id, inning, outs and id, which cannot order a batter who bats twice in one inning exactly (602 such batter-innings in the sample) |
 | `player_id`, `pitcher_id` | Batter and pitcher player ids |
 | `team_id` | Batter's team id. See "Minor-league PAs" below: 64 distinct values, 34 of them major-league clubs |
 | `game_id`, `league_id` | Game id and league id |
@@ -528,7 +528,7 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 | `/contract` (core + incentives/options) | `get_contracts()` | ✅ | ✅ |
 | `/contractextension` | `get_contract_extensions()` | ✅ | ✅ |
 | `/finances` | `get_finances()` | ✅ (`team_finances`) | ✅ (non-fatal, `#52`) |
-| `/atbats` | `iter_atbats()` / `get_atbats()` | ✅ (`plate_appearances`) | ✅ (non-fatal, last step, `#145`) |
+| `/atbats` | `iter_atbats()` / `get_atbats()` | ✅ (`plate_appearances`) | ✅ (background, non-fatal, `#145`) |
 | `/votes` | — | ❌ | ❌ (`P3`) |
 | `/ratings` (current scouted) | `get_ratings()` | ✅ | ✅ |
 | `/ratings` (OSA `&osa=1` / past `&date=`) | `get_ratings(date=..., osa=...)` | ✅ (`ratings_history` via `spp-backfill-ratings`) | CLI (`#54`) |
