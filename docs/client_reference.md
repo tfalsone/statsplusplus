@@ -435,7 +435,7 @@ Authoritative OOTP team finances (`team_id`, `year`, `payroll`, `budget`, `cash`
 ### `get_atbats() -> list[dict]`
 Current-season per-plate-appearance play-by-play from `/atbats/` (token only, about 1 request per 60 s per team). Not stored or called by `refresh.py` yet (`#145`). Returns `[]` for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. The response is `text/plain` CSV.
 
-**Sample (one real response, one league with imported data, requested once with no parameters):** 240,011 rows, 25.1 MB, one full season (spring training through the last regular-season day) for the whole league in a single response. `id` is unique per row. One league id appeared, so the sample covers only the main league. Expect a full-season pull of tens of MB per league, and no incremental filter is known, so fetch it at most once per refresh.
+**Sample (one real response, one league with imported data, requested once with no parameters).** The figures below were observed in one full response and cannot be reproduced from the 21-row test fixture: 240,011 rows, 25.1 MB, one full season (spring training through the last regular-season day) for the whole league in a single response. `id` is unique per row. One league id appeared, so the sample covers only the main league. Expect a full-season pull of tens of MB per league, and no incremental filter is known, so fetch it at most once per refresh. `get_atbats()` reads the whole body into memory and parses it into one dict per row (hundreds of thousands of dicts for a full season, likely a few hundred MB in Python, not measured), and the client does not pace `/atbats` yet. Pacing and a lighter ingest are deferred to slice 2 of `#145`.
 
 **Columns (32), in response order.** Types and units are read from the sample. Codes marked *inferred* are not documented by the API; they come from how the sample's counts, exit velocity, launch angle and RBI behave per code.
 
@@ -446,7 +446,7 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 | `team_id` | Batter's team id (64 distinct values against 36 distinct `home_team` values, so it is not limited to the main league's teams; not investigated) |
 | `game_id`, `league_id` | Game id and league id |
 | `date` | ISO date of the game |
-| `time` | Game start time as `HHMM` |
+| `time` | Game start time as `HHMM`. `get_atbats()` parses it as an int like every numeric CSV column, so a morning time loses its leading zero (`0905` reads as `905`); no sample value was below 1000 |
 | `game_type` | Game type code; `0` was the bulk (regular season), `2` was dated before opening day (spring training, inferred), `4` and `8` are rare (inferred postseason) |
 | `home_team` | Home team id |
 | `inning`, `outs`, `spot` | Inning, outs before the PA, batting-order slot 1 to 9 |
