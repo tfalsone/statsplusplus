@@ -86,6 +86,12 @@ which is not on `sys.path` without it. (`pip install -r requirements.txt` alone
 installs Flask but not the package, and you'll hit
 `ModuleNotFoundError: No module named 'statsplusplus'`.)
 
+The editable install from a source checkout or release zip is the only supported
+install (`start.sh` / `start.bat` do it for you). Installing a built wheel is not
+supported yet: the `spp-*` command-line tools delegate to files under `scripts/`,
+which a wheel does not contain. Wheel support is tracked in
+[#143](https://github.com/tfalsone/statsplusplus/issues/143).
+
 The only dependency is Flask. Everything else uses the Python standard library.
 
 > **Note for Ubuntu 24.04+ / Debian users:** The system Python is externally managed (PEP 668) and `pip install` will be blocked without a virtual environment. The `python3 -m venv` step above handles this. If `python3 -m venv` fails, install the venv package first: `sudo apt install python3-full`.
@@ -266,7 +272,8 @@ python3 scripts/draft_board.py upload      # Generate auto-draft file
 python3 scripts/draft_board.py sim 6       # Simulate draft from pick #6
 ```
 
-After `pip install -e .`, short commands are also available:
+After `pip install -e .`, short commands are also available (editable installs
+only; see [#143](https://github.com/tfalsone/statsplusplus/issues/143) for wheel support):
 
 ```bash
 spp-standings --actual

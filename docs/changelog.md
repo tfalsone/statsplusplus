@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 129 — Document editable-install-only support (`#22`, docs only)
+
+- **README.** States that the supported install is the editable install (`pip install -e .`, done by `start.sh`/`start.bat`) and that built wheels are not supported yet, because the `spp-*` command-line tools run files under `scripts/` that a wheel does not contain.
+- **Task list.** `#22` moved from P1 to P3 as the open limitation record. `#23` (closed) removed from P1. New Future entry for `#143` (wheel-install support proposal). P1/P3/Future counts recounted.
+
+---
+
 ## Session 128 — Playwright UI sweep, testing pipeline Stage 3 (`#45`)
 
 - **`scripts/ui_check.py`.** Boots Flask on a fixture league in a temp data dir, sweeps the smoke routes at desktop and narrow widths, and fails on HTTP errors, `console.error`, `pageerror`, failed `/static/*` requests and horizontal overflow at desktop and narrow width. Existing findings are recorded as known issues (console and pageerror keys include a message hash); new ones fail.

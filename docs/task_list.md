@@ -3,23 +3,17 @@
 Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`). Completed work lives in `docs/changelog.md`.
 
 **How this backlog is tracked:**
-- **`P1` (3) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#22`–`#23`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
-- **`P3` (53) and `Future` (45)** live here cleanly scoped; the remaining fork-review items (`#68`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
+- **`P1` (1) and `P2` (18)** are actively tracked as [GitHub Issues](https://github.com/tfalsone/statsplusplus/issues) (`#18`, `#26`–`#42`, `#45`) with `priority:*`, kind, and `area:*` labels. GitHub Issues is the live source of truth for active discussion and status on these items.
+- **`P3` (54) and `Future` (46)** live here cleanly scoped (`#22` is also a GitHub Issue; `#143` is the Future proposal behind it); the remaining fork-review items (`#68`–`#79`, `#81`–`#107`) are already filed as GitHub Issues and are listed in the *Fork Review* subsections below.
 - **Priority rubric:** `P0` = outage/data corruption (0 open); `P1` = verified bug, data integrity/concurrency issue, or broken entry point; `P2` = high-value GM/UI feature, core model/perf/CI improvement, API audit, or key test gap; `P3` = polish, secondary model refinement, or tech debt; `Future` = multi-season data-gated research, major epics, or long-term ideas.
 
 ---
 
-## P1 — Verified Bugs, Data Integrity & Broken Entry Points (3 — GitHub `#18`, `#22`–`#23`)
+## P1 — Verified Bugs, Data Integrity & Broken Entry Points (1 — GitHub `#18`)
 
 - [ ] **[#18](https://github.com/tfalsone/statsplusplus/issues/18) — Fix degenerate `_calibrate_scarcity`, audit the scarcity cliff, and check guaranteed years on low-ceiling veterans** *(`bug` / `model` / `Standard`)*
   - **Scope:** `evaluation/constants.py:473-476` (`SCARCITY_MULT_DEFAULT`) jumps `0.0 (42) → 0.50 (48) → 0.90 (51) → 1.0 (53)` — a 3-point cliff nearly doubling surplus. In `data/calibrate.py:1701-1788`, `_calibrate_scarcity` collapses to `{40: 1.0, 80: 1.0}` on vMLB (flattening scarcity to `1.0`). Meanwhile `evaluation/player_value.py:210-233` applies `scar_mult` to positive guaranteed-year blocks (zeroing them for low-ceiling vets) while counting negative blocks in full.
   - **Done when:** Diagnose vMLB's collapse, quantify guaranteed-year impact on low-ceiling vets across leagues, ship a non-degenerate calibrated curve/fallback + policy decision with unit tests.
-- [ ] **[#22](https://github.com/tfalsone/statsplusplus/issues/22) — Make `spp-*` CLI entry points wheel-compatible by moving remaining script logic into `src/statsplusplus/`** *(`bug, tech-debt` / `cli, ops` / `X`)*
-  - **Scope:** All 14 `src/statsplusplus/cli/*.py` shims (`pyproject.toml:21-36`) invoke `runpy.run_path(_root / "scripts" / ...)`, which fails in every non-editable wheel install because `scripts/` is outside `src/`. Seven scripts still hold 3,239 lines of domain logic (`farm_analysis`, `roster_analysis`, `trade_targets`, `draft_board`, `standings`, `trade_calculator`, `team_needs`).
-  - **Done when:** Core logic moved into `src/statsplusplus/`; `scripts/*.py` reduced to thin wrappers; building a wheel (`python -m build --wheel`), installing into a clean venv outside the repo, and running `spp-* --help` succeeds for all 14 entry points.
-- [ ] **[#23](https://github.com/tfalsone/statsplusplus/issues/23) — Unify the two divergent Flask apps into a single `create_app()` factory and add `/offseason` to live-app web smoke** *(`bug, tech-debt` / `web-ui, ops` / `Standard`)*
-  - **Scope:** Two divergent Flask apps exist: live 53-route module-level singleton `web/app.py` (used by `start.sh`/`start.bat`) vs broken 4-route factory `src/statsplusplus/web/app.py` (wired to `spp-web` in `pyproject.toml:36`, with empty `routes/api.py` and `routes/settings.py` stubs). Because `web/app.py` is an import-time singleton, `tests/test_offseason.py` still avoids the real app and `/offseason` is excluded from `tests/test_web_smoke.py:_ROUTES`.
-  - **Done when:** One canonical `create_app()` serves all 53 routes for both `spp-web` and `start.sh`/`start.bat` (verified by `app.url_map` test); `/offseason` passes `<500` in `tests/test_web_smoke.py` on both `_web_ovr` and `_web_noovr` fixtures in any test order.
 
 ---
 
@@ -106,7 +100,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ---
 
-## P3 — Polish, Secondary Model Refinements & Tech Debt (53)
+## P3 — Polish, Secondary Model Refinements & Tech Debt (54)
 
 ### Web UI Polish & Minor Features
 
@@ -263,6 +257,10 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Scope:** `data/calibrate.py` computes and writes `PAP_SCALE` into the calibration output, but nothing reads it; `calc_pap` takes its scale from the `pap_scale` argument (default `PAP_DEFAULT_SCALE`, scaled by dollars-per-WAR in thousands leagues).
   - **Done when:** Either `payroll_adjusted_performance` reads the calibrated value (calibrated leagues checked against `eval_baseline`), or the write and its report block are deleted.
 
+- [ ] **[#22](https://github.com/tfalsone/statsplusplus/issues/22) — Document: `spp-*` CLI entry points work only in an editable install (wheel installs unsupported)** *(`bug, tech-debt` / `cli, ops` / `X`)*
+  - **Scope:** All 14 `src/statsplusplus/cli/*.py` shims (`pyproject.toml:21-36`) invoke `runpy.run_path(_root / "scripts" / ...)`, which fails in every non-editable wheel install because `scripts/` is outside `src/`. Seven scripts still hold 3,239 lines of domain logic (`farm_analysis`, `roster_analysis`, `trade_targets`, `draft_board`, `standings`, `trade_calculator`, `team_needs`). Owner decision (2026-12): the supported install is editable only; this is documented in the README.
+  - **Done when:** The limitation stays documented in the README and this entry remains the open limitation record. The supported-wheels work is tracked in [#143](https://github.com/tfalsone/statsplusplus/issues/143) (Future).
+
 
 ### Fork Review (from `fokoba/statsplusplus`; filed as GitHub Issues)
 
@@ -335,7 +333,7 @@ Source: fork review of the `fokoba/statsplusplus` fork. Fork code is reference o
 
 ---
 
-## Future — Data-Gated Research, Major Epics & Long-Term Backlog (45)
+## Future — Data-Gated Research, Major Epics & Long-Term Backlog (46)
 
 ### Data-Gated Model Research (waiting on 2–3+ clean seasons of `ratings_history`)
 
@@ -434,6 +432,10 @@ Source: fork review of the `fokoba/statsplusplus` fork. Fork code is reference o
 - [ ] **Decision (`Needs Repro/Decision`): preview UI overhaul mockups before committing to incremental polish** *(`enhancement` / `web-ui` / `X`; UI: `visual-interactive`)*
   - **Scope:** Current dark navy/coral tokens were just formalized in `docs/frontend_guide.md:14-48`. Incremental polish is likely the right default, but keep open to preview 2–3 standalone HTML mockups (typography, density, visual hierarchy) before deciding whether to overhaul or close in favor of per-page polish.
   - **Done when:** 2–3 standalone HTML mockups across `/team`, `/league`, and `/player` reviewed; explicit decision recorded before editing `web/static/style.css`.
+
+- [ ] **[#143](https://github.com/tfalsone/statsplusplus/issues/143) — Proposal: support wheel installs of the `spp-*` CLIs and `spp-web`** *(deferred by owner, 2026-12; `enhancement` / `cli, ops` / `X`)*
+  - **Scope:** Five separately mergeable phases: (1) CI guardrail that builds a wheel, installs it in a clean venv outside the repo and runs `--help` for every entry point, with a shrink-only allow-list of known failures; (2) one script per PR, moving logic into `src/statsplusplus/` and leaving `scripts/<name>.py` as a thin wrapper; (3) package data for everything `spp-web` needs at runtime (`pyproject.toml` change, owner review); (4) wheel installs must not write user data next to the package, which depends on [#42](https://github.com/tfalsone/statsplusplus/issues/42); (5) owner decision on distribution (release asset, PyPI, or none). Tracks the work behind [#22](https://github.com/tfalsone/statsplusplus/issues/22).
+  - **Done when:** A wheel built in CI installs into a clean venv outside the repo, all 14 `spp-*` entry points plus `spp-web` start (`--help` / fixture smoke), the allow-list is empty, and `scripts/*.py` remain thin wrappers.
 
 
 ### Fork Review Decisions (from `fokoba/statsplusplus`; filed as GitHub Issues)
