@@ -11,44 +11,59 @@ from pathlib import Path
 from typing import Any, Optional
 
 from statsplusplus.config.evaluation_context import load_evaluation_context
-from statsplusplus.rolling_stats import LeagueWoba
+from statsplusplus.rolling_stats import LeagueWoba, PaSeries
 
 _SIDE_COLUMN = {"batter": "batter_id", "pitcher": "pitcher_id"}
 _WEIGHT_KEYS = ("ubb", "hbp", "b1", "b2", "b3", "hr")
-_SELECT = "pa_id, date, time, game_id, team_id, inning, outs, result, sac"
+_SELECT = "pa_id, date, time, game_id, game_type, team_id, inning, outs, result, sac"
+# game_type 0 is the regular season: in one league's sample it is 2,645 games from opening day to the last day, while 2
+# is the spring-training month before it and 4 and 8 are one-day all-star and showcase games (docs/client_reference.md).
+# League wOBA comes from regular-season stats, so the series must too.
+REGULAR_SEASON = 0
+# calibrate._calibrate_run_space writes this when the last season has no team stats; it is a placeholder, not data
+_LG_WOBA_PLACEHOLDER = 0.32
 
 
 def load_series(conn: sqlite3.Connection, player_id: int, *, side: str = "batter",
-                year: Optional[int] = None) -> list[dict[str, Any]]:
-    """One player's plate appearances for one season, in (date, time, game, inning, outs, id) order.
+                year: Optional[int] = None) -> PaSeries:
+    """One player's regular-season plate appearances for one season, in (date, time, game, inning, outs, id) order.
 
-    ``side="batter"`` reads the PAs he had; ``side="pitcher"`` the PAs he faced. A traded player is one series: rows
-    are matched on the player, never on the team. ``year`` defaults to the player's latest season stored.
+    ``side="batter"`` reads the PAs he had; ``side="pitcher"`` the PAs he faced; the series carries its side. A traded
+    player is one series: rows are matched on the player, never on the team. Spring training, the all-star game and the
+    showcase game are left out. ``year`` defaults to the player's latest season with a regular-season PA, so early in a
+    season with only spring rows stored the series is empty rather than made of spring games.
     """
     column = _SIDE_COLUMN[side]            # a fixed column name, never built from the caller's input
     if year is None:
-        year = conn.execute(f"SELECT MAX(year) FROM plate_appearances WHERE {column} = ?", (player_id,)).fetchone()[0]
+        year = conn.execute(f"SELECT MAX(year) FROM plate_appearances WHERE {column} = ? AND game_type = ?",
+                            (player_id, REGULAR_SEASON)).fetchone()[0]
         if year is None:
-            return []
+            return PaSeries(side=side, rows=())
     cur = conn.execute(
-        f"SELECT {_SELECT} FROM plate_appearances WHERE {column} = ? AND year = ? "
-        "ORDER BY date, time, game_id, inning, outs, pa_id", (player_id, year))
+        f"SELECT {_SELECT} FROM plate_appearances WHERE {column} = ? AND year = ? AND game_type = ? "
+        "ORDER BY date, time, game_id, inning, outs, pa_id", (player_id, year, REGULAR_SEASON))
     names = [d[0] for d in cur.description]
-    return [dict(zip(names, row)) for row in cur.fetchall()]
+    return PaSeries(side=side, rows=tuple(dict(zip(names, row)) for row in cur.fetchall()), year=year)
 
 
 def load_league_woba(league_dir: Path) -> Optional[LeagueWoba]:
     """The league's wOBA weights, league wOBA and wOBA scale from its calibration, or None when it has none.
 
-    None means wOBA cannot be shown for this league (the other rolling stats do not need it).
+    None means wOBA cannot be shown for this league (the other rolling stats do not need it). The league wOBA is the
+    last full season's; when calibration wrote its 0.320 placeholder it is returned as None with
+    ``lg_woba_is_fallback`` set, so no league reference is shown. The weights carry no provenance of their own: a thin
+    season can leave them at the canonical set (the calibration run prints which).
     """
     space = load_evaluation_context(Path(league_dir)).run_space
     if not space:
         return None
     weights = space.get("woba_weights")
-    lg, scale = space.get("lg_woba"), space.get("woba_scale")
     if not isinstance(weights, dict) or not all(isinstance(weights.get(k), (int, float)) for k in _WEIGHT_KEYS):
         return None
-    if not isinstance(lg, (int, float)) or not isinstance(scale, (int, float)):
-        return None
-    return LeagueWoba(weights={k: float(weights[k]) for k in _WEIGHT_KEYS}, lg_woba=float(lg), woba_scale=float(scale))
+    lg, scale = space.get("lg_woba"), space.get("woba_scale")
+    lg_val = float(lg) if isinstance(lg, (int, float)) else None
+    fallback = lg_val is None or lg_val == _LG_WOBA_PLACEHOLDER
+    return LeagueWoba(weights={k: float(weights[k]) for k in _WEIGHT_KEYS},
+                      lg_woba=None if fallback else lg_val,
+                      woba_scale=float(scale) if isinstance(scale, (int, float)) else None,
+                      lg_woba_is_fallback=fallback)

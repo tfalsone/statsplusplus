@@ -193,9 +193,9 @@ def league_dir(tmp_path):
     return d
 
 
-def api_row(pa_id, batter, pitcher, team, date, result, game=1, inning=1, outs=0, sac=0):
+def api_row(pa_id, batter, pitcher, team, date, result, game=1, inning=1, outs=0, sac=0, game_type=0):
     return {"id": pa_id, "player_id": batter, "pitcher_id": pitcher, "team_id": team, "game_id": game, "date": date,
-            "time": 1905, "game_type": 0, "inning": inning, "outs": outs, "result": result, "sac": sac,
+            "time": 1905, "game_type": game_type, "inning": inning, "outs": outs, "result": result, "sac": sac,
             "hit_loc": 0, "hit_xy": 255, "exit_velo": 0.0, "launch_angle": 0, "sprint_speed": 0}
 
 
@@ -215,9 +215,10 @@ def test_reader_returns_one_series_for_a_traded_player_in_order(league_dir):
     ])
     conn = get_connection(league_dir)
     changes = conn.total_changes
-    rows = reader.load_series(conn, 50)
+    series = reader.load_series(conn, 50)
     assert conn.total_changes == changes                      # read-only
     conn.close()
+    rows = series.rows
     assert [r["pa_id"] for r in rows] == [1, 2, 3]
     assert {r["team_id"] for r in rows} == {10, 11}
 
@@ -226,9 +227,9 @@ def test_reader_defaults_to_the_players_latest_season_and_can_pick_one(league_di
     seed(league_dir, [api_row(1, 50, 900, 10, "2033-09-01", S), api_row(2, 50, 900, 10, "2034-04-01", K),
                       api_row(3, 50, 900, 10, "2034-04-02", BB, game=2)])
     conn = get_connection(league_dir)
-    assert [r["pa_id"] for r in reader.load_series(conn, 50)] == [2, 3]
-    assert [r["pa_id"] for r in reader.load_series(conn, 50, year=2033)] == [1]
-    assert reader.load_series(conn, 999) == []
+    assert [r["pa_id"] for r in reader.load_series(conn, 50).rows] == [2, 3]
+    assert [r["pa_id"] for r in reader.load_series(conn, 50, year=2033).rows] == [1]
+    assert reader.load_series(conn, 999).rows == ()
     conn.close()
 
 
@@ -236,10 +237,11 @@ def test_reader_loads_a_pitchers_batters_faced(league_dir):
     seed(league_dir, [api_row(1, 50, 900, 10, "2034-04-01", K), api_row(2, 51, 900, 10, "2034-04-01", S, game=2),
                       api_row(3, 50, 901, 10, "2034-04-01", BB, game=3)])
     conn = get_connection(league_dir)
-    rows = reader.load_series(conn, 900, side="pitcher")
+    series = reader.load_series(conn, 900, side="pitcher")
     conn.close()
-    assert [r["pa_id"] for r in rows] == [1, 2]
-    assert rs.rolling_stat(rows, 2, "k_pct", side="pitcher").current == 0.5
+    assert [r["pa_id"] for r in series.rows] == [1, 2]
+    r = rs.rolling_stat(series, 2, "k_pct")                  # the side travels with the series
+    assert r.unit == "BF" and r.current == 0.5
 
 
 def test_league_weights_come_from_the_calibration(league_dir):
@@ -247,9 +249,100 @@ def test_league_weights_come_from_the_calibration(league_dir):
         {"run_space": {"woba_scale": 1.2547, "lg_woba": 0.3214, "woba_weights": W}}))
     got = reader.load_league_woba(league_dir)
     assert got == rs.LeagueWoba(weights=W, lg_woba=0.3214, woba_scale=1.2547)
+    assert got.lg_woba_is_fallback is False
 
 
 def test_league_weights_are_none_without_a_calibration(league_dir):
     assert reader.load_league_woba(league_dir) is None
     (league_dir / "config" / "tool_weights.json").write_text(json.dumps({"run_space": {"lg_woba": 0.32}}))
     assert reader.load_league_woba(league_dir) is None      # no weights: wOBA cannot be computed
+
+
+def test_a_fallback_league_woba_is_flagged_and_not_shown_as_a_reference(league_dir):
+    """Calibration writes 0.320 when it had no season of team stats; that is not the league's wOBA."""
+    (league_dir / "config" / "tool_weights.json").write_text(json.dumps(
+        {"run_space": {"woba_scale": 1.25, "lg_woba": 0.32, "woba_weights": W}}))
+    got = reader.load_league_woba(league_dir)
+    assert got.lg_woba_is_fallback is True and got.lg_woba is None
+    assert rs.rolling_stat(make_rows(CODES_220), 100, "woba", weights=got).league is None
+
+
+def test_the_woba_scale_is_optional():
+    """It is carried for the later run-value conversion; rolling_stat never uses it."""
+    bare = rs.LeagueWoba(weights=W, lg_woba=0.32)
+    assert bare.woba_scale is None
+    assert rs.rolling_stat(make_rows(CODES_220), 100, "woba", weights=bare).current is not None
+
+
+def test_the_league_reference_is_labelled_as_the_last_full_season():
+    assert "last full season" in rs.LEAGUE_REFERENCE_LABEL
+
+
+# --- game types (F1)
+
+
+def test_reader_keeps_regular_season_only(league_dir):
+    """Spring training (2), the all-star game (4) and the showcase game (8) are not part of a season's line."""
+    seed(league_dir, [api_row(1, 50, 900, 10, "2034-02-25", HR, game=1, game_type=2),
+                      api_row(2, 50, 900, 10, "2034-04-01", S, game=2, game_type=0),
+                      api_row(3, 50, 900, 10, "2034-07-11", HR, game=3, game_type=4),
+                      api_row(4, 50, 900, 10, "2034-07-09", HR, game=4, game_type=8),
+                      api_row(5, 50, 900, 10, "2034-04-02", K, game=5, game_type=0)])
+    conn = get_connection(league_dir)
+    rows = reader.load_series(conn, 50).rows
+    conn.close()
+    assert [r["pa_id"] for r in rows] == [2, 5]
+    assert all(r["game_type"] == reader.REGULAR_SEASON for r in rows)
+    assert rs.rolling_stat(rows, 2, "k_pct").current == 0.5
+
+
+def test_early_season_with_only_spring_rows_is_an_empty_series(league_dir):
+    seed(league_dir, [api_row(1, 50, 900, 10, "2034-02-25", HR, game_type=2),
+                      api_row(2, 50, 900, 10, "2033-09-01", S, game=2, game_type=0)])
+    conn = get_connection(league_dir)
+    assert reader.load_series(conn, 50, year=2034).rows == ()
+    assert [r["pa_id"] for r in reader.load_series(conn, 50).rows] == [2]     # latest REGULAR-season year: 2033
+    only_spring = reader.load_series(conn, 51)
+    conn.close()
+    assert only_spring.rows == ()
+
+
+# --- the sacrifice flag (F2)
+
+
+def test_the_sacrifice_flag_removes_an_at_bat_only_from_an_out():
+    """In the sample the flag appears on results 2, 4 and 5 only; a flagged walk stays a walk, a flagged hit a hit."""
+    rows = make_rows([S, BB, K, GO, AO], sacs={0, 1, 2, 3, 4})
+    r = {s: rs.rolling_stat(rows, 5, s).current for s in ("avg", "bb_pct", "k_pct")}
+    # at-bats: the single (hit), the strikeout (flag ignored); the two flagged outs are not at-bats
+    assert r["avg"] == pytest.approx(1 / 2)
+    assert r["bb_pct"] == pytest.approx(1 / 5) and r["k_pct"] == pytest.approx(1 / 5)
+    # the flagged air out is a sacrifice fly: it stays in the OBP denominator, the flagged ground out leaves it
+    assert rs.rolling_stat(rows, 5, "obp").current == pytest.approx((1 + 1) / (2 + 1 + 0 + 1))
+
+
+# --- one source for the side, direction, notes (F6, F3)
+
+
+def test_the_side_comes_from_the_series_and_a_conflict_is_refused():
+    rows = tuple(make_rows(CODES_220[:30]))
+    series = rs.PaSeries(side="pitcher", rows=rows)
+    assert rs.rolling_stat(series, 25, "k_pct").unit == "BF"
+    assert rs.rolling_stat(series, 25, "k_pct", side="pitcher").unit == "BF"
+    with pytest.raises(ValueError):
+        rs.rolling_stat(series, 25, "k_pct", side="batter")
+    assert rs.rolling_stat(list(rows), 25, "k_pct").unit == "PA"            # a plain list is a batter's by default
+
+
+def test_direction_flag_follows_the_side():
+    rows = make_rows(CODES_220)
+    hitter = {s: rs.rolling_stat(rows, 50, s, weights=LEAGUE).higher_is_better for s in rs.STATS}
+    assert hitter == {"woba": True, "ops": True, "avg": True, "obp": True, "slg": True, "bb_pct": True, "k_pct": False}
+    pitcher = {s: rs.rolling_stat(rows, 50, s, weights=LEAGUE, side="pitcher").higher_is_better for s in rs.STATS}
+    assert pitcher == {s: not v for s, v in hitter.items()}
+
+
+def test_walk_based_stats_carry_the_intentional_walk_note():
+    for stat in ("woba", "obp", "ops", "bb_pct"):
+        assert "intentional" in rs.NOTES[stat].lower()
+    assert "avg" not in rs.NOTES and "slg" not in rs.NOTES

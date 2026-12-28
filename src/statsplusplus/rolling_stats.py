@@ -6,8 +6,9 @@ is the PAs he faced, counted as batters faced (BF), so every stat is the opposin
 own calibrated linear weights (``LeagueWoba``: ``run_space.woba_weights``, ``lg_woba``, ``woba_scale``), never constants.
 
 Limits from the source data: result codes are inferred (``RESULT_CODES``); there is no intentional-walk flag, so every
-walk counts as unintentional; a sacrifice flag does not say bunt or fly, so a flagged air out (code 5) is a sacrifice
-fly (kept in the wOBA and OBP denominators) and any other flagged PA a sacrifice hit (left out), neither an at-bat;
+walk counts as unintentional (``NOTES``, to be shown wherever the stat is); the sacrifice flag appears only on results
+2, 4 and 5 in the sample and does not say bunt or fly, so on an out it removes the at-bat, and a flagged air out (code 5)
+is a sacrifice fly (kept in the wOBA and OBP denominators) while a flagged ground out is a sacrifice hit (left out);
 order is (date, time, game id, inning, outs, PA id) and the API id is not chronological, so a batter who bats twice in
 one inning with the same outs can be misordered and a window edge can be off by one PA.
 """
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 WINDOWS: tuple[int, ...] = (25, 50, 100, 200)
 STATS: tuple[str, ...] = ("woba", "ops", "avg", "obp", "slg", "k_pct", "bb_pct")
@@ -38,16 +39,38 @@ RESULT_CODES: dict[int, dict[str, Any]] = {
     11: {"ab": False, "hit": False, "tb": 0, "k": False, "bb": False, "hbp": False, "w": None},
 }
 _AIR_OUT = 5
+_GROUND_OUT = 4
+LEAGUE_REFERENCE_LABEL = "League average, last full season"
+# Shown with the stat wherever it is displayed (the API has no intentional-walk flag).
+NOTES: dict[str, str] = {s: "Walks include intentional walks (the data does not separate them)."
+                         for s in ("woba", "obp", "ops", "bb_pct")}
+# Whether a higher value is better for the BATTER; for a pitcher the opposing stat reads the other way.
+_BATTER_HIGHER_IS_BETTER = {"woba": True, "ops": True, "avg": True, "obp": True, "slg": True,
+                            "bb_pct": True, "k_pct": False}
 _COUNT_KEYS = ("pa", "ab", "h", "tb", "k", "bb", "hbp", "sf", "b1", "b2", "b3", "hr")
 _UNITS = {"batter": "PA", "pitcher": "BF"}
 
 
 @dataclass(frozen=True)
 class LeagueWoba:
-    """A league's wOBA calibration: linear weights (keys ubb, hbp, b1, b2, b3, hr), league wOBA, and wOBA scale."""
+    """A league's wOBA calibration: linear weights (keys ubb, hbp, b1, b2, b3, hr) and the league's wOBA.
+
+    ``lg_woba`` is None when calibration had no season of team stats and wrote its 0.320 placeholder
+    (``lg_woba_is_fallback``): there is then no league reference to show. ``woba_scale`` is carried for the later
+    run-value conversion (runs per wOBA point); ``rolling_stat`` never uses it, so it is optional.
+    """
     weights: Mapping[str, float]
-    lg_woba: float
-    woba_scale: float
+    lg_woba: Optional[float]
+    woba_scale: Optional[float] = None
+    lg_woba_is_fallback: bool = False
+
+
+@dataclass(frozen=True)
+class PaSeries:
+    """A player's plate appearances for one season and which side of the plate they are from."""
+    side: str                           # "batter" or "pitcher"
+    rows: tuple[Mapping[str, Any], ...]
+    year: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +89,8 @@ class RollingResult:
     enough: bool               # n >= window; when False there is no current value and no trend
     current: Optional[float]   # the stat over the last `window` PAs
     season: Optional[float]    # the stat over the whole series
-    league: Optional[float]    # the league's value for the stat when calibrated (wOBA only), else None
+    league: Optional[float]    # the league's value for the stat when calibrated (wOBA only), else None; see LEAGUE_REFERENCE_LABEL
+    higher_is_better: bool     # for the player: false for a batter's K% and for every opposing stat a pitcher allows
     points: tuple[TrendPoint, ...]
 
     @property
@@ -92,13 +116,14 @@ def _events(r: Mapping[str, Any]) -> dict[str, int]:
     if code is None:
         return e                                              # an unknown code is a PA and nothing else
     sac = bool(r.get("sac"))
-    e["ab"] = int(code["ab"] and not sac)
+    sac_out = sac and r.get("result") in (_GROUND_OUT, _AIR_OUT)   # the flag also rides on walks; hits never carry it
+    e["ab"] = int(code["ab"] and not sac_out)
     e["h"] = int(code["hit"])
     e["tb"] = code["tb"]
     e["k"] = int(code["k"])
     e["bb"] = int(code["bb"])
     e["hbp"] = int(code["hbp"])
-    e["sf"] = int(sac and r.get("result") == _AIR_OUT)
+    e["sf"] = int(sac_out and r.get("result") == _AIR_OUT)
     for k in ("b1", "b2", "b3", "hr"):
         e[k] = int(code["w"] == k)
     return e
@@ -130,17 +155,23 @@ def _value(stat: str, c: Mapping[str, int], weights: Optional[LeagueWoba]) -> Op
     return _ratio(num, c["ab"] + c["bb"] + c["hbp"] + c["sf"])
 
 
-def rolling_stat(series: Sequence[Mapping[str, Any]], window: int, stat: str, *,
-                 weights: Optional[LeagueWoba] = None, side: str = "batter") -> RollingResult:
+def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: int, stat: str, *,
+                 weights: Optional[LeagueWoba] = None, side: Optional[str] = None) -> RollingResult:
     """The stat over the last ``window`` PAs of ``series`` and its trend.
 
-    ``stat`` is one of ``STATS``; ``window`` a positive count (the presets are ``WINDOWS``); ``side`` is
-    ``"batter"`` or ``"pitcher"`` (a pitcher's rows are the PAs he faced, counted as BF). ``weights`` is required
+    ``stat`` is one of ``STATS``; ``window`` a positive count (the presets are ``WINDOWS``). The side ("batter", or
+    "pitcher" for the PAs he faced, counted as BF) comes from a ``PaSeries``; a plain list of rows is a batter's unless
+    ``side`` says otherwise, and a ``side`` that contradicts a ``PaSeries`` is refused. ``weights`` is required
     for ``"woba"``. A series shorter than the window gives ``enough=False``: the count (``label``), the whole-series
     value, no current value and no trend. Otherwise ``points`` has one value per PA from the first full window on.
     """
     if stat not in STATS:
         raise ValueError(f"unknown stat {stat!r}; expected one of {STATS}")
+    if isinstance(series, PaSeries):
+        if side is not None and side != series.side:
+            raise ValueError(f"side {side!r} contradicts the series, which is {series.side!r}")
+        side, series = series.side, series.rows
+    side = side or "batter"
     if side not in _UNITS:
         raise ValueError(f"side must be 'batter' or 'pitcher', not {side!r}")
     if not isinstance(window, int) or window < 1:
@@ -161,8 +192,9 @@ def rolling_stat(series: Sequence[Mapping[str, Any]], window: int, stat: str, *,
     season = _value(stat, counts(0, n), weights) if n else None
     league = weights.lg_woba if (stat == "woba" and weights is not None) else None
     unit = _UNITS[side]
+    better = _BATTER_HIGHER_IS_BETTER[stat] == (side == "batter")
     if n < window:
-        return RollingResult(stat, window, unit, n, False, None, season, league, ())
+        return RollingResult(stat, window, unit, n, False, None, season, league, better, ())
     points = tuple(TrendPoint(hi, rows[hi - 1].get("date"), _value(stat, counts(hi - window, hi), weights))
                    for hi in range(window, n + 1))
-    return RollingResult(stat, window, unit, n, True, points[-1].value, season, league, points)
+    return RollingResult(stat, window, unit, n, True, points[-1].value, season, league, better, points)
