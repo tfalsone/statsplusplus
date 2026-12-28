@@ -75,11 +75,22 @@ class ContactModel:
                     n, total = n + c[0], total + c[1]
         return (total + K * self.league_mean) / (n + K)
 
-    def predict(self, exit_velo: float, launch_angle: float) -> float:
-        """Expected wOBA value of a ball hit this hard at this angle."""
-        b = bin_of(exit_velo, launch_angle)
+    def _value(self, b: Bin) -> float:
         n, total = self.cells.get(b, (0, 0.0))
         return (total + K * self._prior(b)) / (n + K)
+
+    def predict(self, exit_velo: float, launch_angle: float) -> float:
+        """Expected wOBA value of a ball hit this hard at this angle."""
+        return self._value(bin_of(exit_velo, launch_angle))
+
+    def total_actual(self) -> float:
+        """The summed wOBA value of the balls the model was fit on, as they were actually worth."""
+        return sum(total for _, total in self.cells.values())
+
+    def total_expected(self) -> float:
+        """The same balls summed at the model's value for each: what the league reference of a contact-quality figure
+        swaps in for ``total_actual``. It differs from it because a bin's value is shrunk toward its neighbours."""
+        return sum(n * self._value(b) for b, (n, _) in self.cells.items())
 
 
 def fit(rows: Iterable[Mapping[str, Any]], weights: Mapping[str, float]) -> ContactModel:

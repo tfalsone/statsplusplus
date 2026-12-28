@@ -21,7 +21,7 @@ from statsplusplus.rolling_stats import LeagueWoba, PaSeries
 
 _SIDE_COLUMN = {"batter": "batter_id", "pitcher": "pitcher_id"}
 _WEIGHT_KEYS = ("ubb", "hbp", "b1", "b2", "b3", "hr")
-_SELECT = "pa_id, date, time, game_id, game_type, team_id, inning, outs, result, sac"
+_SELECT = "pa_id, date, time, game_id, game_type, team_id, inning, outs, result, sac, exit_velo, launch_angle"
 # game_type 0 is the regular season: in one league's sample it is 2,645 games from opening day to the last day, while 2
 # is the spring-training month before it and 4 and 8 are one-day all-star and showcase games (docs/client_reference.md).
 # League wOBA comes from regular-season stats, so the series must too. Postseason PAs are therefore left out for now:
@@ -137,9 +137,59 @@ _CACHE_LOCK = threading.Lock()
 _CACHE_SIZE = 8
 
 
+_MIX_CACHE: dict[tuple[str, int], tuple[float, list[tuple[int, int, int]]]] = {}
+_MIX_LOCK = threading.Lock()
+
+
 def clear_contact_cache() -> None:
     with _CACHE_LOCK:
         _CONTACT_CACHE.clear()
+    with _MIX_LOCK:
+        _MIX_CACHE.clear()
+
+
+def has_plate_appearances(conn: sqlite3.Connection, player_id: int, side: str) -> bool:
+    """Whether the player has any stored plate appearance on this side (an indexed lookup; the page gate)."""
+    if side not in _SIDE_COLUMN:
+        raise ValueError(f"side must be 'batter' or 'pitcher', not {side!r}")
+    column = _SIDE_COLUMN[side]            # a fixed column name, never built from the caller's input
+    try:
+        return conn.execute(f"SELECT 1 FROM plate_appearances WHERE {column} = ? LIMIT 1", (player_id,)).fetchone() is not None
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):    # a league that has never ingested has no table
+            return False
+        raise                              # a locked or damaged database is a fault, not "nothing to show"
+
+
+def league_result_mix(conn: sqlite3.Connection, season: int, ttl: float = CONTACT_TTL) -> list[tuple[int, int, int]]:
+    """The league's regular-season PAs for a season as ``(result code, sacrifice flag, count)``, the league reference.
+
+    One grouped read of the season; kept in memory per process for ``ttl`` seconds so a page view does not aggregate
+    again (an in-memory database is never cached). A NULL result is code -1, which ``rolling_stats`` counts as a plate
+    appearance and nothing else, as it does in a player's series. Read-only.
+    """
+    path = _db_file(conn)
+
+    def read() -> list[tuple[int, int, int]]:
+        return [(int(r[0]), int(r[1] or 0), int(r[2])) for r in conn.execute(
+            "SELECT COALESCE(result, -1), sac, COUNT(*) FROM plate_appearances WHERE year = ? AND game_type = ? "
+            "GROUP BY COALESCE(result, -1), sac", (season, REGULAR_SEASON))]
+
+    if path is None:
+        return read()
+    key = (path, season)
+    hit = _MIX_CACHE.get(key)
+    if hit is not None and _now() - hit[0] < ttl:
+        return hit[1]
+    with _MIX_LOCK:
+        hit = _MIX_CACHE.get(key)
+        if hit is not None and _now() - hit[0] < ttl:
+            return hit[1]
+        value = read()
+        while len(_MIX_CACHE) >= _CACHE_SIZE and key not in _MIX_CACHE:
+            _MIX_CACHE.pop(next(iter(_MIX_CACHE)))
+        _MIX_CACHE[key] = (_now(), value)
+        return value
 
 
 def _stamp(conn: sqlite3.Connection, season: int) -> tuple[Any, ...]:
