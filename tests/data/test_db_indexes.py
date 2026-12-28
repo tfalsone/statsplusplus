@@ -18,6 +18,8 @@ EXPECTED_INDEXES: set[str] = {
     "idx_pitching_year_split_league_team", "idx_fielding_year_pos_team", "idx_fielding_team_year_pos",
     "idx_team_batting_year_split", "idx_team_pitching_year_split",
     "idx_games_home_played_date", "idx_games_away_played_date",
+    "ux_plate_appearances_season_pa", "ix_plate_appearances_batter", "ix_plate_appearances_pitcher",
+    "ix_plate_appearances_game",
 }
 
 QUERY_PLAN_CASES: list[tuple[str, str, tuple[Any, ...], tuple[str, ...]]] = [
@@ -54,7 +56,7 @@ def _has_stat1(conn: sqlite3.Connection) -> bool:
 
 def test_init_schema_creates_expected_indexes_idempotently(tmp_path: Path) -> None:
     assert "CREATE INDEX" not in db.SCHEMA.upper()
-    assert len(db.SECONDARY_INDEXES) == 20
+    assert len(db.SECONDARY_INDEXES) == 24
     league_dir = tmp_path / "lg"
     db.init_schema(league_dir)
     db.init_schema(league_dir)

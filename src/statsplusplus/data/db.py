@@ -547,10 +547,7 @@ CREATE TABLE IF NOT EXISTS plate_appearances (
     launch_angle INTEGER,            -- degrees
     sprint_speed INTEGER             -- ft/s
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_plate_appearances_season_pa ON plate_appearances (year, pa_id);
-CREATE INDEX IF NOT EXISTS ix_plate_appearances_batter  ON plate_appearances (batter_id, date, game_id);
-CREATE INDEX IF NOT EXISTS ix_plate_appearances_pitcher ON plate_appearances (pitcher_id, date, game_id);
-CREATE INDEX IF NOT EXISTS ix_plate_appearances_game    ON plate_appearances (game_id);
+-- Its indexes are in SECONDARY_INDEXES (the unique (year, pa_id) key the upsert needs, batter, pitcher, game).
 
 -- What the last successful /atbats pull left unserved (one row): a hash of the current season's played games that
 -- still had no rows afterwards, whether the answer was empty, and when it happened (wall clock). The next refresh
@@ -669,6 +666,12 @@ SECONDARY_INDEXES: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_team_pitching_year_split ON team_pitching_stats(year, split_id)",
     "CREATE INDEX IF NOT EXISTS idx_games_home_played_date ON games(home_team, played, date)",
     "CREATE INDEX IF NOT EXISTS idx_games_away_played_date ON games(away_team, played, date)",
+    # plate_appearances (#145): the unique key the /atbats upsert conflicts on, one index per reader, and the
+    # game lookup behind "which played games still have no rows".
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_plate_appearances_season_pa ON plate_appearances(year, pa_id)",
+    "CREATE INDEX IF NOT EXISTS ix_plate_appearances_batter ON plate_appearances(batter_id, date, game_id)",
+    "CREATE INDEX IF NOT EXISTS ix_plate_appearances_pitcher ON plate_appearances(pitcher_id, date, game_id)",
+    "CREATE INDEX IF NOT EXISTS ix_plate_appearances_game ON plate_appearances(game_id)",
 )
 
 _ANALYZE_PROBE_TABLES: tuple[str, ...] = (
