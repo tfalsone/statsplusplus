@@ -4,6 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 134 — Contact-quality model and its validation gate (`#145`, slice 4)
+
+- **`src/statsplusplus/contact_quality.py`.** New pure module (no database, no files). `fit(rows, weights)` sorts the league's own batted balls into bins of exit velocity (5 mph) and launch angle (6 degrees) and takes each bin's mean wOBA value, using the same calibrated league weights as the rolling stats (a single is worth its weight, a home run its weight, an out 0). A bin keeps n / (n + 20) of its own mean and takes the rest from the mean of its eight neighbouring bins; a bin with no balls and no neighbours takes the league mean, so a lone home run in an empty corner does not make a barrel. A sacrifice hit (a flagged ground out, a bunt) is not a batted ball for the model; a sacrifice fly is, as an out. `predict(exit_velo, launch_angle)` gives the expected wOBA value of a ball.
+- **The gate.** `validate(rows, weights)` fits on the earlier part of the season by date (whole dates, about 60% of the batted balls) and checks that the later part is predicted better than the league mean. It reports mean squared error of both, R-squared and bias; the pass rule is only "beats the league mean" with at least 1,000 balls to fit and 300 to test. Bin size, the shrinkage constant and the split are fixed in code and were not tuned to the gate.
+- **`src/statsplusplus/data/plate_appearance_reader.py`.** `load_batted_balls` reads the league's regular-season batted balls for a season (the current one by default). `league_contact_model` returns the fitted model and its gate result, kept in memory per process and rebuilt when the batted-ball count or the weights change; it returns nothing for a league with no batted balls. Callers show a contact-quality series only when `gate.passed`. Nothing is stored in the database.
+- **Not built here.** Sprint speed is not in the model (see `docs/client_reference.md`). The batted-ball profile (average exit velocity, hard-hit, sweet-spot, barrel and the ground/line/fly mix) is left for a later slice. No page changed.
+- **Stored values.** None change. No schema change.
+- Tests: `tests/test_contact_quality.py`.
+
+---
+
 ## Session 133 — Rolling-window plate-appearance stats (`#145`, slice 3)
 
 - **`src/statsplusplus/rolling_stats.py`.** New pure module (no database, no files). `rolling_stat(series, window, stat)` returns a stat over the last 25, 50, 100 or 200 plate appearances (any positive count works) with a trend line of one value per plate appearance from the first full window on. Stats: wOBA, OPS, AVG, OBP, SLG, strikeout rate and walk rate. A pitcher's series is the batters he faced, so every stat is the opposing equivalent. A player with fewer plate appearances than the window gets the count ("60 PA", "10 BF"), the whole-series value, and no current value or trend. wOBA uses the league's own calibrated weights, league wOBA and wOBA scale; without them wOBA is refused and the other stats still work.
