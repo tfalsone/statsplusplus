@@ -50,6 +50,7 @@ BASELINE_PATH = ROOT / "tests" / "ui_axe_baseline.json"
 SLUG = "_web_ovr"
 AXE_VERSION = "4.10.2"  # exact pin; bump deliberately and re-run --update-baseline
 DEFAULT_PORT = 5055
+SETTLE_MS = int(os.environ.get("UI_CHECK_SETTLE_MS", "1500"))
 
 # Profile smoke routes (docs/frontend_guide.md section 6). Ids match tests/_fixture_league.py.
 SMOKE_ROUTES = [
@@ -252,7 +253,7 @@ def sweep(base: str, axe_js: str) -> tuple[list[tuple[str, str]], list[str], dic
                             if is_static_url(r.url) and r.status >= 400 else None)
                     try:
                         resp = page.goto(base + route, wait_until="load", timeout=30000)
-                        page.wait_for_timeout(300)  # let deferred scripts settle
+                        page.wait_for_timeout(SETTLE_MS)  # let deferred scripts and fetch-rendered panels settle
                         status = resp.status if resp else 0
                         if status >= 400 or status == 0:
                             fail("http", f"HTTP {status}")
@@ -362,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
         failures += [f"NEW axe violation: {m}" for m in new_axe]
         for route, rules in sorted(AXE_DETAIL.items()):
             for rule, targets in sorted(rules.items()):
-                if any(m.startswith(f"{route}: axe '{rule}'") for m in new_axe):
+                if os.environ.get("UI_CHECK_AXE_DETAIL") or any(m.startswith(f"{route}: axe '{rule}'") for m in new_axe):
                     print(f"AXE detail {route} {rule}: {targets[:12]}")
     else:
         failures = [m for _, m in sweep_failures]
