@@ -128,7 +128,9 @@ and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
   affected-node count per route; fewer is fine). The same file lists `known_issues`, the
   existing page findings that were recorded rather than fixed. Re-record both with
   `python3 scripts/ui_check.py --update-baseline` after fixing pages or bumping axe, and
-  commit the result.
+  commit the result. Node counts for geometry rules (`target-size`) can differ a little between a
+  local machine and the CI runner (font metrics); the baseline holds the larger CI-observed
+  count. A failing ratchet prints the affected selectors; `UI_CHECK_AXE_DETAIL=1` prints them always.
 - Playwright and Chromium are installed only inside the CI job (pinned Playwright, one
   retry of the browser install); they are not in `pyproject.toml`. The script exits 2 with
   an install hint when Playwright is missing, and `--skip` (or `UI_CHECK_SKIP=1`) exits 0.
