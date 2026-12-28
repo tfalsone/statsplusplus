@@ -295,6 +295,9 @@ class TestAppFactory:
             r_onboard = client.get("/onboard")
             assert r_onboard.status_code == 200
 
+            r_static = client.get("/static/dev_feedback.css")
+            assert r_static.status_code == 200
+
             r_fb = client.get("/api/feedback/context")
             assert r_fb.status_code == 200
 
