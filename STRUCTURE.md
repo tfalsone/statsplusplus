@@ -60,6 +60,7 @@ statsplusplus/
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
 │   │   ├── outcome_validation.py       # Outcome-distribution validation report (config/outcome_validation.json); also writes config/development_rates.json
+│   │   ├── surplus_validation.py       # Surplus validation runner: structured pass/warn/fail/skip report on a league DB (read-only, report only)
 │   │   ├── development_rates.py        # Measured development rates from ratings_history (per cycle, per season; blend with the common prior); pitchers also per tool with joint player-year samples
 │   │   ├── hitter_tool_development.py  # Per-league measurement of the hitter tool split (cross-tool correlation, power shift) from ratings_history; display only
 │   │   ├── pitcher_tool_development.py # Per-league measurement of the pitcher tool split (cross-tool correlation, shifts) from ratings_history; display only

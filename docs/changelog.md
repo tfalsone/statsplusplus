@@ -12,6 +12,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 129 — Surplus validation suite, slice 1 (`#29`)
+
+- **`data/surplus_validation.py`.** One runner (`python3 -m statsplusplus.data.surplus_validation [--league SLUG] [--json]`) opens a league DB read-only and prints a pass / warn / fail / skip report. Slice 1 has three checks over stored evaluations: prospect surplus follows FV (Spearman, plus the lowest-FV prospects sitting at or below the median), hitter positions at the same FV stay within 1.67x of each other (SP and RP reported separately), and surplus does not rise with age inside an FV band (one band may violate). Thresholds are module constants. The suite reports and never tunes, writes nothing, and changes no stored value. A check with too little data reports `skip`; a check that raises reports `fail` without stopping the others. The exit code is 1 only on `fail`. A league with no stored evaluation yet skips every check. Populations come from views at the latest evaluation date: prospects from `prospect_fv`, everyone else from `evaluated_player`; hitter positions are the calibration's `HITTER_BUCKETS`. A hitter position with a median surplus of zero or below at a FV level has no usable ratio and warns. Check 1 passes at Spearman 0.8 or higher and warns below it; the spec names only the below-0.65 case, so 0.65 to 0.8 also warns and the detail marks under 0.65 as weak.
+- Tests: `tests/data/test_surplus_validation.py`.
+
+---
+
 ## Session 128 — Playwright UI sweep, testing pipeline Stage 3 (`#45`)
 
 - **`scripts/ui_check.py`.** Boots Flask on a fixture league in a temp data dir, sweeps the smoke routes at desktop and narrow widths, and fails on HTTP errors, `console.error`, `pageerror`, failed `/static/*` requests and horizontal overflow at desktop and narrow width. Existing findings are recorded as known issues (console and pageerror keys include a message hash); new ones fail.
