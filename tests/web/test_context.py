@@ -446,3 +446,40 @@ class TestSecretKeyPersistence:
         key2 = web_app_mod._ensure_secret_key()
         assert key2 == key1
         assert len(calls) == 1
+
+
+def test_offseason_spring_warning_uses_statspp_web_logger(app, monkeypatch, caplog):
+    """A2-2: Spring projection failure logs warning on statspp.web (not bare web)."""
+    import logging
+    import api_routes
+    import offseason_queries as osq
+    import queries
+    import statsplusplus.web.routes.pages as pages_mod
+
+    monkeypatch.setattr(queries, "get_my_team_id", lambda: 44)
+    monkeypatch.setattr(osq, "get_arbitration", lambda tid: {})
+    monkeypatch.setattr(osq, "get_market_board", lambda tid: {})
+    monkeypatch.setattr(osq, "get_extension_candidates", lambda tid: {})
+    monkeypatch.setattr(osq, "get_option_decisions", lambda tid: {})
+    monkeypatch.setattr(osq, "get_rule5", lambda tid: {})
+    monkeypatch.setattr(osq, "get_season_review", lambda tid: {})
+    monkeypatch.setattr(osq, "panels_for_phase", lambda phase: {})
+    monkeypatch.setattr(api_routes, "finance_payload", lambda tid: {})
+
+    def _boom(_tid):
+        raise RuntimeError("synthetic spring boom")
+
+    monkeypatch.setattr(osq, "load_spring_plan", _boom)
+    monkeypatch.setattr(pages_mod, "render_template", lambda tpl, **kw: "ok")
+
+    with caplog.at_level(logging.WARNING, logger="statspp.web"):
+        resp = app.test_client().get("/offseason")
+
+    assert resp.status_code == 200
+    matching = [
+        r for r in caplog.records
+        if r.name == "statspp.web"
+        and r.levelno == logging.WARNING
+        and "spring projection failed: synthetic spring boom" in r.getMessage()
+    ]
+    assert len(matching) == 1
