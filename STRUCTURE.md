@@ -101,6 +101,7 @@ statsplusplus/
 │   ├── trade_targets.py            # Trade target finder by position
 │   ├── trade_assets.py             # Tradeable assets for any team
 │   ├── team_needs.py               # Positional needs vs league average
+│   ├── depth_chart_pa_accuracy.py  # Depth-chart hitter PA accuracy harness (read-only, snapshot copies)
 │   ├── standings.py                # Pythagorean standings
 │   ├── free_agents.py              # Free agent class analysis
 │   ├── prospect_query.py           # Prospect rankings

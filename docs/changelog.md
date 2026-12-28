@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 129 — Depth-chart PA accuracy harness (`#28`, slice 1)
+
+- **`scripts/depth_chart_pa_accuracy.py`.** Replays the hitter allocator on past team-seasons from the earliest preseason `ratings_history` snapshot and compares predicted PA with actual `mlb_batting_stats` PA. It reports the share of hitters within 100 PA and the share of starters whose slot is the position they played most. Seasons with only a mid-season snapshot (leaky) or still in progress are skipped, and results can be saved and compared against a baseline. Opens the database read-only; no change to depth-chart behavior.
+- Tests: `tests/test_depth_chart_pa_accuracy.py`.
+
+---
+
 ## Session 128 — Playwright UI sweep, testing pipeline Stage 3 (`#45`)
 
 - **`scripts/ui_check.py`.** Boots Flask on a fixture league in a temp data dir, sweeps the smoke routes at desktop and narrow widths, and fails on HTTP errors, `console.error`, `pageerror`, failed `/static/*` requests and horizontal overflow at desktop and narrow width. Existing findings are recorded as known issues (console and pageerror keys include a message hash); new ones fail.

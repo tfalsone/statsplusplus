@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 128 (`scripts/ui_check.py` UI sweep, `#45`)
+> **Writing standard:** prose · **Last verified against code:** Session 129 (`scripts/depth_chart_pa_accuracy.py`, `#28`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -136,6 +136,18 @@ Output: Per-position OPS vs league average (flagged SEVERE/WEAK/OK/STRONG), rota
 bullpen ERA vs league average, ranked upgrade priority list with platoon flags where applicable.
 `--aaa-roster` appends full AAA roster sorted by Ovr — includes veterans below FV threshold
 that `prospect_query.py` misses. Designed for trade analyst session initialization.
+
+### `scripts/depth_chart_pa_accuracy.py`
+
+Depth-chart accuracy harness. Replays the hitter playing-time allocator on past team-seasons and compares predicted PA with actual PA.
+
+```bash
+python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league>                 # run on a snapshot copy
+python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league> --out base.json  # save a baseline
+python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league> --baseline base.json
+```
+
+Output: per season, the share of hitters within 100 PA of actual and the share of starters whose slot is the position they played most. Ratings come from the earliest `ratings_history` snapshot of each season; seasons whose earliest snapshot is mid-season (skipped unless `--include-leaky`) or still in progress are not scored. The roster is the hitters who batted for the team, so compare runs with each other. Opens the database read-only; run it on a snapshot copy, never the live `data/` directory.
 
 ### `scripts/trade_assets.py`
 
