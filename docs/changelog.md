@@ -4,11 +4,18 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 129 — Final-year contract salary uses the current signed year (`#134`, slice A)
+## Session 130 — Final-year contract salary uses the current signed year (`#134`, slice A)
 
 - **`src/statsplusplus/data/evaluation_run.py`.** The batch read a contract's first-year salary (`salaries[0]`) as this year's pay. `current_year` indexes the signed years, so for a player in the last year of a multi-year deal the minimum-deal test and the one-year arbitration salary used the wrong year (for example 5.7M instead of 16.2M). It now reads `salaries[current_year]` (one later after the regular season). A stored contract row with no signed year left (stale, or the finished season was its last) is read as a one-year minimum deal that follows his service time, as it already was after the season.
 - **Stored values.** `player_evaluation` (`surplus`, `ctrl_type`, `years_control`) and `player_value_path` change only for players in the last year of a multi-year deal (more than one signed year, one left) who are before free agency and whose first-year and current-year salaries differ in the minimum-deal or arbitration-year test. Every other row is unchanged; the values refresh on the next run.
 - Tests: `tests/test_control_years.py`.
+
+---
+
+## Session 129 — Surplus validation suite, slice 1 (`#29`)
+
+- **`data/surplus_validation.py`.** One runner (`python3 -m statsplusplus.data.surplus_validation [--league SLUG] [--json]`) opens a league DB read-only and prints a pass / warn / fail / skip report. Slice 1 has three checks over stored evaluations: prospect surplus follows FV (Spearman, plus the lowest-FV prospects sitting at or below the median), hitter positions at the same FV stay within 1.67x of each other (SP and RP reported separately), and surplus does not rise with age inside an FV band (one band may violate). Thresholds are module constants. The suite reports and never tunes, writes nothing, and changes no stored value. A check with too little data reports `skip`; a check that raises reports `fail` without stopping the others. The exit code is 1 only on `fail`. A league with no stored evaluation yet skips every check. Populations come from views at the latest evaluation date: prospects from `prospect_fv`, everyone else from `evaluated_player`; hitter positions are the calibration's `HITTER_BUCKETS`. A hitter position with a median surplus of zero or below at a FV level has no usable ratio and warns. Check 1 passes at Spearman 0.8 or higher and warns below it; the spec names only the below-0.65 case, so 0.65 to 0.8 also warns and the detail marks under 0.65 as weak.
+- Tests: `tests/data/test_surplus_validation.py`.
 
 ---
 
