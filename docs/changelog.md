@@ -4,6 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 132 — `/atbats` plate appearances stored (`#145`, slice 2)
+
+- **`src/statsplusplus/data/db.py`.** New table `plate_appearances` (one row per plate appearance: batter, pitcher, game, date, season, result code, exit velocity, launch angle, sprint speed, hit location) with a unique key on (season, PA id) and indexes on (batter, date, game) and (pitcher, date, game). It is created empty on the next start. Nothing reads it yet and nothing in the evaluation uses it.
+- **`src/statsplusplus/data/atbats_ingest.py` and `src/statsplusplus/data/refresh.py`.** After a refresh is marked complete, and inside the per-league refresh lock, the refresh pulls `/atbats` once and stores the rows. It is skipped when no played game is newer than the newest stored plate appearance (offseason, or nothing new), logs at info level only when a league has no at-bat data, and never fails or delays the refresh result: a failed pull is a warning. Re-running stores nothing twice. The API serves only the current season, so history starts when ingestion starts, and rows are kept.
+- **`src/statsplusplus/client/statsplus.py`.** `iter_atbats()` streams the rows. `/atbats` now shares the 1-request-per-minute pacing of the other render endpoints and is never held in the per-refresh payload cache.
+- **Size, measured on a copy of one league's database with one full season (240,011 rows):** the file grew 24.5 MB (table 15 MB and indexes 18 MB by page count; some pages reuse free space already in the file), storing took about 6 seconds, and peak memory was about 150 MB. Minor-league games are not served, so prospect views cannot use this data.
+- **Stored values.** One new table. No existing value changes.
+- Tests: `tests/test_plate_appearances.py`, `tests/test_client_atbats.py`.
+
+---
+
 ## Session 131 — `/atbats` client wrapper (`#145`, slice 1)
 
 - **`src/statsplusplus/client/statsplus.py`.** New `get_atbats()` fetches the league's per-plate-appearance rows and parses them like the other CSV endpoints. It returns an empty list for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. Nothing calls it yet; no table, refresh step or page uses it.

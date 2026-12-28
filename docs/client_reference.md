@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 131 (`get_atbats`, `#145`)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (`/atbats` ingest, `#145` slice 2)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -432,18 +432,18 @@ Authoritative OOTP team finances (`team_id`, `year`, `payroll`, `budget`, `cash`
 
 ## At-bats
 
-### `get_atbats() -> list[dict]`
-Current-season per-plate-appearance play-by-play from `/atbats/` (token only, about 1 request per 60 s per team). Not stored or called by `refresh.py` yet (`#145`). Returns `[]` for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. The response is `text/plain` CSV.
+### `iter_atbats()` and `get_atbats() -> list[dict]`
+Current-season per-plate-appearance play-by-play from `/atbats/` (token only, about 1 request per 60 s per team). `iter_atbats()` yields the rows one at a time and is what `data/atbats_ingest.py` uses; `get_atbats()` returns the same rows as a list. `/atbats` shares the render pacing window with the other 1-per-minute endpoints (`_RENDER_PATHS`) and its payload is never memoized by the per-refresh render cache. `refresh.py:main` stores the rows into `plate_appearances` after the refresh is marked complete (`#145`). Both return no rows (`[]`) for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. The response is `text/plain` CSV.
 
-**Sample (one real response, one league with imported data, requested once with no parameters).** The figures below were observed in one full response and cannot be reproduced from the 21-row test fixture: 240,011 rows, 25.1 MB, one full season (spring training through the last regular-season day) for the whole league in a single response. `id` is unique per row. One league id appeared, so the sample covers only the main league. Expect a full-season pull of tens of MB per league, and no incremental filter is known, so fetch it at most once per refresh. `get_atbats()` reads the whole body into memory and parses it into one dict per row (hundreds of thousands of dicts for a full season, likely a few hundred MB in Python, not measured), and the client does not pace `/atbats` yet. Pacing and a lighter ingest are deferred to slice 2 of `#145`.
+**Sample (one real response, one league with imported data, requested once with no parameters).** The figures below were observed in one full response and cannot be reproduced from the 21-row test fixture: 240,011 rows, 25.1 MB, one full season (spring training through the last regular-season day) for the whole league in a single response. `id` is unique per row. One league id appeared, so the sample covers only the main league. Expect a full-season pull of tens of MB per league, and no incremental filter is known, so fetch it at most once per refresh. The body is held as one string (about 25 MB here) and `iter_atbats()` parses it row by row; the ingest stored the whole sample with a process peak of about 150 MB, where `get_atbats()` would build all 240,011 dicts at once and is meant for small pulls and tests.
 
 **Columns (32), in response order.** Types and units are read from the sample. Codes marked *inferred* are not documented by the API; they come from how the sample's counts, exit velocity, launch angle and RBI behave per code.
 
 | Column | Meaning |
 |---|---|
-| `id` | PA id, unique per row (stable key) |
+| `id` | PA id, unique per row. It is not chronological (not increasing with date or inning) and the sample's ids run to about 478,000 for 240,011 rows, so the id space is wider than the rows served. OOTP clears the table at rollover, so the same id can recur in a later season |
 | `player_id`, `pitcher_id` | Batter and pitcher player ids |
-| `team_id` | Batter's team id (64 distinct values against 36 distinct `home_team` values, so it is not limited to the main league's teams; not investigated) |
+| `team_id` | Batter's team id. See "Minor-league PAs" below: 64 distinct values, 34 of them major-league clubs |
 | `game_id`, `league_id` | Game id and league id |
 | `date` | ISO date of the game |
 | `time` | Game start time as `HHMM`. `get_atbats()` parses it as an int like every numeric CSV column, so a morning time loses its leading zero (`0905` reads as `905`); no sample value was below 1000 |
@@ -466,6 +466,8 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 **`result` codes (inferred):** `1` strikeout, `2` walk, `4` ground-ball out, `5` air out (fly or line), `6` single, `7` double, `8` triple, `9` home run, `10` hit by pitch, `11` rare (40 rows, probably interference). Evidence: `1` always has 2 strikes and no batted ball; `2` has 3 balls on 97% of rows; `4` averages launch angle -28 and `5` +44; `6` to `9` have rising exit velocity (89, 97, 98, 106 mph) and RBI (0.2, 0.4, 0.6, 1.6); `10` and `11` have no batted ball. Confirm against the game's own box score before relying on `10` and `11`.
 
 **Statcast-style fields: present.** `exit_velo`, `launch_angle` and `sprint_speed` are filled on all 162,448 batted balls (every result code `4` to `9`, plus 6 of 20,845 walks), and zero otherwise. That is enough for an exit-velocity / launch-angle expected-wOBA model and for hard-hit, sweet-spot and barrel rates. A sample from an older OOTP version may lack them; check the columns before use.
+
+**Minor-league PAs: the endpoint serves major-league games, plus one exhibition game.** In the sample, 34 team ids carry 239,922 of the 240,011 rows, spring training included. They are the 30 standard major-league clubs and 4 more level-1 clubs with no parent, each with a full season of about 7,000 PAs. The other 30 distinct `team_id` values (64 minus 34) appear only in one `game_type` 8 game with 89 PAs. Each of those team ids has a parent club, and 28 of its 30 batters were at levels 2 to 6 when the sample was taken (2 at level 1). There is no minor-league regular-season play-by-play, so prospect and Rule 5 views cannot use `/atbats`. The 36 `home_team` values are the 34 clubs plus the home side of that game and of one `game_type` 4 game (80 PAs, one day in mid-July, with major-league team ids). Game-type meanings are inferred from dates and team ids: `0` regular season, `2` spring training, `4` an all-star-style game, `8` a minor-league showcase game.
 
 **Which "probably not" metrics the sample supports:**
 
@@ -526,7 +528,7 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 | `/contract` (core + incentives/options) | `get_contracts()` | ✅ | ✅ |
 | `/contractextension` | `get_contract_extensions()` | ✅ | ✅ |
 | `/finances` | `get_finances()` | ✅ (`team_finances`) | ✅ (non-fatal, `#52`) |
-| `/atbats` | `get_atbats()` | ❌ | ❌ (`P3`, `#145`) |
+| `/atbats` | `iter_atbats()` / `get_atbats()` | ✅ (`plate_appearances`) | ✅ (non-fatal, last step, `#145`) |
 | `/votes` | — | ❌ | ❌ (`P3`) |
 | `/ratings` (current scouted) | `get_ratings()` | ✅ | ✅ |
 | `/ratings` (OSA `&osa=1` / past `&date=`) | `get_ratings(date=..., osa=...)` | ✅ (`ratings_history` via `spp-backfill-ratings`) | CLI (`#54`) |
