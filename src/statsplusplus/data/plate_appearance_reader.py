@@ -1,15 +1,20 @@
-"""Read a player's plate appearances and the league's wOBA calibration for ``rolling_stats`` (#145 slice 3).
+"""Read plate appearances and the league's wOBA calibration for ``rolling_stats`` and ``contact_quality`` (#145).
 
-Read-only: nothing here writes to the database or to any file. The ingest that fills ``plate_appearances`` is
-``data/atbats_ingest.py``. No web wiring yet.
+Read-only: nothing here writes to the database or to any file. A player's regular-season series and the league's wOBA
+weights serve ``rolling_stats`` (slice 3); the league's batted balls and the cached contact-quality model with its gate
+serve ``contact_quality`` (slice 4). The ingest that fills ``plate_appearances`` is ``data/atbats_ingest.py``. No web
+wiring yet.
 """
 
 from __future__ import annotations
 
 import sqlite3
+import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from statsplusplus import contact_quality as cq
 from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.rolling_stats import LeagueWoba, PaSeries
 
@@ -77,3 +82,88 @@ def load_league_woba(league_dir: Path) -> Optional[LeagueWoba]:
                       lg_woba=None if fallback else lg_val,
                       woba_scale=float(scale) if isinstance(scale, (int, float)) else None,
                       lg_woba_is_fallback=fallback)
+
+
+_BATTED_SQL = ("FROM plate_appearances WHERE year = ? AND game_type = ? AND exit_velo IS NOT NULL "
+               "AND launch_angle IS NOT NULL AND result IN ({}) ".format(",".join(str(c) for c in sorted(cq.IN_PLAY))))
+
+
+def _season(conn: sqlite3.Connection, year: Optional[int]) -> Optional[int]:
+    """The season asked for, else the latest with any stored PA (as ``load_series`` does)."""
+    return year if year is not None else conn.execute("SELECT MAX(year) FROM plate_appearances").fetchone()[0]
+
+
+def load_batted_balls(conn: sqlite3.Connection, year: Optional[int] = None) -> list[dict[str, Any]]:
+    """The league's regular-season batted balls for a season (default: the current one), read-only.
+
+    Rows carry ``date``, ``result``, ``sac``, ``exit_velo`` and ``launch_angle``, the inputs of ``contact_quality``.
+    """
+    season = _season(conn, year)
+    if season is None:
+        return []
+    cur = conn.execute(f"SELECT date, result, sac, exit_velo, launch_angle {_BATTED_SQL}", (season, REGULAR_SEASON))
+    names = [d[0] for d in cur.description]
+    return [dict(zip(names, row)) for row in cur.fetchall()]
+
+
+@dataclass(frozen=True)
+class LeagueContact:
+    """A league's contact-quality model, only when it passed the gate, and the gate result either way.
+
+    ``model`` is None when the gate failed, so a failed league cannot be shown by mistake; ``gate`` keeps the reason.
+    """
+    model: Optional[cq.ContactModel]
+    gate: cq.GateResult
+
+    @property
+    def usable(self) -> bool:
+        return self.model is not None
+
+
+_CONTACT_CACHE: dict[tuple[Any, ...], LeagueContact] = {}
+_CACHE_LOCK = threading.Lock()
+_CACHE_SIZE = 8
+
+
+def clear_contact_cache() -> None:
+    with _CACHE_LOCK:
+        _CONTACT_CACHE.clear()
+
+
+def _stamp(conn: sqlite3.Connection, season: int) -> tuple[Any, ...]:
+    """A cheap fingerprint of the season's batted balls: new rows and changed values both move it."""
+    return tuple(conn.execute("SELECT COUNT(*), MAX(pa_id), SUM(exit_velo), SUM(launch_angle), SUM(result) "
+                              f"{_BATTED_SQL}", (season, REGULAR_SEASON)).fetchone())
+
+
+def _cache_key(conn: sqlite3.Connection, season: int, woba: LeagueWoba) -> tuple[Any, ...]:
+    """Database identity (its file, or the connection for an in-memory one), season, weights and the fingerprint."""
+    path = conn.execute("PRAGMA database_list").fetchone()[2] or id(conn)
+    return (path, season, tuple(sorted(woba.weights.items())), *_stamp(conn, season))
+
+
+def league_contact_model(conn: sqlite3.Connection, woba: LeagueWoba, year: Optional[int] = None) -> Optional[LeagueContact]:
+    """The league's contact-quality model and its gate result; None when the league has no batted balls.
+
+    Show a contact-quality series only when ``.usable`` (the gate passed). Nothing is stored: the model is rebuilt from
+    ``plate_appearances`` and kept in memory per process, rebuilt when the season's batted balls change (the
+    fingerprint covers new rows and in-place value changes). One build at a time: concurrent callers wait for it.
+    """
+    season = _season(conn, year)
+    if season is None:
+        return None
+    key = _cache_key(conn, season, woba)
+    if not key[3]:                                   # no batted balls
+        return None
+    hit = _CONTACT_CACHE.get(key)
+    if hit is None:
+        with _CACHE_LOCK:
+            hit = _CONTACT_CACHE.get(key)
+            if hit is None:
+                rows = load_batted_balls(conn, season)
+                gate = cq.validate(rows, woba.weights)
+                hit = LeagueContact(cq.fit(rows, woba.weights) if gate.passed else None, gate)
+                while len(_CONTACT_CACHE) >= _CACHE_SIZE:
+                    _CONTACT_CACHE.pop(next(iter(_CONTACT_CACHE)))
+                _CONTACT_CACHE[key] = hit
+    return hit
