@@ -48,7 +48,7 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
 
 def sprint_check(rows: list[dict[str, Any]], weights: dict[str, float]) -> str:
     """Slope and R-squared of the model's residual against sprint speed for ground balls on the later part."""
-    train, test = cq.split_by_date(rows)
+    train, test = cq.split_by_date([r for r in rows if cq.is_batted(r)])   # the same split as the gate: batted balls only
     model = cq.fit(train, weights)
     xs, ys = [], []
     for r in test:

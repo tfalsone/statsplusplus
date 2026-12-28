@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -120,7 +121,18 @@ class LeagueContact:
         return self.model is not None
 
 
-_CONTACT_CACHE: dict[tuple[Any, ...], LeagueContact] = {}
+CONTACT_TTL = 60.0              # seconds a built model is trusted without reading the season's fingerprint again
+_now = time.monotonic           # replaced in tests
+
+
+@dataclass
+class _Entry:
+    stamp: tuple[Any, ...]
+    verified: float
+    value: Any
+
+
+_CONTACT_CACHE: dict[tuple[Any, ...], _Entry] = {}
 _CACHE_LOCK = threading.Lock()
 _CACHE_SIZE = 8
 
@@ -131,39 +143,49 @@ def clear_contact_cache() -> None:
 
 
 def _stamp(conn: sqlite3.Connection, season: int) -> tuple[Any, ...]:
-    """A cheap fingerprint of the season's batted balls: new rows and changed values both move it."""
-    return tuple(conn.execute("SELECT COUNT(*), MAX(pa_id), SUM(exit_velo), SUM(launch_angle), SUM(result) "
-                              f"{_BATTED_SQL}", (season, REGULAR_SEASON)).fetchone())
+    """A fingerprint of the season's batted balls: new rows and in-place changes to a value, result, sacrifice flag or
+    date all move it. It reads every batted ball (about 0.1 s for a full season), so callers on a page path use the TTL
+    and only look again when it has run out."""
+    return tuple(conn.execute(
+        "SELECT COUNT(*), MAX(pa_id), SUM(exit_velo), SUM(launch_angle), SUM(result), SUM(sac), SUM(julianday(date)) "
+        f"{_BATTED_SQL}", (season, REGULAR_SEASON)).fetchone())
 
 
-def _cache_key(conn: sqlite3.Connection, season: int, woba: LeagueWoba) -> tuple[Any, ...]:
-    """Database identity (its file, or the connection for an in-memory one), season, weights and the fingerprint."""
+def _ident(conn: sqlite3.Connection, season: int, woba: LeagueWoba) -> tuple[Any, ...]:
+    """What the cached model is for: the database (its file, or the connection for an in-memory one), season, weights."""
     path = conn.execute("PRAGMA database_list").fetchone()[2] or id(conn)
-    return (path, season, tuple(sorted(woba.weights.items())), *_stamp(conn, season))
+    return (path, season, tuple(sorted(woba.weights.items())))
 
 
-def league_contact_model(conn: sqlite3.Connection, woba: LeagueWoba, year: Optional[int] = None) -> Optional[LeagueContact]:
+def league_contact_model(conn: sqlite3.Connection, woba: LeagueWoba, year: Optional[int] = None,
+                         ttl: float = CONTACT_TTL) -> Optional[LeagueContact]:
     """The league's contact-quality model and its gate result; None when the league has no batted balls.
 
     Show a contact-quality series only when ``.usable`` (the gate passed). Nothing is stored: the model is rebuilt from
-    ``plate_appearances`` and kept in memory per process, rebuilt when the season's batted balls change (the
-    fingerprint covers new rows and in-place value changes). One build at a time: concurrent callers wait for it.
+    ``plate_appearances`` and kept in memory per process. A model built or checked less than ``ttl`` seconds ago is
+    returned without reading the database again (a page view costs nothing); after that the season's fingerprint is
+    read once, and the model is rebuilt only when it changed. One build at a time: concurrent callers wait for it, and
+    a build that raises releases the lock and caches nothing.
     """
     season = _season(conn, year)
     if season is None:
         return None
-    key = _cache_key(conn, season, woba)
-    if not key[3]:                                   # no batted balls
+    ident = _ident(conn, season, woba)
+    entry = _CONTACT_CACHE.get(ident)
+    if entry is not None and _now() - entry.verified < ttl:
+        return entry.value  # type: ignore[no-any-return]
+    stamp = _stamp(conn, season)
+    if not stamp[0]:                                 # no batted balls
         return None
-    hit = _CONTACT_CACHE.get(key)
-    if hit is None:
-        with _CACHE_LOCK:
-            hit = _CONTACT_CACHE.get(key)
-            if hit is None:
-                rows = load_batted_balls(conn, season)
-                gate = cq.validate(rows, woba.weights)
-                hit = LeagueContact(cq.fit(rows, woba.weights) if gate.passed else None, gate)
-                while len(_CONTACT_CACHE) >= _CACHE_SIZE:
-                    _CONTACT_CACHE.pop(next(iter(_CONTACT_CACHE)))
-                _CONTACT_CACHE[key] = hit
-    return hit
+    with _CACHE_LOCK:
+        entry = _CONTACT_CACHE.get(ident)
+        if entry is not None and entry.stamp == stamp:
+            entry.verified = _now()
+            return entry.value  # type: ignore[no-any-return]
+        rows = load_batted_balls(conn, season)
+        gate = cq.validate(rows, woba.weights)
+        value = LeagueContact(cq.fit(rows, woba.weights) if gate.passed else None, gate)
+        while len(_CONTACT_CACHE) >= _CACHE_SIZE and ident not in _CONTACT_CACHE:
+            _CONTACT_CACHE.pop(next(iter(_CONTACT_CACHE)))
+        _CONTACT_CACHE[ident] = _Entry(stamp, _now(), value)
+        return value
