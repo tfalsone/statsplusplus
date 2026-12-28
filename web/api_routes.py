@@ -612,6 +612,25 @@ def api_draft_detail(pid):
 # ── Percentiles ──
 
 
+@api_bp.route("/api/player/<int:pid>/recent-form")
+def api_player_recent_form(pid):
+    """The Recent form panel's data for one player: ?window=25|50|100|200&stat=woba|xwoba|k_pct|bb_pct|ops."""
+    from statsplusplus.data import recent_form
+    from statsplusplus.web.context import get_cfg
+    from web_league_context import get_db
+    raw = request.args.get("window")
+    try:
+        window = recent_form.DEFAULT_WINDOW if raw is None else int(raw)
+    except ValueError:
+        return jsonify({"error": "window must be a number"}), 400
+    try:
+        out = recent_form.recent_form(get_db(), get_cfg().league_dir, pid, window=window,
+                                      stat=request.args.get("stat") or None)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(out)
+
+
 @api_bp.route("/api/player-percentiles/<int:pid>")
 def api_player_percentiles(pid):
     """Return percentile rankings for a specific year and optionally a specific level."""
