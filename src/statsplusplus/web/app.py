@@ -38,6 +38,7 @@ from statsplusplus.config.league_context import (
 from statsplusplus.utils import formatting as fmt
 from statsplusplus.utils.fileio import atomic_write_text
 from statsplusplus.utils.logging import get_logger, setup_logging
+from statsplusplus.web.cache import LeagueCache
 from statsplusplus.web.context import close_conn
 
 log = get_logger("web")
@@ -167,6 +168,15 @@ def create_app(project_root: Path | None = None, *, init_db: bool = True) -> Fla
     app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}
     app.jinja_env.globals["pres"] = _presentation
     app.secret_key = _ensure_secret_key()
+    cache = LeagueCache()
+    app.extensions["league_cache"] = cache
+    _rjson = lambda p: json.loads(p.read_text()) if p.exists() else {}
+
+    def _try_json(slug: str, sig: tuple[object, ...], key: str, path: Path) -> dict | None:
+        try:
+            return cache.get_or_set_league(slug, sig, key, lambda: _rjson(path))
+        except (json.JSONDecodeError, OSError):
+            return None
 
     # --- Template filters ---
     app.jinja_env.filters["fmt_ip"] = fmt.fmt_ip
@@ -206,20 +216,29 @@ def create_app(project_root: Path | None = None, *, init_db: bool = True) -> Fla
           1. Flask session (per-browser, set by /switch-league)
           2. app_config.json / STATSPP_LEAGUE (global default, set by onboarding)
         """
-        slug = session.get("active_league") or get_active_league_slug()
+        global_sig = cache.global_signature(get_data_dir(), get_app_config_path())
+        slug = session.get("active_league") or cache.get_or_set_global(
+            global_sig, "active_league_slug", get_active_league_slug, copy_value=False
+        )
         league_dir = get_league_dir(slug)
-        settings_exist = (league_dir / "config" / "league_settings.json").exists()
+        league_sig = cache.league_signature(slug, league_dir)
+        settings_exist = league_sig[4] >= 0
 
         if not settings_exist and not request.path.startswith(_NO_SETTINGS_EXEMPT_PREFIXES):
             return redirect("/onboard")
 
-        cfg = LeagueConfig(base_dir=league_dir)
-        g.league_slug = slug
-        g.league_dir = league_dir
-        g.league_config = cfg
-        g.league_ready = (league_dir / "league.db").exists() and (
-            league_dir / "config" / "league_averages.json"
-        ).exists()
+        cfg_dir = league_dir / "config"
+        cfg = LeagueConfig(
+            base_dir=league_dir,
+            preloaded_settings=_try_json(slug, league_sig, "league_settings", cfg_dir / "league_settings.json"),
+            preloaded_state=_try_json(slug, league_sig, "state", cfg_dir / "state.json"),
+        )
+        g.league_slug, g.league_dir, g.league_config = slug, league_dir, cfg
+        g.league_ready = league_sig[0] >= 0 and league_sig[8] >= 0
+        if league_sig[8] >= 0:
+            la = _try_json(slug, league_sig, "league_averages", cfg_dir / "league_averages.json")
+            if la is not None:
+                g._la_cache = la
 
         if not g.league_ready and not any(
             request.path.startswith(p) for p in _EXEMPT_PREFIXES
@@ -274,27 +293,32 @@ def create_app(project_root: Path | None = None, *, init_db: bool = True) -> Fla
         slug = cfg.settings.get("statsplus_slug", "") if cfg is not None else ""
 
         data_dir = get_data_dir()
-        league_list = []
-        if data_dir.is_dir():
-            for d in sorted(data_dir.iterdir()):
-                if d.is_dir() and (d / "config" / "league_settings.json").exists():
-                    ls = json.loads((d / "config" / "league_settings.json").read_text())
-                    league_list.append({"slug": d.name, "name": ls.get("league", d.name)})
+        global_sig = cache.global_signature(data_dir, get_app_config_path())
+        league_list = cache.get_or_set_global(
+            global_sig, "league_list",
+            lambda: [
+                {"slug": d.name, "name": json.loads((d / "config" / "league_settings.json").read_text()).get("league", d.name)}
+                for d in sorted(data_dir.iterdir())
+                if d.is_dir() and (d / "config" / "league_settings.json").exists()
+            ] if data_dir.is_dir() else [],
+        )
 
+        ld = Path(g.league_dir) if getattr(g, "league_dir", None) else None
+        active_slug = getattr(g, "league_slug", "") or (ld.name if ld else "")
+        league_sig = cache.league_signature(active_slug, ld) if ld is not None else None
         offseason_mode = False
         try:
-            if getattr(g, "league_dir", None):
-                sp = Path(g.league_dir) / "config" / "state.json"
-                if sp.exists():
-                    offseason_mode = bool(json.loads(sp.read_text()).get("offseason_mode", False))
+            if ld is not None and league_sig is not None:
+                st = cache.get_or_set_league(active_slug, league_sig, "state", lambda: _rjson(ld / "config" / "state.json"))
+                offseason_mode = bool(st.get("offseason_mode", False))
         except Exception:
             offseason_mode = False
 
         return {
             "statsplus_base": f"https://statsplus.net/{slug}",
             "all_teams": (
-                sorted(cfg.team_names_map.items(), key=lambda x: x[1])
-                if cfg is not None and getattr(g, "league_ready", False)
+                cache.get_or_set_league(active_slug, league_sig, "all_teams", lambda: sorted(cfg.team_names_map.items(), key=lambda x: x[1]))
+                if cfg is not None and getattr(g, "league_ready", False) and league_sig is not None
                 else []
             ),
             "league_name": cfg.settings.get("league", "League") if cfg is not None else "League",
@@ -302,8 +326,8 @@ def create_app(project_root: Path | None = None, *, init_db: bool = True) -> Fla
             "active_league_slug": getattr(g, "league_slug", ""),
             "league_ready": getattr(g, "league_ready", False),
             "offseason_mode": offseason_mode,
-            "money_unit": _money_unit(),
-            "dev_mode": get_dev_mode(),
+            "money_unit": cache.get_or_set_league(active_slug, league_sig, "money_unit", _money_unit, copy_value=False) if ld and league_sig else fmt.MONEY_UNIT_M,
+            "dev_mode": cache.get_or_set_global(global_sig, "dev_mode", get_dev_mode, copy_value=False),
             "dev_mode_env_locked": is_dev_mode_env_locked(),
         }
 
