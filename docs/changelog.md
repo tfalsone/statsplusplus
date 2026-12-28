@@ -77,6 +77,16 @@ The numbers behind the player page's "Recent form" panel. The panel itself (temp
 
 ---
 
+## Session 131 — Fix scarcity calibration collapse, curve cliff, and guaranteed-year scarcity (`#18`)
+
+- **`src/statsplusplus/data/calibrate.py`.** Scoped `_calibrate_scarcity` to the primary league plus `affiliate_leagues` via `_org_league_predicate` (with a `sqlite_master` guard when `affiliate_leagues` is absent, excluding co-resident foreign leagues and NULL-level rows) over MLB-ready ages 24–32 (`CAST(p.level AS TEXT) != '1'`). Uses `ceiling_score` exclusively when ≥ 3 two-point bands qualify (supporting NULL-`pot` leagues) with fallback to `norm(pot)`, computes empirical MLB absorption with 3-band interior smoothing `(0.25, 0.50, 0.25)`, and validates non-degeneracy. `calibrate()` Step 4 loads the prior validated curve via `load_evaluation_context(league_dir).weights.scarcity_mult`, preserving valid curves and healing degenerate ones during the offseason.
+- **`src/statsplusplus/evaluation/constants.py`, `src/statsplusplus/evaluation/surplus.py`.** Smoothed `SCARCITY_MULT_DEFAULT` over 40–60 (removing the 48–51 cliff) and added `parse_scarcity_table` / `is_valid_scarcity_table` (enforcing `[20, 80]` domain bounds, non-anchor span ≥ 0.25, strict ASCII integer keys, and non-finite/overflow rejection) guarding `ModelWeights.scarcity_mult` and `scarcity_multiplier`.
+- **`src/statsplusplus/evaluation/player_value.py`.** Wired `weights.scarcity_mult` into `compute_player_value` when `scarcity_table is None`, and added `guaranteed_mult` to `established_year_values` so positive guaranteed (`"G"`) blocks exclude `scar_mult` (`1.0×` at `sc = 1.0`, symmetric with negative `"G"` blocks) while `"T"`/`"A"` years and prospects retain `scar_mult`.
+- **Stored values.** Surplus shifts for players in the 42–60 ceiling range and for low-ceiling established veterans on positive guaranteed deals on the next `spp-calibrate` / `spp-refresh` run; FV grades and outcome distributions are unchanged.
+- Tests: `tests/data/test_calibrate_scarcity.py`, `tests/evaluation/test_evaluation.py`, `tests/evaluation/test_player_value.py`, `tests/evaluation/test_negative_surplus.py`.
+
+---
+
 ## Session 131 — SQLite secondary indexes & read pragmas (`#142`, slice 1)
 
 - **`src/statsplusplus/data/db.py`.** `init_schema()` now runs under `open_connection()` (guarantees connection close on error), idempotently creates 20 secondary indexes (`SECONDARY_INDEXES`, sharing `_ORG_ID_EXPR` with `ORG_ID_SQL`) after all column migrations, and runs `ANALYZE` (`_maybe_analyze`) only when new indexes are created or `sqlite_stat1` is missing/empty on a populated DB. `get_connection()` sets per-connection `PRAGMA temp_store=MEMORY` (keeping `cache_size` at `-2000` and omitting `PRAGMA optimize` on reads). Zero query-result or UI behavior changes.

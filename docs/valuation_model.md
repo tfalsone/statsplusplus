@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 131 (affiliate-scoped age 24–32 empirical MLB-absorption scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, and scarcity excluded from guaranteed-year blocks, `#18`); Session 126 (PAP scale constants named in evaluation/surplus.py — no model change, `#67`)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (affiliate-scoped age 24–32 empirical MLB-absorption scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, and scarcity excluded from guaranteed-year blocks, `#18`, review polish); Session 126 (PAP scale constants named in evaluation/surplus.py — no model change, `#67`)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation

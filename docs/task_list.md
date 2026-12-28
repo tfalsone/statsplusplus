@@ -11,7 +11,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
 
 ## P1 — Verified Bugs, Data Integrity & Broken Entry Points (3 — GitHub `#18`, `#22`–`#23`)
 
-- [ ] **[#18](https://github.com/tfalsone/statsplusplus/issues/18) — Fix degenerate `_calibrate_scarcity`, audit the scarcity cliff, and check guaranteed years on low-ceiling veterans** *(`bug` / `model` / `Standard`)*
+- [x] **[#18](https://github.com/tfalsone/statsplusplus/issues/18) — Fix degenerate `_calibrate_scarcity`, audit the scarcity cliff, and check guaranteed years on low-ceiling veterans** *(`bug` / `model` / `Standard`)*
   - **Scope:** `evaluation/constants.py:473-476` (`SCARCITY_MULT_DEFAULT`) jumps `0.0 (42) → 0.50 (48) → 0.90 (51) → 1.0 (53)` — a 3-point cliff nearly doubling surplus. In `data/calibrate.py:1701-1788`, `_calibrate_scarcity` collapses to `{40: 1.0, 80: 1.0}` on vMLB (flattening scarcity to `1.0`). Meanwhile `evaluation/player_value.py:210-233` applies `scar_mult` to positive guaranteed-year blocks (zeroing them for low-ceiling vets) while counting negative blocks in full.
   - **Done when:** Diagnose vMLB's collapse, quantify guaranteed-year impact on low-ceiling vets across leagues, ship a non-degenerate calibrated curve/fallback + policy decision with unit tests.
 - [ ] **[#22](https://github.com/tfalsone/statsplusplus/issues/22) — Make `spp-*` CLI entry points wheel-compatible by moving remaining script logic into `src/statsplusplus/`** *(`bug, tech-debt` / `cli, ops` / `X`)*

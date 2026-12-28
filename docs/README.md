@@ -91,11 +91,11 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 
 | Document | Owns | Last verified |
 |---|---|---|
-| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 131 (affiliate-scoped scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, guaranteed-year scarcity exclusion, `#18`) |
-| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 137 (per-app `LeagueCache`, `app.py` metadata caching, and `LeagueConfig` connection closing, `#142` slice 2b; Recent form panel, `#145`; affiliate-scoped scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, guaranteed-year scarcity exclusion, `#18`) |
-| `valuation_model.md` | Surplus/valuation model (plain language) | Session 131 (affiliate-scoped scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, guaranteed-year scarcity exclusion, `#18`) |
-| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18` — FV/WAR accuracy tables unchanged) |
-| `value_grade_research.md` | Value-grade research findings + decisions | Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18` — no change to research findings) |
+| `evaluation_system_overview.md` | Evaluation pipeline (the entry point) | Session 131 (affiliate-scoped scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, guaranteed-year scarcity exclusion, `#18`, review polish) |
+| `system_overview.md` | Architecture, data flow, DB, routes, design decisions | Session 137 (per-app `LeagueCache`, `app.py` metadata caching, and `LeagueConfig` connection closing, `#142` slice 2b; Recent form panel, `#145`; affiliate-scoped scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, guaranteed-year scarcity exclusion, `#18`, review polish) |
+| `valuation_model.md` | Surplus/valuation model (plain language) | Session 131 (affiliate-scoped scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, guaranteed-year scarcity exclusion, `#18`, review polish) |
+| `evaluation_model_findings.md` | Model accuracy (release-gate tables, Session 122), empirical WAR drivers (Session 79) | Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18`, review polish — FV/WAR accuracy tables unchanged) |
+| `value_grade_research.md` | Value-grade research findings + decisions | Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18`, review polish — no change to research findings) |
 | `client_reference.md` | StatsPlus API client and fields | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1) |
 | `tools_reference.md` | CLI tools, query functions, data sources | Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1) |

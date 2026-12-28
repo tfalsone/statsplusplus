@@ -1,7 +1,7 @@
 # Value Grade Research — Findings
 
 > **Status:** Living · **Owns:** research findings for a WAR-anchored value grade (`scripts/research/analyze_grade_divergence.py`, `scripts/research/proto_value_grade.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18` — no change to research findings); Session 126 (PAP scale constants named in evaluation/surplus.py — no model change, `#67`)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18`, review polish — no change to research findings); Session 126 (PAP scale constants named in evaluation/surplus.py — no model change, `#67`)
 
 Research into whether composite/ceiling grades mislead users on non-prospect
 players, and whether a separate WAR-anchored "value grade" should be added.
