@@ -178,6 +178,25 @@ _RENDER_PATHS = ("/teambatstats", "/teampitchstats", "/gamehistory", "/atbats")
 _UNCACHED_PATHS = ("/atbats",)
 _last_render_ts: float = 0.0
 
+
+def last_render_epoch() -> Optional[float]:
+    """Wall-clock time (epoch seconds) of the last paced request, or None if none was sent in this process."""
+    if not _last_render_ts:
+        return None
+    return time.time() - (time.monotonic() - _last_render_ts)
+
+
+def seed_last_render(epoch: float) -> None:
+    """Adopt another process's last paced-request time (epoch seconds) so this process waits out the same window.
+
+    Ignored when it is older than the window (nothing to wait for) or in the future (clock skew).
+    """
+    global _last_render_ts
+    age = time.time() - epoch
+    if 0 <= age < _RENDER_MIN_INTERVAL:
+        _last_render_ts = time.monotonic() - age
+
+
 # Within a single refresh the same render-paced payload (e.g. the current-year
 # /teambatstats) is requested from several independent steps — _upsert_team_stats,
 # _detect_league_structure and _refresh_league_averages all want the identical
@@ -802,29 +821,32 @@ def get_game_history(
 _MSG_ATBATS_NOT_IMPORTED = "at-bat data has not been imported"
 
 
-def _atbats_body() -> str:
-    body = _get("/atbats/")
-    if _MSG_ATBATS_NOT_IMPORTED in body[:200].lower():
-        return ""
-    return body
-
-
-def iter_atbats() -> Iterator[dict[str, Any]]:
+def iter_atbats(strict: bool = False) -> Iterator[dict[str, Any]]:
     """Stream current-season per-plate-appearance rows from ``/atbats/`` (token-only).
 
-    Same rows and coercion as ``get_atbats()``, yielded one at a time so a caller
-    can store them in chunks instead of holding a whole season (hundreds of
-    thousands of dicts) in memory. The request is sent when the generator is
-    first advanced. Yields nothing when the league has no at-bat data (the "has
-    not been imported" message, a header-only CSV or an empty body).
+    Same rows and coercion as ``get_atbats()``, yielded one at a time so a caller can store them in chunks
+    instead of holding a whole season (hundreds of thousands of dicts) in memory. The request is sent when the
+    generator is first advanced. Yields nothing when the league has no at-bat data (the "has not been imported"
+    message, a header-only CSV or an empty body).
 
-    The endpoint allows about 1 request per 60 s per team, so ``/atbats`` shares
-    the render pacing window, and the payload is never memoized.
+    ``strict=True`` raises ``ValueError`` for any body that is neither the "not imported" message nor a CSV with an
+    ``id`` column (an empty 204 body, a login or error page), so a caller can tell a genuine empty answer from a
+    failed request.
+
+    The endpoint allows about 1 request per 60 s per team, so ``/atbats`` shares the render pacing window, and the
+    payload is never memoized.
     """
-    body = _atbats_body()
-    if not body.strip():
+    body = _get("/atbats/")
+    if _MSG_ATBATS_NOT_IMPORTED in body[:200].lower():
         return
-    for row in csv.DictReader(io.StringIO(body)):
+    if not body.strip():
+        if strict:
+            raise ValueError("empty /atbats response")
+        return
+    reader = csv.DictReader(io.StringIO(body))
+    if strict and "id" not in (reader.fieldnames or []):
+        raise ValueError("unrecognized /atbats response (no id column)")
+    for row in reader:
         yield {k: _coerce(v) for k, v in row.items()}
 
 

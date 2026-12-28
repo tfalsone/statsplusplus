@@ -545,13 +545,14 @@ CREATE INDEX IF NOT EXISTS ix_plate_appearances_batter  ON plate_appearances (ba
 CREATE INDEX IF NOT EXISTS ix_plate_appearances_pitcher ON plate_appearances (pitcher_id, date, game_id);
 CREATE INDEX IF NOT EXISTS ix_plate_appearances_game    ON plate_appearances (game_id);
 
--- What the last successful /atbats pull left unserved (one row): a hash of the played games that still had no
--- rows afterwards, so the next refresh asks again only when a new such game appears, and the game date of an
--- empty answer (a league with no at-bat data is asked again only after a week of game dates).
+-- What the last successful /atbats pull left unserved (one row): a hash of the current season's played games that
+-- still had no rows afterwards, whether the answer was empty, and when it happened (wall clock). The next refresh
+-- asks again when a new such game appears, and in any case a day after the last pull, since at-bat data can be
+-- imported after the games were played and OOTP clears it at rollover.
 CREATE TABLE IF NOT EXISTS atbats_pull (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
     missing_sig TEXT,
-    empty_date  TEXT,
+    was_empty   INTEGER,
     pulled_at   TEXT
 );
 
