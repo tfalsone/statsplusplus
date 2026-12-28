@@ -95,7 +95,7 @@ def spearman(xs: list[float], ys: list[float]) -> Optional[float]:
     syy = sum((b - my) ** 2 for b in ry)
     if sxx == 0 or syy == 0:
         return None
-    return sum((a - mx) * (b - my) for a, b in zip(rx, ry)) / (sxx * syy) ** 0.5
+    return float(sum((a - mx) * (b - my) for a, b in zip(rx, ry)) / (sxx * syy) ** 0.5)
 
 
 def open_readonly(league_dir: Path) -> sqlite3.Connection:
