@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 129 (`data.surplus_validation` runner, `#29`); Session 128 (`scripts/ui_check.py` UI sweep, `#45`)
+> **Writing standard:** prose · **Last verified against code:** Session 129 (`scripts/depth_chart_pa_accuracy.py`, `#28`, review fix round 2; `data.surplus_validation` runner, `#29`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -136,6 +136,18 @@ Output: Per-position OPS vs league average (flagged SEVERE/WEAK/OK/STRONG), rota
 bullpen ERA vs league average, ranked upgrade priority list with platoon flags where applicable.
 `--aaa-roster` appends full AAA roster sorted by Ovr — includes veterans below FV threshold
 that `prospect_query.py` misses. Designed for trade analyst session initialization.
+
+### `scripts/depth_chart_pa_accuracy.py`
+
+Depth-chart accuracy harness. Replays the hitter playing-time allocator on past team-seasons and compares predicted PA with actual PA.
+
+```bash
+python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league>                 # run on a snapshot copy
+python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league> --out base.json  # save a baseline
+python3 scripts/depth_chart_pa_accuracy.py --league-dir /tmp/snap/<league> --baseline base.json
+```
+
+Output: per season, the share of hitters within 100 PA of actual and the share of starters whose slot is the position they started most (by games started: DH starts are batting starts minus fielding starts), with counts of dropped hitters (no ratings snapshot by 14 days after the first game), late-snapshot hitters (on their own later snapshot; dates printed), null-composite hitters, epoch-excluded hitters and traded hitters (left out of the PA share), and the model-epoch mix of the rows used. Ratings come from the earliest `ratings_history` snapshot of each season. Rows from another model epoch than the current code's are excluded unless `--allow-mixed-epochs` is given; when that leaves nothing to score the report says so and exits 1. Seasons whose earliest snapshot is mid-season (skipped unless `--include-leaky`) or with under 95% of the prior season's played games are not scored. `--baseline` must come from the same league, leaky mode, split mode, epoch setting and epoch set; a mismatch or an unreadable baseline exits 2. Each report names its mode (`mode: WAR-only (no split ratings available)` or splits) and states that a before/after delta here is a regression tripwire, not production-equivalent evidence: the page ranks on platoon splits and the stored value-path WAR. It ends with its limits: strength is chain WAR of the snapshot composite, from a calibration fit on data that includes the scored seasons; platoon splits are used only when `ratings_history` has split ratings; the roster is the hitters who batted for the team. Opens the database read-only; run it on a snapshot copy, never the live `data/` directory.
 
 ### `scripts/trade_assets.py`
 
