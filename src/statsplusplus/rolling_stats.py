@@ -16,12 +16,18 @@ who bats twice in one inning with the same outs can be misordered and a window e
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional, Union
 
 WINDOWS: tuple[int, ...] = (25, 50, 100, 200)
 STATS: tuple[str, ...] = ("woba", "ops", "avg", "obp", "slg", "k_pct", "bb_pct")
+# Contact quality (#145 slice 5): wOBA with each batted ball counted at the value its exit velocity and launch angle
+# predict. It needs a model, so ``rolling_stat`` takes ``expected`` for it and it is not one of the plain ``STATS``.
+EXPECTED_STATS: tuple[str, ...] = ("xwoba",)
+ALL_STATS: tuple[str, ...] = STATS + EXPECTED_STATS
+# A row's predicted value, or None when the row is not a batted ball (it then counts at what happened).
+Expected = Callable[[Mapping[str, Any]], Optional[float]]
 
 # PA outcome code -> what it counts as. INFERRED from one league's sample (docs/client_reference.md): 1 strikeout,
 # 2 walk, 4 ground-ball out, 5 air out (fly or line), 6 single, 7 double, 8 triple, 9 home run, 10 hit by pitch,
@@ -44,9 +50,9 @@ _GROUND_OUT = 4
 LEAGUE_REFERENCE_LABEL = "League average, last full season"
 # Shown with the stat wherever it is displayed (the API has no intentional-walk flag).
 NOTES: dict[str, str] = {s: "Walks include intentional walks (the data does not separate them)."
-                         for s in ("woba", "obp", "ops", "bb_pct")}
+                         for s in ("woba", "xwoba", "obp", "ops", "bb_pct")}
 # Whether a higher value is better for the BATTER; for a pitcher the opposing stat reads the other way.
-_BATTER_HIGHER_IS_BETTER = {"woba": True, "ops": True, "avg": True, "obp": True, "slg": True,
+_BATTER_HIGHER_IS_BETTER = {"woba": True, "xwoba": True, "ops": True, "avg": True, "obp": True, "slg": True,
                             "bb_pct": True, "k_pct": False}
 _COUNT_KEYS = ("pa", "ab", "h", "tb", "k", "bb", "hbp", "sf", "b1", "b2", "b3", "hr")
 _UNITS = {"batter": "PA", "pitcher": "BF"}
@@ -134,7 +140,13 @@ def _ratio(num: float, den: float) -> Optional[float]:
     return num / den if den else None
 
 
-def _value(stat: str, c: Mapping[str, int], weights: Optional[LeagueWoba]) -> Optional[float]:
+def _actual_woba(e: Mapping[str, int], w: Mapping[str, float]) -> float:
+    """The wOBA numerator of one PA's events: its linear weight (an out and a strikeout are 0)."""
+    return (w["ubb"] * e["bb"] + w["hbp"] * e["hbp"] + w["b1"] * e["b1"] + w["b2"] * e["b2"]
+            + w["b3"] * e["b3"] + w["hr"] * e["hr"])
+
+
+def _value(stat: str, c: Mapping[str, float], weights: Optional[LeagueWoba]) -> Optional[float]:
     if stat == "avg":
         return _ratio(c["h"], c["ab"])
     if stat == "slg":
@@ -150,14 +162,34 @@ def _value(stat: str, c: Mapping[str, int], weights: Optional[LeagueWoba]) -> Op
     if stat == "bb_pct":
         return _ratio(c["bb"], c["pa"])
     assert weights is not None
-    w = weights.weights
-    num = (w["ubb"] * c["bb"] + w["hbp"] * c["hbp"] + w["b1"] * c["b1"] + w["b2"] * c["b2"]
-           + w["b3"] * c["b3"] + w["hr"] * c["hr"])
+    num = c["xnum"] if stat == "xwoba" else _actual_woba(c, weights.weights)
     return _ratio(num, c["ab"] + c["bb"] + c["hbp"] + c["sf"])
 
 
+def league_stat(mix: Iterable[tuple[int, int, int]], stat: str, *,
+                weights: Optional[LeagueWoba] = None) -> Optional[float]:
+    """A stat over a whole league's result mix: ``(result code, sacrifice flag, count)`` per group.
+
+    The league reference of the panel, so it counts exactly as a player's series does. Contact quality's reference is
+    the league's wOBA: the model is fit on the league's own batted balls, so its average over them is theirs. None when
+    the mix is empty, or for wOBA when there are no weights.
+    """
+    if stat not in ALL_STATS:
+        raise ValueError(f"unknown stat {stat!r}; expected one of {ALL_STATS}")
+    stat = "woba" if stat == "xwoba" else stat
+    if stat == "woba" and weights is None:
+        return None
+    c = dict.fromkeys(_COUNT_KEYS, 0)
+    for result, sac, n in mix:
+        e = _events({"result": result, "sac": sac})
+        for k in _COUNT_KEYS:
+            c[k] += e[k] * n
+    return _value(stat, c, weights) if c["pa"] else None
+
+
 def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: int, stat: str, *,
-                 weights: Optional[LeagueWoba] = None, side: Optional[str] = None) -> RollingResult:
+                 weights: Optional[LeagueWoba] = None, side: Optional[str] = None,
+                 expected: Optional[Expected] = None) -> RollingResult:
     """The stat over the last ``window`` PAs of ``series`` and its trend.
 
     ``stat`` is one of ``STATS``; ``window`` a positive count (the presets are ``WINDOWS``). The side ("batter", or
@@ -166,8 +198,10 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
     for ``"woba"``. A series shorter than the window gives ``enough=False``: the count (``label``), the whole-series
     value, no current value and no trend. Otherwise ``points`` has one value per PA from the first full window on.
     """
-    if stat not in STATS:
-        raise ValueError(f"unknown stat {stat!r}; expected one of {STATS}")
+    if stat not in ALL_STATS:
+        raise ValueError(f"unknown stat {stat!r}; expected one of {ALL_STATS}")
+    if stat == "xwoba" and (weights is None or expected is None):
+        raise ValueError("contact quality needs the league's weights and a model (expected=)")
     if isinstance(series, PaSeries):
         if side is not None and side != series.side:
             raise ValueError(f"side {side!r} contradicts the series, which is {series.side!r}")
@@ -181,17 +215,24 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
         raise ValueError("wOBA needs the league's weights (LeagueWoba) from calibration")
     rows = ordered(series)
     n = len(rows)
-    prefix = {k: [0] * (n + 1) for k in _COUNT_KEYS}
+    prefix: dict[str, list[float]] = {k: [0] * (n + 1) for k in (*_COUNT_KEYS, "xnum")}
     for i, r in enumerate(rows):
         e = _events(r)
         for k in _COUNT_KEYS:
             prefix[k][i + 1] = prefix[k][i] + e[k]
+        x: Optional[float] = None
+        if stat == "xwoba":
+            assert weights is not None and expected is not None
+            x = expected(r)
+            if x is None:                                     # not a batted ball: it counts at what happened
+                x = _actual_woba(e, weights.weights)
+        prefix["xnum"][i + 1] = prefix["xnum"][i] + (x or 0.0)
 
-    def counts(lo: int, hi: int) -> dict[str, int]:
-        return {k: prefix[k][hi] - prefix[k][lo] for k in _COUNT_KEYS}
+    def counts(lo: int, hi: int) -> dict[str, float]:
+        return {k: prefix[k][hi] - prefix[k][lo] for k in (*_COUNT_KEYS, "xnum")}
 
     season = _value(stat, counts(0, n), weights) if n else None
-    league = weights.lg_woba if (stat == "woba" and weights is not None) else None
+    league = weights.lg_woba if (stat in ("woba", "xwoba") and weights is not None) else None
     unit = _UNITS[side]
     better = _BATTER_HIGHER_IS_BETTER[stat] == (side == "batter")
     if n < window:
