@@ -98,8 +98,8 @@ Guide docs own a *process*, not a code path. Verify them only when the process c
 | `value_grade_research.md` | Value-grade research findings + decisions | Session 126 (inline constants extracted to evaluation/constants.py — no model change) |
 | `client_reference.md` | StatsPlus API client and fields | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`) |
 | `statsplus_api_analysis.md` | API wiki analysis, endpoint coverage | Session 126 (client 5xx retry and `RatingsUpdatingError`, `#63`, review fix round 1) |
-| `tools_reference.md` | CLI tools, query functions, data sources | Session 127 (canonical `create_app()` registers `pres` global in `src/statsplusplus/web/app.py`, `#23`) |
-| `testing_pipeline_design.md` | CI/release pipeline (Stages 1, 2, and 4 shipped; Stage 3 roadmap) — `.github/workflows/` | Session 127 (Stage 2 quoted release zip excludes & zip-content assertions, `#128`) |
+| `tools_reference.md` | CLI tools, query functions, data sources | Session 128 (`scripts/ui_check.py` UI sweep, `#45`) |
+| `testing_pipeline_design.md` | CI/release pipeline (Stages 1-4 shipped) — `.github/workflows/` | Session 128 (Stage 3 Playwright UI sweep, `#45`) |
 
 ### Guide — methodology, changes rarely (top level of `docs/`)
 

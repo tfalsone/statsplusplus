@@ -1,6 +1,6 @@
 # Frontend Design & Maintainability Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 127
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 128
 > Design tokens, shared templates/macros, modular UI architecture rules, and browser verification workflow. Verify when UI tokens, shared primitives, or frontend standards change.
 
 ## 1. Stack & Layout Shell
@@ -98,5 +98,6 @@ Unit tests alone do not prove layouts render cleanly, JS mounts without runtime 
    - Zero `console.error` messages and zero uncaught `pageerror` exceptions
    - Zero failed local static asset requests (`/static/*`)
    - No unintended document-level horizontal overflow at desktop and narrow widths
+   `python3 scripts/ui_check.py` runs steps 1-3 for the smoke routes (needs Playwright; see `docs/testing_pipeline_design.md` Stage 3). Re-record its baseline with `--update-baseline` after fixing pages, from CI output rather than a local run (geometry-dependent axe counts differ).
 3. **Accessibility (`axe-core`) ratchet:** Run `axe-core` WCAG AA checks across visited routes and assert **zero new `critical` or `serious` violations**.
 4. **Visual evidence & golden gate:** Capture and visually inspect screenshots (≤ 2000px edge) covering key states (plus recordings/state frames for hover/focus/multi-step flows). For refactors that should not alter untouched pages, run `python3 scripts/research/page_golden.py` against frozen copies and report the diff.

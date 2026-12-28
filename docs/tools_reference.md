@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 127 (canonical `create_app()` registers `pres` global in `src/statsplusplus/web/app.py`, `#23`)
+> **Writing standard:** prose · **Last verified against code:** Session 128 (`scripts/ui_check.py` UI sweep, `#45`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -364,6 +364,24 @@ requests the `tests/test_web_smoke.py` routes, prints launcher and `/tmp/spp_ins
 tails on failure, and kills the process group on `EXIT`/`INT`/`TERM`. Needs `zip`, `unzip`,
 `curl`, network and a free port 5001 (`BOOT_TEST_PORT` overrides it in the throwaway copy;
 `PYTHON` picks the interpreter, which needs pytest).
+
+### `scripts/ui_check.py`
+
+Playwright UI sweep (testing pipeline Stage 3, CI job `UI sweep (Playwright)`). Builds the
+fixture league in a temp `STATSPP_DATA_DIR`, boots Flask on port 5055 (`UI_CHECK_PORT`),
+visits the smoke routes at 1280x800 and 390x844, and checks status, `console.error`,
+`pageerror`, failed `/static/*` requests, horizontal overflow (desktop and narrow;
+existing offenders are known issues, a new one fails) and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. Playwright is
+not a project dependency: `pip install playwright && python -m playwright install chromium`.
+
+```bash
+PYTHONPATH=src python3 scripts/ui_check.py                    # sweep, fail on anything new
+PYTHONPATH=src python3 scripts/ui_check.py --update-baseline  # re-record axe counts + known issues (refuses on http/exception/static)
+python3 scripts/ui_check.py --skip                            # exit 0 (also UI_CHECK_SKIP=1)
+```
+
+Re-record the baseline from CI output, not locally: geometry rules such as `target-size` differ between a local machine and CI. `UI_CHECK_SETTLE_MS` (default 1500) is the wait after load before axe; `UI_CHECK_AXE_DETAIL=1` prints affected selectors. `UI_CHECK_AXE_JS=<path to axe.min.js>` skips the `npm pack axe-core@<pin>` fetch. Never run it
+against a real league: it only uses the temp fixture.
 
 ### `scripts/research/benchmark.py`
 
