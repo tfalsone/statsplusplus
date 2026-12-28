@@ -1,15 +1,16 @@
 # Testing & Release Pipeline Design
 
 > **Status:** Living (partially implemented) · **Owns:** `.github/workflows/` (CI + release)
-> **Writing standard:** prose · **Last verified against code:** Session 127 (Stage 2 quoted release zip excludes & zip-content assertions, `#128`)
+> **Writing standard:** prose · **Last verified against code:** Session 128 (Stage 3 Playwright UI sweep, `#45`)
 > **Progress:** Stage 1 (CI: pytest + mypy on the Python matrix, plus a
 > `check_docs.py --strict` docs-drift job) is **implemented**; mypy is **blocking**
 > (modules with known gaps are listed under `TYPING DEBT` in `pyproject.toml`)
 > (`.github/workflows/ci.yml`, Sessions 95/110). The release zip build (`release.yml`)
 > is gated by CI (see "Release gate" below). Stage 2 (release zip boot test) and
 > Stage 4 (the manual live-API canary, `.github/workflows/live-api-canary.yml`) are
-> **implemented**. Stage 3 (Playwright) is not yet built. The staged design below is
-> the roadmap for the rest.
+> **implemented**. Stage 3 (the Playwright UI sweep, `scripts/ui_check.py`, ci.yml job
+> `UI sweep (Playwright)`) is **implemented**; it is not a required check. The staged design
+> below is the roadmap for the rest.
 
 Status: **Stages 1 (Session 95), 2 (Session 126), and 4 (Session 126) shipped; Stage 3 is the remaining roadmap.**
 
@@ -109,12 +110,31 @@ and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
   5001 is busy; `PYTHON=` picks an interpreter that has pytest.
 - Not covered: `start.bat`, upgrade over an existing install, Windows.
 
-### Stage 3 — "Gamma": frontend / rendering (pre-release, slower)
-Playwright (already used interactively — see `.playwright-mcp/`) promoted to a
-headless check: boot against a fixture league, drive key pages, assert no
-console errors, no 500s, and key elements render (standings rows, player rating
-bars, draft board). Catches "renders but broken JS / empty table" that HTTP-200
-smoke tests miss.
+### Stage 3 — "Gamma": frontend / rendering (implemented, Session 128)
+`ci.yml` job `UI sweep (Playwright)` (`ui-sweep`; runs on every PR and as the release
+`verify` gate, and is not in the required checks). It runs `scripts/ui_check.py`, which:
+- builds the fixture league (`tests/_fixture_league.py`) into a temp `STATSPP_DATA_DIR`
+  (never the real `data/`), boots `flask --app web/app.py run` on port 5055
+  (`UI_CHECK_PORT` overrides it), and kills the server's whole process group and removes
+  the temp dir on exit;
+- visits the profile smoke routes (`/`, `/league`, `/team/1`, `/team/1/minors`,
+  `/player/100`, `/offseason`, `/settings`, `/changelog`) at desktop (1280x800) and narrow
+  (390x844) and fails on HTTP status 400 or above, any `console.error`, any `pageerror`,
+  any failed `/static/*` request, and document-level horizontal overflow at desktop;
+  overflow at narrow width is only a warning until the existing pages are clean;
+- injects axe-core (exact pin in `AXE_VERSION`, fetched with `npm pack`, or a local file
+  via `UI_CHECK_AXE_JS`; nothing is vendored) at desktop and fails on NEW critical or
+  serious violations versus the committed `tests/ui_axe_baseline.json` (rule id and
+  affected-node count per route; fewer is fine). The same file lists `known_issues`, the
+  existing page findings that were recorded rather than fixed. Re-record both with
+  `python3 scripts/ui_check.py --update-baseline` after fixing pages or bumping axe, and
+  commit the result.
+- Playwright and Chromium are installed only inside the CI job (pinned Playwright, one
+  retry of the browser install); they are not in `pyproject.toml`. The script exits 2 with
+  an install hint when Playwright is missing, and `--skip` (or `UI_CHECK_SKIP=1`) exits 0.
+- Pure logic is covered by `tests/test_ui_check.py` (no browser needed).
+- Not covered: key-element assertions (standings rows, rating bars, draft board),
+  screenshots, and states behind interaction.
 
 ### Stage 4 — "Prod": live-integration canary (manual / scheduled, non-blocking)
 Validates the StatsPlus API **contract** — the thing that broke this week.

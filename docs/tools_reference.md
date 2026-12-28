@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 127 (release zip quoted excludes & zip-content assertions, `#128`)
+> **Writing standard:** prose · **Last verified against code:** Session 128 (`scripts/ui_check.py` UI sweep, `#45`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -364,6 +364,24 @@ requests the `tests/test_web_smoke.py` routes, prints launcher and `/tmp/spp_ins
 tails on failure, and kills the process group on `EXIT`/`INT`/`TERM`. Needs `zip`, `unzip`,
 `curl`, network and a free port 5001 (`BOOT_TEST_PORT` overrides it in the throwaway copy;
 `PYTHON` picks the interpreter, which needs pytest).
+
+### `scripts/ui_check.py`
+
+Playwright UI sweep (testing pipeline Stage 3, CI job `UI sweep (Playwright)`). Builds the
+fixture league in a temp `STATSPP_DATA_DIR`, boots Flask on port 5055 (`UI_CHECK_PORT`),
+visits the smoke routes at 1280x800 and 390x844, and checks status, `console.error`,
+`pageerror`, failed `/static/*` requests, desktop horizontal overflow (narrow is a warning)
+and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. Playwright is
+not a project dependency: `pip install playwright && python -m playwright install chromium`.
+
+```bash
+PYTHONPATH=src python3 scripts/ui_check.py                    # sweep, fail on anything new
+PYTHONPATH=src python3 scripts/ui_check.py --update-baseline  # re-record axe counts + known issues
+python3 scripts/ui_check.py --skip                            # exit 0 (also UI_CHECK_SKIP=1)
+```
+
+`UI_CHECK_AXE_JS=<path to axe.min.js>` skips the `npm pack axe-core@<pin>` fetch. Never run it
+against a real league: it only uses the temp fixture.
 
 ### `scripts/research/benchmark.py`
 

@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 128 — Playwright UI sweep, testing pipeline Stage 3 (`#45`)
+
+- **`scripts/ui_check.py`.** Boots Flask on a fixture league in a temp data dir, sweeps the smoke routes at desktop and narrow widths, and fails on HTTP errors, `console.error`, `pageerror`, failed `/static/*` requests and desktop horizontal overflow. Narrow-width overflow is a warning for now.
+- **axe-core ratchet.** Critical/serious violations per route are compared with the committed `tests/ui_axe_baseline.json` (which also records existing page findings as `known_issues`); only new ones fail. `--update-baseline` re-records it.
+- **CI.** New ci.yml job `UI sweep (Playwright)` (not a required check). Playwright is installed inside that job only and is not a project dependency.
+- Tests: `tests/test_ui_check.py`.
+
+---
+
 ## Session 127 — Fix release zip exclude glob expansion & assert clean zip contents (`#128`)
 
 - **Quoted exclude arguments (`scripts/build_release_zip.sh`).** Replaced unquoted `$(printf -- '-x %s ' "${_EXCLUDES[@]}")` (which let bash glob-expand patterns like `tests/*` and `.git/*` before `zip` ran, leaking nested dev/test files into published zips) with a properly quoted `_EXCLUDE_ARGS` array (`-x "$pat"`). Expanded `_EXCLUDES` to exclude both contents (`dir/*`) and bare directory entries (`dir/`) for all excluded directories plus `.git` worktree files, local caches (`.pytest_cache`, `.mypy_cache`, `.hypothesis`, `*.egg-info`), `.env`/`*/.env`, `*.pyo`, and `*:Zone.Identifier`, and added `INT`/`TERM` traps for `$TMP` cleanup.
