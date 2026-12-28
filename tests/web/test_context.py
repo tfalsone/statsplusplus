@@ -264,14 +264,18 @@ class TestAppFactory:
             # Default league when session has no override
             resp = client.get("/changelog")
             assert resp.status_code == 200
-            assert "Default League" in resp.get_data(as_text=True)
+            html1 = resp.get_data(as_text=True)
+            assert 'href="/switch-league/lg_default" class="active"' in html1
+            assert 'href="/switch-league/lg_session" class="active"' not in html1
 
             # Session override wins over app_config.json
             with client.session_transaction() as sess:
                 sess["active_league"] = "lg_session"
             resp2 = client.get("/changelog")
             assert resp2.status_code == 200
-            assert "Session League" in resp2.get_data(as_text=True)
+            html2 = resp2.get_data(as_text=True)
+            assert 'href="/switch-league/lg_session" class="active"' in html2
+            assert 'href="/switch-league/lg_default" class="active"' not in html2
 
     @pytest.mark.real_web
     def test_missing_settings_exemptions_and_redirect(self, tmp_path, monkeypatch):
