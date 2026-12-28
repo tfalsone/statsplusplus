@@ -456,21 +456,17 @@ def test_arb_board_excludes_free_agent_eligible(q):
     assert "Vic Veteran" not in board
 
 
-def test_set_phase_persists(league, monkeypatch):
+@pytest.mark.real_web
+def test_set_phase_persists(league):
     """The set-offseason-phase endpoint writes the phase to state.json and
-    rejects unknown phases. Exercised via the blueprint function with a patched
-    config, avoiding a shared-app import (keeps test isolation)."""
-    import api_routes
-    from statsplusplus.config.league_config import LeagueConfig
+    rejects unknown phases, exercised through the canonical create_app()."""
     from statsplusplus.config.league_context import get_league_dir
-    ld = get_league_dir(_SLUG)
-    cfg = LeagueConfig(base_dir=ld)
-    monkeypatch.setattr(api_routes, "_get_cfg", lambda: cfg)
+    from statsplusplus.web.app import create_app
 
-    from flask import Flask
-    probe = Flask(__name__)
-    probe.register_blueprint(api_routes.api_bp)
-    with probe.test_client() as c:
+    ld = get_league_dir(_SLUG)
+    app = create_app(init_db=False)
+    app.config["TESTING"] = True
+    with app.test_client() as c:
         r = c.post("/api/set-offseason-phase", json={"phase": "free_agency"})
         assert r.get_json()["ok"] is True
         assert json.loads((ld / "config" / "state.json").read_text())["offseason_phase"] == "free_agency"
@@ -478,18 +474,15 @@ def test_set_phase_persists(league, monkeypatch):
         c.post("/api/set-offseason-phase", json={"phase": ""})
 
 
-def test_toggle_offseason_persists(league, monkeypatch):
-    import api_routes
-    from statsplusplus.config.league_config import LeagueConfig
+@pytest.mark.real_web
+def test_toggle_offseason_persists(league):
     from statsplusplus.config.league_context import get_league_dir
-    ld = get_league_dir(_SLUG)
-    cfg = LeagueConfig(base_dir=ld)
-    monkeypatch.setattr(api_routes, "_get_cfg", lambda: cfg)
+    from statsplusplus.web.app import create_app
 
-    from flask import Flask
-    probe = Flask(__name__)
-    probe.register_blueprint(api_routes.api_bp)
-    with probe.test_client() as c:
+    ld = get_league_dir(_SLUG)
+    app = create_app(init_db=False)
+    app.config["TESTING"] = True
+    with app.test_client() as c:
         first = c.post("/api/toggle-offseason").get_json()["offseason_mode"]
         assert json.loads((ld / "config" / "state.json").read_text())["offseason_mode"] == first
         assert c.post("/api/toggle-offseason").get_json()["offseason_mode"] is not first
@@ -499,28 +492,22 @@ def test_toggle_offseason_persists(league, monkeypatch):
 # Finance settings (offseason budget) — routes + derived available figure
 # ---------------------------------------------------------------------------
 
-def _finance_client(monkeypatch):
-    """A probe app + patched accessors so the finance routes resolve the
-    fixture league's team and config (no shared live app)."""
-    import api_routes
-    import queries
-    from statsplusplus.config.league_config import LeagueConfig
+def _finance_client():
+    """Build a test client on the canonical create_app() so the finance routes
+    exercise the full real request lifecycle against the fixture league."""
     from statsplusplus.config.league_context import get_league_dir
+    from statsplusplus.web.app import create_app
 
     ld = get_league_dir(_SLUG)
-    cfg = LeagueConfig(base_dir=ld)
-    # get_my_team_id() -> queries.get_cfg().my_team_id
-    monkeypatch.setattr(queries, "get_cfg", lambda: cfg)
-
-    from flask import Flask
-    probe = Flask(__name__)
-    probe.register_blueprint(api_routes.api_bp)
-    return probe.test_client(), ld
+    app = create_app(init_db=False)
+    app.config["TESTING"] = True
+    return app.test_client(), ld
 
 
-def test_finance_get_defaults(league, monkeypatch):
+@pytest.mark.real_web
+def test_finance_get_defaults(league):
     """GET returns v2 defaults for a league with no finance_settings.json yet."""
-    c, ld = _finance_client(monkeypatch)
+    c, ld = _finance_client()
     try:
         d = c.get("/api/finance-settings").get_json()
         assert d["ok"] is True
@@ -530,9 +517,10 @@ def test_finance_get_defaults(league, monkeypatch):
         (ld / "config" / "finance_settings.json").unlink(missing_ok=True)
 
 
-def test_finance_post_then_derive(league, monkeypatch):
+@pytest.mark.real_web
+def test_finance_post_then_derive(league):
     """POST persists the game's FA/extension figures and echoes available."""
-    c, ld = _finance_client(monkeypatch)
+    c, ld = _finance_client()
     try:
         r = c.post("/api/finance-settings", json={"settings": {
             "fa_budget": 1_232_320, "ext_budget": 1_401_880}})
@@ -546,8 +534,9 @@ def test_finance_post_then_derive(league, monkeypatch):
         (ld / "config" / "finance_settings.json").unlink(missing_ok=True)
 
 
-def test_finance_post_missing_settings_400(league, monkeypatch):
-    c, ld = _finance_client(monkeypatch)
+@pytest.mark.real_web
+def test_finance_post_missing_settings_400(league):
+    c, ld = _finance_client()
     assert c.post("/api/finance-settings", json={}).status_code == 400
 
 

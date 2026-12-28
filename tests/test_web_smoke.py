@@ -37,8 +37,9 @@ def app_client():
     prev_env = os.environ.get("STATSPP_LEAGUE")
     os.environ["STATSPP_LEAGUE"] = "_web_ovr"
 
-    # Import after fixtures exist — app runs init_schema over data/ on import.
-    from app import app as flask_app
+    # Build the canonical app after fixtures exist — create_app() runs init_schema.
+    from statsplusplus.web.app import create_app
+    flask_app = create_app()
     flask_app.config["TESTING"] = True
 
     def _set_league(slug: str) -> None:
@@ -61,6 +62,7 @@ def app_client():
 _ROUTES = [
     "/dashboard",
     "/league",
+    "/offseason",
     f"/team/{TEAM_ID}",
     f"/team/{TEAM_ID}/minors",
     f"/player/{MLB_HITTER_ID}",
@@ -73,6 +75,19 @@ _ROUTES = [
     "/api/log",
     "/changelog",
 ]
+
+
+@pytest.mark.real_web
+@pytest.mark.parametrize("slug", list(_SLUGS))
+def test_offseason_returns_200(app_client, slug):
+    """AC-4: /offseason renders HTTP 200 on both OVR-present and OVR-less fixtures."""
+    client, set_league = app_client
+    set_league(slug)
+    resp = client.get("/offseason")
+    assert resp.status_code == 200, (
+        f"/offseason on {slug} returned {resp.status_code}\n"
+        f"{resp.get_data(as_text=True)[:1500]}"
+    )
 
 
 @pytest.mark.real_web
