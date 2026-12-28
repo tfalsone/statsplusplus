@@ -101,7 +101,7 @@ Prioritized, code-verified open backlog for Stats++ (audited against `v1.26.0+`)
   - **Done when:** Tests verify OS defaults (Windows/macOS/Linux), `STATSPP_DATA_DIR` override precedence, non-destructive migration from `<install>/data/`, zero remaining hardcoded `BASE / "data"`, and Settings displays active path + "Open folder".
 
 - [ ] **[#45](https://github.com/tfalsone/statsplusplus/issues/45) — Implement Release Pipeline Stages 2–4: zip artifact boot test, Playwright UI check, and live-API canary** *(`ci` / `.github/workflows` / `Standard`)*
-  - **Scope:** Stage 1 CI (`.github/workflows/ci.yml`: 3.10–3.13 pytest, blocking `mypy`, `check_docs --strict`) and CI-gated releases (`.github/workflows/release.yml`) are live. Remaining from `docs/testing_pipeline_design.md`: Stage 2 zip-extract boot validation, Stage 3 headless Playwright fixture check, Stage 4 scheduled/manual `pytest -m live_api` canary.
+  - **Scope:** Stage 1 CI (`.github/workflows/ci.yml`: 3.10–3.13 pytest, blocking `mypy`, `check_docs --strict`) and CI-gated releases (`.github/workflows/release.yml`) are live. Stages 2 (zip boot test), 3 (Playwright UI sweep, skipped on tag runs) and 4 (manual live-API canary) of `docs/testing_pipeline_design.md` are implemented; remaining: make the UI sweep a required check and drop its tag guard after several consecutive green runs, and fix the recorded known issues in `tests/ui_axe_baseline.json`.
   - **Done when:** Stage 2 extracts actual built zip in clean env and verifies route 200s; Stage 3 Playwright job passes with zero console errors; Stage 4 canary runs via `workflow_dispatch` (graceful when secret unset).
 
 ---

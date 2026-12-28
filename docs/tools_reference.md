@@ -370,17 +370,17 @@ tails on failure, and kills the process group on `EXIT`/`INT`/`TERM`. Needs `zip
 Playwright UI sweep (testing pipeline Stage 3, CI job `UI sweep (Playwright)`). Builds the
 fixture league in a temp `STATSPP_DATA_DIR`, boots Flask on port 5055 (`UI_CHECK_PORT`),
 visits the smoke routes at 1280x800 and 390x844, and checks status, `console.error`,
-`pageerror`, failed `/static/*` requests, desktop horizontal overflow (narrow is a warning)
-and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. Playwright is
+`pageerror`, failed `/static/*` requests, horizontal overflow (desktop and narrow;
+existing offenders are known issues, a new one fails) and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. Playwright is
 not a project dependency: `pip install playwright && python -m playwright install chromium`.
 
 ```bash
 PYTHONPATH=src python3 scripts/ui_check.py                    # sweep, fail on anything new
-PYTHONPATH=src python3 scripts/ui_check.py --update-baseline  # re-record axe counts + known issues
+PYTHONPATH=src python3 scripts/ui_check.py --update-baseline  # re-record axe counts + known issues (refuses on http/exception/static)
 python3 scripts/ui_check.py --skip                            # exit 0 (also UI_CHECK_SKIP=1)
 ```
 
-`UI_CHECK_SETTLE_MS` (default 1500) is the wait after load before axe; `UI_CHECK_AXE_DETAIL=1` prints affected selectors. `UI_CHECK_AXE_JS=<path to axe.min.js>` skips the `npm pack axe-core@<pin>` fetch. Never run it
+Re-record the baseline from CI output, not locally: geometry rules such as `target-size` differ between a local machine and CI. `UI_CHECK_SETTLE_MS` (default 1500) is the wait after load before axe; `UI_CHECK_AXE_DETAIL=1` prints affected selectors. `UI_CHECK_AXE_JS=<path to axe.min.js>` skips the `npm pack axe-core@<pin>` fetch. Never run it
 against a real league: it only uses the temp fixture.
 
 ### `scripts/research/benchmark.py`

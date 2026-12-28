@@ -9,10 +9,11 @@
 > is gated by CI (see "Release gate" below). Stage 2 (release zip boot test) and
 > Stage 4 (the manual live-API canary, `.github/workflows/live-api-canary.yml`) are
 > **implemented**. Stage 3 (the Playwright UI sweep, `scripts/ui_check.py`, ci.yml job
-> `UI sweep (Playwright)`) is **implemented**; it is not a required check. The staged design
-> below is the roadmap for the rest.
+> `UI sweep (Playwright)`) is **implemented**; it is not a required check and is skipped on
+> tag runs so a flaky browser job cannot block a release. All four stages are shipped; the
+> staged design below is kept as the rationale and the record of what each stage covers.
 
-Status: **Stages 1 (Session 95), 2 (Session 126), and 4 (Session 126) shipped; Stage 3 is the remaining roadmap.**
+Status: **Stages 1 (Session 95), 2 (Session 126), 3 (Session 128) and 4 (Session 126) shipped.**
 
 ## Context: what Stats++ is (and isn't)
 
@@ -111,8 +112,12 @@ and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
 - Not covered: `start.bat`, upgrade over an existing install, Windows.
 
 ### Stage 3 — "Gamma": frontend / rendering (implemented, Session 128)
-`ci.yml` job `UI sweep (Playwright)` (`ui-sweep`; runs on every PR and as the release
-`verify` gate, and is not in the required checks). It runs `scripts/ui_check.py`, which:
+`ci.yml` job `UI sweep (Playwright)` (`ui-sweep`; runs on every PR and push, is not in the
+required checks, and is skipped on tag runs with `if: github.ref_type != 'tag'`). `release.yml`'s
+`verify` calls all of ci.yml, so without the guard a flaky browser download could block a
+release; a skipped job counts as success for the called workflow. Remove the guard after
+several consecutive green runs. The job has `permissions: contents: read` and no
+`continue-on-error`. It runs `scripts/ui_check.py`, which:
 - builds the fixture league (`tests/_fixture_league.py`) into a temp `STATSPP_DATA_DIR`
   (never the real `data/`), boots `flask --app web/app.py run` on port 5055
   (`UI_CHECK_PORT` overrides it), and kills the server's whole process group and removes
@@ -120,21 +125,29 @@ and is not in the required checks). `scripts/ci_zip_boot_test.sh`:
 - visits the profile smoke routes (`/`, `/league`, `/team/1`, `/team/1/minors`,
   `/player/100`, `/offseason`, `/settings`, `/changelog`) at desktop (1280x800) and narrow
   (390x844) and fails on HTTP status 400 or above, any `console.error`, any `pageerror`,
-  any failed `/static/*` request, and document-level horizontal overflow at desktop;
-  overflow at narrow width is only a warning until the existing pages are clean;
+  any failed `/static/*` request, and document-level horizontal overflow at desktop and at
+  narrow width. Existing offenders are recorded as `known_issues` (every route currently
+  overflows at 390px); a NEW route overflowing fails, and the output summary prints the
+  overflowing routes per viewport. `console` and `pageerror` keys carry a short hash of the
+  message, so a different error on a known route is new;
 - injects axe-core (exact pin in `AXE_VERSION`, fetched with `npm pack`, or a local file
   via `UI_CHECK_AXE_JS`; nothing is vendored) at desktop and fails on NEW critical or
   serious violations versus the committed `tests/ui_axe_baseline.json` (rule id and
   affected-node count per route; fewer is fine). The same file lists `known_issues`, the
-  existing page findings that were recorded rather than fixed. Re-record both with
-  `python3 scripts/ui_check.py --update-baseline` after fixing pages or bumping axe, and
-  commit the result. Node counts for geometry rules (`target-size`) can differ a little between a
-  local machine and the CI runner (font metrics); the baseline holds the larger CI-observed
-  count. A failing ratchet prints the affected selectors; `UI_CHECK_AXE_DETAIL=1` prints them always.
+  existing page findings that were recorded rather than fixed. `--update-baseline` records
+  only `console`, `pageerror` and overflow findings and refuses (exit 1) when `http`,
+  `exception` or `static` failures exist. **Re-record the baseline from CI output**
+  (`UI_CHECK_AXE_DETAIL=1` prints the per-route counts), not from a local run: node counts for
+  geometry rules such as `target-size` differ between a local machine and the CI runner
+  (font metrics), so the baseline keeps the CI-observed value (`/settings` `target-size: 3`)
+  and a local re-record would lower it and make CI fail. The axe-core tarball is checked against
+  its npm integrity hash (`AXE_INTEGRITY`). The script installs SIGTERM/SIGINT handlers so a
+  cancelled run still stops the server and removes the temp dir. A failing ratchet prints the affected selectors; `UI_CHECK_AXE_DETAIL=1` prints them always.
 - Playwright and Chromium are installed only inside the CI job (pinned Playwright, one
   retry of the browser install); they are not in `pyproject.toml`. The script exits 2 with
   an install hint when Playwright is missing, and `--skip` (or `UI_CHECK_SKIP=1`) exits 0.
-- Pure logic is covered by `tests/test_ui_check.py` (no browser needed).
+- Pure logic and `main()` exit codes (stubbed sweep) are covered by `tests/test_ui_check.py`
+  (no browser needed).
 - Not covered: key-element assertions (standings rows, rating bars, draft board),
   screenshots, and states behind interaction.
 

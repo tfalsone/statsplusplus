@@ -6,9 +6,9 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ## Session 128 — Playwright UI sweep, testing pipeline Stage 3 (`#45`)
 
-- **`scripts/ui_check.py`.** Boots Flask on a fixture league in a temp data dir, sweeps the smoke routes at desktop and narrow widths, and fails on HTTP errors, `console.error`, `pageerror`, failed `/static/*` requests and desktop horizontal overflow. Narrow-width overflow is a warning for now.
-- **axe-core ratchet.** Critical/serious violations per route are compared with the committed `tests/ui_axe_baseline.json` (which also records existing page findings as `known_issues`); only new ones fail. `--update-baseline` re-records it.
-- **CI.** New ci.yml job `UI sweep (Playwright)` (not a required check). Playwright is installed inside that job only and is not a project dependency.
+- **`scripts/ui_check.py`.** Boots Flask on a fixture league in a temp data dir, sweeps the smoke routes at desktop and narrow widths, and fails on HTTP errors, `console.error`, `pageerror`, failed `/static/*` requests and horizontal overflow at desktop and narrow width. Existing findings are recorded as known issues (console and pageerror keys include a message hash); new ones fail.
+- **axe-core ratchet.** Critical/serious violations per route are compared with the committed `tests/ui_axe_baseline.json` (which also records existing page findings as `known_issues`); only new ones fail. `--update-baseline` records only console, pageerror and overflow findings and refuses on http, exception or static failures; re-record it from CI output.
+- **CI.** New ci.yml job `UI sweep (Playwright)` (not a required check, skipped on tag runs so it cannot block a release). Playwright is installed inside that job only and is not a project dependency.
 - Tests: `tests/test_ui_check.py`.
 
 ---
