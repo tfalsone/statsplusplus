@@ -212,7 +212,13 @@ class TestCalibrateScarcitySourcesAndSmoothing:
         res = calibrate._calibrate_scarcity(conn, "2026-07-01")
         assert res is not None
         assert is_valid_scarcity_table(res)
-        assert res[40] < 0.25 and res[80] == 1.0
+        assert set(res.keys()) == {40, 44, 50, 54, 60, 80}
+        assert res[40] == pytest.approx(0.0)
+        assert res[44] == pytest.approx(0.20)
+        assert res[50] == pytest.approx(0.47)
+        assert res[54] == pytest.approx(0.76)
+        assert res[60] == pytest.approx(1.0)
+        assert res[80] == pytest.approx(1.0)
 
     def test_applies_3_band_interior_smoothing_over_empirical_absorption(self):
         conn = _make_scarcity_db(primary_league_id=100, affiliate_ids=(101,))
@@ -240,7 +246,7 @@ class TestCalibrateScarcitySourcesAndSmoothing:
         # 60 (edge): 1.00
         assert res[40] == pytest.approx(0.0)
         assert res[46] == pytest.approx(0.25)
-        assert res[50] == pytest.approx(round(0.25 * 0.10 + 0.50 * 0.80 + 0.25 * 0.80, 2))
+        assert res[50] == pytest.approx(0.62)
         assert res[54] == pytest.approx(0.85)
         assert res[60] == pytest.approx(1.0)
         assert res[80] == pytest.approx(1.0)

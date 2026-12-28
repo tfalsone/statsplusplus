@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -478,13 +479,17 @@ SCARCITY_MULT_DEFAULT: dict[int, float] = {
 }
 
 
+_SCARCITY_INT_KEY_RE = re.compile(r"-?[0-9]+", re.ASCII)
+
+
 def parse_scarcity_table(raw: Any) -> Optional[dict[int, float]]:
     """Parse and validate a scarcity multiplier table on the 20-80 ceiling scale.
 
-    Accepts only a Mapping with integer (or int-string) keys and finite numeric
-    values in [0.0, 1.0] (rejecting bool keys/values). Enforces non-degeneracy
-    and domain coverage: >= 3 points, min_key <= 45, max_key >= 55, monotonically
-    non-decreasing values, min(values) < 0.50, and span >= 0.25. Returns a
+    Accepts only a Mapping with integer (or strict ASCII int-string) keys in
+    [20, 80] and finite numeric values in [0.0, 1.0] (rejecting bool keys/values
+    and overflow). Enforces non-degeneracy and domain coverage: >= 3 points,
+    20 <= min_key <= 45, 55 <= max_key <= 80, monotonically non-decreasing
+    values, min(values) < 0.50, and non-anchor (k < 80) span >= 0.25. Returns a
     sorted dict[int, float] or None without raising.
     """
     if not isinstance(raw, Mapping):
@@ -496,22 +501,24 @@ def parse_scarcity_table(raw: Any) -> Optional[dict[int, float]]:
         if isinstance(k, int):
             ik = k
         elif isinstance(k, str):
-            try:
-                ik = int(k)
-            except ValueError:
+            if _SCARCITY_INT_KEY_RE.fullmatch(k) is None:
                 return None
+            ik = int(k)
         else:
             return None
         if ik in parsed or not isinstance(v, (int, float)):
             return None
-        fv = float(v)
+        try:
+            fv = float(v)
+        except (OverflowError, TypeError, ValueError):
+            return None
         if not math.isfinite(fv) or fv < 0.0 or fv > 1.0:
             return None
         parsed[ik] = fv
     if len(parsed) < 3:
         return None
     pts = sorted(parsed)
-    if pts[0] > 45 or pts[-1] < 55:
+    if not (20 <= pts[0] <= 45) or not (55 <= pts[-1] <= 80):
         return None
     prev = -1.0
     for k in pts:
@@ -522,6 +529,9 @@ def parse_scarcity_table(raw: Any) -> Optional[dict[int, float]]:
     min_v = parsed[pts[0]]
     max_v = parsed[pts[-1]]
     if min_v >= 0.50 or (max_v - min_v) < 0.25:
+        return None
+    non_anchor = [k for k in pts if k < 80]
+    if not non_anchor or (parsed[non_anchor[-1]] - parsed[non_anchor[0]]) < 0.25:
         return None
     return {k: parsed[k] for k in pts}
 

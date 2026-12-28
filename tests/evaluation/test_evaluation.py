@@ -750,6 +750,14 @@ class TestScarcityMultiplier:
             {40: 0.0, 50: 0.8, 60: 0.5, 80: 1.0},            # non-monotonic
             {0: 0.0, 1: 0.5, 2: 1.0},                        # off-domain max_key < 55
             {50: 0.0, 60: 0.5, 80: 1.0},                     # off-domain min_key > 45
+            {10: 0.0, 50: 0.5, 80: 1.0},                     # off-domain min_key < 20
+            {40: 0.0, 50: 0.5, 95: 1.0},                     # off-domain max_key > 80
+            {40: 0.0, 50: 0.0, 60: 0.0, 80: 1.0},            # flat non-anchor with synthetic 80 anchor
+            {40: 0.0, 50: 0.1, 60: 0.2, 80: 1.0},            # non-anchor span < 0.25
+            {"4_0": 0.0, "50": 0.5, "80": 1.0},              # underscore in string key
+            {" 40 ": 0.0, "50": 0.5, "80": 1.0},             # whitespace in string key
+            {"\uff14\uff10": 0.0, "50": 0.5, "80": 1.0},     # Unicode fullwidth digits
+            {40: 0.0, 50: 10**400, 80: 1.0},                 # int overflow on float(v)
             {40: 0.0, "40": 0.1, 50: 0.5, 80: 1.0},          # duplicate parsed key
         ]
         for bad in bad_inputs:
