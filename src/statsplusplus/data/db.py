@@ -513,6 +513,36 @@ CREATE TABLE IF NOT EXISTS league_meta (
     primary_league_id INTEGER
 );
 
+-- One row per plate appearance from /atbats (#145), accumulated by data/atbats_ingest.py after each refresh.
+-- The API serves only the current season and OOTP clears it at rollover, so history starts when ingestion
+-- starts. Display only: nothing in the evaluation reads this table. pa_id is the API's id (unique within a
+-- season; ids can repeat across seasons), so the key is (season, pa_id). The API id is NOT chronological: read
+-- a player's rows in (date, time, game_id, inning, outs, pa_id) order. exit_velo, launch_angle and sprint_speed
+-- are NULL when there was no batted ball (the API sends 0 there).
+CREATE TABLE IF NOT EXISTS plate_appearances (
+    pa_id        INTEGER NOT NULL,
+    year         INTEGER,            -- season, from date; NULL only when the date is unusable
+    date         TEXT,
+    time         INTEGER,            -- game start HHMM (separates a doubleheader)
+    game_id      INTEGER,
+    game_type    INTEGER,
+    batter_id    INTEGER,
+    pitcher_id   INTEGER,
+    team_id      INTEGER,            -- the batter's team
+    inning       INTEGER,
+    outs         INTEGER,            -- outs before the PA
+    result       INTEGER,            -- outcome code (docs/client_reference.md)
+    sac          INTEGER,
+    hit_loc      INTEGER,
+    hit_xy       INTEGER,
+    exit_velo    REAL,               -- mph
+    launch_angle INTEGER,            -- degrees
+    sprint_speed INTEGER             -- ft/s
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_plate_appearances_key ON plate_appearances (COALESCE(year, 0), pa_id);
+CREATE INDEX IF NOT EXISTS ix_plate_appearances_batter  ON plate_appearances (batter_id, date, game_id);
+CREATE INDEX IF NOT EXISTS ix_plate_appearances_pitcher ON plate_appearances (pitcher_id, date, game_id);
+
 -- MLB stat views: top-level stats (league_id IS NULL) for the PRIMARY league
 -- only. When a co-resident top-level league exists (e.g. NPB in PPL, a separate
 -- non-primary level-1 league), its players' top-level stats also carry

@@ -73,3 +73,63 @@ def test_get_atbats_header_only_csv_returns_empty(monkeypatch):
 def test_get_atbats_empty_body_returns_empty(monkeypatch):
     _serve(monkeypatch, "")
     assert client.get_atbats() == []
+
+
+# --- pacing, caching and streaming (#145 slice 2) --------------------------------------------
+
+def test_atbats_is_paced_like_the_render_endpoints(monkeypatch):
+    """/atbats allows about 1 request per 60 s per team, so it shares the render pacing window."""
+    slept = []
+    now = {"t": 1000.0}
+    monkeypatch.setattr(client.time, "monotonic", lambda: now["t"])
+    monkeypatch.setattr(client.time, "sleep",
+                        lambda s: (slept.append(s), now.__setitem__("t", now["t"] + s)))
+    monkeypatch.setattr(client, "_resolve_creds", lambda: ("base", "tok"))
+
+    class _Resp:
+        headers = {"Content-Type": "text/plain; charset=utf-8"}
+        status = 200
+
+        def read(self):
+            return b"id\n1\n"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(client.urllib.request, "urlopen", lambda req, **kw: _Resp())
+    monkeypatch.setattr(client, "_last_render_ts", 0.0)
+    client._fetch("https://x/api/gamehistory/?year=1")       # a render a moment ago
+    assert slept == []
+    client._fetch("https://x/api/atbats/")
+    assert slept and slept[0] >= client._RENDER_MIN_INTERVAL - 1
+
+
+def test_atbats_payload_is_never_memoized(monkeypatch):
+    """The render cache would pin a whole-season payload (tens of MB) for the refresh; /atbats opts out."""
+    calls = []
+    monkeypatch.setattr(client, "_fetch", lambda url, **kw: (calls.append(url), "id\n1\n")[1])
+    monkeypatch.setattr(client, "_base_url", lambda: "https://x/api")
+    client.begin_render_cache()
+    try:
+        client.get_atbats()
+        client.get_atbats()
+    finally:
+        client.clear_render_cache()
+    assert len(calls) == 2
+
+
+def test_iter_atbats_streams_the_same_rows_as_get_atbats(monkeypatch):
+    _serve(monkeypatch, FIXTURE.read_text())
+    streamed = client.iter_atbats()
+    assert iter(streamed) is streamed                       # a generator, not a list
+    assert list(streamed) == client.get_atbats()
+
+
+def test_iter_atbats_not_imported_and_empty(monkeypatch):
+    _serve(monkeypatch, "At-bat data has not been imported for this league yet.")
+    assert list(client.iter_atbats()) == []
+    _serve(monkeypatch, "")
+    assert list(client.iter_atbats()) == []

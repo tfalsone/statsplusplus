@@ -2027,6 +2027,16 @@ def _run_outcome_validation(league_dir):
     _run_report(league_dir, rates=False)
 
 
+def _run_atbats(league_dir: Path) -> None:
+    """Store new /atbats plate appearances (#145). Runs last, after the refresh is marked complete and inside the
+    per-league lock, so a slow or failing pull can never block or fail the refresh itself."""
+    from statsplusplus.data.atbats_ingest import ingest_atbats
+    try:
+        ingest_atbats(league_dir, client)
+    except Exception as e:  # ingest_atbats already swallows pull errors; this guards the rest
+        log.warning("at-bats step failed (non-fatal): %s", e)
+
+
 def _maybe_refresh_token(league_dir: Path) -> None:
     """Silently rotate a persisted StatsPlus token via POST /tokenrefresh/.
 
@@ -2140,6 +2150,9 @@ def main():
             else:
                 mark_refresh_complete(game_date)
                 log.info("=== Pipeline complete (--no-fv: skipped eval/calibrate/fv) ===")
+            # After the completion marker: the at-bat pull is display-only and paced (1 request per minute), so it
+            # never delays the date gate, the model stages or a first refresh's results.
+            _timed("at-bats", _run_atbats, lock_dir)
         finally:
             release_refresh_lock(lock_dir)
 

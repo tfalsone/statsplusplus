@@ -26,6 +26,7 @@ Public API:
     get_finances(year, lid) -> list[dict]
     get_game_history(year, start, end, lid) -> list[dict]
     get_atbats() -> list[dict]
+    iter_atbats() -> Iterator[dict]
     get_lgdata() -> dict
     get_tradeblock() -> dict
     get_ballparks(lid) -> dict
@@ -47,7 +48,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Iterator, Optional, Sequence, Union
 from urllib.parse import urlencode
 
 log = logging.getLogger("statspp.client")
@@ -172,7 +173,9 @@ _RATE_LIMIT_MAX_RETRIES = 4
 # the per-minute window before the next one. Collecting an already-rendered copy
 # is free and never counts, so pacing only the render request is optimal.
 _RENDER_MIN_INTERVAL = 62.0  # seconds (1/min limit + small margin)
-_RENDER_PATHS = ("/teambatstats", "/teampitchstats", "/gamehistory")
+_RENDER_PATHS = ("/teambatstats", "/teampitchstats", "/gamehistory", "/atbats")
+# /atbats shares the 1-request-per-minute pacing but its payload (tens of MB for a season) is never memoized.
+_UNCACHED_PATHS = ("/atbats",)
 _last_render_ts: float = 0.0
 
 # Within a single refresh the same render-paced payload (e.g. the current-year
@@ -442,7 +445,8 @@ def _get(path: str, params: Optional[dict[str, Any]] = None) -> str:
     # than paying another 62s window. Keyed on the URL (auth is sent via the
     # Authorization: Bearer header inside _fetch, not in the URL). Only
     # render paths are eligible, and only while a cache scope is active.
-    cacheable = _render_cache is not None and _render_path(url)
+    cacheable = (_render_cache is not None and _render_path(url)
+                 and not any(p in url for p in _UNCACHED_PATHS))
     if cacheable:
         hit = _render_cache.get(url)  # type: ignore[union-attr]
         if hit is not None:
@@ -798,20 +802,50 @@ def get_game_history(
 _MSG_ATBATS_NOT_IMPORTED = "at-bat data has not been imported"
 
 
-def get_atbats() -> list[dict[str, Any]]:
-    """Fetch current-season per-plate-appearance play-by-play (token-only).
-
-    One row per PA for the whole league (see ``docs/client_reference.md``
-    for the column list and units). Returns ``[]`` when the league has no
-    at-bat data: the "has not been imported" message, a header-only CSV, or
-    an empty body. The endpoint is limited to about 1 request per 60 s per
-    team and the response is large (tens of MB for a full season), so callers
-    should fetch it at most once per refresh.
-    """
+def _atbats_body() -> str:
     body = _get("/atbats/")
     if _MSG_ATBATS_NOT_IMPORTED in body[:200].lower():
-        return []
-    return _parse_csv(body)
+        return ""
+    return body
+
+
+def _coerce(v: Any) -> Any:
+    try:
+        return int(v)
+    except (ValueError, TypeError):
+        try:
+            return float(v)
+        except (ValueError, TypeError):
+            return v
+
+
+def iter_atbats() -> Iterator[dict[str, Any]]:
+    """Stream current-season per-plate-appearance rows from ``/atbats/`` (token-only).
+
+    Same rows and coercion as ``get_atbats()``, yielded one at a time so a caller
+    can store them in chunks instead of holding a whole season (hundreds of
+    thousands of dicts) in memory. The request is sent when the generator is
+    first advanced. Yields nothing when the league has no at-bat data (the "has
+    not been imported" message, a header-only CSV or an empty body).
+
+    The endpoint allows about 1 request per 60 s per team, so ``/atbats`` shares
+    the render pacing window, and the payload is never memoized.
+    """
+    body = _atbats_body()
+    if not body.strip():
+        return
+    for row in csv.DictReader(io.StringIO(body)):
+        yield {k: _coerce(v) for k, v in row.items()}
+
+
+def get_atbats() -> list[dict[str, Any]]:
+    """Fetch current-season per-plate-appearance play-by-play as a list (see ``iter_atbats``).
+
+    One row per PA for the whole league (columns and units in
+    ``docs/client_reference.md``). Returns ``[]`` when the league has no at-bat
+    data. Prefer ``iter_atbats()`` for a full season.
+    """
+    return list(iter_atbats())
 
 
 def get_lgdata() -> Any:
