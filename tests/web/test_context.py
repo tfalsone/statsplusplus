@@ -401,13 +401,45 @@ class TestSecretKeyPersistence:
         assert json.loads(cfg_path.read_text(encoding="utf-8")) == {"flask_secret_key": key1}
         assert _ensure_secret_key() == key1
 
-    def test_recovers_from_oserror_on_read(self, tmp_path, monkeypatch):
-        from pathlib import Path
+    def test_recovers_from_invalid_utf8_bytes(self, tmp_path, monkeypatch):
         from statsplusplus.web.app import _ensure_secret_key
 
         monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
         cfg_path = tmp_path / "app_config.json"
-        cfg_path.write_text("{}")
+        cfg_path.write_bytes(b"\xff\xfe\x00")
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        int(key1, 16)
+        assert json.loads(cfg_path.read_text(encoding="utf-8")) == {"flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    @pytest.mark.parametrize("bad_val", ["", "   ", 123, None])
+    def test_replaces_invalid_or_blank_secret_key(self, tmp_path, monkeypatch, bad_val):
+        from statsplusplus.web.app import _ensure_secret_key
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        cfg_path.write_text(json.dumps({"active_league": "emlb", "flask_secret_key": bad_val}))
+
+        key1 = _ensure_secret_key()
+        assert isinstance(key1, str) and len(key1) == 64
+        int(key1, 16)
+        saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assert saved == {"active_league": "emlb", "flask_secret_key": key1}
+        assert _ensure_secret_key() == key1
+
+    def test_oserror_on_read_returns_ephemeral_key_without_overwriting(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        import logging
+        from pathlib import Path
+        import statsplusplus.web.app as web_app_mod
+
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        cfg_path = tmp_path / "app_config.json"
+        original_payload = json.dumps({"active_league": "emlb", "statsplus_token": "tok123"})
+        cfg_path.write_text(original_payload, encoding="utf-8")
 
         real_read_text = Path.read_text
 
@@ -416,10 +448,28 @@ class TestSecretKeyPersistence:
                 raise OSError("unreadable config")
             return real_read_text(self, *args, **kwargs)
 
+        write_calls = []
+
+        def _spy_write(path, text):
+            write_calls.append((path, text))
+
         monkeypatch.setattr(Path, "read_text", _flaky_read)
-        key = _ensure_secret_key()
+        monkeypatch.setattr(web_app_mod, "atomic_write_text", _spy_write)
+
+        with caplog.at_level(logging.WARNING, logger="statspp.web"):
+            key = web_app_mod._ensure_secret_key()
+
         assert isinstance(key, str) and len(key) == 64
-        assert json.loads(real_read_text(cfg_path, encoding="utf-8")) == {"flask_secret_key": key}
+        int(key, 16)
+        assert write_calls == []
+        assert real_read_text(cfg_path, encoding="utf-8") == original_payload
+        matching = [
+            r for r in caplog.records
+            if r.name == "statspp.web"
+            and r.levelno == logging.WARNING
+            and "unreadable config" in r.getMessage()
+        ]
+        assert len(matching) == 1
 
     def test_uses_atomic_write_and_preserves_sibling_keys(self, tmp_path, monkeypatch):
         import statsplusplus.web.app as web_app_mod

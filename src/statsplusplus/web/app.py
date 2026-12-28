@@ -98,14 +98,23 @@ def _ensure_secret_key() -> str:
             loaded = json.loads(app_cfg_path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 app_cfg = dict(loaded)
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, UnicodeDecodeError):
             pass
+        except OSError as exc:
+            log.warning(
+                "Could not read %s (%s); using ephemeral Flask secret key",
+                app_cfg_path,
+                exc,
+            )
+            return secrets.token_hex(32)
     existing = app_cfg.get("flask_secret_key")
-    if not isinstance(existing, str) or not existing:
-        app_cfg["flask_secret_key"] = secrets.token_hex(32)
-        app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(app_cfg_path, json.dumps(app_cfg, indent=2) + "\n")
-    return str(app_cfg["flask_secret_key"])
+    if isinstance(existing, str) and bool(existing.strip()):
+        return existing
+    key = secrets.token_hex(32)
+    app_cfg["flask_secret_key"] = key
+    app_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(app_cfg_path, json.dumps(app_cfg, indent=2) + "\n")
+    return key
 
 
 def _init_league_schemas() -> None:
