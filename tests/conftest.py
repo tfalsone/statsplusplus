@@ -506,12 +506,17 @@ def patch_web_context(request, db_conn, mock_cfg):
         patch("percentiles.get_cfg", return_value=mock_cfg),
     ]
 
-    # Import every patched module BEFORE any patch starts. The query modules bind ``get_db`` / ``get_cfg`` from
-    # ``web_league_context`` at import; imported for the first time while that module is patched, they would bind the
-    # mocks, and ``patch.stop()`` restores what it saw at start (the mocks), so they would leak into every later test of
-    # the process, including the ``real_web`` ones (the cross-path test after ``tests/test_draft_value.py``).
+    # Import every patched module (plus unpatched web query modules that bind
+    # ``get_db`` / ``get_cfg`` from ``web_league_context`` at import time) BEFORE
+    # any patch starts. Imported for the first time while ``web_league_context``
+    # is patched, they would bind the mocks permanently and leak into every later
+    # test of the process, including ``@pytest.mark.real_web`` tests.
     import importlib
-    for mod in dict.fromkeys(t.split(".")[0] for t in targets):
+    _pre_import = list(dict.fromkeys(t.split(".")[0] for t in targets)) + [
+        "offseason_queries",
+        "trade_queries",
+    ]
+    for mod in _pre_import:
         importlib.import_module(mod)
 
     started = [p.start() for p in patches]

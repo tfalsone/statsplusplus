@@ -165,15 +165,205 @@ class TestRequestContext:
 
 class TestAppFactory:
     def test_blueprints_registered(self, app):
-        """All blueprints should be registered."""
-        assert "team" in app.blueprints
-        assert "league" in app.blueprints
-        assert "player" in app.blueprints
+        """All 7 production blueprints should be registered."""
+        assert set(app.blueprints) == {
+            "pages", "team", "league", "player", "settings", "api", "feedback",
+        }
 
     def test_blueprint_routes_exist(self, app):
-        """Blueprint routes should be in the URL map."""
+        """Core blueprint routes should be in the URL map."""
         rules = [r.rule for r in app.url_map.iter_rules()]
+        assert "/" in rules
+        assert "/dashboard" in rules
+        assert "/offseason" in rules
+        assert "/changelog" in rules
         assert "/team/<int:tid>" in rules
         assert "/team/<int:tid>/minors" in rules
         assert "/league" in rules
         assert "/player/<int:pid>" in rules
+        assert "/settings" in rules
+        assert "/api/log" in rules
+        assert "/api/feedback/context" in rules
+
+    def test_filters_and_pres_global_registered(self, app):
+        """AC-3: pres global and all 6 Jinja filters are registered."""
+        from statsplusplus import presentation
+        from statsplusplus.utils import formatting as fmt
+
+        assert app.jinja_env.globals.get("pres") is presentation
+        for name in ("fmt_ip", "short", "money", "surplus", "surplus_dash", "surplus_n"):
+            assert name in app.jinja_env.filters, f"missing filter: {name}"
+        assert app.jinja_env.filters["money"] is fmt.fmt_money
+
+        t = app.jinja_env.from_string(
+            "{{ ip|fmt_ip }}|{{ name|short }}|{{ val|surplus }}|{{ zero|surplus_dash }}|{{ val|surplus_n }}"
+        )
+        assert t.render(ip=33.333, name="Fernando Tatis Jr.", val=42_500, zero=0, money_unit="K") == (
+            "33.1|F. Tatis Jr.|$42.5K|—|42.5"
+        )
+        assert t.render(ip=10.0, name="Mike Trout", val=47_200_000, zero=20_000, money_unit="M") == (
+            "10.0|M. Trout|$47.2M|—|47.2"
+        )
+
+    def test_context_processor_all_ten_keys_safe_without_before_request(self, app):
+        """AC-3: All 10 context_processor keys resolve safely in a bare request context."""
+        ctx_fn = app.template_context_processors[None][-1]
+        with app.test_request_context("/"):
+            injected = ctx_fn()
+        expected_keys = {
+            "statsplus_base",
+            "all_teams",
+            "league_name",
+            "league_list",
+            "active_league_slug",
+            "league_ready",
+            "offseason_mode",
+            "money_unit",
+            "dev_mode",
+            "dev_mode_env_locked",
+        }
+        assert set(injected.keys()) == expected_keys
+        assert injected["statsplus_base"] == "https://statsplus.net/"
+        assert injected["all_teams"] == []
+        assert injected["league_name"] == "League"
+        assert injected["money_unit"] == "M"
+        assert injected["offseason_mode"] is False
+
+    @pytest.mark.real_web
+    def test_session_active_league_precedence(self, tmp_path, monkeypatch):
+        """AC-3: session['active_league'] overrides global default in before_request."""
+        for slug, name in (("lg_default", "Default League"), ("lg_session", "Session League")):
+            cfg_dir = tmp_path / slug / "config"
+            cfg_dir.mkdir(parents=True)
+            (cfg_dir / "league_settings.json").write_text(json.dumps({
+                "league": name,
+                "statsplus_slug": slug,
+                "ratings_scale": "1-100",
+                "team_names": {"1": "Team One"},
+                "team_abbr": {"1": "ONE"},
+                "divisions": {"East": [1]},
+                "pos_map": {"1": "P"},
+                "role_map": {"11": "SP"},
+                "level_map": {"1": "MLB"},
+                "minimum_salary": 720000,
+            }))
+            (cfg_dir / "state.json").write_text(json.dumps({
+                "game_date": "2033-04-01", "year": 2033, "my_team_id": 1,
+            }))
+            (cfg_dir / "league_averages.json").write_text(json.dumps({"year": 2033}))
+            init_schema(tmp_path / slug)
+
+        (tmp_path / "app_config.json").write_text(json.dumps({"active_league": "lg_default"}))
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        monkeypatch.delenv("STATSPP_LEAGUE", raising=False)
+
+        test_app = create_app(init_db=False)
+        test_app.config["TESTING"] = True
+
+        with test_app.test_client() as client:
+            # Default league when session has no override
+            resp = client.get("/changelog")
+            assert resp.status_code == 200
+            html1 = resp.get_data(as_text=True)
+            assert 'href="/switch-league/lg_default" class="active"' in html1
+            assert 'href="/switch-league/lg_session" class="active"' not in html1
+
+            # Session override wins over app_config.json
+            with client.session_transaction() as sess:
+                sess["active_league"] = "lg_session"
+            resp2 = client.get("/changelog")
+            assert resp2.status_code == 200
+            html2 = resp2.get_data(as_text=True)
+            assert 'href="/switch-league/lg_session" class="active"' in html2
+            assert 'href="/switch-league/lg_default" class="active"' not in html2
+
+    @pytest.mark.real_web
+    def test_missing_settings_exemptions_and_redirect(self, tmp_path, monkeypatch):
+        """AC-3: When settings do not exist, non-exempt routes redirect to /onboard;
+        /onboard, /static, /api/feedback/, and /api/dev-mode remain exempt."""
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("STATSPP_LEAGUE", "nonexistent_league")
+
+        test_app = create_app(init_db=False)
+        test_app.config["TESTING"] = True
+
+        with test_app.test_client() as client:
+            r_dash = client.get("/dashboard")
+            assert r_dash.status_code == 302
+            assert r_dash.headers["Location"].endswith("/onboard")
+
+            r_onboard = client.get("/onboard")
+            assert r_onboard.status_code == 200
+
+            r_fb = client.get("/api/feedback/context")
+            assert r_fb.status_code == 200
+
+            r_dev = client.post("/api/dev-mode", json={"enabled": False})
+            assert r_dev.status_code != 302
+
+    @pytest.mark.real_web
+    def test_not_ready_exemptions_and_redirect(self, tmp_path, monkeypatch):
+        """AC-3: When settings exist but DB/averages are missing, non-exempt routes
+        redirect to /settings while _EXEMPT_PREFIXES (incl. /changelog, /api/feedback/) pass."""
+        cfg_dir = tmp_path / "partial_lg" / "config"
+        cfg_dir.mkdir(parents=True)
+        (cfg_dir / "league_settings.json").write_text(json.dumps({
+            "league": "Partial League",
+            "ratings_scale": "1-100",
+            "team_names": {"1": "Team One"},
+            "team_abbr": {"1": "ONE"},
+            "divisions": {"East": [1]},
+        }))
+        (cfg_dir / "state.json").write_text(json.dumps({
+            "game_date": "2033-04-01", "year": 2033, "my_team_id": 1,
+        }))
+        monkeypatch.setenv("STATSPP_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("STATSPP_LEAGUE", "partial_lg")
+
+        test_app = create_app(init_db=False)
+        test_app.config["TESTING"] = True
+
+        with test_app.test_client() as client:
+            r_league = client.get("/league")
+            assert r_league.status_code == 302
+            assert r_league.headers["Location"].endswith("/settings")
+
+            for exempt in ("/settings", "/changelog", "/api/feedback/context", "/api/whats-new"):
+                r = client.get(exempt)
+                assert r.status_code == 200, f"{exempt} returned {r.status_code}"
+
+    def test_error_handler_json_and_html_500(self, app, monkeypatch):
+        """AC-3: Production 500 handler returns JSON for /api/* & /refresh*, HTML for pages."""
+        def _boom():
+            raise RuntimeError("synthetic boom")
+
+        monkeypatch.setitem(app.view_functions, "api.api_log", _boom)
+        monkeypatch.setitem(app.view_functions, "api.refresh_status", _boom)
+        monkeypatch.setitem(app.view_functions, "pages.changelog", _boom)
+
+        app.debug = False
+        app.testing = False
+        app.config["PROPAGATE_EXCEPTIONS"] = None
+        client = app.test_client()
+
+        r_api = client.get("/api/log")
+        assert r_api.status_code == 500
+        assert r_api.is_json
+        assert r_api.get_json() == {"ok": False, "error": "Internal server error"}
+
+        r_ref = client.get("/refresh/status")
+        assert r_ref.status_code == 500
+        assert r_ref.is_json
+        assert r_ref.get_json() == {"ok": False, "error": "Internal server error"}
+
+        r_html = client.get("/changelog")
+        assert r_html.status_code == 500
+        assert "text/html" in r_html.content_type
+        assert "Something went wrong (500)" in r_html.get_data(as_text=True)
+        assert "synthetic boom" not in r_html.get_data(as_text=True)
+
+        assert client.get("/does-not-exist-404").status_code == 404
+
+        app.testing = True
+        with pytest.raises(RuntimeError, match="synthetic boom"):
+            client.get("/api/log")

@@ -5,7 +5,9 @@ Handles /player/<pid> route.
 
 from __future__ import annotations
 
-from flask import Blueprint, render_template, g
+from flask import Blueprint, render_template
+
+from statsplusplus.web.context import get_cfg
 
 bp = Blueprint("player", __name__)
 
@@ -13,29 +15,36 @@ bp = Blueprint("player", __name__)
 @bp.route("/player/<int:pid>")
 def player(pid: int):
     """Player detail page — ratings, stats, percentiles, scouting."""
-    import sys
-    from pathlib import Path
-    _root = Path(__file__).resolve().parent.parent.parent.parent
-    if str(_root / "scripts") not in sys.path:
-        sys.path.insert(0, str(_root / "scripts"))
-    if str(_root / "web") not in sys.path:
-        sys.path.insert(0, str(_root / "web"))
-
-    import player_queries
     import queries
 
-    cfg = g.league_config if hasattr(g, "league_config") else None
-    data = player_queries.get_player(pid)
-    if not data:
+    p = queries.get_player(pid)
+    if not p:
         return "Player not found", 404
 
-    league_name = cfg.settings.get("league", "League") if cfg else "League"
-    team_name = data.get("team_name", "")
-    team_id = data.get("team_id")
+    my_abbr = queries.get_my_team_abbr()
+    cfg = get_cfg()
+    team_name = cfg.team_names_map.get(p.get("tid"), p.get("team", ""))
+    ln = cfg.settings.get("league", "League")
 
-    breadcrumbs = [{"label": league_name, "url": "/league"}]
-    if team_id and team_name:
-        breadcrumbs.append({"label": team_name, "url": f"/team/{team_id}"})
-    breadcrumbs.append({"label": data.get("name", "Player"), "url": f"/player/{pid}"})
+    bc = [{"label": ln, "url": "/league"}]
+    if p.get("tid"):
+        bc.append({"label": team_name, "url": f"/team/{p['tid']}"})
+    actual_tid = p.get("actual_team_id")
+    if actual_tid:
+        from web_league_context import get_db as _get_db_bc
 
-    return render_template("player.html", p=data, breadcrumbs=breadcrumbs)
+        _conn_bc = _get_db_bc()
+        _affiliate = _conn_bc.execute(
+            "SELECT name, level FROM teams WHERE team_id=?", (actual_tid,)
+        ).fetchone()
+        if _affiliate:
+            _level_name = cfg.level_map.get(str(_affiliate["level"]), "")
+            _aff_label = (
+                f"{_level_name} {_affiliate['name']}".strip()
+                if _level_name
+                else _affiliate["name"]
+            )
+            bc.append({"label": _aff_label, "url": f"/team/{actual_tid}"})
+    bc.append({"label": p["name"], "url": f"/player/{pid}"})
+
+    return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc)

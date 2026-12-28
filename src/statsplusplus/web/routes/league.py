@@ -5,31 +5,21 @@ Handles /league (main league dashboard with standings, prospects, leaders, draft
 
 from __future__ import annotations
 
-from flask import Blueprint, render_template, g
+from flask import Blueprint, render_template
+
+from statsplusplus.web.context import get_cfg
 
 bp = Blueprint("league", __name__)
-
-
-def _get_cfg():
-    return g.league_config if hasattr(g, "league_config") else None
 
 
 @bp.route("/league")
 def league():
     """League dashboard — standings, prospects, leaders, power rankings, draft."""
-    import sys
-    from pathlib import Path
-    _root = Path(__file__).resolve().parent.parent.parent.parent
-    if str(_root / "scripts") not in sys.path:
-        sys.path.insert(0, str(_root / "scripts"))
-    if str(_root / "web") not in sys.path:
-        sys.path.insert(0, str(_root / "web"))
-
     import queries
     from web_league_context import league_averages, mlb_team_ids, my_team_id
 
-    cfg = _get_cfg()
     standings = queries.get_standings()
+    cfg = get_cfg()
 
     # Group standings by league/division
     div_teams: dict[str, list] = {}
@@ -55,8 +45,10 @@ def league():
             elif div_name in div_teams:
                 lg_divs.append({"name": div_name, "rows": div_teams[div_name]})
         league_groups.append({
-            "name": lg["name"], "short": lg["short"],
-            "color": lg["color"], "divisions": lg_divs,
+            "name": lg["name"],
+            "short": lg["short"],
+            "color": lg["color"],
+            "divisions": lg_divs,
         })
 
     prospects = queries.get_top_prospects(100)
@@ -92,12 +84,12 @@ def league():
     _tam = cfg.team_abbr_map
     _tnm = cfg.team_names_map
     trade_orgs = sorted(
-        [{"tid": t, "abbr": _tam.get(t, "?"), "name": _tnm.get(t, _tam.get(t, "?"))}
-         for t in mlb_team_ids()],
+        [
+            {"tid": t, "abbr": _tam.get(t, "?"), "name": _tnm.get(t, _tam.get(t, "?"))}
+            for t in mlb_team_ids()
+        ],
         key=lambda x: x["name"],
     )
-    avg_gp = sum(r["w"] + r["l"] for r in standings) / max(len(standings), 1)
-    season_remaining = max(0, (162 - avg_gp) / 162)
 
     # Draft
     draft_pool = queries.get_draft_pool()
@@ -109,15 +101,27 @@ def league():
     # Head-to-head
     h2h = queries.get_head_to_head_matrix()
 
-    return render_template("league.html",
-                           league_groups=league_groups,
-                           prospects=prospects, all_prospects=all_prospects,
-                           bat_leaders=bat_leaders, pit_leaders=pit_leaders,
-                           power=power, summary=summary, my_abbr=my_abbr,
-                           lg_avg=lg_avg, trade_orgs=trade_orgs,
-                           my_team_id=my_team_id(),
-                           season_remaining=round(season_remaining, 3),
-                           draft_pool=draft_pool, draft_depth=draft_depth,
-                           pos_rankings=pos_rankings,
-                           standings=standings, h2h=h2h,
-                           num_teams=len(cfg.mlb_team_ids))
+    # Team scatter plot
+    scatter = queries.get_scatter_data()
+
+    return render_template(
+        "league.html",
+        league_groups=league_groups,
+        prospects=prospects,
+        all_prospects=all_prospects,
+        bat_leaders=bat_leaders,
+        pit_leaders=pit_leaders,
+        power=power,
+        summary=summary,
+        my_abbr=my_abbr,
+        lg_avg=lg_avg,
+        trade_orgs=trade_orgs,
+        my_team_id=my_team_id(),
+        draft_pool=draft_pool,
+        draft_depth=draft_depth,
+        pos_rankings=pos_rankings,
+        standings=standings,
+        h2h=h2h,
+        scatter=scatter,
+        num_teams=len(cfg.mlb_team_ids),
+    )

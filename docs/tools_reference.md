@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 127 (release zip quoted excludes & zip-content assertions, `#128`)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (canonical `create_app()` registers `pres` global in `src/statsplusplus/web/app.py`, `#23`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1039,7 +1039,7 @@ Used by `web/queries.get_prospect_comps` (the 1-in-10 line, target and comps on 
 ### `statsplusplus.presentation`
 
 The one presentation adapter (Phase R step R7): display thresholds and labels for evaluation outputs. Templates read
-it as the Jinja global `pres` (registered in `web/app.py`); CLI tools import it. Constants: `BUST_FLAG_PCT` /
+it as the Jinja global `pres` (registered in `src/statsplusplus/web/app.py`); CLI tools import it. Constants: `BUST_FLAG_PCT` /
 `BUST_FLAG_MIN_FV` (draft-board and CLI bust flag), `BUST_COLOR_BANDS`, `RISK_COLORS`, `UPSIDE_RISK_BANDS`, the `PROFILE_*` cut-offs of the
 draft-board profile pill (hitter and legacy-pitcher variants). Functions: `bust_flag(bust_pct, fv)`,
 `bust_color(bust_pct)`, `risk_color(risk)`, `upside_risk(upper_tail, fv_continuous)` (the upside risk label: the band of Upside − fv_continuous, Low < 3 ≤ Medium < 6 ≤ High < 10 ≤ Very High < 14 ≤ Extreme; None without a distribution; display only). Model thresholds (FV ladder, outcome tiers) stay in the model.

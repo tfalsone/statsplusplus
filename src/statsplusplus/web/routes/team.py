@@ -5,31 +5,42 @@ Handles /team/<tid> and /team/<tid>/minors routes.
 
 from __future__ import annotations
 
-from flask import Blueprint, render_template, g
+from flask import Blueprint, render_template
+
+from statsplusplus.web.context import get_cfg
 
 bp = Blueprint("team", __name__)
 
 
-def _get_cfg():
-    """Get config from request context."""
-    return g.league_config if hasattr(g, "league_config") else None
+def _render_minor_league_team(info: dict, cfg) -> str:
+    """Render a minor league team page."""
+    import queries
+
+    tid = info["team_id"]
+    notables = queries.get_minor_league_notables(tid)
+    roster = queries.get_minor_league_roster(tid)
+    league_name = cfg.settings.get("league", "League")
+    breadcrumbs = [{"label": league_name, "url": "/league"}]
+    if info["parent_id"]:
+        breadcrumbs.append({"label": info["parent_name"], "url": f"/team/{info['parent_id']}"})
+    breadcrumbs.append({"label": f"{info['level']} {info['name']}", "url": f"/team/{tid}"})
+
+    return render_template(
+        "team_minor.html",
+        info=info,
+        notables=notables,
+        roster=roster,
+        breadcrumbs=breadcrumbs,
+    )
 
 
 @bp.route("/team/<int:tid>")
 def team(tid: int):
     """Main team page — roster, depth chart, contracts, farm, stats."""
-    import sys
-    from pathlib import Path
-    _root = Path(__file__).resolve().parent.parent.parent.parent
-    if str(_root / "scripts") not in sys.path:
-        sys.path.insert(0, str(_root / "scripts"))
-    if str(_root / "web") not in sys.path:
-        sys.path.insert(0, str(_root / "web"))
-
     import queries
     from web_league_context import league_averages
 
-    cfg = _get_cfg()
+    cfg = get_cfg()
     name = cfg.team_names_map.get(tid)
     if not name:
         minor_info = queries.get_minor_league_team(tid)
@@ -69,46 +80,49 @@ def team(tid: int):
     affiliates = queries.get_affiliates(tid)
     my_abbr = queries.get_my_team_abbr()
 
-    return render_template("team.html",
-                           tid=tid, team_name=name,
-                           breadcrumbs=[
-                               {"label": cfg.settings.get("league", "League"), "url": "/league"},
-                               {"label": name, "url": f"/team/{tid}"},
-                           ],
-                           summary=summary, standings=div_standings,
-                           div_name=div_name, my_abbr=my_abbr,
-                           hitters=hitters, pitchers=pitchers, farm=farm,
-                           team_stats=team_stats, contracts=contracts,
-                           payroll=payroll, roster_summary=roster_summary,
-                           upcoming_fa=upcoming_fa,
-                           surplus_leaders=surplus_leaders,
-                           age_dist=age_dist, farm_depth=farm_depth,
-                           stat_leaders=stat_leaders,
-                           recent_games=recent_games,
-                           payroll_summary=payroll_summary,
-                           record=record, depth_chart=depth_chart,
-                           roster_hitters=roster_hitters,
-                           roster_pitchers=roster_pitchers,
-                           league_avg=league_avg,
-                           org_overview=org_overview,
-                           affiliates=affiliates)
+    return render_template(
+        "team.html",
+        tid=tid,
+        team_name=name,
+        breadcrumbs=[
+            {"label": cfg.settings.get("league", "League"), "url": "/league"},
+            {"label": name, "url": f"/team/{tid}"},
+        ],
+        summary=summary,
+        standings=div_standings,
+        div_name=div_name,
+        my_abbr=my_abbr,
+        hitters=hitters,
+        pitchers=pitchers,
+        farm=farm,
+        team_stats=team_stats,
+        contracts=contracts,
+        payroll=payroll,
+        roster_summary=roster_summary,
+        upcoming_fa=upcoming_fa,
+        surplus_leaders=surplus_leaders,
+        age_dist=age_dist,
+        farm_depth=farm_depth,
+        stat_leaders=stat_leaders,
+        recent_games=recent_games,
+        payroll_summary=payroll_summary,
+        record=record,
+        depth_chart=depth_chart,
+        roster_hitters=roster_hitters,
+        roster_pitchers=roster_pitchers,
+        league_avg=league_avg,
+        org_overview=org_overview,
+        affiliates=affiliates,
+    )
 
 
 @bp.route("/team/<int:tid>/minors")
 def team_minors_all(tid: int):
     """All minor leaguers across all levels for a given MLB org."""
-    import sys
-    from pathlib import Path
-    _root = Path(__file__).resolve().parent.parent.parent.parent
-    if str(_root / "scripts") not in sys.path:
-        sys.path.insert(0, str(_root / "scripts"))
-    if str(_root / "web") not in sys.path:
-        sys.path.insert(0, str(_root / "web"))
-
     import queries
     from web_league_context import get_db
 
-    cfg = _get_cfg()
+    cfg = get_cfg()
     name = cfg.team_names_map.get(tid)
     if not name:
         return "Team not found", 404
@@ -124,33 +138,20 @@ def team_minors_all(tid: int):
         GROUP BY t.team_id
         ORDER BY p.level
     """, (tid,)).fetchall()
-    affiliates = [{"team_id": a[0], "name": a[1],
-                   "level": lmap.get(str(a[2]), str(a[2])),
-                   "level_num": a[2]} for a in aff_rows]
+    affiliates = [
+        {
+            "team_id": a["team_id"],
+            "name": a["name"],
+            "level": lmap.get(str(a["level"]), str(a["level"])),
+            "level_num": a["level"],
+        }
+        for a in aff_rows
+    ]
 
-    return render_template("team_minors_all.html",
-                           team_name=name, team_id=tid,
-                           roster=roster, affiliates=affiliates)
-
-
-def _render_minor_league_team(info: dict, cfg) -> str:
-    """Render a minor league team page."""
-    import sys
-    from pathlib import Path
-    _root = Path(__file__).resolve().parent.parent.parent.parent
-    if str(_root / "web") not in sys.path:
-        sys.path.insert(0, str(_root / "web"))
-    import queries
-
-    tid = info["team_id"]
-    notables = queries.get_minor_league_notables(tid)
-    roster = queries.get_minor_league_roster(tid)
-    league_name = cfg.settings.get("league", "League")
-    breadcrumbs = [{"label": league_name, "url": "/league"}]
-    if info["parent_id"]:
-        breadcrumbs.append({"label": info["parent_name"], "url": f"/team/{info['parent_id']}"})
-    breadcrumbs.append({"label": f"{info['level']} {info['name']}", "url": f"/team/{tid}"})
-
-    return render_template("team_minor.html",
-                           info=info, notables=notables, roster=roster,
-                           breadcrumbs=breadcrumbs)
+    return render_template(
+        "team_minors_all.html",
+        team_name=name,
+        team_id=tid,
+        roster=roster,
+        affiliates=affiliates,
+    )

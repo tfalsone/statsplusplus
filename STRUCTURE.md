@@ -81,10 +81,10 @@ statsplusplus/
 │   │   ├── evaluation_run.py           # Implementation of evaluate: FV pass + value pass over PlayerInputs; per-year value path
 │   │   ├── evaluation_store.py         # Typed readers of player_evaluation / prospect_fv / player_surplus / player_value_path
 │   │   └── comps.py                    # Tool-profile comps (find_comps, summarize; explicit ratings scale)
-│   ├── web/                        # Flask app factory, blueprints, context
-│   │   ├── app.py                      # App creation + middleware
+│   ├── web/                        # Canonical Flask app factory, core blueprints, context
+│   │   ├── app.py                      # Canonical create_app() + spp-web main() + middleware/filters/error handler
 │   │   ├── context.py                  # Request-scoped DB + config
-│   │   └── routes/                     # Blueprint stubs
+│   │   └── routes/                     # Core page blueprints (pages.py, team.py, league.py, player.py)
 │   ├── cli/                        # CLI entry points (spp-* commands)
 │   └── utils/                      # Shared utilities
 │       ├── formatting.py               # fmt_money, fmt_ip, height_str, fmt_table
@@ -133,8 +133,8 @@ statsplusplus/
 │       ├── eval_baseline.py            # Evaluation snapshots: freeze league data, run pipeline on the copy, compare
 │       └── page_golden.py              # Page golden harness: hash every page/API response on frozen copies
 │
-├── web/                        # Flask web application
-│   ├── app.py                      # Core routes (team, league, player) + middleware
+├── web/                        # Flask web application (launcher shim, legacy blueprints, queries, templates, static)
+│   ├── app.py                      # Thin backward-compatible launcher shim (PEP 562 lazy app → statsplusplus.web.app.create_app)
 │   ├── settings_routes.py          # Settings/onboarding blueprint
 │   ├── api_routes.py               # API/refresh blueprint
 │   ├── feedback_routes.py          # In-app feedback & Developer Mode API blueprint (#122)
@@ -224,6 +224,7 @@ After `pip install -e .`, all tools are available as `spp-*` commands:
 | `spp-roster` | Roster scaffold generator |
 | `spp-refresh` | Full league data refresh |
 | `spp-calibrate` | Model calibration |
+| `spp-web` | Local Flask web dashboard (`127.0.0.1:5001`) |
 
 Also callable as: `python3 -m statsplusplus.cli.standings --help`
 Or legacy: `python3 scripts/standings.py --actual`
