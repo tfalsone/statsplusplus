@@ -27,6 +27,7 @@ RUN_TIMEOUT="${RUN_TIMEOUT:-900}"       # hard cap on the launcher process
 PY="${PYTHON:-python3}"   # interpreter for the fixture build (needs pytest)
 WORK="$(mktemp -d)"
 PGID=""
+rm -f /tmp/spp_install.log
 fail() {
     echo "FAIL: $*" >&2
     if [ -f "$WORK/launcher.log" ]; then
@@ -50,6 +51,7 @@ cleanup() {
         PGID=""
     fi
     rm -rf "$WORK"
+    rm -f /tmp/spp_install.log
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
@@ -76,7 +78,34 @@ if [ "$PORT" != "5001" ]; then
     grep -q "port=${PORT})" "$WORK/app/web/app.py" || fail "could not patch port in extracted copy"
 fi
 
-echo "== 3. build fixture league in temp data dir"
+echo "== 3. verify zip & MANIFEST.txt contents"
+_ZIP_ENTRIES="$WORK/zip_entries.txt"
+unzip -Z1 "$WORK/statsplusplus-v${VERSION}.zip" > "$_ZIP_ENTRIES"
+
+_FORBIDDEN_RE='^(\.git|tests|scripts/research|data|\.venv|\.kiro|\.playwright-mcp|__pycache__|\.pytest_cache|\.mypy_cache|\.hypothesis)(/|$)|(^|/)__pycache__(/|$)|\.py[co]$|\.egg-info(/|$)|(^|/)\.env$|^\.gitignore$|Zone\.Identifier$'
+
+bad_zip="$(grep -E "$_FORBIDDEN_RE" "$_ZIP_ENTRIES" || true)"
+if [ -n "$bad_zip" ]; then
+    echo "--- forbidden entries in zip ---" >&2
+    printf '%s\n' "$bad_zip" | head -n 40 >&2
+    fail "release zip contains excluded entries"
+fi
+
+bad_manifest="$(grep -E "$_FORBIDDEN_RE" "$WORK/app/MANIFEST.txt" || true)"
+if [ -n "$bad_manifest" ]; then
+    echo "--- forbidden entries in MANIFEST.txt ---" >&2
+    printf '%s\n' "$bad_manifest" | head -n 40 >&2
+    fail "MANIFEST.txt contains excluded entries"
+fi
+
+for core in pyproject.toml start.sh prune_stale.py src/statsplusplus/__init__.py web/app.py MANIFEST.txt; do
+    grep -qxF "$core" "$_ZIP_ENTRIES" || fail "release zip missing core file: $core"
+    if [ "$core" != "MANIFEST.txt" ]; then
+        grep -qxF "$core" "$WORK/app/MANIFEST.txt" || fail "MANIFEST.txt missing core file: $core"
+    fi
+done
+
+echo "== 4. build fixture league in temp data dir"
 export STATSPP_DATA_DIR="$WORK/data"
 export STATSPP_LEAGUE="$SLUG"
 mkdir -p "$STATSPP_DATA_DIR"
@@ -94,14 +123,15 @@ print('\n'.join(_ROUTES))
 ") > "$WORK/routes.txt" || fail "cannot import _ROUTES from tests/test_web_smoke.py"
 echo "   $(wc -l < "$WORK/routes.txt") routes"
 
-echo "== 4. run extracted ./start.sh"
+echo "== 5. run extracted ./start.sh"
+rm -f /tmp/spp_install.log
 cd "$WORK/app"
 # New session => own process group. xdg-open/open in the launcher is a no-op
 # on a headless runner.
 setsid timeout "$RUN_TIMEOUT" ./start.sh > "$WORK/launcher.log" 2>&1 &
 PGID=$!
 
-echo "== 5. wait for $BASE/"
+echo "== 6. wait for $BASE/"
 for ((i = 0; i < READY_TIMEOUT; i++)); do
     if curl -s -o /dev/null -m 2 "$BASE/"; then break; fi
     kill -0 "$PGID" 2>/dev/null || fail "launcher exited before the server answered"
@@ -109,7 +139,7 @@ for ((i = 0; i < READY_TIMEOUT; i++)); do
 done
 curl -s -o /dev/null -m 5 "$BASE/" || fail "server not ready after ${READY_TIMEOUT}s"
 
-echo "== 6. route checks"
+echo "== 7. route checks"
 bad=0
 while IFS= read -r route; do
     code="$(curl -s -o /dev/null -m 30 -w '%{http_code}' "$BASE$route" || true)"
@@ -124,7 +154,7 @@ while IFS= read -r route; do
 done < "$WORK/routes.txt"
 [ "$bad" -eq 0 ] || fail "$bad route(s) returned 5xx or no response"
 
-echo "== 7. launcher output"
+echo "== 8. launcher output"
 grep -q "Installed Stats++ v${VERSION}\." "$WORK/launcher.log" \
     || fail "launcher did not print 'Installed Stats++ v${VERSION}.'"
 grep -q "Starting Stats++" "$WORK/launcher.log" || fail "launcher did not reach 'Starting Stats++'"

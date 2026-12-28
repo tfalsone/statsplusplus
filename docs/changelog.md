@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 127 — Fix release zip exclude glob expansion & assert clean zip contents (`#128`)
+
+- **Quoted exclude arguments (`scripts/build_release_zip.sh`).** Replaced unquoted `$(printf -- '-x %s ' "${_EXCLUDES[@]}")` (which let bash glob-expand patterns like `tests/*` and `.git/*` before `zip` ran, leaking nested dev/test files into published zips) with a properly quoted `_EXCLUDE_ARGS` array (`-x "$pat"`). Expanded `_EXCLUDES` to exclude both contents (`dir/*`) and bare directory entries (`dir/`) for all excluded directories plus `.git` worktree files, local caches (`.pytest_cache`, `.mypy_cache`, `.hypothesis`, `*.egg-info`), `.env`/`*/.env`, `*.pyo`, and `*:Zone.Identifier`, and added `INT`/`TERM` traps for `$TMP` cleanup.
+- **CI zip-content assertions (`scripts/ci_zip_boot_test.sh`).** Added a verification step asserting both `unzip -Z1` and `MANIFEST.txt` contain zero excluded entries and include all core shipped files (`pyproject.toml`, `start.sh`, `prune_stale.py`, `src/statsplusplus/__init__.py`, `web/app.py`, `MANIFEST.txt`), and cleared stale `/tmp/spp_install.log` before launching `./start.sh` and in `cleanup()`.
+- Tests: `tests/test_release_zip.py`.
+
 ## Session 127 — In-app feedback overlay UI & opt-in Developer Mode (`#122`, slice 2)
 
 - **Modular feedback drawer & floating Dev pill (`web/templates/_dev_feedback.html`, `web/static/dev_feedback.css`, `web/static/dev_feedback.js`).** Added a right-hand slide-over feedback drawer (`460px`, `z-index: 1200`, `.fb-*`-scoped `:root`-token CSS, WCAG AAA primary CTA contrast, W3C APG Dialog/Tabs keyboard navigation, `<script type="application/json" id="fb-bootstrap">` data island) with Compose/Preview Markdown tabs, Kind/Priority/Area chips, collapsible sanitized diagnostics checklist, client JS-error ring buffer, `Copy Markdown`, prefilled GitHub URL submission (all users), and direct `gh issue create` submission with graceful `502` fallback (Developer Mode).
