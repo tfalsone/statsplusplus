@@ -60,6 +60,7 @@ statsplusplus/
 │   │   ├── evaluation_engine.py        # Batch player evaluation (composite/ceiling)
 │   │   ├── refresh.py                  # API → DB pipeline
 │   │   ├── plate_appearance_reader.py  # Read-only loaders for rolling_stats: a player's season of plate_appearances, the league's wOBA calibration
+│   │   ├── recent_form.py              # One player's Recent form panel data (current/season/league values, trend, offered chips) for /api/player/<pid>/recent-form (#145)
 │   │   ├── atbats_ingest.py            # /atbats plate appearances → plate_appearances (display only; runs as a detached background step after a refresh, with its own lock)
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
