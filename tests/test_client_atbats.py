@@ -61,12 +61,15 @@ def test_get_atbats_not_imported_message_returns_empty(monkeypatch):
     assert client.get_atbats() == []
 
 
+# Characterization test: pins the current behavior of _parse_csv on a header-only
+# body (no rows), which get_atbats relies on.
 def test_get_atbats_header_only_csv_returns_empty(monkeypatch):
     header = FIXTURE.read_text().splitlines()[0] + "\n"
     _serve(monkeypatch, header)
     assert client.get_atbats() == []
 
 
+# Characterization test: pins _parse_csv returning [] for an empty body (HTTP 204).
 def test_get_atbats_empty_body_returns_empty(monkeypatch):
     _serve(monkeypatch, "")
     assert client.get_atbats() == []

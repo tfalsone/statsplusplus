@@ -25,6 +25,7 @@ Public API:
     get_draft_pool(lid) -> list[dict]
     get_finances(year, lid) -> list[dict]
     get_game_history(year, start, end, lid) -> list[dict]
+    get_atbats() -> list[dict]
     get_lgdata() -> dict
     get_tradeblock() -> dict
     get_ballparks(lid) -> dict
