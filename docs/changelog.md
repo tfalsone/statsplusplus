@@ -15,6 +15,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 131 — Deterministic route timing benchmark (`#142`, slice 2a)
+
+- **`scripts/research/route_bench.py`.** Added an offline deterministic benchmark harness that seeds a pinned 6-team / 330-player synthetic league (25 MLB + 30 MiLB across AAA/AA/A per team, 1 season stats, contracts, 60 games, ratings, evaluated via `fv_calc.run()`) under a temp `STATSPP_DATA_DIR`, stubs outbound `statsplus` client calls (`get_date`, `get_draft`, `get_draft_pool`), traces SQLite queries across every opened connection via a `sqlite3.Connection` subclass `set_trace_callback`, and reports cold TTFB, warm median TTFB (N=5), query counts, HTTP status, and response MD5 across all 8 smoke routes. Supports `--json`, `--baseline`, `--compare`, `--assert-warm-ms`, `--warm-runs`, and read-only `--league-dir`.
+- Tests: `tests/test_route_bench.py`.
+
+---
+
 ## Session 131 — `/atbats` client wrapper (`#145`, slice 1)
 
 - **`src/statsplusplus/client/statsplus.py`.** New `get_atbats()` fetches the league's per-plate-appearance rows and parses them like the other CSV endpoints. It returns an empty list for the "At-bat data has not been imported" message, a header-only CSV, or an empty body. Nothing calls it yet; no table, refresh step or page uses it.
