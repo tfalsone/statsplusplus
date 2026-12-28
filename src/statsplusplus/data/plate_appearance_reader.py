@@ -1,14 +1,17 @@
-"""Read a player's plate appearances and the league's wOBA calibration for ``rolling_stats`` (#145 slice 3).
+"""Read plate appearances and the league's wOBA calibration for ``rolling_stats`` and ``contact_quality`` (#145).
 
-Read-only: nothing here writes to the database or to any file. The ingest that fills ``plate_appearances`` is
-``data/atbats_ingest.py``. No web wiring yet.
+Read-only: nothing here writes to the database or to any file. A player's regular-season series and the league's wOBA
+weights serve ``rolling_stats`` (slice 3); the league's batted balls and the cached contact-quality model with its gate
+serve ``contact_quality`` (slice 4). The ingest that fills ``plate_appearances`` is ``data/atbats_ingest.py``. No web
+wiring yet.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from pathlib import Path
+import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional
 
 from statsplusplus import contact_quality as cq
@@ -105,38 +108,62 @@ def load_batted_balls(conn: sqlite3.Connection, year: Optional[int] = None) -> l
 
 @dataclass(frozen=True)
 class LeagueContact:
-    """A league's contact-quality model and its validation gate."""
-    model: cq.ContactModel
+    """A league's contact-quality model, only when it passed the gate, and the gate result either way.
+
+    ``model`` is None when the gate failed, so a failed league cannot be shown by mistake; ``gate`` keeps the reason.
+    """
+    model: Optional[cq.ContactModel]
     gate: cq.GateResult
 
+    @property
+    def usable(self) -> bool:
+        return self.model is not None
 
-_CONTACT_CACHE: dict[tuple[Any, ...], Optional[LeagueContact]] = {}
+
+_CONTACT_CACHE: dict[tuple[Any, ...], LeagueContact] = {}
+_CACHE_LOCK = threading.Lock()
 _CACHE_SIZE = 8
 
 
 def clear_contact_cache() -> None:
-    _CONTACT_CACHE.clear()
+    with _CACHE_LOCK:
+        _CONTACT_CACHE.clear()
+
+
+def _stamp(conn: sqlite3.Connection, season: int) -> tuple[Any, ...]:
+    """A cheap fingerprint of the season's batted balls: new rows and changed values both move it."""
+    return tuple(conn.execute("SELECT COUNT(*), MAX(pa_id), SUM(exit_velo), SUM(launch_angle), SUM(result) "
+                              f"{_BATTED_SQL}", (season, REGULAR_SEASON)).fetchone())
+
+
+def _cache_key(conn: sqlite3.Connection, season: int, woba: LeagueWoba) -> tuple[Any, ...]:
+    """Database identity (its file, or the connection for an in-memory one), season, weights and the fingerprint."""
+    path = conn.execute("PRAGMA database_list").fetchone()[2] or id(conn)
+    return (path, season, tuple(sorted(woba.weights.items())), *_stamp(conn, season))
 
 
 def league_contact_model(conn: sqlite3.Connection, woba: LeagueWoba, year: Optional[int] = None) -> Optional[LeagueContact]:
-    """The league's contact-quality model and whether it passed the gate; None when the league has no batted balls.
+    """The league's contact-quality model and its gate result; None when the league has no batted balls.
 
-    Nothing is stored: the model is rebuilt from ``plate_appearances`` and kept in memory per process, keyed on the
-    database, the season, the weights and how many batted balls there are (so new rows rebuild it). Callers show the
-    expected-wOBA series only when ``.gate.passed``.
+    Show a contact-quality series only when ``.usable`` (the gate passed). Nothing is stored: the model is rebuilt from
+    ``plate_appearances`` and kept in memory per process, rebuilt when the season's batted balls change (the
+    fingerprint covers new rows and in-place value changes). One build at a time: concurrent callers wait for it.
     """
     season = _season(conn, year)
     if season is None:
         return None
-    count, last = conn.execute(f"SELECT COUNT(*), MAX(pa_id) {_BATTED_SQL}", (season, REGULAR_SEASON)).fetchone()
-    if not count:
+    key = _cache_key(conn, season, woba)
+    if not key[3]:                                   # no batted balls
         return None
-    path = conn.execute("PRAGMA database_list").fetchone()[2]
-    key = (path, season, tuple(sorted(woba.weights.items())), count, last)
-    if key not in _CONTACT_CACHE:
-        rows = load_batted_balls(conn, season)
-        model = cq.fit(rows, woba.weights)
-        if len(_CONTACT_CACHE) >= _CACHE_SIZE:
-            _CONTACT_CACHE.pop(next(iter(_CONTACT_CACHE)))
-        _CONTACT_CACHE[key] = LeagueContact(model, cq.validate(rows, woba.weights))
-    return _CONTACT_CACHE[key]
+    hit = _CONTACT_CACHE.get(key)
+    if hit is None:
+        with _CACHE_LOCK:
+            hit = _CONTACT_CACHE.get(key)
+            if hit is None:
+                rows = load_batted_balls(conn, season)
+                gate = cq.validate(rows, woba.weights)
+                hit = LeagueContact(cq.fit(rows, woba.weights) if gate.passed else None, gate)
+                while len(_CONTACT_CACHE) >= _CACHE_SIZE:
+                    _CONTACT_CACHE.pop(next(iter(_CONTACT_CACHE)))
+                _CONTACT_CACHE[key] = hit
+    return hit

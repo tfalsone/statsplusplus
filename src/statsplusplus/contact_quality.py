@@ -4,10 +4,13 @@ Pure: no database, files or global state. Display only; nothing here feeds FV, c
 
 ``fit(rows, weights)`` bins the league's own batted balls by exit velocity (5 mph) and launch angle (6 degrees) and takes
 each bin's mean wOBA value (a single 0.9, a home run 2.0 ... the league's own linear weights, as in ``rolling_stats``).
-A bin is shrunk toward the mean of its eight neighbouring bins with weight n / (n + K), K fixed below; with no
-neighbours either it falls back to the league mean. ``validate`` is the gate: it fits on the earlier part of the
-season by date and checks that the later part's wOBA on contact is predicted better than the league mean. Nothing is
-tuned to maximize the gate: the bin sizes, K and the split are fixed here, and R-squared and bias are only reported.
+A bin keeps n / (n + K) of its own mean (K fixed below) and takes the rest from a prior: the mean of its eight
+neighbouring bins, itself shrunk toward the league mean by the same K (so a lone ball next door is one ball, not a
+trend). With no neighbours the prior is the league mean. ``validate`` is the gate: it fits on the earlier part of the
+season by date and checks that the later part's wOBA on contact is predicted better than the league mean. It is a
+guardrail, not proof: a constant baseline cannot tell a right result-code mapping from a wrong one that happens to keep
+the same ranking. Nothing is tuned to maximize it: the bin sizes, K and the split are fixed here, and R-squared and
+bias are only reported.
 
 Sprint speed is not used: see ``docs/client_reference.md`` for the check that decided it. Rows are mappings with
 ``exit_velo``, ``launch_angle``, ``result``, ``sac`` and ``date`` (the ``plate_appearances`` columns).
@@ -25,7 +28,7 @@ EV_BIN = 5.0                  # mph
 LA_BIN = 6.0                  # degrees
 EV_RANGE = (40.0, 120.0)      # exit velocities outside are counted in the end bins
 LA_LIMIT = 90.0
-K = 20                        # shrinkage: a bin with n balls keeps n / (n + K) of its own mean
+K = 20                        # shrinkage: a bin with n balls keeps n / (n + K) of its own mean, and so does a prior
 TRAIN_FRACTION = 0.6          # share of the season's batted balls, by whole dates, used to fit in the gate
 MIN_TRAIN, MIN_TEST = 1000, 300
 # outcome codes that put the ball in play (at-bat outcomes that are not strikeouts), from the one result table
@@ -63,13 +66,14 @@ class ContactModel:
     cells: dict[Bin, tuple[int, float]]          # bin -> (balls, summed wOBA value)
 
     def _prior(self, b: Bin) -> float:
-        n = total = 0
+        """The neighbours' mean, shrunk toward the league mean by K (no neighbours: the league mean)."""
+        n, total = 0, 0.0
         for de in (-1, 0, 1):
             for dl in (-1, 0, 1):
                 if (de or dl) and (b[0] + de, b[1] + dl) in self.cells:
                     c = self.cells[(b[0] + de, b[1] + dl)]
                     n, total = n + c[0], total + c[1]
-        return total / n if n else self.league_mean
+        return (total + K * self.league_mean) / (n + K)
 
     def predict(self, exit_velo: float, launch_angle: float) -> float:
         """Expected wOBA value of a ball hit this hard at this angle."""
@@ -108,7 +112,7 @@ def split_by_date(rows: Iterable[Mapping[str, Any]], fraction: float = TRAIN_FRA
     """(earlier, later): whole dates, the earlier part holding about ``fraction`` of the rows."""
     ordered = sorted(rows, key=lambda r: r["date"])
     target, cut = fraction * len(ordered), 0
-    while cut < len(ordered) and (cut < target or ordered[cut]["date"] == ordered[cut - 1]["date"]):
+    while cut < len(ordered) and (cut < target or (cut > 0 and ordered[cut]["date"] == ordered[cut - 1]["date"])):
         cut += 1
     return ordered[:cut], ordered[cut:]
 

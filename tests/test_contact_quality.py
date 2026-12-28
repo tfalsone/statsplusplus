@@ -4,7 +4,9 @@ Synthetic batted balls with a known exit-velocity / launch-angle rule; expected 
 """
 
 import random
+import sqlite3
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
@@ -78,7 +80,24 @@ def test_an_empty_bin_next_to_a_dense_one_takes_its_neighbours_not_the_league_me
     m = cq.fit(rows, W)
     ev, la = 100.0, 28 + 6                                                 # the next launch-angle bin: no balls in it
     assert cq.bin_of(ev, la) != cq.bin_of(100.0, 28)
+    # dense neighbour: 100 balls worth 200 in total, shrunk once toward the league mean by K
+    assert m.predict(ev, la) == pytest.approx((200.0 + cq.K * m.league_mean) / (100 + cq.K))
     assert m.predict(ev, la) > 1.5 > m.league_mean
+
+
+def test_a_lone_ball_does_not_make_its_neighbours_a_barrel():
+    """The neighbour mean is itself shrunk: one home run next door is one ball, not a trend."""
+    rows = [ball(60.0, -30, GO)] * 300 + [ball(110.0, 30, HR)]
+    m = cq.fit(rows, W)
+    expect = (2.0 + cq.K * m.league_mean) / (1 + cq.K)
+    assert m.predict(110.0, 36) == pytest.approx(expect)                 # the next launch-angle bin, empty
+    assert m.predict(115.0, 36) == pytest.approx(expect)                 # and the next exit-velocity bin
+    assert expect < 0.2
+
+
+def test_the_prior_is_the_league_mean_when_nothing_is_next_to_a_bin():
+    m = cq.fit([ball(60.0, -30, GO)] * 50 + [ball(110.0, 30, HR)] * 50, W)
+    assert m._prior(cq.bin_of(80.0, 70)) == m.league_mean
 
 
 def test_fit_is_deterministic_and_order_free():
@@ -190,8 +209,8 @@ def test_the_league_model_is_cached_until_the_data_changes(league_dir, monkeypat
     seed(league_dir, [api_row(i + 1, r["date"], r["result"], r["exit_velo"], r["launch_angle"], game=i + 1)
                       for i, r in enumerate(rows)])
     calls = []
-    real = cq.fit
-    monkeypatch.setattr(cq, "fit", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    real = cq.validate
+    monkeypatch.setattr(cq, "validate", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     reader.clear_contact_cache()
     conn = get_connection(league_dir)
     first = reader.league_contact_model(conn, LEAGUE)
@@ -222,3 +241,96 @@ def test_a_league_with_no_batted_balls_has_no_model(league_dir):
     conn = get_connection(league_dir)
     assert reader.league_contact_model(conn, LEAGUE) is None
     conn.close()
+
+
+def test_split_by_date_cannot_wrap_around_when_nothing_is_asked_for_training():
+    rows = [ball(90.0, 10, S, date="2034-05-01")] * 5                    # first and last row share a date
+    assert cq.split_by_date(rows, fraction=0.0) == ([], rows)
+    assert cq.split_by_date([]) == ([], [])
+
+
+# --- the contract of league_contact_model
+
+
+def test_a_failed_gate_gives_no_model_but_keeps_the_gate_for_diagnostics(league_dir):
+    rows = synthetic_league(6000, 12, signal=False)
+    seed(league_dir, [api_row(i + 1, r["date"], r["result"], r["exit_velo"], r["launch_angle"], game=i + 1)
+                      for i, r in enumerate(rows)])
+    reader.clear_contact_cache()
+    conn = get_connection(league_dir)
+    league = reader.league_contact_model(conn, LEAGUE)
+    conn.close()
+    assert league.model is None and league.usable is False
+    assert not league.gate.passed and league.gate.reason == "model does not beat the league mean"
+
+
+def test_a_passed_gate_is_usable(league_dir):
+    rows = synthetic_league(6000, 13)
+    seed(league_dir, [api_row(i + 1, r["date"], r["result"], r["exit_velo"], r["launch_angle"], game=i + 1)
+                      for i, r in enumerate(rows)])
+    reader.clear_contact_cache()
+    conn = get_connection(league_dir)
+    league = reader.league_contact_model(conn, LEAGUE)
+    conn.close()
+    assert league.usable and league.model is not None and league.gate.passed
+
+
+def test_concurrent_requests_build_the_model_once(league_dir, monkeypatch):
+    rows = synthetic_league(1500, 14)
+    seed(league_dir, [api_row(i + 1, r["date"], r["result"], r["exit_velo"], r["launch_angle"], game=i + 1)
+                      for i, r in enumerate(rows)])
+    reader.clear_contact_cache()
+    real, calls = cq.validate, []
+    monkeypatch.setattr(cq, "validate", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    out = []
+
+    def work():
+        conn = get_connection(league_dir)
+        out.append(reader.league_contact_model(conn, LEAGUE))
+        conn.close()
+
+    threads = [threading.Thread(target=work) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(calls) == 1 and all(o is out[0] for o in out)
+
+
+def test_the_cache_is_bounded_and_evicts_the_oldest(league_dir, monkeypatch):
+    seed(league_dir, [api_row(1, "2034-04-02", HR, 105.0, 28)])
+    reader.clear_contact_cache()
+    monkeypatch.setattr(reader, "_CACHE_SIZE", 2)
+    conn = get_connection(league_dir)
+    for scale in (1.0, 1.1, 1.2):
+        reader.league_contact_model(conn, LeagueWoba(weights={**W, "hr": 2.0 * scale}, lg_woba=0.32))
+    conn.close()
+    assert len(reader._CONTACT_CACHE) == 2
+
+
+def test_an_in_place_change_to_a_row_rebuilds_the_model(league_dir, monkeypatch):
+    """Same row count, same newest id: only the stored values changed (a corrected re-import)."""
+    rows = [api_row(i + 1, "2034-04-02", GO, 70.0 + i % 20, 5, game=i + 1) for i in range(40)]
+    seed(league_dir, rows)
+    reader.clear_contact_cache()
+    conn = get_connection(league_dir)
+    first = reader.league_contact_model(conn, LEAGUE)
+    seed(league_dir, [dict(rows[3], exit_velo=99.0)])
+    second = reader.league_contact_model(conn, LEAGUE)
+    seed(league_dir, [dict(rows[4], result=HR)])
+    third = reader.league_contact_model(conn, LEAGUE)
+    conn.close()
+    assert first is not second and second is not third
+
+
+def test_the_cache_key_works_for_an_in_memory_database():
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(db_schema_for_memory())
+    key = reader._cache_key(conn, 2034, LEAGUE)
+    assert key is not None and id(conn) in key
+    other = sqlite3.connect(":memory:")
+    other.executescript(db_schema_for_memory())
+    assert reader._cache_key(other, 2034, LEAGUE) != key
+
+
+def db_schema_for_memory():
+    from statsplusplus.data import db
+    return db.SCHEMA
