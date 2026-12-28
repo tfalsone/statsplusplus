@@ -1109,6 +1109,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
     <div class="panel-stack">
       {{ scouting_panel() }}
       {{ stats_snapshot() }}
+      {% if show_recent_form %}{% include "_recent_form.html" %}{% endif %}
       {{ percentile_panel() }}
       {{ fielding_pctile_panel() }}
     </div>

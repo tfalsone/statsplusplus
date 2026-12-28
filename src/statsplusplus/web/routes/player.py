@@ -12,6 +12,18 @@ from statsplusplus.web.context import get_cfg
 bp = Blueprint("player", __name__)
 
 
+def _has_recent_form(pid: int) -> bool:
+    """Whether the Recent form panel's shell goes on the page: the player has stored plate appearances on his side
+    (two indexed lookups). The panel itself decides, from the route's data, whether there is anything to show."""
+    from statsplusplus.data import plate_appearance_reader
+    from web_league_context import get_db
+
+    conn = get_db()
+    row = conn.execute("SELECT role FROM players WHERE player_id = ?", (pid,)).fetchone()
+    side = "pitcher" if row is not None and row[0] in (11, 12, 13) else "batter"
+    return plate_appearance_reader.has_plate_appearances(conn, pid, side)
+
+
 @bp.route("/player/<int:pid>")
 def player(pid: int):
     """Player detail page — ratings, stats, percentiles, scouting."""
@@ -47,4 +59,5 @@ def player(pid: int):
             bc.append({"label": _aff_label, "url": f"/team/{actual_tid}"})
     bc.append({"label": p["name"], "url": f"/player/{pid}"})
 
-    return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc)
+    return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc,
+                           show_recent_form=_has_recent_form(pid))

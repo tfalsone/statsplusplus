@@ -1,0 +1,16 @@
+{# Recent form panel (#145 slice 5). Empty shell; web/static/recent_form.js fills it from the JSON route and keeps it
+   up to date in place. Needs `p` (the player). Shown only when the player has plate appearances (the page decides). #}
+<link rel="stylesheet" href="/static/recent_form.css">
+<section class="panel rf" id="recent-form" aria-labelledby="rf-title" data-endpoint="{{ url_for('api.api_player_recent_form', pid=p.player_id) }}" hidden>
+  <h2>
+    <span id="rf-title">Recent form</span>
+    <span class="rf-win"><span data-rf="window"></span>
+      <button type="button" class="rf-info" data-rf="info" aria-expanded="false" aria-controls="rf-note" aria-label="What does this stat mean?">?</button>
+    </span>
+  </h2>
+  <div class="rf-chips" role="group" aria-label="Window" data-rf="windows"></div>
+  <div class="rf-chips rf-stats" role="group" aria-label="Stat" data-rf="stats"></div>
+  <div data-rf="body" aria-live="polite"></div>
+  <p class="rf-note" id="rf-note" data-rf="note" hidden></p>
+</section>
+<script src="/static/recent_form.js" defer></script>
