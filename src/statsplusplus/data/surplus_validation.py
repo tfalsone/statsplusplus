@@ -1,7 +1,8 @@
 """Unified surplus validation suite: one runner, one structured report, any league DB.
 
-Reads the stored evaluation (``player_evaluation``) through a read-only connection and
-reports whether dollar surplus behaves sensibly. It reports and never tunes: the
+Reads the stored evaluation through a read-only connection (prospects from the
+``prospect_fv`` view, everyone else from the ``evaluated_player`` view, both at the latest
+evaluation date) and reports whether dollar surplus behaves sensibly. It reports and never tunes: the
 thresholds below are module constants, nothing here feeds back into any model, and no
 stored value is written.
 
@@ -13,7 +14,12 @@ Run it::
 
     python3 -m statsplusplus.data.surplus_validation [--league SLUG] [--json]
 
-The exit code is 1 only when a check ``fail``\\ s.
+The exit code is 1 only when a check ``fail``\\ s. A league that has no stored evaluation yet
+(before its first ``fv_calc``) reports every check as ``skip``.
+
+Check 1 passes at Spearman >= 0.8 and warns below it. The spec only names the below-0.65
+case; 0.65 to 0.8 also warns (a middling link is worth a look), and the detail marks
+anything under 0.65 as weak.
 """
 
 from __future__ import annotations
@@ -28,13 +34,15 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from statsplusplus.data.calibrate import HITTER_BUCKETS, PITCHER_BUCKETS
+from statsplusplus.data.evaluation_store import latest_evaluation_date
+
 PASS, WARN, FAIL, SKIP = "pass", "warn", "fail", "skip"
 
 # Thresholds (proposals from the #29 spec; this harness reports, it does not tune).
 PROSPECT_RHO_PASS = 0.8          # Spearman(fv_continuous, surplus) at or above this passes
-PROSPECT_RHO_WEAK = 0.65         # below this the detail calls the link weak
+PROSPECT_RHO_WEAK = 0.65         # below this the detail calls the link weak (0.65 to 0.8 still warns)
 BOTTOM_N = 25
-PROSPECT_MAX_CONFIDENCE = 0.5    # same cut as the prospect_fv view: stats do not yet dominate
 MIN_PROSPECTS = 10
 FV_LEVELS = (40, 45, 50, 55, 60, 65, 70)
 FV_TOLERANCE = 0.5               # "same FV" means within this of the level
@@ -43,7 +51,6 @@ MIN_BUCKET_PLAYERS = 3
 FV_BAND_WIDTH = 5
 MIN_BAND_PLAYERS = 10
 BAND_VIOLATIONS_ALLOWED = 1
-_PITCHER_BUCKETS = ("SP", "RP")
 
 
 @dataclass(frozen=True)
@@ -108,14 +115,25 @@ def open_readonly(league_dir: Path) -> sqlite3.Connection:
     return conn
 
 
+def _has(conn: sqlite3.Connection, *names: str) -> bool:
+    found = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
+    return all(n in found for n in names)
+
+
+def load_prospects(conn: sqlite3.Connection) -> list[Row]:
+    """The prospect population: ``prospect_fv`` (age <= 25, stats not yet dominant) at the latest evaluation date."""
+    date = latest_evaluation_date(conn)
+    cur = conn.execute("""SELECT player_id, bucket, fv_continuous, prospect_surplus FROM prospect_fv
+                          WHERE eval_date = ? AND fv_continuous IS NOT NULL AND prospect_surplus IS NOT NULL""", (date,))
+    return [Row(r["player_id"], r["bucket"] or "", 0, r["fv_continuous"], r["prospect_surplus"], 0.0) for r in cur]
+
+
 def load_rows(conn: sqlite3.Connection) -> list[Row]:
-    """Latest stored evaluation per player that has an FV and a surplus."""
-    cur = conn.execute("""
-        SELECT e.player_id, e.bucket, e.age, e.fv_continuous, e.surplus, e.stat_confidence
-        FROM player_evaluation e
-        JOIN (SELECT player_id, MAX(eval_date) d FROM player_evaluation GROUP BY player_id) m
-          ON m.player_id = e.player_id AND m.d = e.eval_date
-        WHERE e.fv_continuous IS NOT NULL AND e.surplus IS NOT NULL AND e.age IS NOT NULL""")
+    """Every evaluated player with an FV and a surplus at the latest evaluation date (``evaluated_player``)."""
+    date = latest_evaluation_date(conn)
+    cur = conn.execute("""SELECT player_id, bucket, age, fv_continuous, surplus, stat_confidence FROM evaluated_player
+                          WHERE eval_date = ? AND fv_continuous IS NOT NULL AND surplus IS NOT NULL
+                            AND age IS NOT NULL""", (date,))
     return [Row(r["player_id"], r["bucket"] or "", r["age"], r["fv_continuous"], r["surplus"],
                 r["stat_confidence"] if r["stat_confidence"] is not None else 1.0) for r in cur]
 
@@ -131,7 +149,7 @@ def _skip(name: str, why: str) -> Check:
 def check_prospects(rows: list[Row]) -> Check:
     """1. Prospect surplus follows FV, and the lowest-FV prospects sit at or below the median surplus."""
     name = "prospects"
-    pros = [r for r in rows if r.confidence < PROSPECT_MAX_CONFIDENCE]
+    pros = rows
     if len(pros) < MIN_PROSPECTS:
         return _skip(name, f"{len(pros)} prospects (need {MIN_PROSPECTS})")
     rho = spearman([r.fv for r in pros], [r.surplus for r in pros])
@@ -162,23 +180,34 @@ def _median_by_bucket(rows: list[Row], level: int) -> dict[str, float]:
 
 
 def check_cross_position(rows: list[Row]) -> Check:
-    """2. At the same FV, hitter positions are worth about the same. SP and RP are reported apart."""
+    """2. At the same FV, hitter positions are worth about the same. SP and RP are reported apart.
+
+    A level where a hitter position's median surplus is zero or below has no meaningful ratio; that is the widest
+    possible gap, so it is a warn with the medians shown."""
     name = "cross_position"
     hi = BUCKET_RATIO_RANGE[1]   # the ratio is max/min, so only the upper end can bind
     levels: dict[str, Any] = {}
     worst = 1.0
+    uncomputable: list[str] = []
     for level in FV_LEVELS:
         med = _median_by_bucket(rows, level)
-        hitters = {b: v for b, v in med.items() if b not in _PITCHER_BUCKETS}
-        entry: dict[str, Any] = {"pitchers": {b: v for b, v in med.items() if b in _PITCHER_BUCKETS}}
-        if len(hitters) >= 2 and min(hitters.values()) > 0:
-            ratio = max(hitters.values()) / min(hitters.values())
-            entry.update(hitter_ratio=round(ratio, 2), hitter_buckets=len(hitters))
-            worst = max(worst, ratio)
+        hitters = {b: v for b, v in med.items() if b in HITTER_BUCKETS}
+        entry: dict[str, Any] = {"pitchers": {b: v for b, v in med.items() if b in PITCHER_BUCKETS}}
+        if len(hitters) >= 2:
+            if min(hitters.values()) > 0:
+                ratio = max(hitters.values()) / min(hitters.values())
+                entry.update(hitter_ratio=round(ratio, 2), hitter_buckets=len(hitters))
+                worst = max(worst, ratio)
+            else:
+                entry.update(hitter_medians=hitters)
+                uncomputable.append(str(level))
         levels[str(level)] = entry
-    if not any("hitter_ratio" in e for e in levels.values()):
+    if not any("hitter_ratio" in e or "hitter_medians" in e for e in levels.values()):
         return Check(name, SKIP, "no FV level has two hitter positions with enough players", {"levels": levels})
-    metrics = {"worst_hitter_ratio": round(worst, 2), "levels": levels}
+    metrics = {"worst_hitter_ratio": round(worst, 2), "levels": levels, "uncomputable_levels": uncomputable}
+    if uncomputable:
+        return Check(name, WARN, f"a hitter position's median surplus is zero or below at FV {', '.join(uncomputable)}",
+                     metrics)
     if worst <= hi:
         return Check(name, PASS, f"hitter positions within {worst:.2f}x at every FV level", metrics)
     return Check(name, WARN, f"hitter positions differ by {worst:.2f}x at one FV level (limit {hi}x)", metrics)
@@ -209,14 +238,8 @@ def check_age_at_fixed_fv(rows: list[Row]) -> Check:
     return Check(name, WARN, f"surplus rises with age in bands {', '.join(violations)}", metrics)
 
 
-# Registry in report order. Each takes the evaluation rows.
-RowCheck = Callable[[list[Row]], Check]
-ROW_CHECKS: tuple[RowCheck, ...] = (check_prospects, check_cross_position, check_age_at_fixed_fv)
+CHECK_NAMES = ("prospects", "cross_position", "age_at_fixed_fv")
 
-
-# ---------------------------------------------------------------------------
-# Runner
-# ---------------------------------------------------------------------------
 
 def run_checks(league_dir: Path) -> list[Check]:
     """Run every check on a league DB. A failing check is reported, never raised."""
@@ -226,15 +249,23 @@ def run_checks(league_dir: Path) -> list[Check]:
         return [Check("open_db", FAIL, f"{type(e).__name__}: {e}")]
     try:
         try:
-            rows = load_rows(conn)
+            ready = _has(conn, "player_evaluation", "prospect_fv", "evaluated_player") \
+                and latest_evaluation_date(conn) is not None
         except Exception as e:  # noqa: BLE001
             return [Check("load_evaluations", FAIL, f"{type(e).__name__}: {e}")]
+        if not ready:
+            return [_skip(n, "no stored evaluation yet (run a refresh first)") for n in CHECK_NAMES]
+        jobs: list[tuple[str, Callable[[], Check]]] = [
+            ("prospects", lambda: check_prospects(load_prospects(conn))),
+            ("cross_position", lambda: check_cross_position(load_rows(conn))),
+            ("age_at_fixed_fv", lambda: check_age_at_fixed_fv(load_rows(conn))),
+        ]
         out: list[Check] = []
-        for fn in ROW_CHECKS:
+        for name, job in jobs:
             try:
-                out.append(fn(rows))
+                out.append(job())
             except Exception as e:  # noqa: BLE001 - one broken check must not hide the others
-                out.append(Check(fn.__name__.removeprefix("check_"), FAIL, f"{type(e).__name__}: {e}"))
+                out.append(Check(name, FAIL, f"{type(e).__name__}: {e}"))
         return out
     finally:
         conn.close()
@@ -252,10 +283,11 @@ def format_report(checks: list[Check]) -> str:
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Surplus validation report (read-only, reports and never tunes).")
     ap.add_argument("--league", help="league slug (default: the active league)")
+    ap.add_argument("--league-dir", help="path to a league directory (overrides --league)")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     args = ap.parse_args(argv)
     from statsplusplus.config.league_context import get_league_dir
-    checks = run_checks(get_league_dir(args.league))
+    checks = run_checks(Path(args.league_dir) if args.league_dir else get_league_dir(args.league))
     print(json.dumps([asdict(c) for c in checks], indent=2) if args.json else format_report(checks))
     return 1 if any(c.status == FAIL for c in checks) else 0
 

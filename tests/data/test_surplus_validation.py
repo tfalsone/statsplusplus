@@ -18,9 +18,26 @@ def _row(pid, bucket="SS", age=22, fv=50.0, surplus=10.0, conf=0.1):
     return Row(pid, bucket, age, fv, surplus, conf)
 
 
+def _seed_evaluations(league_dir):
+    """10+ prospects (FV and surplus rise together), hitters in two buckets at one FV, one over-age low-PA player."""
+    conn = sqlite3.connect(league_dir / "league.db")
+    ins = ("INSERT OR REPLACE INTO player_evaluation (player_id, eval_date, name, bucket, age, level, "
+           "fv, fv_continuous, surplus, stat_confidence) VALUES (?,?,?,?,?,?,?,?,?,?)")
+    for i in range(12):
+        conn.execute(ins, (1000 + i, "2033-04-01", f"P{i}", "SS", 20, "AA", 45, 40 + i, i * 1_000_000, 0.1))
+    for i in range(3):
+        conn.execute(ins, (2000 + i, "2033-04-01", f"S{i}", "SS", 28, "MLB", 55, 55.0, 10_000_000, 0.9))
+        conn.execute(ins, (2100 + i, "2033-04-01", f"C{i}", "CF", 28, "MLB", 55, 55.0, 11_000_000, 0.9))
+    # 30 years old with few PA: stat_confidence < 0.5 but not a prospect (prospect_fv caps age at 25)
+    conn.execute(ins, (3000, "2033-04-01", "Old", "SS", 30, "AAA", 40, 99.0, 999_000_000, 0.1))
+    conn.commit()
+    conn.close()
+
+
 @pytest.fixture()
 def league_dir():
     d = build_fixture(SLUG, with_ovr=True)
+    _seed_evaluations(d)
     yield d
     remove_fixture(SLUG)
 
@@ -35,6 +52,32 @@ def test_runner_reports_structured_status_for_each_check(league_dir):
 
 def test_no_check_raises_on_fixture(league_dir):
     assert all(c.status != sv.FAIL for c in sv.run_checks(league_dir))
+
+
+def test_fixture_league_produces_non_skip_statuses(league_dir):
+    by = {c.name: c for c in sv.run_checks(league_dir)}
+    assert by["prospects"].status in (sv.PASS, sv.WARN)
+    assert by["cross_position"].status == sv.PASS and by["cross_position"].metrics["worst_hitter_ratio"] == 1.1
+
+
+def test_over_age_low_pa_player_is_not_a_prospect(league_dir):
+    conn = sv.open_readonly(league_dir)
+    try:
+        pros = sv.load_prospects(conn)
+        assert 3000 not in {r.player_id for r in pros}
+        assert {r.player_id for r in pros} >= {1000 + i for i in range(12)}
+        assert 3000 in {r.player_id for r in sv.load_rows(conn)}
+    finally:
+        conn.close()
+
+
+def test_db_without_evaluations_skips_not_fails(tmp_path):
+    d = tmp_path / "lg"
+    d.mkdir()
+    sqlite3.connect(d / "league.db").close()   # a league before its first fv_calc: no tables at all
+    checks = sv.run_checks(d)
+    assert checks and all(c.status == sv.SKIP for c in checks)
+    assert sv.main(["--league-dir", str(d)]) == 0
 
 
 def test_missing_db_is_a_failed_check_not_an_exception(tmp_path):
@@ -69,8 +112,6 @@ def test_prospects_pass_warn_and_skip():
     bad = [_row(i, fv=40 + i * 0.5, surplus=-i * 1.0) for i in range(30)]
     assert sv.check_prospects(bad).status == sv.WARN
     assert sv.check_prospects(good[:5]).status == sv.SKIP
-    vets = [_row(i, fv=40 + i, surplus=i, conf=0.9) for i in range(30)]
-    assert sv.check_prospects(vets).status == sv.SKIP
 
 
 def test_cross_position_ratio_and_pitchers_reported_apart():
@@ -95,3 +136,19 @@ def test_age_at_fixed_fv_allows_one_band_violation():
     res = sv.check_age_at_fixed_fv(two)
     assert res.status == sv.WARN and res.metrics["violations"] == ["40-45", "45-50"]
     assert sv.check_age_at_fixed_fv([]).status == sv.SKIP
+
+
+def test_cross_position_nonpositive_median_is_a_warn_with_medians():
+    rows = [_row(i, "SS", fv=50.0, surplus=10.0) for i in range(3)] + \
+           [_row(10 + i, "CF", fv=50.0, surplus=0.0) for i in range(3)]
+    res = sv.check_cross_position(rows)
+    assert res.status == sv.WARN
+    assert res.metrics["levels"]["50"]["hitter_medians"] == {"SS": 10.0, "CF": 0.0}
+
+
+def test_cross_position_only_counts_known_hitter_buckets():
+    rows = [_row(i, "SS", fv=50.0, surplus=10.0) for i in range(3)] + \
+           [_row(10 + i, "", fv=50.0, surplus=100.0) for i in range(3)] + \
+           [_row(20 + i, "DH", fv=50.0, surplus=100.0) for i in range(3)]
+    # unknown labels are not hitters, so only one hitter bucket is left and nothing can be compared
+    assert sv.check_cross_position(rows).status == sv.SKIP
