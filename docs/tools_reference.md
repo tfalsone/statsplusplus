@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 134 (`scripts/research/contact_quality_gate.py`, `#145` slice 4); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -413,7 +413,8 @@ STATSPP_LEAGUE=emlb python3 scripts/research/benchmark.py  # Specific league
 
 Reproduces the contact-quality validation gate (`#145` slice 4) on a saved `/atbats` response: fits
 `statsplusplus.contact_quality` on the earlier part of the regular season by date, tests it on the later part, and prints
-the gate, the league's wOBA on contact, the bin counts and the sprint-speed check. Reads two files and sends no request;
+the gate, the league's wOBA on contact, the bin counts and the sprint-speed check. The sprint-speed check uses batted
+balls only, the same rows as the gate. Reads two files and sends no request;
 nothing is stored.
 
 ```bash
