@@ -1,0 +1,42 @@
+{
+  "axe_core": "4.10.2",
+  "impacts": [
+    "critical",
+    "serious"
+  ],
+  "known_issues": [
+    "/league [desktop] pageerror",
+    "/league [narrow] pageerror"
+  ],
+  "routes": {
+    "/": {
+      "color-contrast": 17,
+      "target-size": 4
+    },
+    "/changelog": {},
+    "/league": {
+      "color-contrast": 23
+    },
+    "/offseason": {
+      "color-contrast": 1
+    },
+    "/player/100": {
+      "color-contrast": 19
+    },
+    "/settings": {
+      "color-contrast": 8,
+      "frame-title": 1,
+      "label": 5,
+      "select-name": 2,
+      "target-size": 1
+    },
+    "/team/1": {
+      "color-contrast": 17,
+      "target-size": 4
+    },
+    "/team/1/minors": {
+      "color-contrast": 2,
+      "select-name": 1
+    }
+  }
+}
