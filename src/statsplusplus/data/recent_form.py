@@ -20,6 +20,7 @@ from statsplusplus import contact_quality as cq
 from statsplusplus import rolling_stats as rs
 from statsplusplus.data import plate_appearance_reader as reader
 
+MIN_LEAGUE_PA = 2000                # below this a league average is not shown (a fixed floor, not tuned)
 DEFAULT_WINDOW = 100
 DEFAULT_STAT = "woba"
 MAX_POINTS = 140                    # a trend line needs no more points than this to read the same
@@ -32,11 +33,21 @@ _CHIPS: tuple[tuple[str, str], ...] = (("woba", "Results"), ("xwoba", "Contact q
 _TIPS = {
     "woba": "How much each trip to the plate was worth, counting what actually happened (standard name: wOBA).",
     "xwoba": ("The same, but each ball in play counts at what its speed off the bat and its angle usually bring in "
-              "this league, so luck on where it landed is left out (standard name: xwOBA)."),
+              "this league, so luck on where it landed is left out (standard name: xwOBA). The league figure is counted "
+              "the same way over all of this season's plate appearances."),
     "k_pct": "Share of {pas} that ended in a strikeout (K%).",
     "bb_pct": "Share of {pas} that ended in a walk (BB%).",
     "ops": "On-base plus slugging (OPS).",
 }
+
+
+_BASIS = "Every plate appearance in the league this season so far, counted the way his are."
+_BASIS_CONTACT = ("Every plate appearance in the league this season so far, counted the same way: each ball in play at its "
+                  "modelled value, everything else as it happened.")
+
+
+class BadRequest(ValueError):
+    """A window or stat the caller asked for that the league cannot offer (a 400). Any other ValueError is a fault."""
 
 
 def _tip(stat: str, side: str) -> str:
@@ -79,12 +90,12 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     """The panel data for one player, or ``{"available": False}`` when there is nothing to show.
 
     Nothing to show means: the player is unknown, the league has never ingested at-bats, or he has no regular-season
-    plate appearance this season (a veteran early in a season, before his first game). Raises ``ValueError`` for a
+    plate appearance this season (a veteran early in a season, before his first game). Raises ``BadRequest`` (a ``ValueError``) for a
     window that is not one of ``rolling_stats.WINDOWS`` or a stat the league cannot offer (``stat`` defaults to the
     league's wOBA, or OPS when it has no calibration).
     """
     if window not in rs.WINDOWS:
-        raise ValueError(f"window must be one of {rs.WINDOWS}")
+        raise BadRequest(f"window must be one of {rs.WINDOWS}")
     side = _side(conn, player_id)
     if side is None or not reader.has_plate_appearances(conn, player_id, side):
         return {"available": False}
@@ -101,11 +112,16 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     if stat is None:
         stat = DEFAULT_STAT if DEFAULT_STAT in keys else "ops"
     if stat not in keys:
-        raise ValueError(f"stat must be one of {keys}")
+        raise BadRequest(f"stat must be one of {keys}")
 
     res = rs.rolling_stat(series, window, stat, weights=weights,
                           expected=_expected_from(model) if stat == "xwoba" else None)
-    league = rs.league_stat(reader.league_result_mix(conn, series.year), stat, weights=weights)
+    mix = reader.league_result_mix(conn, series.year)
+    if sum(n for _, _, n in mix) < MIN_LEAGUE_PA:                 # too few plate appearances to call an average
+        league = None
+    else:
+        batted = (model.total_expected(), model.total_actual()) if (stat == "xwoba" and model is not None) else None
+        league = rs.league_stat(mix, stat, weights=weights, batted=batted)
     return {
         "available": True,
         "role": side,
@@ -122,6 +138,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "current": _scale(stat, res.current),
         "season_value": _scale(stat, res.season),
         "league": _scale(stat, league),
+        "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
+        "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
         "higher_is_better": res.higher_is_better,
         "points": _thin(res.points, stat),
     }

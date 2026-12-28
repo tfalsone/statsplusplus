@@ -237,7 +237,37 @@ def test_contact_quality_counts_each_batted_ball_at_the_modelled_value(tmp_path)
     plain = run(d, stat="woba")
     assert got["stat"] == "xwoba" and got["current"] is not None
     assert got["current"] != pytest.approx(plain["current"])             # the modelled values differ from the results
-    assert got["league"] == pytest.approx(plain["league"])               # and the league reference is the league's wOBA
+    # the league reference is counted the way the player's own value is: every ball in play at the model's value for
+    # it, every other plate appearance at what happened, over the same denominator. Worked out here per row.
+    from statsplusplus import contact_quality as cq
+    league_rows = [dict(result=r["result"], exit_velo=r["exit_velo"], launch_angle=r["launch_angle"], sac=r["sac"],
+                        date=r["date"]) for r in mine + background(6000, 9)]
+    model = cq.fit(league_rows, W)
+    key = {BB: "ubb", S: "b1", D: "b2", T: "b3", HR: "hr", HBP: "hbp"}
+    total = sum(model.predict(r["exit_velo"], r["launch_angle"]) if cq.is_batted(r) else W.get(key.get(r["result"]), 0.0)
+                for r in league_rows)
+    assert got["league"] == pytest.approx(total / len(league_rows), abs=1e-9)
+    assert got["league"] != pytest.approx(plain["league"], abs=1e-6)     # not the league's wOBA by another name
+    assert abs(got["league"] - plain["league"]) < 0.01                   # the two stay close on a league the gate passed
+
+
+def test_the_payload_says_what_the_league_value_is_made_of(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(130) + background(6000, 9))
+    x, w = run(d, stat="xwoba"), run(d, stat="woba")
+    assert w["league_label"] == "League average, this season so far" == x["league_label"]
+    assert "this season" in w["league_basis"] and "every plate appearance" in w["league_basis"].lower()
+    assert "modelled" in x["league_basis"] and "same" in x["league_basis"]
+    tips = {s["key"]: s["tip"] for s in x["stats"]}
+    assert "league figure" in tips["xwoba"].lower()                      # the tooltip says how the league figure is counted
+
+
+def test_a_league_too_small_to_average_shows_no_league_value(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(130) + background(500, 9))                       # 630 plate appearances in the whole league
+    out = run(d)
+    assert out["available"] is True and out["league"] is None and out["league_label"] is None
+    assert out["current"] is not None and out["season_value"] is not None
 
 
 def test_without_a_calibration_there_is_no_results_or_contact_chip(tmp_path):
@@ -247,6 +277,79 @@ def test_without_a_calibration_there_is_no_results_or_contact_chip(tmp_path):
     assert [s["key"] for s in out["stats"]] == ["k_pct", "bb_pct", "ops"] and out["stat"] == "ops"
     with pytest.raises(ValueError):
         run(d, stat="woba")
+
+
+# --- every window on one player, worked out by hand
+
+
+def test_every_window_of_a_220_pa_season_has_its_own_hand_computed_value(tmp_path):
+    d = make_league(tmp_path)
+    mine = player_rows(220)
+    seed(d, mine + background(6000, 14))
+    codes = [r["result"] for r in mine]
+    seen = {}
+    for w in (25, 50, 100, 200):
+        out = run(d, window=w)
+        assert out["enough"] is True and out["window"] == w
+        assert out["current"] == pytest.approx(hand_woba(codes[-w:])), w
+        assert out["points"][-1]["v"] == pytest.approx(out["current"]) and len(out["points"]) == min(220 - w + 1, rf.MAX_POINTS)
+        assert out["season_value"] == pytest.approx(hand_woba(codes))
+        seen[w] = out["current"]
+    assert len({round(v, 9) for v in seen.values()}) == 4             # four different numbers, one per window
+    k = [run(d, window=w, stat="k_pct")["current"] for w in (25, 50, 100, 200)]
+    assert k == [pytest.approx(100 * codes[-w:].count(K_) / w) for w in (25, 50, 100, 200)]
+
+
+# --- what is hidden, what is logged, what is refused
+
+
+def test_a_league_that_never_ingested_logs_nothing_worse_than_info(tmp_path, caplog):
+    d = make_league(tmp_path)
+    conn = get_connection(d)
+    conn.execute("DROP TABLE plate_appearances")                         # a league that has never ingested has no table
+    conn.commit()
+    with caplog.at_level("DEBUG"):
+        assert rf.recent_form(conn, d, HITTER) == {"available": False}
+    conn.close()
+    assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR", "CRITICAL")]
+
+
+def test_only_a_missing_table_is_taken_for_never_ingested(tmp_path):
+    import sqlite3
+
+    class Locked:
+        def execute(self, *a, **k):
+            raise sqlite3.OperationalError("database is locked")
+
+    with pytest.raises(sqlite3.OperationalError):
+        reader.has_plate_appearances(Locked(), HITTER, "batter")             # a real fault is not hidden
+
+
+def test_null_result_rows_count_in_the_league_reference_as_they_do_in_a_series(tmp_path):
+    d = make_league(tmp_path)
+    mine = player_rows(130)
+    seed(d, mine + background(6000, 15))
+    conn = get_connection(d)
+    conn.executemany(                                                    # a PA the API sent with no result
+        "INSERT INTO plate_appearances (year, pa_id, batter_id, pitcher_id, date, game_type, result) VALUES (2034, ?, 500, 600, '2034-05-05', 0, NULL)",
+        [(900_000 + i,) for i in range(600)])
+    conn.commit()
+    conn.close()
+    reader.clear_contact_cache()
+    out = run(d, stat="k_pct")
+    bg = [r["result"] for r in background(6000, 15)]
+    codes = [r["result"] for r in mine] + bg
+    assert out["league"] == pytest.approx(100 * codes.count(K_) / (len(codes) + 600))   # the 600 are plate appearances
+
+
+def test_a_player_with_both_sides_is_read_by_his_stored_role_only(tmp_path):
+    """A two-way player gets one side, the one his stored role names (documented limit)."""
+    d = make_league(tmp_path)
+    as_batter = player_rows(60, start_id=1, batter=PITCHER, pitcher=HITTER)       # he also bats (60 PA)
+    as_pitcher = player_rows(130, start_id=1000, batter=HITTER, pitcher=PITCHER)  # and faced 130 batters
+    seed(d, as_batter + as_pitcher + background(6000, 16))
+    out = run(d, PITCHER)
+    assert out["role"] == "pitcher" and out["n"] == 130 and out["unit"] == "BF"
 
 
 # --- pitchers: batters faced, the other direction
@@ -339,6 +442,17 @@ def test_the_route_refuses_what_is_not_offered(route_client):
     assert route_client.get(f"/api/player/{HITTER}/recent-form?window=30").status_code == 400
     assert route_client.get(f"/api/player/{HITTER}/recent-form?stat=avg").status_code == 400
     assert route_client.get(f"/api/player/{HITTER}/recent-form?window=abc").status_code == 400
+
+
+@pytest.mark.real_web
+def test_a_fault_inside_the_data_layer_is_a_server_error_not_a_bad_request(route_client, monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("an internal failure")
+
+    monkeypatch.setattr(rf.rs, "rolling_stat", boom)
+    route_client.application.config["PROPAGATE_EXCEPTIONS"] = False
+    assert route_client.get(f"/api/player/{HITTER}/recent-form").status_code == 500
+    assert route_client.get(f"/api/player/{HITTER}/recent-form?window=30").status_code == 400   # still the caller's fault
 
 
 @pytest.mark.real_web
