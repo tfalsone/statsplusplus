@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 127 (feedback overlay UI & Developer Mode unlock, `#122` slice 2, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 127 (unify Flask apps into canonical `statsplusplus.web.app:create_app()` & add `/offseason` smoke, `#23`)
 
 ## Purpose
 
@@ -70,7 +70,7 @@ fv_calc.py ───────────────────────
      └──► free_agents.py           (contracts, player_surplus — read-only)      │
 
                     ┌──────────────────────────────────────────────────────────┐
-                    │  web/app.py (Flask)                                      │
+                    │  statsplusplus.web.app:create_app() (Flask; web/app.py)  │
                     │  Reads: all DB tables via queries.py (read-only)         │
                     │  Routes: /, /team/<id>, /league, /player/<id>, /settings, │
                     │          /offseason (phase-aware, manual toggle),         │
@@ -311,7 +311,7 @@ and its per-year table), so his surplus is not a silent $0. His odds and outcome
 | `draft_board.py` | Draft board CLI; the core is `statsplusplus.draft.board` (league dir passed explicitly). `draft_value` adds no risk-label penalty (inside FV since R7) and no Acc=L penalty (none anywhere since §5h), and no ceiling bonus or SP control floor (Phase 5); the pool payload sends the upside label (`presentation.upside_risk`) and Upside, not the stored risk. Draft board analysis — board display, best-available, two-list-merge pick list, auto-draft upload, comparison, simulation. Configurable via `statsplusplus.config.draft_settings` parameters. |
 | `config/draft_settings.py` (package) | Draft board settings persistence and validation. Manages the slider parameters (the draft board shows 8; risk tolerance (R8) and upside (Phase 5: no ceiling bonus) are kept in the saved settings but have no slider and no effect; the reliever discount slider was removed in pitcher evaluation step 4) (needs, balance, arsenal, personality, contact penalty, accuracy, survival threshold) per round group. Stored at `config/draft_settings.json`. |
 | `scripts/research/` | Research tier (R8): `benchmark` (the `statsplusplus.cli.benchmark` shim runs it), `model_regression`, `analyze_grade_divergence`, `proto_value_grade`, `development_rates_report`, `eval_baseline`, `page_golden`. May use model internals; nothing outside the directory imports it (architecture rule 7). |
-| `presentation.py` (package) | Presentation adapter: bust flag, Bust % / risk colours, draft-board profile-pill cut-offs. Jinja global `pres` (registered in `web/app.py`) and CLI (`draft_board` flags). |
+| `presentation.py` (package) | Presentation adapter: bust flag, Bust % / risk colours, draft-board profile-pill cut-offs. Jinja global `pres` (registered in `src/statsplusplus/web/app.py`) and CLI (`draft_board` flags). |
 | `projections.py` (package) | Depth chart and spring helpers: position assignment (observed fielding games, including a utility man's sub-3-game positions, weight his positions before the ratings fallback), playing-time allocation (`allocate_playing_time`, which re-applies the per-player PA cap after redistribution, `backfill_dh` for the capped DH backfill, `allocate_pitcher_time`), roster availability (option / non-tender decisions), OPS+ display projections, and ERA / FIP from a full-season WAR (`project_era(war, bucket, lg_era)`). No WAR model of its own since R8: WAR comes from the stored value path (`war_rate`; a season off the path takes the nearest path season), a starting-pitcher prospect pushed to the bullpen is re-priced through `evaluate(..., Overrides(bucket="RP"))`, and the league position ranks read `evaluation_store.season_war_rates`. Since the pitcher evaluation step 7 review the depth chart takes its rotation and bullpen innings from the league's last two complete seasons (`team_queries._depth_chart_staff_ip`: starters' IP, top-8 relievers' IP), scales each arm's full-season WAR by his innings over the spine's role-mean IP, and re-prices any pitcher whose evaluation bucket differs from the chart role (a listed reliever who starts by usage, or the reverse) through the same bucket override. |
 | `data/comps.py` (package) | Tool-profile comps: MLB player-seasons matching a ratings profile (`find_comps`, `summarize`; explicit ratings scale). Used by the player page (prospect comp stats; target and comps on the league scale since R8) and `scripts/comp_validate.py`. |
 | `contract_value.py` | Contract surplus breakdown from the stored evaluation and value path; `--retention` via `evaluate(..., Overrides)`. CLI only. |
@@ -404,9 +404,10 @@ and otherwise it returns `_project_root() / "data"`. `get_app_config_path()` ret
 `get_data_dir() / "app_config.json"` (while `APP_CONFIG_PATH` remains exported for backwards
 compatibility). When `STATSPP_DATA_DIR` is set, `get_league_dir(slug)` resolves
 `get_data_dir() / slug` directly without falling back to a legacy `<repo>/emlb.db`. Runtime
-consumers — `_read_app_config()`, `statsplusplus.updates`, `src/statsplusplus/web/app.py`,
-`web/app.py` (logging, `flask_secret_key`, guarded `init_schema` startup loop, league switcher
-discovery), `web/api_routes.py` (`_log_path`, guarded `/api/wipe-league`,
+consumers — `_read_app_config()`, `statsplusplus.updates`, `src/statsplusplus/web/app.py`
+(canonical `create_app()` factory: logging, `flask_secret_key`, guarded `init_schema` startup
+loop, league switcher discovery; `web/app.py` delegates lazily via PEP 562),
+`web/api_routes.py` (`_log_path`, guarded `/api/wipe-league`,
 `/api/draft-settings/copy`), and `web/settings_routes.py` — call `get_data_dir()` /
 `get_app_config_path()` dynamically. During tests, `tests/conftest.py` (`pytest_configure` /
 `pytest_unconfigure`) automatically allocates a temporary `STATSPP_DATA_DIR` if the caller did not
@@ -639,7 +640,9 @@ MLB players use a three-tab layout (Overview / Stats / Contract). Prospects disp
 
 | File | Purpose |
 |---|---|
-| `web/app.py` | Flask routes |
+| `src/statsplusplus/web/app.py` | Canonical Flask application factory (`create_app()`, `spp-web` `main()`): registers all 7 blueprints (`pages`, `team`, `league`, `player`, `settings`, `api`, `feedback`), middleware, `pres` global, template filters, context processor, and JSON/HTML 500 error handler |
+| `src/statsplusplus/web/routes/{pages,team,league,player}.py` | Core page blueprints (`/`, `/dashboard`, `/offseason`, `/changelog`, `/team/<id>`, `/team/<id>/minors`, `/league`, `/player/<id>`) |
+| `web/app.py` | Thin backward-compatible launcher shim (`sys.path` self-bootstrap + PEP 562 lazy `app` delegating to `statsplusplus.web.app.create_app`) |
 | `web/feedback_routes.py` | In-app feedback & Developer Mode API blueprint (`/api/feedback/*`, `/api/dev-mode`) |
 | `web/templates/_dev_feedback.html`, `web/static/dev_feedback.{css,js}` | Modular slide-over feedback drawer, opt-in Dev Mode floating pill (`Alt+Shift+F`), client error ring buffer, and 5-click `#footer-version` unlock |
 | `web/queries.py` | State helpers, league queries (prospects, leaders, player search, draft pool), re-exports from extracted modules |
