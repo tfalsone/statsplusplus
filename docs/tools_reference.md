@@ -380,7 +380,7 @@ PYTHONPATH=src python3 scripts/ui_check.py --update-baseline  # re-record axe co
 python3 scripts/ui_check.py --skip                            # exit 0 (also UI_CHECK_SKIP=1)
 ```
 
-`UI_CHECK_AXE_JS=<path to axe.min.js>` skips the `npm pack axe-core@<pin>` fetch. Never run it
+`UI_CHECK_SETTLE_MS` (default 1500) is the wait after load before axe; `UI_CHECK_AXE_DETAIL=1` prints affected selectors. `UI_CHECK_AXE_JS=<path to axe.min.js>` skips the `npm pack axe-core@<pin>` fetch. Never run it
 against a real league: it only uses the temp fixture.
 
 ### `scripts/research/benchmark.py`
