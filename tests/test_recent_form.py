@@ -460,3 +460,76 @@ def test_the_route_says_nothing_to_show_for_a_player_with_no_plate_appearances(r
     r = route_client.get(f"/api/player/{PROSPECT}/recent-form")
     assert r.status_code == 200 and r.get_json() == {"available": False}
     assert route_client.get("/api/player/999999/recent-form").get_json() == {"available": False}
+
+
+# --- is he hot or cold: the recent value against his own season
+
+
+def rows_of(codes, start_id=1, batter=HITTER, pitcher=PITCHER):
+    """One PA per code on consecutive days (no velocity, so a hit is a hit)."""
+    return [api_row(start_id + i, f"2034-{4 + i // 28:02d}-{1 + i % 28:02d}", c, batter=batter, pitcher=pitcher)
+            for i, c in enumerate(codes)]
+
+
+def test_a_hitter_whose_last_50_beat_his_season_is_running_hot_and_the_reverse_cold(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
+    hot = run(d, window=50)
+    assert (hot["form"], hot["form_text"]) == ("hot", "Running hot compared with his season")
+    d2 = make_league(tmp_path / "b")
+    seed(d2, rows_of([HR] * 100 + [GO] * 50) + background(6000, 17))
+    cold = run(d2, window=50)
+    assert (cold["form"], cold["form_text"]) == ("cold", "Running cold compared with his season")
+
+
+def test_the_verdict_is_against_his_season_and_not_the_league(tmp_path):
+    """Every PA is a home run: far above the league, and exactly his own season, so he is steady."""
+    d = make_league(tmp_path)
+    seed(d, rows_of([HR] * 150) + background(6000, 18))
+    out = run(d, window=50)
+    assert out["current"] > out["league"] + 1.0
+    assert (out["form"], out["form_text"]) == ("steady", "Steady compared with his season")
+
+
+def test_a_window_under_50_is_never_called_hot_or_cold(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
+    out = run(d, window=25)
+    assert out["form"] is None and out["form_text"] == "Too few to call hot or cold"
+    assert run(d, window=50)["form"] == "hot"
+
+
+def test_a_series_shorter_than_the_window_has_no_verdict(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(60) + background(6000, 19))
+    out = run(d)
+    assert out["enough"] is False and out["form"] is None and out["form_text"] is None
+
+
+def test_a_pitcher_is_hot_when_the_numbers_against_him_get_better(tmp_path):
+    d = make_league(tmp_path)
+    faced = rows_of([GO] * 100 + [K_] * 50, batter=HITTER, pitcher=PITCHER)
+    seed(d, faced + background(6000, 20))
+    assert run(d, PITCHER, window=50, stat="k_pct")["form"] == "hot"          # more strikeouts
+    d2 = make_league(tmp_path / "b")
+    seed(d2, rows_of([GO] * 100 + [HR] * 50, batter=HITTER, pitcher=PITCHER) + background(6000, 20))
+    assert run(d2, PITCHER, window=50)["form"] == "cold"                      # more damage against him
+
+
+def test_a_batter_striking_out_more_than_his_season_is_cold_and_the_band_holds_small_moves(tmp_path):
+    def season(last_k, first_k):
+        codes = ([K_] * first_k + [GO] * (200 - first_k)) + ([K_] * last_k + [GO] * (200 - last_k))
+        return codes
+
+    d = make_league(tmp_path)
+    seed(d, rows_of(season(44, 36)) + background(6000, 21))                   # 22% against a 20% season
+    cold = run(d, window=200, stat="k_pct")
+    assert cold["higher_is_better"] is False and cold["form"] == "cold"
+    d2 = make_league(tmp_path / "b")
+    seed(d2, rows_of(season(41, 39)) + background(6000, 21))                  # 20.5% against 20%: inside the band
+    assert run(d2, window=200, stat="k_pct")["form"] == "steady"
+
+
+def test_the_steady_band_is_fixed_in_code_for_every_stat():
+    assert rf.STEADY_BAND == {"woba": 0.015, "xwoba": 0.015, "ops": 0.035, "k_pct": 1.0, "bb_pct": 0.5}
+    assert rf.MIN_VERDICT_WINDOW == 50

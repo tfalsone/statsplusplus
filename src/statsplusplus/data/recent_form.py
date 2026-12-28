@@ -20,6 +20,11 @@ from statsplusplus import contact_quality as cq
 from statsplusplus import rolling_stats as rs
 from statsplusplus.data import plate_appearance_reader as reader
 
+# "Is he hot or cold": the recent value against his own season, in the stat's own units (a rate in percentage points).
+# Fixed once at about 5% of a typical league value (wOBA .32, OPS .72, K% 22, BB% 9), not tuned to any league. Inside
+# the band he is steady; a window shorter than MIN_VERDICT_WINDOW is too few plate appearances to call at all.
+STEADY_BAND = {"woba": 0.015, "xwoba": 0.015, "ops": 0.035, "k_pct": 1.0, "bb_pct": 0.5}
+MIN_VERDICT_WINDOW = 50
 MIN_LEAGUE_PA = 2000                # below this a league average is not shown (a fixed floor, not tuned)
 DEFAULT_WINDOW = 100
 DEFAULT_STAT = "woba"
@@ -48,6 +53,21 @@ _BASIS_CONTACT = ("Every plate appearance in the league this season so far, coun
 
 class BadRequest(ValueError):
     """A window or stat the caller asked for that the league cannot offer (a 400). Any other ValueError is a fault."""
+
+
+def _form(stat: str, window: int, current: Optional[float], season: Optional[float],
+          higher_is_better: bool) -> tuple[Optional[str], Optional[str]]:
+    """``(hot|cold|steady|None, sentence)`` for the recent value against his own season. Hot means better for the
+    player, so a pitcher is hot when the numbers against him improve (``higher_is_better`` carries the direction)."""
+    if current is None or season is None:
+        return None, None
+    if window < MIN_VERDICT_WINDOW:
+        return None, "Too few to call hot or cold"
+    diff = current - season
+    if abs(diff) < STEADY_BAND[stat]:
+        return "steady", "Steady compared with his season"
+    form = "hot" if (diff > 0) == higher_is_better else "cold"
+    return form, f"Running {form} compared with his season"
 
 
 def _tip(stat: str, side: str) -> str:
@@ -122,6 +142,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     else:
         batted = (model.total_expected(), model.total_actual()) if (stat == "xwoba" and model is not None) else None
         league = rs.league_stat(mix, stat, weights=weights, batted=batted)
+    current, season_value = _scale(stat, res.current), _scale(stat, res.season)
+    form, form_text = _form(stat, window, current, season_value, res.higher_is_better)
     return {
         "available": True,
         "role": side,
@@ -135,8 +157,10 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "stat": stat,
         "stats": [{"key": k, "label": label, "tip": _tip(k, side)} for k, label in offered],
         "format": "pct" if stat in _PERCENT else "rate",
-        "current": _scale(stat, res.current),
-        "season_value": _scale(stat, res.season),
+        "current": current,
+        "season_value": season_value,
+        "form": form,
+        "form_text": form_text,
         "league": _scale(stat, league),
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,

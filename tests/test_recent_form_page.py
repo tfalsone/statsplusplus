@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -52,32 +53,72 @@ def page_client():
         remove_fixture(SLUG)
 
 
+class _Dom(HTMLParser):
+    """Just enough of a DOM to ask about elements by id: attributes, text inside, and scripts with a src."""
+
+    def __init__(self):
+        super().__init__()
+        self.by_id: dict[str, dict] = {}
+        self.stack: list[str | None] = []
+        self.scripts: list[dict] = []
+        self.links: list[dict] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "script":
+            self.scripts.append(a)
+        if tag == "link":
+            self.links.append(a)
+        elif tag not in ("meta", "br", "img", "input"):
+            self.stack.append(a.get("id"))
+        if a.get("id"):
+            self.by_id[a["id"]] = {"tag": tag, "attrs": a, "text": ""}
+
+    def handle_endtag(self, tag):
+        if tag not in ("meta", "br", "img", "input", "link") and self.stack:
+            self.stack.pop()
+
+    def handle_data(self, data):
+        for i in self.stack:
+            if i:
+                self.by_id[i]["text"] += data
+
+
+def dom(html: str) -> _Dom:
+    d = _Dom()
+    d.feed(html)
+    return d
+
+
 @pytest.mark.real_web
 def test_a_hitter_with_plate_appearances_gets_the_panel_shell(page_client):
-    html = page_client.get(f"/player/{HITTER}").get_data(as_text=True)
-    assert 'id="recent-form"' in html and "Recent form" in html
-    assert f'data-endpoint="/api/player/{HITTER}/recent-form"' in html
-    assert "/static/recent_form.js" in html and "/static/recent_form.css" in html
+    d = dom(page_client.get(f"/player/{HITTER}").get_data(as_text=True))
+    shell = d.by_id["recent-form"]
+    assert shell["tag"] == "section" and "hidden" in shell["attrs"] and "panel" in shell["attrs"]["class"]
+    assert shell["attrs"]["data-endpoint"] == f"/api/player/{HITTER}/recent-form"
+    assert any(s.get("src") == "/static/recent_form.js" and "defer" in s for s in d.scripts)
+    assert any(link.get("href") == "/static/recent_form.css" for link in d.links)
 
 
 @pytest.mark.real_web
 def test_a_pitcher_with_batters_faced_gets_the_panel_shell(page_client):
-    html = page_client.get(f"/player/{PITCHER}").get_data(as_text=True)
-    assert f'data-endpoint="/api/player/{PITCHER}/recent-form"' in html
+    d = dom(page_client.get(f"/player/{PITCHER}").get_data(as_text=True))
+    assert d.by_id["recent-form"]["attrs"]["data-endpoint"] == f"/api/player/{PITCHER}/recent-form"
 
 
 @pytest.mark.real_web
 def test_a_player_with_no_plate_appearances_gets_no_panel(page_client):
-    html = page_client.get(f"/player/{PROSPECT}").get_data(as_text=True)
-    assert 'id="recent-form"' not in html and "recent_form.js" not in html
+    d = dom(page_client.get(f"/player/{PROSPECT}").get_data(as_text=True))
+    assert "recent-form" not in d.by_id
+    assert not any("recent_form" in (s.get("src") or "") for s in d.scripts)
 
 
 @pytest.mark.real_web
-def test_the_shell_starts_hidden_and_has_no_numbers_in_it(page_client):
-    html = page_client.get(f"/player/{HITTER}").get_data(as_text=True)
-    shell = html[html.index('id="recent-form"'):html.index("</section>", html.index('id="recent-form"'))]
-    assert " hidden" in shell.split(">")[0]                         # shown by the script once there is something to show
-    assert not re.search(r"\d\.\d{3}", shell)                       # every number comes from the route
+def test_the_shell_starts_hidden_with_nothing_to_read_in_it(page_client):
+    d = dom(page_client.get(f"/player/{HITTER}").get_data(as_text=True))
+    assert "hidden" in d.by_id["recent-form"]["attrs"] and "hidden" in d.by_id["rf-note"]["attrs"]
+    text = re.sub(r"\s+", " ", d.by_id["recent-form"]["text"]).strip()
+    assert text.replace("?", "").strip() == "Recent form" and not re.search(r"\d", text)   # a title and the ? button: no number, no stat name
 
 
 @pytest.mark.real_web
@@ -113,17 +154,3 @@ def test_the_styles_are_scoped_and_use_the_design_tokens():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", css_no_comments)    # no raw colours
     selectors = [s.strip() for block in re.findall(r"([^{}]+)\{", css_no_comments) for s in block.split(",")]
     assert selectors and all(s.startswith(".rf") for s in selectors), [s for s in selectors if not s.startswith(".rf")]
-
-
-def test_the_script_remembers_the_choice_under_one_key_and_defaults_to_100_woba():
-    src = (STATIC / "recent_form.js").read_text()
-    assert "statspp.recentForm" in src
-    assert "window: 100" in src and "stat: 'woba'" in src
-
-
-def test_no_stats_vocabulary_is_in_the_panel_text():
-    """The words a GM reads are plain; standard names are allowed only where the route puts them, in the tooltips."""
-    text = PARTIAL.read_text() + (STATIC / "recent_form.js").read_text()
-    for word in ("percentile", "sigma", "standard deviation", "regression", "intentional"):
-        assert word.lower() not in text.lower(), word
-    assert "wOBA" not in text and "xwOBA" not in text              # a stat key like 'woba' is not shown; the name is

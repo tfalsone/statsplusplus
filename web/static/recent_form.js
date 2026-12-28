@@ -1,7 +1,8 @@
 /* Recent form panel on the player page (#145). Fills #recent-form from /api/player/<pid>/recent-form.
  *
- * Updates in place: a click on a chip fetches the new numbers and patches this panel only, so the rest of the page, the
- * scroll position and every open panel stay as they are. The chosen window and stat are remembered in localStorage.
+ * Updates in place: a click on a chip marks it at once, fetches the numbers for the whole choice and patches this panel
+ * only, so the rest of the page, the scroll position and every open panel stay as they are. The window and stat are
+ * remembered in localStorage. The panel stays hidden until the first reply has something to show.
  * No server value is interpolated into this file; the endpoint comes from the panel's data-endpoint attribute.
  */
 (function () {
@@ -23,7 +24,9 @@
     body: root.querySelector('[data-rf="body"]'),
     note: root.querySelector('[data-rf="note"]')
   };
-  var state = { window: DEFAULTS.window, stat: DEFAULTS.stat, noteOpen: false, seq: 0, statKeys: '', data: null };
+  /* sel: what the chips show (the choice, as soon as it is clicked). confirmed: the last choice a reply came back for.
+     data: the reply on screen, or null when the body shows an error. */
+  var state = { sel: null, confirmed: null, failed: null, data: null, seq: 0, noteOpen: false, statKeys: '' };
 
   function readSaved() {
     try {
@@ -35,9 +38,9 @@
     return { window: DEFAULTS.window, stat: DEFAULTS.stat };
   }
 
-  function save() {
+  function save(choice) {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ window: state.window, stat: state.stat }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ window: choice.window, stat: choice.stat }));
     } catch (e) { /* storage unavailable: the choice just is not remembered */ }
   }
 
@@ -54,15 +57,9 @@
     return value.toFixed(3).replace(/^0\./, '.');
   }
 
-  /* How the recent value reads against the league: plain words, direction taken from the player's side. */
-  function verdict(data) {
-    if (data.current === null || data.league === null) { return null; }
-    var tolerance = data.format === 'pct' ? 0.5 : 0.005;
-    var diff = data.current - data.league;
-    if (Math.abs(diff) < tolerance) { return { cls: '', word: 'about the league average' }; }
-    var better = (diff > 0) === data.higher_is_better;
-    return better ? { cls: 'rf-good', word: 'better than the league average' }
-                  : { cls: 'rf-bad', word: 'worse than the league average' };
+  /* hot and cold are judged by the server against his own season; the class only paints what it said */
+  function formClass(data) {
+    return data.form === 'hot' ? 'rf-good' : data.form === 'cold' ? 'rf-bad' : '';
   }
 
   function svgEl(name, attrs) {
@@ -81,10 +78,10 @@
     lo -= pad; hi += pad;
     function x(i) { return side + (w - 2 * side) * i / Math.max(1, pts.length - 1); }
     function y(v) { return top + (h - top - bottom) * (1 - (v - lo) / (hi - lo)); }
-    var svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, width: String(w), height: String(h), role: 'img',
-                             'class': 'rf-spark' });
+    var svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, width: String(w), height: String(h), role: 'img', 'class': 'rf-spark' });
     var first = pts[0], last = pts[pts.length - 1];
-    svg.setAttribute('aria-label', 'Trend over the season: from ' + fmt(data, first.v) + ' to ' + fmt(data, last.v));
+    svg.setAttribute('aria-label', 'Trend over the season: from ' + fmt(data, first.v) + ' to ' + fmt(data, last.v) +
+                     (data.league !== null ? '. The dashed line is the league average.' : ''));
     if (data.league !== null) {
       svg.appendChild(svgEl('line', { x1: side, x2: w - side, y1: y(data.league), y2: y(data.league), 'class': 'rf-league-line' }));
     }
@@ -94,10 +91,11 @@
     return svg;
   }
 
-  function cell(label, value, extra) {
-    var c = make('div', 'rf-cell');
+  function cell(label, value, extra, title) {
+    var c = make('div', 'rf-cell' + (extra && extra.cell ? ' ' + extra.cell : ''));
+    if (title) { c.title = title; }
     c.appendChild(make('div', 'rf-k', label));
-    c.appendChild(make('div', 'rf-v rf-num' + (extra ? ' ' + extra : ''), value));
+    c.appendChild(make('div', 'rf-v rf-num' + (extra && extra.value ? ' ' + extra.value : ''), value));
     return c;
   }
 
@@ -111,7 +109,11 @@
 
   function buildWindowChips(data) {
     ui.windows.textContent = '';
-    data.windows.forEach(function (w) { ui.windows.appendChild(chip(String(w), 'data-window', w)); });
+    data.windows.forEach(function (w) {
+      var b = chip(String(w), 'data-window', w);
+      b.setAttribute('aria-label', 'Last ' + w + ' ' + data.unit);
+      ui.windows.appendChild(b);
+    });
   }
 
   function buildStatChips(data) {
@@ -120,36 +122,32 @@
     state.statKeys = data.stats.map(function (s) { return s.key; }).join(',');
   }
 
-  function markChips(data) {
+  function markChips(choice) {
     Array.prototype.forEach.call(ui.windows.children, function (b) {
-      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-window')) === data.window));
+      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-window')) === choice.window));
     });
     Array.prototype.forEach.call(ui.stats.children, function (b) {
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-stat') === data.stat));
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-stat') === choice.stat));
     });
   }
 
   function renderBody(data) {
     var frag = document.createDocumentFragment();
     var score = make('div', 'rf-score');
+    var league = data.league !== null ? cell('League', fmt(data, data.league), { cell: 'rf-league', value: 'rf-dim' }, data.league_label) : null;
     if (!data.enough) {
-      frag.appendChild(make('p', 'rf-state', data.label + ' so far this season. The last ' + data.window + ' ' +
-                            data.unit + ' view starts at ' + data.window + '.'));
+      frag.appendChild(make('p', 'rf-state', data.label + ' so far. Trend needs ' + data.window + '.'));
       score.appendChild(cell('Season', fmt(data, data.season_value)));
-      score.appendChild(cell('League', fmt(data, data.league), 'rf-dim'));
+      if (league) { score.appendChild(league); }
       frag.appendChild(score);
     } else {
-      var v = verdict(data);
-      var cls = v ? v.cls : '';
-      score.appendChild(cell('Recent', fmt(data, data.current), cls + ' rf-now'));
+      var cls = formClass(data);
+      score.appendChild(cell('Recent', fmt(data, data.current), { value: cls + ' rf-now' }));
       score.appendChild(cell('Season', fmt(data, data.season_value)));
-      score.appendChild(cell('League', fmt(data, data.league), 'rf-dim'));
+      if (league) { score.appendChild(league); }
       frag.appendChild(score);
-      if (v) { frag.appendChild(make('p', 'rf-verdict ' + cls, v.word)); }
-      if (data.points.length) {
-        frag.appendChild(sparkline(data, cls));
-        if (data.league !== null) { frag.appendChild(make('p', 'rf-legend', 'Dashed line: league average.')); }
-      }
+      if (data.form_text) { frag.appendChild(make('p', 'rf-verdict' + (cls ? ' ' + cls : ''), data.form_text)); }
+      if (data.points.length) { frag.appendChild(sparkline(data, cls)); }
     }
     ui.body.textContent = '';
     ui.body.appendChild(frag);
@@ -168,52 +166,65 @@
     var keys = data.stats.map(function (s) { return s.key; }).join(',');
     if (!ui.windows.children.length) { buildWindowChips(data); }
     if (keys !== state.statKeys) { buildStatChips(data); }
-    markChips(data);
+    markChips(state.sel);
     renderBody(data);
     renderNote(data);
+    ui.info.hidden = false;
   }
 
-  function showMessage(text, withRetry) {
+  function showError() {
+    state.data = null;
     ui.body.textContent = '';
-    var p = make('p', 'rf-state', text);
+    var p = make('p', 'rf-state', 'Recent form could not be loaded. ');
     p.setAttribute('role', 'alert');
-    if (withRetry) {
-      var retry = make('button', 'rf-retry', 'Try again');
-      retry.type = 'button';
-      retry.addEventListener('click', function () { load(state.window, state.stat, true); });
-      p.appendChild(retry);
-    }
+    var retry = make('button', 'rf-retry', 'Try again');
+    retry.type = 'button';
+    p.appendChild(retry);
     ui.body.appendChild(p);
   }
 
-  /* Fetch the numbers for a window and stat and patch the panel. Only the newest request may draw. */
-  function load(windowSize, stat, allowReset) {
+  /* Ask for a whole choice (window and stat). Only the newest request may draw. A failure rolls the chips back to the
+     last choice that worked and keeps the failed one for Try again. */
+  function load(want, allowReset) {
     var seq = ++state.seq;
-    root.setAttribute('aria-busy', 'true');
-    if (!state.data) { showMessage('Loading\u2026', false); root.hidden = false; }
-    var url = endpoint + '?window=' + encodeURIComponent(windowSize) + '&stat=' + encodeURIComponent(stat);
+    if (!root.hidden) { root.setAttribute('aria-busy', 'true'); }
+    var url = endpoint + '?window=' + encodeURIComponent(want.window) + '&stat=' + encodeURIComponent(want.stat);
     window.fetch(url, { headers: { Accept: 'application/json' } }).then(function (resp) {
       if (seq !== state.seq) { return null; }
       if (resp.status === 400 && allowReset) {                  /* a remembered stat this league no longer offers */
-        state.window = DEFAULTS.window; state.stat = DEFAULTS.stat;
-        return load(DEFAULTS.window, DEFAULTS.stat, false);
+        state.sel = { window: DEFAULTS.window, stat: DEFAULTS.stat };
+        return load(state.sel, false);
       }
       if (!resp.ok) { throw new Error('status ' + resp.status); }
       return resp.json().then(function (data) {
         if (seq !== state.seq) { return; }
         root.removeAttribute('aria-busy');
         if (!data.available) { root.hidden = true; return; }
-        state.window = data.window; state.stat = data.stat;
-        save();
-        root.hidden = false;
+        state.confirmed = { window: data.window, stat: data.stat };
+        state.sel = state.confirmed;
+        state.failed = null;
+        save(state.confirmed);
         render(data);
+        root.hidden = false;
       });
     }).catch(function () {
       if (seq !== state.seq) { return; }
       root.removeAttribute('aria-busy');
-      root.hidden = false;
-      showMessage('Recent form could not be loaded. ', true);
+      if (!state.confirmed) {                                   /* nothing has been shown yet: stay hidden */
+        if (window.console && window.console.warn) { window.console.warn('Recent form could not be loaded'); }
+        return;
+      }
+      state.failed = want;
+      state.sel = state.confirmed;
+      markChips(state.sel);
+      showError();
     });
+  }
+
+  function choose(change) {
+    state.sel = { window: change.window || state.sel.window, stat: change.stat || state.sel.stat };
+    markChips(state.sel);
+    load(state.sel, false);
   }
 
   root.addEventListener('click', function (event) {
@@ -224,8 +235,16 @@
       if (state.data) { renderNote(state.data); }
       return;
     }
-    if (target.hasAttribute('data-window')) { load(Number(target.getAttribute('data-window')), state.stat, false); }
-    else if (target.hasAttribute('data-stat')) { load(state.window, target.getAttribute('data-stat'), false); }
+    if (target.classList.contains('rf-retry')) {
+      var again = state.failed || state.sel;
+      state.sel = again;
+      markChips(again);
+      load(again, false);
+    } else if (target.hasAttribute('data-window')) {
+      choose({ window: Number(target.getAttribute('data-window')) });
+    } else if (target.hasAttribute('data-stat')) {
+      choose({ stat: target.getAttribute('data-stat') });
+    }
   });
 
   var resizeTimer = null;
@@ -234,7 +253,6 @@
     resizeTimer = window.setTimeout(function () { if (state.data && state.data.points.length) { renderBody(state.data); } }, 150);
   });
 
-  var saved = readSaved();
-  state.window = saved.window; state.stat = saved.stat;
-  load(state.window, state.stat, true);
+  state.sel = readSaved();
+  load(state.sel, true);
 })();

@@ -1,4 +1,6 @@
 /* Recent form panel (#145). Every class is prefixed rf-; colours are the :root tokens in style.css. */
+/* every hidden element stays hidden whatever display a rule gives it */
+.rf [hidden] { display: none; }
 .rf[hidden] { display: none; }
 .rf h2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rf .rf-win { font-weight: 400; text-transform: none; letter-spacing: 0; display: inline-flex; align-items: center; gap: 6px; }
@@ -13,22 +15,26 @@
 .rf .rf-chip[aria-pressed="true"] { background: var(--highlight); color: var(--text); border-color: var(--text-dim); }
 .rf .rf-chip:focus-visible, .rf .rf-info:focus-visible, .rf .rf-retry:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .rf .rf-info {
-  font: inherit; font-size: 11px; width: 20px; height: 20px; line-height: 1; padding: 0; cursor: pointer;
+  font: inherit; font-size: 12px; width: 24px; height: 24px; line-height: 1; padding: 0; cursor: pointer;
   color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); border-radius: 50%;
 }
 .rf .rf-info:hover, .rf .rf-info[aria-expanded="true"] { color: var(--text); border-color: var(--text-dim); }
 .rf .rf-score { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .rf .rf-cell { border-top: 1px solid var(--border); padding-top: 6px; }
+/* the dashed rule is the key to the dashed league line in the trend */
+.rf .rf-cell.rf-league { border-top: 1px dashed var(--text-dim); }
 .rf .rf-k { font-size: 11px; color: var(--text-dim); text-transform: uppercase; }
 .rf .rf-v { font-size: 22px; line-height: 1.2; }
 .rf .rf-v.rf-now { font-size: 28px; }
 .rf .rf-num { font-variant-numeric: tabular-nums; }
 .rf .rf-good { color: var(--green); }
-.rf .rf-bad { color: var(--red); }
+/* --red on the panel colour is 3.8:1, enough for the large numbers and not for the small sentence: lift it toward the
+   text colour (about 5.8:1). The first declaration is the fallback where color-mix is not supported. */
+.rf .rf-bad { color: var(--red); color: color-mix(in srgb, var(--red) 65%, var(--text)); }
 .rf .rf-dim { color: var(--text-dim); }
 .rf .rf-verdict { margin: 0 0 6px; font-size: 12px; }
 .rf .rf-state { margin: 0; padding: 18px 0; color: var(--text-dim); }
-.rf .rf-note, .rf .rf-legend { font-size: 11px; color: var(--text-dim); margin: 8px 0 0; }
+.rf .rf-note { font-size: 11px; color: var(--text-dim); margin: 8px 0 0; }
 .rf .rf-spark { display: block; max-width: 100%; }
 .rf .rf-line { fill: none; stroke: var(--text); stroke-width: 1.6; }
 .rf .rf-league-line { stroke: var(--text-dim); stroke-dasharray: 4 3; }
