@@ -37,8 +37,9 @@ def app_client():
     prev_env = os.environ.get("STATSPP_LEAGUE")
     os.environ["STATSPP_LEAGUE"] = "_web_ovr"
 
-    # Import after fixtures exist — app runs init_schema over data/ on import.
-    from app import app as flask_app
+    # Build the canonical app after fixtures exist — create_app() runs init_schema.
+    from statsplusplus.web.app import create_app
+    flask_app = create_app()
     flask_app.config["TESTING"] = True
 
     def _set_league(slug: str) -> None:
@@ -61,6 +62,7 @@ def app_client():
 _ROUTES = [
     "/dashboard",
     "/league",
+    "/offseason",
     f"/team/{TEAM_ID}",
     f"/team/{TEAM_ID}/minors",
     f"/player/{MLB_HITTER_ID}",
@@ -73,6 +75,19 @@ _ROUTES = [
     "/api/log",
     "/changelog",
 ]
+
+
+@pytest.mark.real_web
+@pytest.mark.parametrize("slug", list(_SLUGS))
+def test_offseason_returns_200(app_client, slug):
+    """AC-4: /offseason renders HTTP 200 on both OVR-present and OVR-less fixtures."""
+    client, set_league = app_client
+    set_league(slug)
+    resp = client.get("/offseason")
+    assert resp.status_code == 200, (
+        f"/offseason on {slug} returned {resp.status_code}\n"
+        f"{resp.get_data(as_text=True)[:1500]}"
+    )
 
 
 @pytest.mark.real_web
@@ -128,3 +143,164 @@ def test_experimental_development_settings_save_and_render(app_client):
     assert saved["experimental_development"] == {"aging_speed": "Fast"}
     page = client.get("/settings").get_data(as_text=True)
     assert "Experimental: league development settings" in page and 'value="Fast"' in page
+
+
+# Pinned production route inventory: 57 (rule, methods) entries across 7 blueprints
+# (53 unique URL patterns; HEAD/OPTIONS excluded). Asserted directly against
+# statsplusplus.web.app.create_app() — never tautologically against web/app.py.
+_EXPECTED_ROUTE_INVENTORY: list[tuple[str, tuple[str, ...]]] = [
+    ("/", ("GET",)),
+    ("/api/dev-mode", ("POST",)),
+    ("/api/draft-detail/<int:pid>", ("GET",)),
+    ("/api/draft-picks", ("GET",)),
+    ("/api/draft-pool-upload", ("POST",)),
+    ("/api/draft-settings", ("GET",)),
+    ("/api/draft-settings", ("POST",)),
+    ("/api/draft-settings/copy", ("POST",)),
+    ("/api/draft-sim", ("POST",)),
+    ("/api/draft-upload-list", ("POST",)),
+    ("/api/feedback/context", ("GET",)),
+    ("/api/feedback/preview", ("POST",)),
+    ("/api/feedback/submit", ("POST",)),
+    ("/api/finance-settings", ("GET",)),
+    ("/api/finance-settings", ("POST",)),
+    ("/api/game-date", ("GET",)),
+    ("/api/log", ("GET",)),
+    ("/api/open-file-location", ("POST",)),
+    ("/api/org-players/<int:team_id>", ("GET",)),
+    ("/api/player-card/<int:pid>", ("GET",)),
+    ("/api/player-percentile-history/<int:pid>", ("GET",)),
+    ("/api/player-percentiles/<int:pid>", ("GET",)),
+    ("/api/player-popup/<int:pid>", ("GET",)),
+    ("/api/player-search", ("GET",)),
+    ("/api/prospect/<int:pid>", ("GET",)),
+    ("/api/save-structure", ("POST",)),
+    ("/api/save-token", ("POST",)),
+    ("/api/session-token", ("GET",)),
+    ("/api/set-offseason-phase", ("POST",)),
+    ("/api/spring-plan", ("DELETE",)),
+    ("/api/spring-plan", ("GET",)),
+    ("/api/spring-plan", ("POST",)),
+    ("/api/spring-project", ("POST",)),
+    ("/api/test-connection", ("POST",)),
+    ("/api/toggle-offseason", ("POST",)),
+    ("/api/trade-value", ("POST",)),
+    ("/api/update-check", ("GET",)),
+    ("/api/waiver-wire", ("GET",)),
+    ("/api/whats-new", ("GET",)),
+    ("/api/whats-new/dismiss", ("POST",)),
+    ("/api/wipe-league", ("POST",)),
+    ("/changelog", ("GET",)),
+    ("/dashboard", ("GET",)),
+    ("/league", ("GET",)),
+    ("/offseason", ("GET",)),
+    ("/onboard", ("GET",)),
+    ("/onboard/refresh-status", ("GET",)),
+    ("/onboard/start-refresh", ("POST",)),
+    ("/onboard/step1", ("POST",)),
+    ("/onboard/step3", ("GET", "POST")),
+    ("/player/<int:pid>", ("GET",)),
+    ("/refresh", ("POST",)),
+    ("/refresh/status", ("GET",)),
+    ("/settings", ("GET", "POST")),
+    ("/switch-league/<slug>", ("GET",)),
+    ("/team/<int:tid>", ("GET",)),
+    ("/team/<int:tid>/minors", ("GET",)),
+]
+
+
+def test_create_app_registers_pinned_57_routes_and_7_blueprints():
+    """AC-1: Canonical create_app() exposes the full 57-entry route inventory
+    across all 7 blueprints and dead stub modules are removed."""
+    from statsplusplus.web.app import create_app
+
+    app = create_app(init_db=False)
+    assert set(app.blueprints) == {
+        "pages", "team", "league", "player", "settings", "api", "feedback",
+    }
+
+    actual = sorted(
+        (r.rule, tuple(sorted(m for m in r.methods if m not in ("HEAD", "OPTIONS"))))
+        for r in app.url_map.iter_rules()
+        if r.endpoint != "static"
+    )
+    assert len(actual) == 57
+    assert actual == _EXPECTED_ROUTE_INVENTORY
+    assert not (_ROOT / "src" / "statsplusplus" / "web" / "routes" / "api.py").exists()
+    assert not (_ROOT / "src" / "statsplusplus" / "web" / "routes" / "settings.py").exists()
+
+
+def test_web_app_shim_zero_import_side_effects_and_lazy_app(tmp_path):
+    """AC-2: Bare `import app` performs zero writes to STATSPP_DATA_DIR and does
+    not run init_schema; accessing `app.app` lazily initializes via create_app()."""
+    import sqlite3
+    import subprocess
+
+    data_dir = tmp_path / "isolated_data"
+    dummy_league = data_dir / "dummy"
+    dummy_league.mkdir(parents=True)
+    # Empty sqlite file — init_schema would create tables inside it if called on bare import.
+    db_path = dummy_league / "league.db"
+    sqlite3.connect(db_path).close()
+
+    env = dict(os.environ)
+    env["STATSPP_DATA_DIR"] = str(data_dir)
+    env["PYTHONPATH"] = f"{_ROOT / 'src'}{os.pathsep}{_ROOT / 'web'}"
+
+    script = (
+        "import sqlite3\n"
+        "from pathlib import Path\n"
+        "import app\n"
+        "from statsplusplus.web import app as pkg_web\n"
+        "assert app.create_app is pkg_web.create_app\n"
+        "assert app.log is pkg_web.log\n"
+        f"dd = Path({str(data_dir)!r})\n"
+        "assert not (dd / 'app_config.json').exists(), 'bare import wrote app_config.json'\n"
+        "assert not (dd / 'logs' / 'statspp.log').exists(), 'bare import wrote statspp.log'\n"
+        "conn = sqlite3.connect(dd / 'dummy' / 'league.db')\n"
+        "tables = conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()\n"
+        "conn.close()\n"
+        "assert tables == [], f'bare import ran init_schema: {tables}'\n"
+        # Now trigger PEP 562 lazy initialization via `app.app`
+        "flask_app = app.app\n"
+        "assert flask_app is app.app\n"
+        "rules = [r for r in flask_app.url_map.iter_rules() if r.endpoint != 'static']\n"
+        "assert len(rules) == 57\n"
+        "assert (dd / 'app_config.json').exists()\n"
+        "assert (dd / 'logs' / 'statspp.log').exists()\n"
+        "conn = sqlite3.connect(dd / 'dummy' / 'league.db')\n"
+        "tables_after = conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()\n"
+        "conn.close()\n"
+        "assert len(tables_after) > 0, 'lazy app.app did not run init_schema'\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_spp_web_main_binds_localhost_and_delegates_to_create_app(monkeypatch):
+    """AC-2: statsplusplus.web.app:main (spp-web) calls create_app() and binds localhost:5001."""
+    from statsplusplus.web import app as pkg_web
+
+    calls: list[dict] = []
+
+    class _FakeApp:
+        def run(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(pkg_web, "create_app", lambda: _FakeApp())
+    pkg_web.main()
+    assert calls == [{"host": "127.0.0.1", "port": 5001, "debug": True}]
+
+
+def test_web_app_shim_preserves_port_5001_main_block():
+    """AC-2 & AC-6: web/app.py delegates to create_app() and preserves literal `port=5001)`."""
+    src = (_ROOT / "web" / "app.py").read_text(encoding="utf-8")
+    assert "create_app().run(" in src
+    assert "port=5001)" in src

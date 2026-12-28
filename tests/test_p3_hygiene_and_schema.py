@@ -92,7 +92,7 @@ def test_flask_500_handler_returns_json_for_api_and_html_for_browser_routes(monk
         # Swap existing view_functions (never call app.route() after Flask 3's first request).
         monkeypatch.setitem(web_app.app.view_functions, "api.api_log", _boom_api)
         monkeypatch.setitem(web_app.app.view_functions, "api.refresh_status", _boom_refresh)
-        monkeypatch.setitem(web_app.app.view_functions, "changelog", _boom_page)
+        monkeypatch.setitem(web_app.app.view_functions, "pages.changelog", _boom_page)
 
         prev_debug = web_app.app.debug
         prev_testing = web_app.app.testing
