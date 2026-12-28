@@ -1,7 +1,7 @@
 # EMLB Analytics Platform — System Overview
 
 > **Status:** Living · **Owns:** architecture, data flow, DB tables, routes, query functions, design decisions
-> **Writing standard:** prose · **Last verified against code:** Session 129 (#134 final-year contract salary; #23 follow-up ratchets: `RULE_SCRIPTS` for `src/statsplusplus/web/`, atomic `_ensure_secret_key`, `statspp.web` logger, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 129 (#134 final-year contract salary and expired-row minimum deal; #23 follow-up ratchets: `RULE_SCRIPTS` for `src/statsplusplus/web/`, atomic `_ensure_secret_key`, `statspp.web` logger, review fix round 1)
 
 ## Purpose
 
