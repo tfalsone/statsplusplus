@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1041,13 +1041,13 @@ The cross-path consistency test (`tests/test_cross_path_consistency.py`, marker 
 
 ### `scripts/research/route_bench.py`
 
-Offline deterministic route timing, all-connection SQLite query-count, and response MD5 benchmark across the 8 smoke routes (`/`, `/league`, `/team/1`, `/team/1/minors`, `/player/100`, `/offseason`, `/settings`, `/changelog`). Seeds a pinned 6-team / 330-player (150 MLB + 180 MiLB across AAA/AA/A, 60 games, evaluated via `fv_calc.run()`) synthetic league under a temp `STATSPP_DATA_DIR`, stubs outbound `statsplus` client calls (`get_date`, `get_draft`, `get_draft_pool`), and traces every opened SQLite connection via a `sqlite3.Connection` subclass calling `set_trace_callback`.
+Offline deterministic route timing (full buffered response latency via Flask `test_client()`), all-connection SQLite query-count, and response MD5 parity benchmark across the 8 smoke routes (`/`, `/league`, `/team/1`, `/team/1/minors`, `/player/100`, `/offseason`, `/settings`, `/changelog`). Seeds a pinned 6-team / 330-player (150 MLB + 180 MiLB across AAA/AA/A, 60 games, evaluated via `fv_calc.run()`) synthetic league under a temp `STATSPP_DATA_DIR`, stubs outbound `statsplus` client calls (`get_date` from `state.json`, `get_draft`, `get_draft_pool`), and traces every opened SQLite connection via a `sqlite3.Connection` subclass calling `set_trace_callback` (falling back to attaching the callback on custom connection factories).
 
 ```bash
 python3 scripts/research/route_bench.py [--json] [--baseline PATH] [--compare PATH] [--assert-warm-ms MS] [--league-dir DIR] [--warm-runs 5]
 ```
 
-`--compare` exits 1 on HTTP status or MD5 drift; `--assert-warm-ms` exits 1 if any route's warm median TTFB exceeds the threshold; `--league-dir` copies `league.db*` and `config/` into the temp dir so the source directory is never mutated.
+Exits 1 if any warm request drifts from the cold `(status, md5)` (`warm_match: false`), if `--compare` detects HTTP status/MD5 drift (or invalid baseline JSON), or if `--assert-warm-ms` is exceeded; `--league-dir` copies `league.db*` and `config/` into the temp dir so the source directory is never mutated.
 
 ### `statsplusplus.data.evaluation_store`
 
