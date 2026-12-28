@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 128 (`scripts/ui_check.py` UI sweep, `#45`)
+> **Writing standard:** prose · **Last verified against code:** Session 129 (`data.surplus_validation` runner, `#29`); Session 128 (`scripts/ui_check.py` UI sweep, `#45`)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1132,6 +1132,8 @@ Model research, calibration and validation tools: `benchmark.py`, `model_regress
 section). They may import model internals (exempt from architecture rule 1); nothing in `web/`, production `scripts/` or
 `src/` may import them (rule 7, `tests/test_architecture.py`). Run them from the project root as
 `python3 scripts/research/<tool>.py`.
+
+Surplus checks across a league DB run from the package instead: `python3 -m statsplusplus.data.surplus_validation [--league SLUG | --league-dir PATH] [--json]` prints a pass / warn / fail / skip report (prospects, cross-position, age at fixed FV), opens the DB read-only and exits 1 only on `fail`.
 
 ## Developer Tools
 
