@@ -213,15 +213,12 @@ def test_the_league_model_is_cached_until_the_data_changes(league_dir, monkeypat
     monkeypatch.setattr(cq, "validate", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     reader.clear_contact_cache()
     conn = get_connection(league_dir)
-    first = reader.league_contact_model(conn, LEAGUE)
-    again = reader.league_contact_model(conn, LEAGUE)
-    assert again is first and len(calls) >= 1
-    n = len(calls)
-    reader.league_contact_model(conn, LEAGUE)
-    assert len(calls) == n                                                                 # cached: no refit
+    first = reader.league_contact_model(conn, LEAGUE, ttl=0)
+    again = reader.league_contact_model(conn, LEAGUE, ttl=0)
+    assert again is first and len(calls) == 1                                              # looked again, unchanged: no refit
     seed(league_dir, [api_row(99999, "2034-09-30", HR, 108.0, 27, game=99999)])
-    reader.league_contact_model(conn, LEAGUE)
-    assert len(calls) > n                                                                  # new data: refit
+    reader.league_contact_model(conn, LEAGUE, ttl=0)
+    assert len(calls) == 2                                                                 # new data: refit
     conn.close()
 
 
@@ -275,24 +272,120 @@ def test_a_passed_gate_is_usable(league_dir):
     assert league.usable and league.model is not None and league.gate.passed
 
 
-def test_concurrent_requests_build_the_model_once(league_dir, monkeypatch):
-    rows = synthetic_league(1500, 14)
+def _seed_league(league_dir, n, seed_no, signal=True):
+    rows = synthetic_league(n, seed_no, signal=signal)
     seed(league_dir, [api_row(i + 1, r["date"], r["result"], r["exit_velo"], r["launch_angle"], game=i + 1)
                       for i, r in enumerate(rows)])
+
+
+def test_concurrent_requests_build_the_model_once(league_dir, monkeypatch):
+    """The build is held open until all six callers have reached the lock (counted by a proxy), so it cannot pass
+    unless the callers really wait on one lock and the first build serves the rest."""
+    _seed_league(league_dir, 1500, 14)
     reader.clear_contact_cache()
-    real, calls = cq.validate, []
-    monkeypatch.setattr(cq, "validate", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
-    out = []
+
+    class CountingLock:
+        def __init__(self, inner):
+            self.inner, self.arrived, self.guard, self.all_here = inner, 0, threading.Lock(), threading.Event()
+
+        def __enter__(self):
+            with self.guard:
+                self.arrived += 1
+                if self.arrived == 6:
+                    self.all_here.set()
+            return self.inner.__enter__()
+
+        def __exit__(self, *exc):
+            return self.inner.__exit__(*exc)
+
+    lock = CountingLock(reader._CACHE_LOCK)
+    monkeypatch.setattr(reader, "_CACHE_LOCK", lock)
+    real, calls, reached = cq.validate, [], []
+
+    def slow_validate(*a, **k):
+        calls.append(1)
+        reached.append(lock.all_here.wait(10))                 # held open until every caller is at the lock
+        return real(*a, **k)
+
+    monkeypatch.setattr(cq, "validate", slow_validate)
+    barrier, out = threading.Barrier(6), []
 
     def work():
         conn = get_connection(league_dir)
+        barrier.wait(10)
         out.append(reader.league_contact_model(conn, LEAGUE))
         conn.close()
 
     threads = [threading.Thread(target=work) for _ in range(6)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert len(calls) == 1 and all(o is out[0] for o in out)
+    [t.join(30) for t in threads]
+    assert reached == [True]                                   # all six were at the lock while the one build ran
+    assert len(calls) == 1 and len(out) == 6 and all(o is out[0] for o in out)
+
+
+def test_a_build_that_raises_releases_the_lock_and_caches_nothing(league_dir, monkeypatch):
+    _seed_league(league_dir, 1500, 15)
+    reader.clear_contact_cache()
+    real = cq.validate
+    monkeypatch.setattr(cq, "validate", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    conn = get_connection(league_dir)
+    with pytest.raises(RuntimeError):
+        reader.league_contact_model(conn, LEAGUE)
+    monkeypatch.setattr(cq, "validate", real)
+    out = []
+    t = threading.Thread(target=lambda: out.append(reader.league_contact_model(get_connection(league_dir), LEAGUE)))
+    t.start()
+    t.join(10)
+    conn.close()
+    assert not t.is_alive() and out and out[0] is not None                  # the lock was free, and a retry built it
+
+
+def test_a_page_view_inside_the_ttl_does_not_read_the_fingerprint(league_dir, monkeypatch):
+    _seed_league(league_dir, 1500, 16)
+    reader.clear_contact_cache()
+    stamps, clock = [], [1000.0]
+    real = reader._stamp
+    monkeypatch.setattr(reader, "_stamp", lambda *a: (stamps.append(1), real(*a))[1])
+    monkeypatch.setattr(reader, "_now", lambda: clock[0])
+    conn = get_connection(league_dir)
+    first = reader.league_contact_model(conn, LEAGUE)
+    assert len(stamps) == 1
+    clock[0] += reader.CONTACT_TTL - 1
+    assert reader.league_contact_model(conn, LEAGUE) is first and len(stamps) == 1     # trusted: no fingerprint
+    clock[0] += 2
+    assert reader.league_contact_model(conn, LEAGUE) is first and len(stamps) == 2     # past the TTL: look once, unchanged
+    clock[0] += 1
+    assert reader.league_contact_model(conn, LEAGUE) is first and len(stamps) == 2     # and trusted again
+    conn.close()
+
+
+def test_a_change_shows_up_only_once_the_ttl_has_run_out(league_dir, monkeypatch):
+    _seed_league(league_dir, 1500, 17)
+    reader.clear_contact_cache()
+    clock = [1000.0]
+    monkeypatch.setattr(reader, "_now", lambda: clock[0])
+    conn = get_connection(league_dir)
+    first = reader.league_contact_model(conn, LEAGUE)
+    seed(league_dir, [api_row(99999, "2034-09-30", HR, 108.0, 27, game=99999)])        # new data, same season
+    clock[0] += reader.CONTACT_TTL - 1
+    assert reader.league_contact_model(conn, LEAGUE) is first                          # TTL live: not rebuilt
+    clock[0] += 2
+    second = reader.league_contact_model(conn, LEAGUE)
+    seen = lambda lc: lc.gate.n_train + lc.gate.n_test
+    assert second is not first and (seen(first), seen(second)) == (1500, 1501)           # TTL over: rebuilt
+    conn.close()
+
+
+def test_a_new_season_is_built_at_once_even_inside_the_ttl(league_dir, monkeypatch):
+    seed(league_dir, [api_row(1, "2033-06-01", S, 90.0, 12)])
+    reader.clear_contact_cache()
+    monkeypatch.setattr(reader, "_now", lambda: 1000.0)
+    conn = get_connection(league_dir)
+    old = reader.league_contact_model(conn, LEAGUE)
+    seed(league_dir, [api_row(2, "2034-04-02", HR, 105.0, 28)])                        # the current season changes
+    new = reader.league_contact_model(conn, LEAGUE)
+    conn.close()
+    assert new is not old and len(reader._CONTACT_CACHE) == 2                          # a second entry, not the old one
 
 
 def test_the_cache_is_bounded_and_evicts_the_oldest(league_dir, monkeypatch):
@@ -312,25 +405,97 @@ def test_an_in_place_change_to_a_row_rebuilds_the_model(league_dir, monkeypatch)
     seed(league_dir, rows)
     reader.clear_contact_cache()
     conn = get_connection(league_dir)
-    first = reader.league_contact_model(conn, LEAGUE)
+    first = reader.league_contact_model(conn, LEAGUE, ttl=0)
     seed(league_dir, [dict(rows[3], exit_velo=99.0)])
-    second = reader.league_contact_model(conn, LEAGUE)
+    second = reader.league_contact_model(conn, LEAGUE, ttl=0)
     seed(league_dir, [dict(rows[4], result=HR)])
-    third = reader.league_contact_model(conn, LEAGUE)
+    third = reader.league_contact_model(conn, LEAGUE, ttl=0)
+    seed(league_dir, [dict(rows[5], sac=1, result=AO)])
+    fourth = reader.league_contact_model(conn, LEAGUE, ttl=0)
+    seed(league_dir, [dict(rows[6], date="2034-04-20")])
+    fifth = reader.league_contact_model(conn, LEAGUE, ttl=0)
     conn.close()
-    assert first is not second and second is not third
+    assert len({id(first), id(second), id(third), id(fourth), id(fifth)}) == 5     # value, result, sac and date all count
 
 
-def test_the_cache_key_works_for_an_in_memory_database():
+def test_an_in_memory_database_is_never_cached(monkeypatch):
+    """An in-memory database has no stable identity (a freed connection's address can be reused), so it is rebuilt."""
+    reader.clear_contact_cache()
     conn = sqlite3.connect(":memory:")
     conn.executescript(db_schema_for_memory())
-    key = reader._cache_key(conn, 2034, LEAGUE)
-    assert key is not None and id(conn) in key
-    other = sqlite3.connect(":memory:")
-    other.executescript(db_schema_for_memory())
-    assert reader._cache_key(other, 2034, LEAGUE) != key
+    conn.execute("CREATE UNIQUE INDEX ux_plate_appearances_season_pa ON plate_appearances(year, pa_id)")
+    rows = synthetic_league(6000, 31)
+    ab.upsert_plate_appearances(conn, [api_row(i + 1, r["date"], r["result"], r["exit_velo"], r["launch_angle"], game=i + 1)
+                                       for i, r in enumerate(rows)])
+    clock = [1000.0]
+    monkeypatch.setattr(reader, "_now", lambda: clock[0])
+    first = reader.league_contact_model(conn, LEAGUE)
+    assert first is not None and first.gate.passed and reader._CONTACT_CACHE == {}
+    conn.execute("DELETE FROM plate_appearances")                       # inside the TTL, the data is gone: no stale model
+    assert reader.league_contact_model(conn, LEAGUE) is None
+    assert reader._CONTACT_CACHE == {}
 
 
 def db_schema_for_memory():
     from statsplusplus.data import db
     return db.SCHEMA
+
+
+def test_the_prior_of_an_empty_bin_pools_every_neighbour_by_hand():
+    """Neighbours: 10 home runs (total 20.0), 30 ground outs (0.0), 20 singles (18.0) in three of the eight cells."""
+    rows = ([ball(100.0, 28, HR)] * 10                     # bin (20, 4): same exit-velocity bin, one launch-angle bin lower
+            + [ball(95.0, 34, GO)] * 30                    # bin (19, 5): one exit-velocity bin lower, same launch-angle bin
+            + [ball(105.0, 40, S)] * 20                    # bin (21, 6): one bin higher on both, the diagonal neighbour
+            + [ball(60.0, -30, GO)] * 40)                  # far away: only moves the league mean
+    m = cq.fit(rows, W)
+    assert cq.bin_of(100.0, 34) == (20, 5) and m.cells.get((20, 5)) is None
+    league_mean = (10 * 2.0 + 20 * 0.9) / 100              # 0.38
+    assert m.league_mean == pytest.approx(league_mean)
+    prior = (20.0 + 0.0 + 18.0 + cq.K * league_mean) / (10 + 30 + 20 + cq.K)    # (38 + 7.6) / 80 = 0.57
+    assert prior == pytest.approx(0.57)
+    assert m._prior((20, 5)) == pytest.approx(prior)
+    assert m.predict(100.0, 34) == pytest.approx(prior)    # an empty bin is its prior
+
+
+# --- the research script (M5)
+
+
+def _write_sample(path, n=3000):
+    import csv
+    rng = random.Random(21)
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["game_type", "date", "result", "sac", "exit_velo", "launch_angle", "sprint_speed"])
+        for i in range(n):
+            ev, la = rng.uniform(40, 115), rng.randint(-60, 70)
+            res = HR if (ev > 98 and 18 < la < 36) else S if (ev > 82 and 4 < la < 22) else GO
+            w.writerow([0, f"2034-{4 + i * 5 // n:02d}-{1 + (i % 28):02d}", res, 0, round(ev, 1), la, 25 + i % 9])
+        for i in range(40):                                           # spring training and a strikeout: left out
+            w.writerow([2, "2034-02-25", HR, 0, 110.0, 30, 30])
+            w.writerow([0, "2034-05-01", K_, 0, 0.0, 0, 0])
+
+
+def test_the_research_script_runs_on_a_synthetic_sample(tmp_path, capsys):
+    import importlib.util
+    path = Path(__file__).parent.parent / "scripts" / "research" / "contact_quality_gate.py"
+    spec = importlib.util.spec_from_file_location("contact_quality_gate", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sample, weights = tmp_path / "s.csv", tmp_path / "w.json"
+    _write_sample(sample)
+    weights.write_text('{"run_space": {"woba_weights": %s}}' % str(W).replace("'", '"'))
+    mod.main([str(sample), "--weights-json", str(weights)])
+    out = capsys.readouterr().out
+    assert "gate: GateResult(passed=True" in out and "model: 3000 regular-season batted balls" in out
+    assert "sprint speed: ground balls on the later part" in out
+
+
+def test_the_sprint_check_uses_only_batted_balls():
+    import importlib.util
+    path = Path(__file__).parent.parent / "scripts" / "research" / "contact_quality_gate.py"
+    spec = importlib.util.spec_from_file_location("contact_quality_gate2", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rows = [ball(None, None, K_, date=f"2034-07-{1 + i % 28:02d}") | {"sprint_speed": 0} for i in range(2000)]
+    rows += [ball(80.0 + i % 10, 5, S if i % 3 == 0 else GO, date=f"2034-06-{1 + i % 28:02d}") | {"sprint_speed": 26 + i % 6} for i in range(400)]
+    assert "ground balls on the later part" in mod.sprint_check(rows, W)    # late strikeouts must not take the whole test part
