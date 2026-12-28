@@ -109,3 +109,34 @@ def test_one_year_arbitration_deal_later_years_follow_service(league):
 def test_service_6_one_year_deal_stays_a_one_year_contract(league):
     ev, sal = _evaluate(league, service_years=6, contract=(1, 4_000_000))
     assert ev.ctrl_type == "contract" and ev.years_control == 1 and sal == [4_000_000]
+
+
+def _evaluate_multiyear(ld, *, service_years, salaries, current_year):
+    """Joe Hitter on a multi-year deal: ``salaries`` per signed year, ``current_year`` 0-indexed into them."""
+    conn = get_connection(ld)
+    conn.execute("UPDATE players SET mlb_service_days=? WHERE player_id=?",
+                 (service_years * SERVICE_DAYS_PER_YEAR + 10, PID))
+    conn.execute("DELETE FROM contracts WHERE player_id=?", (PID,))
+    cols = ", ".join(f"salary_{i}" for i in range(len(salaries)))
+    marks = ", ".join("?" for _ in salaries)
+    conn.execute("INSERT INTO contracts (player_id, team_id, contract_team_id, is_major, season_year, years, "
+                 f"current_year, {cols}) VALUES (?, 1, 1, 1, 2033, ?, ?, {marks})",
+                 (PID, len(salaries), current_year, *salaries))
+    conn.commit()
+    ev = evaluate(conn, [PID], load_evaluation_context(ld))[PID]
+    conn.close()
+    return ev, [round(y.salary) for y in ev.path]
+
+
+def test_final_year_of_multiyear_deal_uses_current_year_salary(league):
+    """The last signed year of a 3-year deal is priced at that year's salary, not the first year's."""
+    ev, sal = _evaluate_multiyear(league, service_years=5, salaries=(800_000, 5_700_000, 16_200_000), current_year=2)
+    assert ev.ctrl_type == "arb"
+    assert sal[0] == 16_200_000, sal
+
+
+def test_multiyear_deal_not_misread_as_minimum_deal(league):
+    """A final year above the minimum after a minimum first year is not a minimum deal (arbitration by service)."""
+    ev, sal = _evaluate_multiyear(league, service_years=3, salaries=(MIN_SAL, 5_000_000, 5_000_000), current_year=2)
+    assert ev.ctrl_type == "arb"
+    assert sal[0] == 5_000_000, sal
