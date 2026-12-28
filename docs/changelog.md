@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 133 — Rolling-window plate-appearance stats (`#145`, slice 3)
+
+- **`src/statsplusplus/rolling_stats.py`.** New pure module (no database, no files). `rolling_stat(series, window, stat)` returns a stat over the last 25, 50, 100 or 200 plate appearances (any positive count works) with a trend line of one value per plate appearance from the first full window on. Stats: wOBA, OPS, AVG, OBP, SLG, strikeout rate and walk rate. A pitcher's series is the batters he faced, so every stat is the opposing equivalent. A player with fewer plate appearances than the window gets the count ("60 PA", "10 BF"), the whole-series value, and no current value or trend. wOBA uses the league's own calibrated weights, league wOBA and wOBA scale; without them wOBA is refused and the other stats still work.
+- **Source-data limits, recorded in the module.** Result codes are inferred from a sample (one table, `RESULT_CODES`). There is no intentional-walk flag, so every walk counts as unintentional. A sacrifice flag does not say bunt or fly: a flagged air out counts as a sacrifice fly and any other flagged plate appearance as a sacrifice hit. Order is date, time, game, inning, outs, then the API id, which is not chronological, so a batter who bats twice in one inning with the same outs can be misordered and a window edge can be one plate appearance off.
+- **`src/statsplusplus/data/plate_appearance_reader.py`.** Read-only: `load_series` returns one player's plate appearances for one season (a traded player is one series across teams; a pitcher's are the batters he faced) and `load_league_woba` reads the calibration through `config.evaluation_context`. Nothing calls either yet, and no page changed.
+- **Stored values.** None change. No schema change.
+- Tests: `tests/test_rolling_stats.py`.
+
+---
+
 ## Session 132 — `/atbats` plate appearances stored (`#145`, slice 2)
 
 - **`src/statsplusplus/data/db.py`.** New table `plate_appearances` (one row per plate appearance: batter, pitcher, game, date, season, result code, exit velocity, launch angle, sprint speed, hit location) with a unique key on (season, PA id) and indexes on (batter, date, game), (pitcher, date, game) and (game). A small table `atbats_pull` remembers what the last successful pull left unserved. Both are created empty on the next start. Nothing reads them yet and nothing in the evaluation uses them.

@@ -15,6 +15,7 @@ statsplusplus/
 ├── src/statsplusplus/          # Core package (all logic lives here)
 │   ├── version.py                  # Single version source (reads pyproject/metadata) + semver compare
 │   ├── presentation.py             # Display thresholds and labels (bust flag, bust/risk colours, draft profile-pill cut-offs); Jinja global `pres` + CLI
+│   ├── rolling_stats.py            # Rolling-window PA stats (wOBA, OPS, AVG/OBP/SLG, K%, BB%) for a batter or a pitcher's BF; pure, display only (#145)
 │   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections
 │   ├── updates.py                  # GitHub update check (cached) + "What's New" highlights gating
 │   ├── models/                     # Typed dataclasses (contracts between layers)
@@ -57,6 +58,7 @@ statsplusplus/
 │   │   ├── db.py                       # Connection management, schema, all migrations
 │   │   ├── evaluation_engine.py        # Batch player evaluation (composite/ceiling)
 │   │   ├── refresh.py                  # API → DB pipeline
+│   │   ├── plate_appearance_reader.py  # Read-only loaders for rolling_stats: a player's season of plate_appearances, the league's wOBA calibration
 │   │   ├── atbats_ingest.py            # /atbats plate appearances → plate_appearances (display only; runs as a detached background step after a refresh, with its own lock)
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
