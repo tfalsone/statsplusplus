@@ -692,7 +692,16 @@ class TestScarcityMultiplier:
 
     def test_high_ceiling_full(self):
         """High ceiling → full scarcity."""
-        assert scarcity_multiplier(55.0) >= 0.95
+        assert scarcity_multiplier(60.0) >= 0.95
+
+    def test_default_curve_has_no_cliff(self):
+        """Smoothed SCARCITY_MULT_DEFAULT spans 40–60 with bounded 1-pt and 3-pt steps."""
+        vals = [scarcity_multiplier(float(c)) for c in range(40, 81)]
+        max_1pt = max(vals[i + 1] - vals[i] for i in range(len(vals) - 1))
+        max_3pt = max(vals[i + 3] - vals[i] for i in range(len(vals) - 3))
+        assert max_1pt <= 0.10 + 1e-9
+        assert max_3pt <= 0.28 + 1e-9
+        assert all(vals[i + 1] >= vals[i] - 1e-12 for i in range(len(vals) - 1))
 
     def test_premium_position_boost(self):
         """SS gets a positive shift (higher effective ceiling)."""
@@ -705,6 +714,72 @@ class TestScarcityMultiplier:
         first = scarcity_multiplier(50.0, bucket="1B")
         generic = scarcity_multiplier(50.0)
         assert first < generic
+
+    def test_parse_and_validate_scarcity_table(self):
+        """parse_scarcity_table / is_valid_scarcity_table accept valid curves and reject degenerate/malformed ones."""
+        from statsplusplus.evaluation.constants import (
+            SCARCITY_MULT_DEFAULT,
+            is_valid_scarcity_table,
+            parse_scarcity_table,
+        )
+        from statsplusplus.evaluation.surplus import is_valid_scarcity_table as surplus_is_valid
+
+        assert surplus_is_valid is is_valid_scarcity_table
+        assert is_valid_scarcity_table(SCARCITY_MULT_DEFAULT)
+        assert parse_scarcity_table({"40": 0.0, "50": 0.5, "80": 1.0}) == {40: 0.0, 50: 0.5, 80: 1.0}
+
+        bad_inputs = [
+            None,
+            [],
+            [0.0, 0.5, 1.0],
+            42,
+            {},
+            {40: 1.0, 80: 1.0},                              # degenerate 2-point collapse
+            {40: 0.5, 50: 0.5, 80: 0.5},                     # flat & min >= 0.50
+            {40: 0.1, 50: 0.2, 80: 0.3},                     # span < 0.25
+            {40: 0.55, 50: 0.80, 80: 1.0},                   # min >= 0.50
+            {True: 0.0, 50: 0.5, 80: 1.0},                   # bool key
+            {40: False, 50: 0.5, 80: True},                  # bool value
+            {"bad": 0.0, "50": 0.5, "80": 1.0},              # non-int string key
+            {"40.5": 0.0, "50": 0.5, "80": 1.0},             # float string key
+            {40.5: 0.0, 50: 0.5, 80: 1.0},                   # float key
+            {40: float("nan"), 50: 0.5, 80: 1.0},            # NaN value
+            {40: 0.0, 50: float("inf"), 80: 1.0},            # inf value
+            {40: -0.1, 50: 0.5, 80: 1.0},                    # value < 0
+            {40: 0.0, 50: 0.5, 80: 1.2},                     # value > 1
+            {40: 0.0, 50: 0.8, 60: 0.5, 80: 1.0},            # non-monotonic
+            {0: 0.0, 1: 0.5, 2: 1.0},                        # off-domain max_key < 55
+            {50: 0.0, 60: 0.5, 80: 1.0},                     # off-domain min_key > 45
+            {40: 0.0, "40": 0.1, 50: 0.5, 80: 1.0},          # duplicate parsed key
+        ]
+        for bad in bad_inputs:
+            assert parse_scarcity_table(bad) is None, f"expected None for {bad!r}"
+            assert not is_valid_scarcity_table(bad), f"expected False for {bad!r}"
+
+    def test_model_weights_scarcity_mult_guards_degenerate_and_malformed(self):
+        """ModelWeights.scarcity_mult returns valid calibrated tables and falls back to default safely."""
+        from statsplusplus.evaluation.constants import ModelWeights, SCARCITY_MULT_DEFAULT
+
+        valid = ModelWeights(raw={"SCARCITY_MULT": {"40": 0.0, "48": 0.4, "56": 0.9, "80": 1.0}})
+        assert valid.scarcity_mult == {40: 0.0, 48: 0.4, 56: 0.9, 80: 1.0}
+
+        for raw_val in (
+            None,
+            {"40": 1.0, "80": 1.0},
+            {"bad": 0.0, "50": 0.5, "80": 1.0},
+            {"40": True, "50": 0.5, "80": 1.0},
+            {"0": 0.0, "1": 0.5, "2": 1.0},
+        ):
+            w = ModelWeights(raw={"SCARCITY_MULT": raw_val} if raw_val is not None else {})
+            assert w.scarcity_mult == SCARCITY_MULT_DEFAULT
+
+    def test_scarcity_multiplier_falls_back_on_invalid_override(self):
+        """scarcity_multiplier rejects degenerate/malformed overrides and falls back to default."""
+        default_50 = scarcity_multiplier(50.0)
+        assert scarcity_multiplier(50.0, scarcity_table={40: 1.0, 80: 1.0}) == pytest.approx(default_50)
+        assert scarcity_multiplier(50.0, scarcity_table={"bad": 0.0, "50": 0.5, "80": 1.0}) == pytest.approx(default_50)  # type: ignore[arg-type]
+        custom = {40: 0.0, 50: 0.75, 80: 1.0}
+        assert scarcity_multiplier(50.0, scarcity_table=custom) == pytest.approx(0.75)
 
 
 class TestMarketValue:

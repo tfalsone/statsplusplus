@@ -12,6 +12,8 @@ Design: this module provides:
 from __future__ import annotations
 
 import json
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -471,9 +473,62 @@ LEVEL_AGE_DISCOUNT_RATE: float = 0.04
 NO_TRACK_RECORD_DISCOUNT: float = 0.50
 
 SCARCITY_MULT_DEFAULT: dict[int, float] = {
-    42: 0.0, 44: 0.03, 45: 0.10, 46: 0.20, 47: 0.35, 48: 0.50,
-    49: 0.65, 50: 0.80, 51: 0.90, 52: 0.97, 53: 1.0, 80: 1.0,
+    40: 0.0, 42: 0.03, 44: 0.10, 46: 0.20, 48: 0.32, 50: 0.50,
+    52: 0.65, 54: 0.80, 56: 0.88, 58: 0.95, 60: 1.0, 80: 1.0,
 }
+
+
+def parse_scarcity_table(raw: Any) -> Optional[dict[int, float]]:
+    """Parse and validate a scarcity multiplier table on the 20-80 ceiling scale.
+
+    Accepts only a Mapping with integer (or int-string) keys and finite numeric
+    values in [0.0, 1.0] (rejecting bool keys/values). Enforces non-degeneracy
+    and domain coverage: >= 3 points, min_key <= 45, max_key >= 55, monotonically
+    non-decreasing values, min(values) < 0.50, and span >= 0.25. Returns a
+    sorted dict[int, float] or None without raising.
+    """
+    if not isinstance(raw, Mapping):
+        return None
+    parsed: dict[int, float] = {}
+    for k, v in raw.items():
+        if isinstance(k, bool) or isinstance(v, bool):
+            return None
+        if isinstance(k, int):
+            ik = k
+        elif isinstance(k, str):
+            try:
+                ik = int(k)
+            except ValueError:
+                return None
+        else:
+            return None
+        if ik in parsed or not isinstance(v, (int, float)):
+            return None
+        fv = float(v)
+        if not math.isfinite(fv) or fv < 0.0 or fv > 1.0:
+            return None
+        parsed[ik] = fv
+    if len(parsed) < 3:
+        return None
+    pts = sorted(parsed)
+    if pts[0] > 45 or pts[-1] < 55:
+        return None
+    prev = -1.0
+    for k in pts:
+        val = parsed[k]
+        if val < prev:
+            return None
+        prev = val
+    min_v = parsed[pts[0]]
+    max_v = parsed[pts[-1]]
+    if min_v >= 0.50 or (max_v - min_v) < 0.25:
+        return None
+    return {k: parsed[k] for k in pts}
+
+
+def is_valid_scarcity_table(table: Any) -> bool:
+    """Return True iff ``table`` parses as a valid non-degenerate scarcity curve."""
+    return parse_scarcity_table(table) is not None
 
 # ---------------------------------------------------------------------------
 # MLB contract surplus model defaults
@@ -805,11 +860,8 @@ class ModelWeights:
     def scarcity_mult(self) -> dict[int, float]:
         """Scarcity multiplier by ceiling tier."""
         if self._scarcity_mult is None:
-            raw = self.raw.get("SCARCITY_MULT")
-            if raw and isinstance(raw, dict):
-                self._scarcity_mult = {int(k): v for k, v in raw.items()}
-            else:
-                self._scarcity_mult = dict(SCARCITY_MULT_DEFAULT)
+            parsed = parse_scarcity_table(self.raw.get("SCARCITY_MULT"))
+            self._scarcity_mult = parsed if parsed is not None else dict(SCARCITY_MULT_DEFAULT)
         return self._scarcity_mult
 
     @property

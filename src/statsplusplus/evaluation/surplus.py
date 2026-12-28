@@ -20,6 +20,8 @@ from statsplusplus.evaluation.constants import (
     SCARCITY_MULT_DEFAULT,
     SCARCITY_POS_BASE_SHIFT,
     ModelWeights,
+    is_valid_scarcity_table,  # noqa: F401  (re-exported)
+    parse_scarcity_table,
 )
 from statsplusplus.evaluation.war import peak_war_from_score  # noqa: F401  (re-exported)
 from statsplusplus.utils.positions import (
@@ -223,7 +225,7 @@ def scarcity_multiplier(
     ceiling: float,
     bucket: Optional[str] = None,
     def_rating: Optional[int] = None,
-    scarcity_table: Optional[dict[int, float]] = None,
+    scarcity_table: Optional[Mapping[int, float]] = None,
 ) -> float:
     """Interpolate scarcity multiplier from ceiling score.
 
@@ -246,7 +248,8 @@ def scarcity_multiplier(
         shift = int(shift * scale)
 
     effective_ceiling = ceiling + shift
-    table = scarcity_table or SCARCITY_MULT_DEFAULT
+    parsed = parse_scarcity_table(scarcity_table) if scarcity_table is not None else None
+    table = parsed if parsed is not None else SCARCITY_MULT_DEFAULT
     pts = sorted(table.keys())
 
     if effective_ceiling <= pts[0]:
