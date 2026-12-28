@@ -152,8 +152,9 @@ def test_input_order_does_not_matter():
     rows = make_rows(CODES_220)
     shuffled = rows[:]
     random.Random(7).shuffle(shuffled)
-    assert rs.rolling_stat(shuffled, 100, "woba", weights=LEAGUE) == rs.rolling_stat(rows, 100, "woba", weights=LEAGUE)
-    assert rs.rolling_stat(rows, 100, "woba", weights=LEAGUE) == rs.rolling_stat(rows, 100, "woba", weights=LEAGUE)
+    r = rs.rolling_stat(shuffled, 100, "woba", weights=LEAGUE)
+    assert r.current == pytest.approx(hand_woba(CODES_220[-100:]))          # an independent value, not a self-comparison
+    assert r == rs.rolling_stat(rows, 100, "woba", weights=LEAGUE)
 
 
 def test_order_is_date_time_game_inning_outs_then_id():
@@ -296,15 +297,34 @@ def test_reader_keeps_regular_season_only(league_dir):
     assert rs.rolling_stat(rows, 2, "k_pct").current == 0.5
 
 
-def test_early_season_with_only_spring_rows_is_an_empty_series(league_dir):
+def test_a_veteran_early_in_the_season_gets_an_empty_current_series_not_last_seasons(league_dir):
+    """2033 regular season stored, 2034 has only spring training so far: the current season is 2034, which is empty."""
     seed(league_dir, [api_row(1, 50, 900, 10, "2034-02-25", HR, game_type=2),
                       api_row(2, 50, 900, 10, "2033-09-01", S, game=2, game_type=0)])
     conn = get_connection(league_dir)
-    assert reader.load_series(conn, 50, year=2034).rows == ()
-    assert [r["pa_id"] for r in reader.load_series(conn, 50).rows] == [2]     # latest REGULAR-season year: 2033
-    only_spring = reader.load_series(conn, 51)
+    current = reader.load_series(conn, 50)
+    assert current.rows == () and current.year == 2034
+    last = reader.load_series(conn, 50, year=2033)
+    assert [r["pa_id"] for r in last.rows] == [2] and last.year == 2033
+    nobody = reader.load_series(conn, 51)
     conn.close()
-    assert only_spring.rows == ()
+    assert nobody.rows == () and nobody.year is None
+
+
+def test_a_player_whose_latest_rows_are_the_all_star_game_still_has_that_season_current(league_dir):
+    seed(league_dir, [api_row(1, 50, 900, 10, "2034-07-11", HR, game_type=4),
+                      api_row(2, 50, 900, 10, "2033-09-01", S, game=2, game_type=0)])
+    conn = get_connection(league_dir)
+    series = reader.load_series(conn, 50)
+    conn.close()
+    assert series.year == 2034 and series.rows == ()
+
+
+def test_the_reader_refuses_an_unknown_side(league_dir):
+    conn = get_connection(league_dir)
+    with pytest.raises(ValueError):
+        reader.load_series(conn, 50, side="umpire")
+    conn.close()
 
 
 # --- the sacrifice flag (F2)

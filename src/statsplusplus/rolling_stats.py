@@ -7,10 +7,11 @@ own calibrated linear weights (``LeagueWoba``: ``run_space.woba_weights``, ``lg_
 
 Limits from the source data: result codes are inferred (``RESULT_CODES``); there is no intentional-walk flag, so every
 walk counts as unintentional (``NOTES``, to be shown wherever the stat is); the sacrifice flag appears only on results
-2, 4 and 5 in the sample and does not say bunt or fly, so on an out it removes the at-bat, and a flagged air out (code 5)
-is a sacrifice fly (kept in the wOBA and OBP denominators) while a flagged ground out is a sacrifice hit (left out);
-order is (date, time, game id, inning, outs, PA id) and the API id is not chronological, so a batter who bats twice in
-one inning with the same outs can be misordered and a window edge can be off by one PA.
+2, 4 and 5 in the sample and does not say bunt or fly. Inferred, not confirmed: on an out it removes the at-bat, a
+flagged air out (code 5) is a sacrifice fly (kept in the wOBA and OBP denominators) and a flagged ground out a
+sacrifice hit (left out). On a walk the flag is ignored and what it means there is not confirmed (it may mark an
+intentional walk). Order is (date, time, game id, inning, outs, PA id); the API id is not chronological, so a batter
+who bats twice in one inning with the same outs can be misordered and a window edge can be off by one PA.
 """
 
 from __future__ import annotations

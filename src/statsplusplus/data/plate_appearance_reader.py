@@ -18,9 +18,14 @@ _WEIGHT_KEYS = ("ubb", "hbp", "b1", "b2", "b3", "hr")
 _SELECT = "pa_id, date, time, game_id, game_type, team_id, inning, outs, result, sac"
 # game_type 0 is the regular season: in one league's sample it is 2,645 games from opening day to the last day, while 2
 # is the spring-training month before it and 4 and 8 are one-day all-star and showcase games (docs/client_reference.md).
-# League wOBA comes from regular-season stats, so the series must too.
+# League wOBA comes from regular-season stats, so the series must too. Postseason PAs are therefore left out for now:
+# no postseason game type appears in the sample (it ended on the last regular-season day), so its code is unobserved and
+# is deliberately not guessed here. Add it once a sample that includes a postseason shows it.
 REGULAR_SEASON = 0
-# calibrate._calibrate_run_space writes this when the last season has no team stats; it is a placeholder, not data
+# calibrate._calibrate_run_space writes this when the last season has no team stats; it is a placeholder, not data.
+# tool_weights.json carries no provenance field and the value is rounded to 4 decimals, so a league whose real wOBA
+# rounds to exactly .3200 would be taken for the placeholder (rare: about 1 in several thousand); it then shows no
+# league reference, which is the safe direction.
 _LG_WOBA_PLACEHOLDER = 0.32
 
 
@@ -28,15 +33,20 @@ def load_series(conn: sqlite3.Connection, player_id: int, *, side: str = "batter
                 year: Optional[int] = None) -> PaSeries:
     """One player's regular-season plate appearances for one season, in (date, time, game, inning, outs, id) order.
 
-    ``side="batter"`` reads the PAs he had; ``side="pitcher"`` the PAs he faced; the series carries its side. A traded
-    player is one series: rows are matched on the player, never on the team. Spring training, the all-star game and the
-    showcase game are left out. ``year`` defaults to the player's latest season with a regular-season PA, so early in a
-    season with only spring rows stored the series is empty rather than made of spring games.
+    ``side="batter"`` reads the PAs he had; ``side="pitcher"`` the PAs he faced; the series carries its side and its
+    season (``year``). A traded player is one series: rows are matched on the player, never on the team. Only
+    regular-season games are kept; spring training, the all-star game and the showcase game are left out, and the
+    postseason too (its game type has not been observed, see ``REGULAR_SEASON``).
+
+    ``year`` defaults to the current season: the latest season with a stored PA of any game type. Early in a season,
+    when only spring-training rows exist for it, the series is therefore EMPTY rather than last season's; ask for
+    ``year=`` explicitly to read an earlier season. ``year`` is None only for a player with no stored PA at all.
     """
+    if side not in _SIDE_COLUMN:
+        raise ValueError(f"side must be 'batter' or 'pitcher', not {side!r}")
     column = _SIDE_COLUMN[side]            # a fixed column name, never built from the caller's input
     if year is None:
-        year = conn.execute(f"SELECT MAX(year) FROM plate_appearances WHERE {column} = ? AND game_type = ?",
-                            (player_id, REGULAR_SEASON)).fetchone()[0]
+        year = conn.execute(f"SELECT MAX(year) FROM plate_appearances WHERE {column} = ?", (player_id,)).fetchone()[0]
         if year is None:
             return PaSeries(side=side, rows=())
     cur = conn.execute(
