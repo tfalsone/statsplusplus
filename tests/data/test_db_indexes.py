@@ -21,7 +21,7 @@ EXPECTED_INDEXES: set[str] = {
 }
 
 QUERY_PLAN_CASES: list[tuple[str, str, tuple[Any, ...], tuple[str, ...]]] = [
-    ("latest_ratings_full", "SELECT * FROM latest_ratings", (), ("idx_ratings_snapshot_date", "SCAN ratings")),
+    ("latest_ratings_full", "SELECT * FROM latest_ratings", (), ("idx_ratings_snapshot_date",)),
     ("latest_ratings_pid", "SELECT * FROM latest_ratings WHERE player_id = ?", (42,), ("idx_ratings_snapshot_date",)),
     ("mlb_batting", "SELECT * FROM mlb_batting_stats WHERE year = ? AND split_id = ? AND team_id = ?", (2033, 1, 5), ("idx_batting_year_split_league_team", "idx_players_league_pid")),
     ("mlb_pitching", "SELECT * FROM mlb_pitching_stats WHERE year = ? AND split_id = ? AND team_id = ?", (2033, 1, 5), ("idx_pitching_year_split_league_team", "idx_players_league_pid")),
@@ -134,6 +134,7 @@ def test_analyze_gating(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
     with real_get(league_dir) as conn:
         conn.execute("DROP INDEX idx_teams_parent_team_id")
+        assert _has_stat1(conn)
     conn.close()
 
     traced.clear()
@@ -178,6 +179,11 @@ def test_init_schema_collision_closes_connection(tmp_path: Path, monkeypatch: py
         opened[0].execute("SELECT 1")
 
 
+def _norm_rows(sql: str, rows: list[sqlite3.Row]) -> list[tuple[Any, ...]]:
+    tuples = [tuple(r) for r in rows]
+    return tuples if "ORDER BY" in sql.upper() else sorted(tuples)
+
+
 @pytest.fixture(scope="module")
 def indexed_fixture_db(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, list[tuple[Any, ...]]]]:
     league_dir = tmp_path_factory.mktemp("plan_lg")
@@ -218,7 +224,7 @@ def indexed_fixture_db(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, 
                          [(t, y, s) for t in range(1, 33) for y in range(2029, 2034) for s in (1, 2, 3)])
         conn.executemany("INSERT INTO games (game_id, home_team, away_team, date, played) VALUES (?, ?, ?, ?, ?)",
                          [(g, (g % 32) + 1, ((g + 7) % 32) + 1, f"2033-{(g % 6) + 4:02d}-{(g % 28) + 1:02d}", int(g % 10 != 0)) for g in range(1, 20001)])
-        baseline = {name: sorted(tuple(r) for r in conn.execute(sql, params).fetchall()) for name, sql, params, _ in QUERY_PLAN_CASES}
+        baseline = {name: _norm_rows(sql, conn.execute(sql, params).fetchall()) for name, sql, params, _ in QUERY_PLAN_CASES}
         assert db._create_indexes(conn) is True
         db._maybe_analyze(conn, True)
     return league_dir, baseline
@@ -231,8 +237,11 @@ def test_query_plan_and_equivalence(
 ) -> None:
     league_dir, baseline = indexed_fixture_db
     with db.open_connection(league_dir) as conn:
-        plan = "\n".join(r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall())
+        details = [r["detail"] for r in conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall()]
+        plan = "\n".join(details)
         for token in expected_tokens:
             assert token in plan, f"{name}: missing {token!r} in plan:\n{plan}"
-        actual = sorted(tuple(r) for r in conn.execute(sql, params).fetchall())
+        if name == "latest_ratings_full":
+            assert "SCAN ratings" in details, f"{name}: expected bare outer table scan in {details!r}"
+        actual = _norm_rows(sql, conn.execute(sql, params).fetchall())
     assert actual == baseline[name], f"{name}: query output changed after indexing"
