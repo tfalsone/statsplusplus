@@ -27,22 +27,47 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 _EXCLUDES=(
-  ".git/*" ".gitignore" "data/*"
-  "__pycache__/*" "*/__pycache__/*" "*.pyc"
-  ".kiro/*" ".playwright-mcp/*" "tests/*"
-  "docs/screenshots/*" "assets/screenshots/*"
-  "assets/*.png" "assets/*.jpg" "samples/*"
-  "scripts/research/*"
-  "*.Zone.Identifier" ".venv/*" "MANIFEST.txt"
+  ".git" ".git/" ".git/*" ".gitignore"
+  "data/" "data/*"
+  "__pycache__/" "__pycache__/*" "*/__pycache__/" "*/__pycache__/*" "*.pyc" "*.pyo"
+  ".kiro/" ".kiro/*"
+  ".playwright-mcp/" ".playwright-mcp/*"
+  "tests/" "tests/*"
+  "docs/screenshots/" "docs/screenshots/*"
+  "assets/screenshots/" "assets/screenshots/*"
+  "assets/*.png" "assets/*.jpg"
+  "samples/" "samples/*"
+  "scripts/research/" "scripts/research/*"
+  ".venv/" ".venv/*"
+  ".pytest_cache/" ".pytest_cache/*"
+  ".mypy_cache/" ".mypy_cache/*"
+  ".hypothesis/" ".hypothesis/*"
+  "*.egg-info/" "*.egg-info/*"
+  ".env" "*/.env"
+  "*.Zone.Identifier" "*:Zone.Identifier"
+  "MANIFEST.txt"
 )
 
 rm -f "$OUT"
 
+# Build quoted -x arguments so bash never glob-expands exclude patterns before zip sees them
+_EXCLUDE_ARGS=()
+for pat in "${_EXCLUDES[@]}"; do
+    _EXCLUDE_ARGS+=(-x "$pat")
+done
+
 # Create a clean zip excluding dev/runtime files
-zip -r "$OUT" . $(printf -- '-x %s ' "${_EXCLUDES[@]}") >/dev/null
+zip -r "$OUT" . "${_EXCLUDE_ARGS[@]}" >/dev/null
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+cleanup() {
+    trap - EXIT INT TERM
+    rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+
 unzip -Z1 "$OUT" | grep -v '/$' | sort > "$TMP/MANIFEST.txt"
 # -j: store as top-level MANIFEST.txt regardless of where it was generated
 zip -j "$OUT" "$TMP/MANIFEST.txt" >/dev/null
