@@ -1,7 +1,7 @@
 # Player Valuation Model
 
 > **Status:** Living · **Owns:** surplus/valuation model (`src/statsplusplus/evaluation/{surplus,player_value}.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 126 (PAP scale constants named in evaluation/surplus.py — no model change, `#67`)
+> **Writing standard:** prose · **Last verified against code:** Session 131 (affiliate-scoped age 24–32 empirical MLB-absorption scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, and scarcity excluded from guaranteed-year blocks, `#18`, review polish); Session 126 (PAP scale constants named in evaluation/surplus.py — no model change, `#67`)
 
 Plain-language explanation of how Stats++ values prospects and MLB players.
 For the full pipeline, see `evaluation_system_overview.md`. For implementation
@@ -217,11 +217,17 @@ The raw surplus total is multiplied by three factors:
   no bonus for maxed prospects (proximity already rewarded by dev discount and
   time-value discount).
 
-- **Scarcity multiplier** (0.0 to 1.0): based on Pot (ceiling), not FV. Low-ceiling
-  players (Pot 40-44) are freely available on waivers and minor league free agency,
-  so their theoretical surplus has no real trade value. Calibrated from actual
-  free agent availability data in the league (sigmoid mapping, monotonic).
-  Position-adjusted: premium positions get a Pot shift before scarcity lookup
+- **Scarcity multiplier** (0.0 to 1.0): based on ceiling score (or normalized
+  Pot), not FV. Low-ceiling players (40–44) are freely available on waivers and
+  minor league free agency, so their theoretical surplus has little real trade
+  value. Calibrated mid-season from empirical MLB absorption among MLB-ready
+  rostered players (ages 24–32) across the primary league and affiliate minor
+  leagues (`ceiling_score` primary with `norm(pot)` fallback, 3-band interior
+  smoothing, degeneracy-checked via `parse_scarcity_table` /
+  `is_valid_scarcity_table`). `compute_player_value` reads the validated
+  `weights.scarcity_mult` and falls back to the smoothed 40–60
+  `SCARCITY_MULT_DEFAULT` when absent, malformed, or degenerate.
+  Position-adjusted: premium positions get a ceiling shift before scarcity lookup
   (SS: +4, CF: +2, SP: +2, C/2B/3B: +1, COF/RP: -2, 1B: -3). For defense-dependent
   positions (CF/SS/C/2B/3B), the shift scales with defensive potential rating
   (full at 70+, linear 50-70, zero below 50).
@@ -248,9 +254,9 @@ than he is worth"). Each remaining year counts by the option the team holds:
 
 | Year | Counts |
 |---|---|
-| Guaranteed: a signed year, the current season, a player-option year | value − salary, its real sign. The block's total is not shrunk by the multipliers when negative. |
-| Team or vesting option | value − salary when positive, else minus the buyout (the team declines) |
-| Arbitration or pre-arb | max(0, value − salary): the team can non-tender or release |
+| Guaranteed: a signed year, the current season, a player-option year | value − salary, its real sign. Positive guaranteed blocks exclude `scar_mult` (priced at `1.0×` for `sc = 1.0` established players, symmetric with negative guaranteed blocks; lower-`sc` signed players keep non-scarcity multipliers). Negative block totals are unscaled (`1.0×`). |
+| Team or vesting option | `mult` (including `scar_mult`) × (value − salary) when positive, else at worst minus the buyout (the team declines) |
+| Arbitration or pre-arb | `mult` (including `scar_mult`) × max(0, value − salary): the team can non-tender or release |
 
 **Season in progress (§6i).** Year 0 of a player already in the majors is the current
 season, so only the part still to be played counts: the stored year 0 value, salary
@@ -265,16 +271,12 @@ the latest earlier season with games; a league with no earlier season is not
 pro-rated. The shared reader is `statsplusplus.data.season_clock`.
 
 A prospect (an outcome point, or a graded player under stat confidence 0.5 aged 25 or
-less, signed or not) keeps the $0 floor, because he can be released at no cost. Any
-other player with a signed contract owes it. Trade scenarios
-(0.85 / 1.00 / 1.15) scale only a positive surplus; a negative one is the same in
-every scenario. Not modelled: no-trade clauses, incentives, and whether declining an
-option cancels later years.
-
-Known limit: the multiplier on a positive guaranteed block includes the scarcity
-multiplier, which is 0 at an effective ceiling of 42 or less, so a low-ceiling veteran
-gets $0 for a positive guaranteed block and the full amount for a negative one. It is
-to be measured after the release, then kept or changed.
+less, signed or not) keeps the $0 floor and `scar_mult`, because he can be released at
+no cost. Any other player with a signed contract owes it; positive guaranteed-year
+blocks exclude `scar_mult` while team-option and arbitration/pre-arb years retain it
+(`#18`). Trade scenarios (0.85 / 1.00 / 1.15) scale only a positive surplus; a negative
+one is the same in every scenario. Not modelled: no-trade clauses, incentives, and
+whether declining an option cancels later years.
 
 **WAR projection** uses a blend of two approaches:
 
@@ -374,7 +376,7 @@ loaded from `config/model_weights.json` when present:
   innings volume priors, pooled saturation anchors by role and the shrinkage constant `PITCHER_SAT_SHRINK_K` for each
   league's bottom anchor); the spine is calibrated per league and prices every pitcher (pitcher evaluation steps 4-7)
 - `OUTCOME_PRIOR` — outcome-distribution settings (`gap_point_mass`; the bust and Beta keys are no longer read)
-- `SCARCITY_MULT` — scarcity curve by Pot grade
+- `SCARCITY_MULT` — scarcity curve by 2-point ceiling band (empirical MLB absorption, ages 24–32, smoothed and degeneracy-guarded)
 - `OVR_TO_WAR` / `OVR_TO_WAR_CALIBRATED` — Ovr to WAR mapping (position-specific when calibrated)
 - `DEVELOPMENT_DISCOUNT` — bust probability by level (AAA 0.88, AA 0.78, A 0.68, Rookie 0.45, Intl 0.35)
 - `YEARS_TO_MLB` — estimated years until debut by level
@@ -383,8 +385,8 @@ loaded from `config/model_weights.json` when present:
 - `AGING_HITTER` / `AGING_PITCHER` — aging curve multipliers
 
 Calibration runs automatically during refresh via `calibrate.py`, deriving tables
-from the league's own data (position-specific Ovr→WAR regression, per-bucket
-FV→WAR, FA availability scarcity, arb salary outcomes). Falls back to hardcoded
+from the league's own data (position-specific Ovr→WAR regression, empirical MLB
+absorption scarcity, arb salary outcomes). Falls back to hardcoded
 defaults for new leagues or when data is insufficient.
 
 ---

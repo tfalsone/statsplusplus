@@ -6,7 +6,7 @@ Produces config/model_weights.json with:
   - OVR_TO_WAR: position-specific Ovr→WAR regression (slope + intercept)
   - FV_TO_PEAK_WAR: derived from OVR_TO_WAR by mapping FV→expected peak Ovr
   - ARB_PCT: arb salary as fraction of market value by arb year
-  - SCARCITY_MULT: FA availability by Pot grade (mid-season only)
+  - SCARCITY_MULT: Empirical MLB-absorption scarcity curve (mid-season only)
 
 Falls back to constants.py defaults when insufficient data.
 
@@ -16,7 +16,7 @@ Usage: python3 -m statsplusplus.data.calibrate [--dry-run]   (or: spp-calibrate)
 import json, logging, os, sys, math
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 # Project root (used to locate data/logs); client is a package import now.
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
@@ -31,6 +31,7 @@ from statsplusplus.evaluation.composite import defensive_score as _def_score_pkg
 from statsplusplus.evaluation.constants import DEFENSIVE_WEIGHTS, OVR_TO_WAR_DEFAULT as OVR_TO_WAR, \
     FV_TO_PEAK_WAR_DEFAULT as FV_TO_PEAK_WAR, \
     ARB_PCT_DEFAULT as ARB_PCT, SCARCITY_MULT_DEFAULT as SCARCITY_MULT, \
+    is_valid_scarcity_table, \
     MIN_REGRESSION_N, CALIBRATION_YEARS, DEFAULT_DOLLARS_PER_WAR, DEFAULT_MINIMUM_SALARY
 
 logger = logging.getLogger(__name__)
@@ -1720,94 +1721,122 @@ def _calibrate_arb_salary_model(conn, game_year, dpw):
 # Step 4: Scarcity curve
 # ---------------------------------------------------------------------------
 
-def _calibrate_scarcity(conn, game_date):
-    """Compute scarcity multiplier by Pot band. Mid-season only.
-    
-    Measures how concentrated talent is at each Pot level among rostered
-    players (team_id > 0). Uses the fraction of rostered players at each
-    Pot who are NOT on MLB rosters as a proxy for availability — low-Pot
-    talent is abundant in the minors, high-Pot talent gets absorbed into MLB.
-    
-    Compares each band's non-MLB rate to the baseline (Pot 38-42) and maps
-    through a sigmoid. Adapts to leagues with different roster structures.
-    Returns None during offseason.
+def _org_league_predicate(conn: Any, primary_lid: Optional[int]) -> tuple[str, list[int]]:
+    """SQL predicate scoping ``players`` (alias ``p``) to our primary org:
+    primary MLB league, its affiliate minor leagues, and FA/unassigned sentinels
+    (0 / NULL). Excludes explicit co-resident foreign league IDs (e.g. NPB).
+    """
+    if primary_lid is None:
+        return "1=1", []
+    has_affiliates = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='affiliate_leagues'"
+    ).fetchone() is not None
+    if has_affiliates:
+        return (
+            "(p.player_league_id IS NULL OR p.player_league_id = 0 "
+            "OR p.player_league_id = ? "
+            "OR p.player_league_id IN (SELECT league_id FROM affiliate_leagues))",
+            [primary_lid],
+        )
+    return (
+        "(p.player_league_id IS NULL OR p.player_league_id = 0 "
+        "OR p.player_league_id = ?)",
+        [primary_lid],
+    )
+
+
+def _scarcity_band_rates(
+    conn: Any,
+    col: str,
+    clause: str,
+    params: list[int],
+    *,
+    normalize: bool,
+) -> dict[int, float]:
+    """Query MLB-ready (age 24-32) rostered non-MLB rates in 2-pt bands for one score column."""
+    rows = conn.execute(f"""
+        SELECT r.{col} AS score,
+               SUM(CASE WHEN CAST(p.level AS TEXT) != '1' THEN 1 ELSE 0 END) AS non_mlb,
+               COUNT(*) AS total
+        FROM latest_ratings r
+        JOIN players p ON r.player_id = p.player_id
+        WHERE r.{col} IS NOT NULL
+          AND p.team_id > 0 AND p.level IS NOT NULL
+          AND p.age BETWEEN 24 AND 32 AND {clause}
+        GROUP BY r.{col}
+    """, params).fetchall()
+    bands: defaultdict[int, list[int]] = defaultdict(lambda: [0, 0])
+    for r in rows:
+        raw_val = norm(r["score"]) if normalize else r["score"]
+        if raw_val is None:
+            continue
+        v = float(raw_val)
+        if v < 38.0:
+            continue
+        center = (int(round(v)) // 2) * 2
+        bands[center][0] += int(r["non_mlb"])
+        bands[center][1] += int(r["total"])
+    return {
+        center: non_mlb / total
+        for center, (non_mlb, total) in sorted(bands.items())
+        if total >= 15
+    }
+
+
+def _calibrate_scarcity(conn: Any, game_date: str) -> Optional[dict[int, float]]:
+    """Compute scarcity multiplier by 2-point ceiling band. Mid-season only.
+
+    Measures empirical MLB absorption among MLB-ready rostered players (age 24-32,
+    scoped to our primary org + affiliate minor leagues). Uses ``ceiling_score``
+    exclusively when >= 3 bands qualify (supporting leagues where ``pot`` is NULL),
+    else falls back to normalized ``norm(pot)`` (fresh DB Pass 1). Applies 3-band
+    interior smoothing (0.25, 0.50, 0.25), monotonicity, and degeneracy validation.
+    Returns None during offseason or when data is insufficient/degenerate.
     """
     game_month = int(game_date[5:7])
     if game_month < 4 or game_month > 10:
         print("  Scarcity: skipped (offseason — FA pool is flooded)")
         return None
 
-    from statsplusplus.data.db import primary_league_predicate
-    _cl, _pr = primary_league_predicate(_primary_lid(conn))
-    rows = conn.execute(f"""
-        SELECT r.pot,
-               SUM(CASE WHEN p.level != 1 THEN 1 ELSE 0 END) as non_mlb,
-               COUNT(*) as total
-        FROM latest_ratings r
-        JOIN players p ON r.player_id = p.player_id
-        WHERE r.pot >= 38 AND p.team_id > 0 AND p.age BETWEEN 18 AND 32 AND {_cl}
-        GROUP BY r.pot ORDER BY r.pot
-    """, _pr).fetchall()
+    clause, params = _org_league_predicate(conn, _primary_lid(conn))
 
-    if not rows:
+    avail_rates = _scarcity_band_rates(conn, "ceiling_score", clause, params, normalize=False)
+    if len(avail_rates) < 3:
+        avail_rates = _scarcity_band_rates(conn, "pot", clause, params, normalize=True)
+
+    if len(avail_rates) < 3:
         return None
 
-    # Group into 2-point bands for smoothing
-    bands: defaultdict[Any, list[int]] = defaultdict(lambda: [0, 0])
-    for r in rows:
-        center = (r["pot"] // 2) * 2
-        bands[center][0] += r["non_mlb"]
-        bands[center][1] += r["total"]
-
-    avail_rates = {}
-    for center in sorted(bands.keys()):
-        non_mlb, total = bands[center]
-        if total >= 15:
-            avail_rates[center] = non_mlb / total
-
-    if not avail_rates:
-        return None
-
-    # Baseline: average non-MLB rate at Pot 38-42 (abundant talent)
+    # Baseline: mean non-MLB rate for bands <= 42 (abundant replacement talent)
     baseline_pts = [v for k, v in avail_rates.items() if k <= 42]
     baseline = sum(baseline_pts) / len(baseline_pts) if baseline_pts else 0.95
+    if baseline < 0.30:
+        return None
 
-    # Map ratio-to-baseline through a sigmoid:
-    # ratio ~1.0 (as available as low-Pot talent) → scarcity 0.0
-    # ratio ~0.65 → scarcity ~0.5
-    # ratio ~0.3 → scarcity ~0.95
-    import math
-    def _ratio_to_scarcity(ratio):
-        if ratio <= 0:
-            return 1.0
-        return max(0.0, min(1.0, 1.0 / (1.0 + math.exp(10 * (ratio - 0.65)))))
+    # Direct empirical MLB absorption + 3-band interior smoothing (0.25, 0.50, 0.25)
+    pts = sorted(avail_rates.keys())
+    raw = [max(0.0, min(1.0, 1.0 - avail_rates[k] / baseline)) for k in pts]
+    smoothed = [
+        (0.25 * raw[i - 1] + 0.50 * r_val + 0.25 * raw[i + 1]) if 0 < i < len(raw) - 1 else r_val
+        for i, r_val in enumerate(raw)
+    ]
 
-    raw = {}
-    for pot in sorted(avail_rates.keys()):
-        ratio = avail_rates[pot] / baseline if baseline > 0 else 0
-        raw[pot] = round(_ratio_to_scarcity(ratio), 2)
-
-    # Enforce monotonic non-decreasing
-    pts = sorted(raw.keys())
-    scarcity = {}
+    # Enforce monotonic non-decreasing (rounded to 2 dp) and cap once 1.0 is reached
+    result: dict[int, float] = {}
     prev = 0.0
-    for pot in pts:
-        val = max(prev, raw[pot])
-        scarcity[pot] = val
+    for k, s_val in zip(pts, smoothed):
+        if k >= 80:
+            break
+        val = max(prev, round(s_val, 2))
+        result[k] = val
         prev = val
-
-    # Find where scarcity first hits 1.0 and cap
-    result = {}
-    hit_one = False
-    for pot in pts:
-        if hit_one:
-            continue
-        result[pot] = scarcity[pot]
-        if scarcity[pot] >= 1.0:
-            hit_one = True
+        if val >= 1.0:
+            break
+    if not result or (prev - result[pts[0]]) < 0.25:
+        return None
     result[80] = 1.0
 
-    return result
+    return result if is_valid_scarcity_table(result) else None
 
 
 # ---------------------------------------------------------------------------
@@ -2066,15 +2095,17 @@ def calibrate(dry_run=False, ensure_dev_caches=True):
 
     # Step 4: Scarcity
     print("\n=== SCARCITY_MULT ===")
+    from statsplusplus.config.evaluation_context import load_evaluation_context
+    prior_scarcity = load_evaluation_context(league_dir).weights.scarcity_mult
     scarcity = _calibrate_scarcity(conn, game_date)
     if scarcity:
         for pot in sorted(scarcity.keys()):
-            old_val = SCARCITY_MULT.get(pot)
+            old_val = prior_scarcity.get(pot)
             old_disp = "—" if old_val is None else f"{old_val}"
             print(f"  Pot {pot}: {scarcity[pot]:.2f} (was {old_disp})")
     else:
         print("  Using existing curve (no update)")
-        scarcity = {str(k): v for k, v in SCARCITY_MULT.items()}
+        scarcity = dict(prior_scarcity)
 
     # Step: Positional rating estimation models (before conn closes)
     print("\n=== Positional Rating Models ===")

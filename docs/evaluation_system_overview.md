@@ -1,7 +1,7 @@
 # Player Evaluation System — High-Level Overview
 
 > **Status:** Living · **Owns:** evaluation pipeline (`src/statsplusplus/evaluation/`, `src/statsplusplus/data/{evaluation_engine,fv_calc,calibrate}.py`)
-> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 130 (final-year contract salary reads the current signed year and a contract with no year left reads as a minimum deal, `#134`); Session 129 (`data/surplus_validation.py` read-only report, `#29`); Session 126 (PAP scale in thousands leagues; PAP_DEFAULT_SCALE and PAP_BASELINE_DPW named in evaluation/surplus.py, `#67`; test hygiene, `#73`; read-only per-player surplus rows in evaluation_store, `#41`)
+> **Writing standard:** ASD-STE100 · **Last verified against code:** Session 131 (affiliate-scoped age 24–32 empirical MLB-absorption scarcity calibration, smoothed `SCARCITY_MULT_DEFAULT`, wired `weights.scarcity_mult`, and scarcity excluded from guaranteed-year blocks, `#18`, review polish); Session 130 (final-year contract salary reads the current signed year and a contract with no year left reads as a minimum deal, `#134`); Session 129 (`data/surplus_validation.py` read-only report, `#29`); Session 126 (PAP scale in thousands leagues; PAP_DEFAULT_SCALE and PAP_BASELINE_DPW named in evaluation/surplus.py, `#67`; test hygiene, `#73`; read-only per-player surplus rows in evaluation_store, `#41`)
 
 This document explains how the evaluation system works today. It is the single
 entry point for the evaluation pipeline. It replaces the out-of-date
@@ -723,6 +723,18 @@ Key rules:
   estimates it: the league minimum for pre-arb years, then an arbitration model.
 - **Scarcity** raises the value of hard-to-fill positions (shortstop, catcher,
   center field) and lowers easy ones (first base, corner outfield, reliever).
+  `data/calibrate.py` calibrates `SCARCITY_MULT` mid-season (months 4–10) from
+  empirical MLB absorption among MLB-ready rostered players (ages 24–32) across
+  the primary league and its `affiliate_leagues` (excluding co-resident foreign
+  leagues and NULL-level rows). Calibration uses `ceiling_score` exclusively when
+  at least three 2-point bands have N ≥ 15 (supporting leagues with NULL `pot`),
+  falling back to normalized `norm(pot)` before `evaluation_engine` populates
+  `ceiling_score`, with 3-band interior smoothing `(0.25, 0.50, 0.25)` and
+  degeneracy validation (`parse_scarcity_table` / `is_valid_scarcity_table`).
+  `compute_player_value` reads the validated `weights.scarcity_mult` (falling
+  back to the smoothed 40–60 `SCARCITY_MULT_DEFAULT` on missing, malformed, or
+  degenerate tables); offseason runs preserve a valid stored curve and heal a
+  degenerate one via `load_evaluation_context`.
 - **A prospect's surplus floor is zero; an established player can go below it
   (finalization §6f).** A prospect can be released at no cost, so each outcome point
   counts at least $0. An established player is owed his guaranteed money, so each
@@ -732,26 +744,26 @@ Key rules:
     option is undecided, any player-option year, because a released player is
     still paid the option) count at their real sign, value − salary. They are one
     block. A negative block total is not shrunk by the multipliers (a liability is
-    certain). A positive block total takes the multiplier. Each year in the block
-    takes the same factor, so the stored per-year path sums to the stored total
-    when the block mixes signs.
-  - *Team and vesting option years* count the multiplier times value − salary when
-    positive, else at worst minus the buyout (the team declines and pays it).
-  - *Arbitration and pre-arb years* count the multiplier times max(0, value −
-    salary) (non-tender or release).
-  - A prospect keeps the $0 floor, signed or not: an outcome-distribution point, or
-    a player the app counts as a prospect (graded, stat confidence below 0.5, age 25
-    or less: the `prospect_fv` cut, `constants.PROSPECT_MAX_AGE`). Any other player is
-    established when he has stat confidence of 0.5 or more or known salaries (a
-    29-year-old minor leaguer on a signed deal owes it).
+    certain). A positive block total takes only the non-scarcity multiplier
+    (`guaranteed_mult = effective_dev_discount × effective_cert_mult × option_mult`,
+    which equals `1.0×` at `stat_confidence = 1.0`), excluding `scar_mult` so
+    positive and negative guaranteed blocks are priced symmetrically for
+    established veterans (`#18`). Each year in the block takes the same factor,
+    so the stored per-year path sums to the stored total when the block mixes signs.
+  - *Team and vesting option years* count the full multiplier (including
+    `scar_mult`) times value − salary when positive, else at worst minus the
+    buyout (the team declines and pays it).
+  - *Arbitration and pre-arb years* count the full multiplier (including
+    `scar_mult`) times max(0, value − salary) (non-tender or release).
+  - A prospect keeps the $0 floor and `scar_mult`, signed or not: an
+    outcome-distribution point, or a player the app counts as a prospect (graded,
+    stat confidence below 0.5, age 25 or less: the `prospect_fv` cut,
+    `constants.PROSPECT_MAX_AGE`). Any other player is established when he has
+    stat confidence of 0.5 or more or known salaries (a 29-year-old minor leaguer
+    on a signed deal owes it).
     The path rows come from `evaluation_run.contract_option_years`
     (option flags and buyouts of the `contracts` table). Not modelled: no-trade
     clauses, incentives, and whether declining an option cancels later years.
-  - *Known limit:* the multiplier on a positive guaranteed block includes the
-    scarcity multiplier, which is 0 for an effective ceiling of 42 or less. A
-    low-ceiling veteran on a guaranteed deal therefore gets $0 for a positive block
-    and the full amount for a negative one. To be measured after the release
-    (task list), then decided: keep the rule or leave scarcity out of guaranteed years.
 - **A season in progress counts only its unplayed share (finalization §6i).**
   `data.season_clock.SeasonClock` reads the league's phase and each team's games
   played from the `games` table. For a player at the MLB level whose path starts now,
