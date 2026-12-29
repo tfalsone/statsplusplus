@@ -8,17 +8,18 @@
 .rf .rf-stats { margin-bottom: 12px; }
 .rf .rf-chip, .rf .rf-retry {
   font: inherit; font-size: 12px; min-height: 26px; padding: 3px 10px; cursor: pointer;
-  color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text-dim); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
 }
 .rf .rf-retry { color: var(--text); margin-left: 8px; }
 .rf .rf-chip:hover { color: var(--text); }
-.rf .rf-chip[aria-pressed="true"] { background: var(--highlight); color: var(--text); border-color: var(--text-dim); }
+/* a control's edge needs 3:1 against the panel (WCAG 1.4.11): --text-dim does, --border does not */
+.rf .rf-chip[aria-pressed="true"] { background: var(--highlight); color: var(--text); border-color: var(--text); }
 .rf .rf-chip:focus-visible, .rf .rf-info:focus-visible, .rf .rf-retry:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .rf .rf-info {
   font: inherit; font-size: 12px; width: 24px; height: 24px; line-height: 1; padding: 0; cursor: pointer;
-  color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); border-radius: 50%;
+  color: var(--text-dim); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 50%;
 }
-.rf .rf-info:hover, .rf .rf-info[aria-expanded="true"] { color: var(--text); border-color: var(--text-dim); }
+.rf .rf-info:hover, .rf .rf-info[aria-expanded="true"] { color: var(--text); border-color: var(--text); }
 .rf .rf-score { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .rf .rf-cell { border-top: 1px solid var(--border); padding-top: 6px; }
 /* the dashed rule is the key to the dashed league line in the trend */

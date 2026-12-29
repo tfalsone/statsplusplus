@@ -445,14 +445,32 @@ def test_the_route_refuses_what_is_not_offered(route_client):
 
 
 @pytest.mark.real_web
+def test_a_stat_nobody_offers_is_a_bad_request_for_every_player(route_client):
+    for pid in (HITTER, PITCHER, PROSPECT, 999999):                       # with plate appearances, without, and unknown
+        assert route_client.get(f"/api/player/{pid}/recent-form?stat=avg").status_code == 400, pid
+
+
+def test_a_bad_stat_is_refused_before_anyone_is_looked_up(tmp_path):
+    d = make_league(tmp_path)
+    for pid in (HITTER, PROSPECT, 424242):
+        with pytest.raises(rf.BadRequest):
+            run(d, pid, stat="nonsense")
+
+
+@pytest.mark.real_web
 def test_a_fault_inside_the_data_layer_is_a_server_error_not_a_bad_request(route_client, monkeypatch):
     def boom(*a, **k):
         raise ValueError("an internal failure")
 
     monkeypatch.setattr(rf.rs, "rolling_stat", boom)
-    route_client.application.config["PROPAGATE_EXCEPTIONS"] = False
-    assert route_client.get(f"/api/player/{HITTER}/recent-form").status_code == 500
-    assert route_client.get(f"/api/player/{HITTER}/recent-form?window=30").status_code == 400   # still the caller's fault
+    config = route_client.application.config
+    before = config.get("PROPAGATE_EXCEPTIONS")
+    config["PROPAGATE_EXCEPTIONS"] = False
+    try:
+        assert route_client.get(f"/api/player/{HITTER}/recent-form").status_code == 500
+        assert route_client.get(f"/api/player/{HITTER}/recent-form?window=30").status_code == 400   # still the caller's fault
+    finally:
+        config["PROPAGATE_EXCEPTIONS"] = before
 
 
 @pytest.mark.real_web
@@ -462,7 +480,7 @@ def test_the_route_says_nothing_to_show_for_a_player_with_no_plate_appearances(r
     assert route_client.get("/api/player/999999/recent-form").get_json() == {"available": False}
 
 
-# --- is he hot or cold: the recent value against his own season
+# --- is he hot or cold: the recent window against the rest of his season
 
 
 def rows_of(codes, start_id=1, batter=HITTER, pitcher=PITCHER):
@@ -471,24 +489,38 @@ def rows_of(codes, start_id=1, batter=HITTER, pitcher=PITCHER):
             for i, c in enumerate(codes)]
 
 
-def test_a_hitter_whose_last_50_beat_his_season_is_running_hot_and_the_reverse_cold(tmp_path):
+def test_a_hitter_whose_last_50_beat_the_rest_of_his_season_is_running_hot_and_the_reverse_cold(tmp_path):
     d = make_league(tmp_path)
     seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
     hot = run(d, window=50)
-    assert (hot["form"], hot["form_text"]) == ("hot", "Running hot compared with his season")
+    assert (hot["form"], hot["form_text"]) == ("hot", "Running hot compared with the rest of his season")
     d2 = make_league(tmp_path / "b")
     seed(d2, rows_of([HR] * 100 + [GO] * 50) + background(6000, 17))
     cold = run(d2, window=50)
-    assert (cold["form"], cold["form_text"]) == ("cold", "Running cold compared with his season")
+    assert (cold["form"], cold["form_text"]) == ("cold", "Running cold compared with the rest of his season")
 
 
-def test_the_verdict_is_against_his_season_and_not_the_league(tmp_path):
-    """Every PA is a home run: far above the league, and exactly his own season, so he is steady."""
+def test_the_verdict_is_against_his_own_season_and_not_the_league(tmp_path):
+    """Every PA is a home run: far above the league, and exactly his own earlier form, so he is steady."""
     d = make_league(tmp_path)
     seed(d, rows_of([HR] * 150) + background(6000, 18))
     out = run(d, window=50)
     assert out["current"] > out["league"] + 1.0
-    assert (out["form"], out["form_text"]) == ("steady", "Steady compared with his season")
+    assert (out["form"], out["form_text"]) == ("steady", "Steady compared with the rest of his season")
+
+
+def test_the_window_is_left_out_of_what_it_is_compared_with(tmp_path):
+    """50 plate appearances at 16% strikeouts, then 200 at 20%: the whole season is 19.2%, the earlier 50 are 16%.
+
+    Against the whole season 20% is inside the band (0.8 points); against the rest of the season it is 4.0 points and
+    clear of the 200-plate-appearance band (4.0 x sqrt(100/200) = 2.83), so he is cold."""
+    d = make_league(tmp_path)
+    codes = [K_] * 8 + [GO] * 42 + [K_] * 40 + [GO] * 160
+    seed(d, rows_of(codes) + background(6000, 22))
+    out = run(d, window=200, stat="k_pct")
+    assert out["current"] == pytest.approx(20.0) and out["season_value"] == pytest.approx(48 / 250 * 100)
+    assert abs(out["current"] - out["season_value"]) < 2.83                  # inside the band against the whole season
+    assert out["form"] == "cold"
 
 
 def test_a_window_under_50_is_never_called_hot_or_cold(tmp_path):
@@ -506,6 +538,13 @@ def test_a_series_shorter_than_the_window_has_no_verdict(tmp_path):
     assert out["enough"] is False and out["form"] is None and out["form_text"] is None
 
 
+def test_too_little_earlier_season_to_compare_with_is_said_so(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([GO] * 10 + [HR] * 100) + background(6000, 23))          # a 100 window leaves 10 earlier PAs
+    out = run(d, window=100)
+    assert out["enough"] is True and out["form"] is None and out["form_text"] == "Too few earlier to compare with"
+
+
 def test_a_pitcher_is_hot_when_the_numbers_against_him_get_better(tmp_path):
     d = make_league(tmp_path)
     faced = rows_of([GO] * 100 + [K_] * 50, batter=HITTER, pitcher=PITCHER)
@@ -516,20 +555,40 @@ def test_a_pitcher_is_hot_when_the_numbers_against_him_get_better(tmp_path):
     assert run(d2, PITCHER, window=50)["form"] == "cold"                      # more damage against him
 
 
-def test_a_batter_striking_out_more_than_his_season_is_cold_and_the_band_holds_small_moves(tmp_path):
+def test_a_batter_striking_out_more_than_before_is_cold_and_the_band_holds_small_moves(tmp_path):
     def season(last_k, first_k):
-        codes = ([K_] * first_k + [GO] * (200 - first_k)) + ([K_] * last_k + [GO] * (200 - last_k))
-        return codes
+        return [K_] * first_k + [GO] * (200 - first_k) + [K_] * last_k + [GO] * (200 - last_k)
 
     d = make_league(tmp_path)
-    seed(d, rows_of(season(44, 36)) + background(6000, 21))                   # 22% against a 20% season
+    seed(d, rows_of(season(44, 36)) + background(6000, 21))                   # 22% against 18% before: 4.0 points
     cold = run(d, window=200, stat="k_pct")
     assert cold["higher_is_better"] is False and cold["form"] == "cold"
     d2 = make_league(tmp_path / "b")
-    seed(d2, rows_of(season(41, 39)) + background(6000, 21))                  # 20.5% against 20%: inside the band
+    seed(d2, rows_of(season(41, 39)) + background(6000, 21))                  # 20.5% against 19.5%: inside the band
     assert run(d2, window=200, stat="k_pct")["form"] == "steady"
 
 
-def test_the_steady_band_is_fixed_in_code_for_every_stat():
-    assert rf.STEADY_BAND == {"woba": 0.015, "xwoba": 0.015, "ops": 0.035, "k_pct": 1.0, "bb_pct": 0.5}
-    assert rf.MIN_VERDICT_WINDOW == 50
+def test_the_steady_band_is_a_fixed_rule_of_thumb_that_narrows_as_the_window_grows():
+    assert rf.STEADY_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
+    assert rf.MIN_VERDICT_WINDOW == 50 and rf.MIN_EARLIER_PA == 50
+    assert rf.band("woba", 100) == pytest.approx(0.035)
+    assert rf.band("woba", 50) == pytest.approx(0.035 * 2 ** 0.5)                # 0.0495
+    assert rf.band("woba", 200) == pytest.approx(0.035 / 2 ** 0.5)               # 0.02475
+    assert rf.band("k_pct", 25) == pytest.approx(8.0) and rf.band("bb_pct", 100) == pytest.approx(3.0)
+
+
+def test_a_move_just_inside_or_outside_the_band_is_steady_or_not():
+    assert rf._form("woba", 50, 0.540, 0.500, True)[0] == "steady"              # 0.040 < 0.0495
+    assert rf._form("woba", 100, 0.540, 0.500, True)[0] == "hot"                # 0.040 >= 0.035
+    assert rf._form("woba", 200, 0.470, 0.500, True)[0] == "cold"               # 0.030 >= 0.02475
+    assert rf._form("k_pct", 100, 24.0, 21.0, False)[0] == "steady"             # 3.0 < 4.0
+    assert rf._form("k_pct", 100, 25.5, 21.0, False)[0] == "cold"               # more strikeouts for a batter
+    assert rf._form("k_pct", 100, 25.5, 21.0, True)[0] == "hot"                 # the same move for a pitcher
+
+
+def test_the_note_on_hot_and_cold_says_it_is_a_rule_of_thumb(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
+    note = run(d, window=50)["form_note"]
+    assert "rule of thumb" in note and "not a statistical test" in note
+    assert run(d, window=25)["form_note"] == note                                # said whatever the window

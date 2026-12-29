@@ -113,12 +113,25 @@ def test_the_panel_stays_hidden_until_the_first_reply_arrives(page, base_url):
     assert page.is_visible("#recent-form [data-rf=info]")
 
 
-def test_a_first_failure_leaves_the_panel_hidden(page, base_url):
+def test_a_first_failure_shows_the_error_with_try_again_and_the_retry_works(page, base_url):
     page.route(ROUTE, lambda route: route.fulfill(status=500, body="boom"))
     page.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
-    page.wait_for_timeout(800)
-    assert page.is_hidden("#recent-form")
+    page.wait_for_selector("#recent-form:not([hidden]) .rf-retry")
+    assert "could not be loaded" in page.inner_text("#recent-form [data-rf=body]")
+    assert page.is_hidden("#recent-form [data-rf=info]") and page.locator("#recent-form [data-window]").count() == 0
+    page.unroute(ROUTE)
+    with page.expect_request(re.compile(r"recent-form\?window=100&stat=woba")):
+        page.click("#recent-form .rf-retry")
+    page.wait_for_selector("#recent-form .rf-now")
+    assert page.is_visible("#recent-form [data-rf=info]") and page.locator("#recent-form .rf-retry").count() == 0
+    assert page.evaluate("document.activeElement.getAttribute('aria-pressed')") == "true"      # focus lands on a chip
 
+
+def test_nothing_to_show_keeps_the_panel_hidden_and_quiet(page, base_url):
+    page.route(ROUTE, lambda route: route.fulfill(status=200, content_type="application/json", body='{"available": false}'))
+    page.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
+    page.wait_for_timeout(600)
+    assert page.is_hidden("#recent-form") and page.locator("#recent-form .rf-retry").count() == 0 and not page.errors
 
 def test_two_quick_clicks_keep_both_choices_and_flip_the_chips_at_once(page, base_url):
     open_panel(page, base_url)
@@ -166,7 +179,36 @@ def test_a_failed_click_rolls_the_chips_back_and_try_again_asks_for_the_failed_c
     assert pressed(page, "data-window", 200) == "true"
     assert "window=200" in asked[0]
     assert page.locator("#recent-form .rf-retry").count() == 0 and page.locator("#recent-form .rf-now").count() == 1
+    assert page.evaluate("document.activeElement.getAttribute('data-window')") == "200"          # focus on the chosen chip
 
+
+def test_two_quick_clicks_where_the_second_fails_return_to_the_last_confirmed_choice_and_retry_the_pair(page, base_url):
+    open_panel(page, base_url)                                                # confirmed: 100 and Results
+    held = hold(page)
+    page.click("#recent-form [data-window='200']")
+    page.click("#recent-form [data-stat=k_pct]")
+    assert len(held) == 2
+    held[0][1].continue_()                                                    # the first reply comes back, and is stale
+    page.wait_for_timeout(300)
+    assert pressed(page, "data-window", 200) == "true" and pressed(page, "data-stat", "k_pct") == "true"
+    held[1][1].fulfill(status=500, body="boom")                               # the newest request fails
+    page.wait_for_selector("#recent-form .rf-retry")
+    assert pressed(page, "data-window", 100) == "true" and pressed(page, "data-stat", "woba") == "true"
+    assert pressed(page, "data-window", 200) == "false" and pressed(page, "data-stat", "k_pct") == "false"
+    page.unroute(ROUTE)
+    with page.expect_request(re.compile(r"recent-form\?window=200&stat=k_pct")):
+        page.click("#recent-form .rf-retry")
+    page.wait_for_function("document.querySelector('#recent-form [data-rf=window]').textContent === 'last 200 PA'")
+    assert pressed(page, "data-window", 200) == "true" and pressed(page, "data-stat", "k_pct") == "true"
+
+
+def test_the_error_is_announced_once_by_the_live_region_and_not_also_as_an_alert(page, base_url):
+    open_panel(page, base_url)
+    page.route(ROUTE, lambda route: route.fulfill(status=500, body="boom"))
+    page.click("#recent-form [data-window='50']")
+    page.wait_for_selector("#recent-form .rf-retry")
+    assert page.locator("#recent-form [role=alert]").count() == 0
+    assert page.get_attribute("#recent-form [data-rf=body]", "aria-live") == "polite"
 
 def test_a_click_updates_in_place_and_keeps_scroll_focus_and_the_rest_of_the_page(page, base_url):
     open_panel(page, base_url)
@@ -231,31 +273,54 @@ def test_the_sentence_judges_him_against_his_own_season_and_colours_only_a_real_
     assert seen[25] == ("Too few to call hot or cold", "rf-verdict")             # never coloured under 50
     for w in (50, 100, 200):
         text, cls = seen[w]
-        assert "compared with his season" in text and "league" not in text
+        assert "compared with the rest of his season" in text and "league" not in text
         want = {"Running hot": "rf-good", "Running cold": "rf-bad", "Steady": ""}[" ".join(text.split()[:2]) if text.startswith("Running") else "Steady"]
         assert cls.split() == (["rf-verdict"] + ([want] if want else []))
 
 
-def test_the_controls_are_big_enough_labelled_and_the_red_is_readable(page, base_url):
+def _rgb(css):
+    """0..1 channels of a computed colour in either rgb(...) or color(srgb ...) form."""
+    nums = [float(x) for x in re.findall(r"-?\d*\.\d+|-?\d+", css)]
+    if css.startswith("color("):
+        return nums[:3]
+    return [v / 255 for v in nums[:3]]
+
+
+def _contrast(a, b):
+    def lum(rgb):
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in rgb]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    hi, lo = sorted([lum(_rgb(a)), lum(_rgb(b))], reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_the_colour_parser_reads_both_forms_chromium_gives():
+    assert _rgb("rgb(255, 0, 51)") == pytest.approx([1.0, 0.0, 0.2])
+    assert _rgb("color(srgb 0.9 0.48 0.55)") == pytest.approx([0.9, 0.48, 0.55])
+    assert _contrast("rgb(255, 255, 255)", "rgb(0, 0, 0)") == pytest.approx(21.0)
+
+
+def test_the_controls_are_big_enough_labelled_and_readable(page, base_url):
     open_panel(page, base_url)
-    info = page.locator("#recent-form [data-rf=info]").bounding_box()
-    assert info["width"] >= 24 and info["height"] >= 24
+    boxes = [page.locator(sel).bounding_box() for sel in
+             ("#recent-form [data-rf=info]", "#recent-form [data-window='25']", "#recent-form [data-stat=woba]",
+              "#recent-form [data-stat=xwoba]", "#recent-form [data-stat=ops]")]
+    assert all(b["width"] >= 24 and b["height"] >= 24 for b in boxes), boxes
     assert page.get_attribute("#recent-form [data-window='25']", "aria-label") == "Last 25 PA"
     assert page.get_attribute("#recent-form [data-window='200']", "aria-label") == "Last 200 PA"
     colours = page.evaluate("""() => {
-        const v = document.querySelector('#recent-form .rf-verdict'); v.className = 'rf-verdict rf-bad';
         const panel = getComputedStyle(document.querySelector('#recent-form')).backgroundColor;
-        return [getComputedStyle(v).color, panel];
+        const v = document.querySelector('#recent-form .rf-verdict'); v.className = 'rf-verdict rf-bad';
+        const chip = getComputedStyle(document.querySelector('#recent-form [data-window="25"]'));
+        const info = getComputedStyle(document.querySelector('#recent-form [data-rf=info]'));
+        return {panel, red: getComputedStyle(v).color, chipBorder: chip.borderTopColor, infoBorder: info.borderTopColor,
+                chipText: chip.color, chipBg: chip.backgroundColor};
     }""")
-
-    def lum(rgb):
-        c = [int(x) / 255 for x in re.findall(r"\d+", rgb)[:3]]
-        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
-        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-
-    hi, lo = sorted([lum(colours[0]), lum(colours[1])], reverse=True)
-    assert (hi + 0.05) / (lo + 0.05) >= 4.5, colours
-
+    assert _contrast(colours["red"], colours["panel"]) >= 4.5, colours                 # the small red sentence
+    assert _contrast(colours["chipBorder"], colours["panel"]) >= 3.0, colours          # a control's edge (WCAG 1.4.11)
+    assert _contrast(colours["infoBorder"], colours["panel"]) >= 3.0, colours
+    assert _contrast(colours["chipText"], colours["chipBg"]) >= 4.5, colours
 
 def test_a_player_with_no_plate_appearances_has_no_panel_at_all(page, base_url):
     page.goto(f"{base_url}/player/{PROSPECT}", wait_until="domcontentloaded")
@@ -268,3 +333,18 @@ def test_a_pitcher_reads_batters_faced(page, base_url):
     assert page.inner_text("#recent-form [data-rf=window]") == "last 100 BF"
     assert page.get_attribute("#recent-form [data-window='50']", "aria-label") == "Last 50 BF"
     assert not page.errors
+
+
+def test_the_window_in_the_header_explains_its_unit_in_a_tooltip(page, base_url):
+    open_panel(page, base_url)
+    assert page.get_attribute("#recent-form [data-rf=window]", "title") == "PA = plate appearances"
+    open_panel(page, base_url, PITCHER)
+    assert page.get_attribute("#recent-form [data-rf=window]", "title") == "BF = batters faced"
+
+
+def test_the_question_mark_says_hot_and_cold_are_a_rule_of_thumb(page, base_url):
+    open_panel(page, base_url)
+    assert "rule of thumb" not in page.inner_text("#recent-form")                  # not in the visible text by default
+    page.click("#recent-form [data-rf=info]")
+    note = page.inner_text("#rf-note")
+    assert "rule of thumb" in note and "not a statistical test" in note

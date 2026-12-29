@@ -26,7 +26,7 @@
   };
   /* sel: what the chips show (the choice, as soon as it is clicked). confirmed: the last choice a reply came back for.
      data: the reply on screen, or null when the body shows an error. */
-  var state = { sel: null, confirmed: null, failed: null, data: null, seq: 0, noteOpen: false, statKeys: '' };
+  var state = { sel: null, confirmed: null, failed: null, data: null, seq: 0, noteOpen: false, statKeys: '', refocus: false };
 
   function readSaved() {
     try {
@@ -146,7 +146,11 @@
       score.appendChild(cell('Season', fmt(data, data.season_value)));
       if (league) { score.appendChild(league); }
       frag.appendChild(score);
-      if (data.form_text) { frag.appendChild(make('p', 'rf-verdict' + (cls ? ' ' + cls : ''), data.form_text)); }
+      if (data.form_text) {
+        var verdict = make('p', 'rf-verdict' + (cls ? ' ' + cls : ''), data.form_text);
+        verdict.title = data.form_note;
+        frag.appendChild(verdict);
+      }
       if (data.points.length) { frag.appendChild(sparkline(data, cls)); }
     }
     ui.body.textContent = '';
@@ -155,7 +159,7 @@
 
   function renderNote(data) {
     var s = data.stats.filter(function (x) { return x.key === data.stat; })[0];
-    ui.note.textContent = s ? s.tip : '';
+    ui.note.textContent = (s ? s.tip : '') + ' ' + data.form_note;
     ui.note.hidden = !state.noteOpen;
     ui.info.setAttribute('aria-expanded', String(state.noteOpen));
   }
@@ -163,6 +167,7 @@
   function render(data) {
     state.data = data;
     ui.win.textContent = 'last ' + data.window + ' ' + data.unit;
+    ui.win.title = data.unit + ' = ' + data.unit_name;
     var keys = data.stats.map(function (s) { return s.key; }).join(',');
     if (!ui.windows.children.length) { buildWindowChips(data); }
     if (keys !== state.statKeys) { buildStatChips(data); }
@@ -170,13 +175,17 @@
     renderBody(data);
     renderNote(data);
     ui.info.hidden = false;
+    if (state.refocus) {                                        /* the Try again button is gone: put focus on the choice */
+      state.refocus = false;
+      var chosen = ui.windows.querySelector('[aria-pressed="true"]');
+      if (chosen) { chosen.focus(); }
+    }
   }
 
   function showError() {
     state.data = null;
     ui.body.textContent = '';
     var p = make('p', 'rf-state', 'Recent form could not be loaded. ');
-    p.setAttribute('role', 'alert');
     var retry = make('button', 'rf-retry', 'Try again');
     retry.type = 'button';
     p.appendChild(retry);
@@ -210,13 +219,12 @@
     }).catch(function () {
       if (seq !== state.seq) { return; }
       root.removeAttribute('aria-busy');
-      if (!state.confirmed) {                                   /* nothing has been shown yet: stay hidden */
-        if (window.console && window.console.warn) { window.console.warn('Recent form could not be loaded'); }
-        return;
+      state.failed = want;                                      /* a failure is shown, with Try again, even on the first load */
+      if (state.confirmed) {
+        state.sel = state.confirmed;
+        markChips(state.sel);
       }
-      state.failed = want;
-      state.sel = state.confirmed;
-      markChips(state.sel);
+      root.hidden = false;
       showError();
     });
   }
@@ -239,6 +247,7 @@
       var again = state.failed || state.sel;
       state.sel = again;
       markChips(again);
+      state.refocus = true;
       load(again, false);
     } else if (target.hasAttribute('data-window')) {
       choose({ window: Number(target.getAttribute('data-window')) });
