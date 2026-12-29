@@ -235,7 +235,8 @@ def test_the_season_asked_for_is_used_and_an_unknown_one_is_empty(built):
 
 def test_the_payload_is_small(built):
     conn, league = built
-    assert len(json.dumps(bbp.profile(conn, league, HITTER, "batter"))) < 4000
+    out = bbp.profile(conn, league, HITTER, "batter")
+    assert len(json.dumps({k: v for k, v in out.items() if k != "fingerprint"})) < 4000          # the card without the map
 
 
 def test_the_hard_hit_figure_carries_the_cut_as_a_note_and_no_league_figure(built):
@@ -249,3 +250,102 @@ def test_where_his_luck_sits_is_said_in_one_plain_sentence_either_way():
     assert bbp.standing(0.05, scores, False) == " Luckier than 67% of the league's hitters."
     assert bbp.standing(-0.05, scores, True) == " Unluckier than 67% of the league's pitchers."
     assert bbp.standing(0.0, [], False) == ""
+
+
+# --- the contact fingerprint: his balls binned on the contact model's own grid, the league's cells, and where half of the contact lands
+
+
+def _his_bins(season_rows, pid, side="batter"):
+    col = "batter_id" if side == "batter" else "pitcher_id"
+    out = {}
+    for r in season_rows:
+        if r[col] == pid and cq.is_batted(r):
+            e = int(min(max(r["exit_velo"], 50), 114.999) // 5)
+            j = int(min(max(r["launch_angle"], -30), 65.999) // 6)
+            out[(e, j)] = out.get((e, j), 0) + 1
+    return out
+
+
+def test_core_is_the_fewest_cells_that_hold_half_of_the_balls():
+    counts = {(1, 1): 10.0, (2, 1): 6.0, (3, 1): 3.0, (4, 1): 1.0}
+    assert bbp.core(counts, 0.5) == {(1, 1)}
+    assert bbp.core(counts, 0.7) == {(1, 1), (2, 1)}
+    assert bbp.core({}, 0.5) == set()
+
+
+def test_smoothing_spreads_a_cell_over_its_neighbours_and_keeps_the_total():
+    sm = bbp.smooth({(5, 0): 9.0})
+    assert len(sm) == 9 and all(v == pytest.approx(1.0) for v in sm.values())
+    assert sum(bbp.smooth({(5, 0): 4.0, (6, 1): 5.0}).values()) == pytest.approx(9.0)
+
+
+def test_his_binned_balls_equal_a_recount_and_the_league_cells_are_the_models(built):
+    conn, league = built
+    fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
+    mine = _his_bins(rows(2034), HITTER)
+    got = {(c[0], c[1]): c[2] for c in fp["cells"] if c[2]}
+    assert got == mine and sum(got.values()) == bbp.profile(conn, league, HITTER, "batter")["bip"]
+    lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
+    for e, j, _his, n, v in fp["cells"]:
+        if n:
+            assert n == lc.model.cells[(e, j)][0] and v == pytest.approx(round(1000 * lc.model._value((e, j))), abs=1)
+    assert fp["grid"] == {"e0": 10, "e1": 23, "j0": -5, "j1": 10} and fp["cut"] == pytest.approx(
+        conn.execute("SELECT hard_ev_cut FROM batted_ball_league_season WHERE year = 2034").fetchone()[0])
+
+
+def test_his_core_holds_at_least_half_of_his_balls_and_the_leagues_is_where_the_league_lands(built):
+    conn, league = built
+    out = bbp.profile(conn, league, HITTER, "batter")
+    fp = out["fingerprint"]
+    mine = _his_bins(rows(2034), HITTER)
+    in_core = sum(n for b, n in mine.items() if list(b) in fp["his_core"])
+    assert in_core >= 0.5 * out["bip"] * 0.8                 # the core is chosen on smoothed counts, so it holds about half of the raw ones
+    lg_counts = {(c[0], c[1]): c[3] for c in fp["cells"] if c[3]}
+    assert sum(n for b, n in lg_counts.items() if list(b) in fp["lg_core"]) >= 0.4 * sum(lg_counts.values())
+    assert all(10 <= e < 23 and -5 <= j <= 10 for e, j in fp["his_core"] + fp["lg_core"])
+
+
+def test_the_barrel_zone_is_the_cells_at_or_above_the_barrel_cut(built):
+    conn, league = built
+    fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
+    cut = conn.execute("SELECT barrel_value_cut FROM batted_ball_league_season WHERE year = 2034").fetchone()[0]
+    lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
+    expect = sorted([e, j] for (e, j), (n, _t) in lc.model.cells.items()
+                    if n >= bbp.FP_MIN_LEAGUE_CELL and 10 <= e < 23 and -5 <= j <= 10 and lc.model._value((e, j)) >= cut)
+    assert fp["barrel"] == expect and expect
+
+
+def test_a_season_whose_gate_failed_has_his_balls_and_no_league_figures(league):
+    seed(league, rows(2034, n=600, hitter_share=3))
+    conn = get_connection(league)
+    bba.refresh(conn, league)
+    fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
+    assert fp["league"] is False and fp["lg_core"] == [] and fp["barrel"] == [] and fp["his_core"]
+    assert all(c[3] == 0 and c[4] == 0 for c in fp["cells"]) and "v_lo" not in fp
+    conn.close()
+
+
+def test_under_fifty_balls_has_no_fingerprint(built):
+    conn, league = built
+    conn.execute("INSERT INTO batted_ball_season (year, player_id, side, pa, bip, sum_ev, hard_n, sweet_n, gb_n, ld_n, fb_n, pu_n) "
+                 "VALUES (2034, 78, 'batter', 60, 49, 4000.0, 10, 20, 20, 10, 15, 4)")
+    conn.commit()
+    assert "fingerprint" not in bbp.profile(conn, league, 78, "batter")
+
+
+def test_the_numbers_say_where_half_of_the_contact_lands_for_him_and_for_the_league(built):
+    conn, league = built
+    out = bbp.profile(conn, league, HITTER, "batter")
+    item = next(n for n in out["numbers"] if n["label"] == "Where half of his contact lands")
+    fp = out["fingerprint"]
+    es, js = [e for e, _ in fp["his_core"]], [j for _, j in fp["his_core"]]
+    assert item["value"] == f"{5 * min(es)} to {5 * max(es) + 5} mph, {6 * min(js)} to {6 * max(js) + 6} degrees"
+    assert "mph" in item["league"] and "degrees" in item["league"]
+    p = bbp.profile(conn, league, PITCHER, "pitcher")
+    assert "Where half of the contact lands" in [n["label"] for n in p["numbers"]]
+
+
+def test_the_payload_with_the_fingerprint_stays_under_nine_kilobytes(built):
+    conn, league = built
+    for pid, side in ((HITTER, "batter"), (PITCHER, "pitcher")):
+        assert len(json.dumps(bbp.profile(conn, league, pid, side), separators=(",", ":"))) < 9000

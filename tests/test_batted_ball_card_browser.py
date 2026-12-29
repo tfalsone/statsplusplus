@@ -112,8 +112,9 @@ def test_a_hitters_card_has_the_headline_the_ribbon_and_the_gauge_and_no_numbers
     head = c.locator(".bbc-head").inner_text()
     assert any(p in head for p in bbp.PHRASES["type"]["batter"].values())
     figures = c.locator("figure[role=img]")
-    assert figures.count() == 2 and all(figures.nth(i).get_attribute("aria-label") for i in range(2))
-    assert "Ground-ball hitter" in figures.nth(0).get_attribute("aria-label") or "hitter" in figures.nth(0).get_attribute("aria-label")
+    assert figures.count() == 3 and all(figures.nth(i).get_attribute("aria-label") for i in range(3))
+    assert "exit velocity and launch angle" in figures.nth(0).get_attribute("aria-label")
+    assert "hitter" in figures.nth(1).get_attribute("aria-label")
     assert c.locator("details.bbc-nums").get_attribute("open") is None and not c.locator(".bbc-dl").is_visible()
     assert pg.errors == []
 
@@ -140,18 +141,20 @@ def test_the_season_menu_changes_the_card_in_place_and_keeps_the_disclosure_open
     sel.focus()
     pg.keyboard.press("ArrowDown")                                                # a keyboard choice fires change
     pg.wait_for_function("() => document.querySelector('.bbc-season').value === '2032' && !document.getElementById('batted-balls').hasAttribute('aria-busy')")
-    assert c.locator("figure[role=img]").count() == 2
+    assert c.locator("figure[role=img]").count() == 3
     assert c.locator("details.bbc-nums").get_attribute("open") is not None
     assert pg.evaluate("document.activeElement.className").startswith("pctile-year-select")
     assert pg.errors == []
 
 
-def test_a_season_whose_contact_model_failed_has_no_gauge_and_no_quality_phrase(ctx, base_url):
+def test_a_season_whose_contact_model_failed_has_no_gauge_no_league_shading_and_no_quality_phrase(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     c.locator("select.bbc-season").select_option("2031")
-    pg.wait_for_function("() => document.querySelectorAll('#batted-balls figure[role=img]').length === 1")
+    pg.wait_for_function("() => document.querySelectorAll('#batted-balls figure[role=img]').length === 2")
     assert not any(p in c.locator(".bbc-head").inner_text() for p in bbp.PHRASES["quality"]["batter"].values())
+    assert c.locator("svg rect.bbc-wash").count() == 0 and c.locator("svg path.bbc-lgcore").count() == 0 and c.locator("svg .bbc-bub").count() > 0
+    assert "Shading" not in c.locator(".bbc-legend").inner_text()
     c.locator("summary").click()
     text = c.locator(".bbc-dl").inner_text()
     assert "Barrels" not in text and "should have" not in text and "How hard he hits it" in text
@@ -231,3 +234,58 @@ def test_the_card_reads_at_least_10_px_and_does_not_overflow_its_panel(ctx, base
       const px = [...root.querySelectorAll('.bbc-head, .bbc-legend, .bbc-nums summary, .bbc-n')].map(e => parseFloat(getComputedStyle(e).fontSize));
       return {smallest: Math.min(...sizes, ...px), overflow: root.scrollWidth - root.clientWidth}; }""")
     assert r["smallest"] >= 10 and r["overflow"] <= 1, r
+
+
+def _wash(pg):
+    return pg.evaluate("""() => { const r = [...document.querySelectorAll('#batted-balls svg rect.bbc-wash')];
+      return r.map(e => [parseFloat(e.style.getPropertyValue('--t')), e.getAttribute('x'), e.getAttribute('y')]); }""")
+
+
+def test_the_fingerprint_has_a_tooltip_per_cell_the_words_and_one_legend(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    fp = c.locator("figure.bbc-fp")
+    assert fp.locator("svg text").evaluate_all("els => els.map(e => e.textContent)") == ["in the air", "on the ground", "harder \u2192"]
+    assert fp.locator("svg path.bbc-core").count() == 1 and fp.locator("svg path.bbc-lgcore").count() == 1
+    cell = fp.locator("svg rect.bbc-cell").nth(3)
+    cell.scroll_into_view_if_needed()
+    box = cell.bounding_box()
+    pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    tip = c.locator(".bbc-tip")
+    assert tip.is_visible() and "mph" in tip.inner_text() and "degrees" in tip.inner_text() and "League" in tip.inner_text()
+    assert c.locator(".bbc-legend").count() == 1 and "Shading: red is better, blue is worse." in c.locator(".bbc-legend").inner_text()
+    assert pg.errors == []
+
+
+def test_a_pitchers_fingerprint_flips_the_shading_and_says_so_in_the_legend(ctx, base_url):
+    hit = open_page(ctx, base_url, 100)
+    card(hit)
+    pit = open_page(ctx, base_url, 101)
+    c = card(pit)
+    h, p = _wash(hit), _wash(pit)
+    assert h and p
+    assert max(t for t, _, _ in h) == 1 and min(t for t, _, _ in h) == 0           # the best cell is red (1) for a hitter
+    assert max(t for t, _, _ in p) == 1 and min(t for t, _, _ in p) == 0
+    top_h = [(x, y) for t, x, y in h if t == 1][0]
+    assert [t for t, x, y in p if (x, y) == top_h][0] == 0                         # the same region is blue (0) for a pitcher
+    assert "red is the contact a pitcher wants" in c.locator(".bbc-legend").inner_text()
+
+
+def test_the_whole_card_stays_within_480_px_on_a_desktop_and_stacks_when_narrow(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    assert pg.viewport_size["width"] >= 1000
+    assert c.bounding_box()["height"] <= 480, c.bounding_box()
+    box = c.locator("figure.bbc-fp").bounding_box(), c.locator(".bbc-col").bounding_box()
+    assert box[0]["x"] + box[0]["width"] <= box[1]["x"] + 1                        # side by side
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(200)
+    assert pg.evaluate("document.querySelector('.bbc-figs').getBoundingClientRect().width") > 0
+
+
+def test_the_disclosure_holds_where_half_the_contact_lands(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    c.locator("summary").click()
+    text = c.locator(".bbc-dl").inner_text()
+    assert "Where half of his contact lands" in text and "mph" in text and "degrees" in text

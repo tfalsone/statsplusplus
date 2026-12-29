@@ -101,6 +101,73 @@
     return svg;
   }
 
+  /* ---------------------------------------------------------------- the contact fingerprint */
+  /* Exit velocity (across, harder to the right) by launch angle (up, in the air at the top) on the contact model's own bins. The wash is
+   * the league's value per ball in each cell (red better, blue worse; a pitcher's is flipped, as the ribbon's), his balls are bubbles,
+   * the solid outline holds half of them, the dashed one half of the league's, and gold marks the barrel zone. No numeric axes. */
+  var FW = 300, FH = 196, FX = 18, FY = 4, FPW = 276, FPH = 168;
+
+  function outline(cells, g, cw, ch) {
+    var has = {}, parts = [];
+    cells.forEach(function (c) { has[c[0] + ',' + c[1]] = true; });
+    cells.forEach(function (c) {
+      var x = FX + (c[0] - g.e0) * cw, y = FY + (g.j1 - c[1]) * ch;
+      if (!has[(c[0] - 1) + ',' + c[1]]) { parts.push('M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'v' + ch.toFixed(1)); }
+      if (!has[(c[0] + 1) + ',' + c[1]]) { parts.push('M' + (x + cw).toFixed(1) + ' ' + y.toFixed(1) + 'v' + ch.toFixed(1)); }
+      if (!has[c[0] + ',' + (c[1] + 1)]) { parts.push('M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'h' + cw.toFixed(1)); }
+      if (!has[c[0] + ',' + (c[1] - 1)]) { parts.push('M' + x.toFixed(1) + ' ' + (y + ch).toFixed(1) + 'h' + cw.toFixed(1)); }
+    });
+    return parts.join('');
+  }
+
+  function cellTip(d, c, g) {
+    var pit = d.side === 'pitcher', F = d.fingerprint;
+    var head = (5 * c[0]) + ' to ' + (5 * c[0] + 5) + ' mph, ' + (6 * c[1]) + ' to ' + (6 * c[1] + 6) + ' degrees: ';
+    var mine = c[2] + (c[2] === 1 ? ' ball' : ' balls') + (pit ? ' allowed' : ' of his') + ' (' + (100 * c[2] / d.bip).toFixed(1) + '%)';
+    if (!F.league) { return head + mine; }
+    var lg = F.lg_total ? (100 * c[3] / F.lg_total).toFixed(1) + '% of the league\u2019s balls' : '';
+    return head + mine + '. League: ' + lg + (c[3] ? ', worth ' + (c[4] / 1000).toFixed(3) + ' per ball.' : '.');
+  }
+
+  function fingerprint(d) {
+    var F = d.fingerprint, g = F.grid, pit = d.side === 'pitcher';
+    var cw = FPW / (g.e1 - g.e0), ch = FPH / (g.j1 - g.j0 + 1);
+    var svg = svgEl('svg', { viewBox: '0 0 ' + FW + ' ' + FH, preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
+    function yOf(a) { return FY + (g.j1 + 1 - a / 6) * ch; }
+    svg.appendChild(svgEl('rect', { x: FX, y: yOf(32).toFixed(1), width: FPW, height: (yOf(8) - yOf(32)).toFixed(1), 'class': 'bbc-sweet' }));
+    var span = Math.max(F.v_hi - F.v_lo, 1), top = 1;
+    F.cells.forEach(function (c) { if (c[2] > top) { top = c[2]; } });
+    if (F.league) {
+      F.cells.forEach(function (c) {
+        if (!c[3]) { return; }
+        var t = (c[4] - F.v_lo) / span;
+        if (pit) { t = 1 - t; }
+        var r = svgEl('rect', { x: (FX + (c[0] - g.e0) * cw).toFixed(1), y: (FY + (g.j1 - c[1]) * ch).toFixed(1), width: cw.toFixed(1), height: ch.toFixed(1), 'class': 'bbc-wash' });
+        r.style.setProperty('--t', t.toFixed(3));
+        r.style.setProperty('--o', (0.06 + 0.3 * Math.abs(t - 0.5) * 2).toFixed(3));
+        svg.appendChild(r);
+      });
+    }
+    var xc = FX + (F.cut / 5 - g.e0) * cw;
+    svg.appendChild(svgEl('line', { x1: xc.toFixed(1), y1: FY, x2: xc.toFixed(1), y2: FY + FPH, 'class': 'bbc-cut' }));
+    F.cells.forEach(function (c) {
+      if (!c[2]) { return; }
+      svg.appendChild(svgEl('circle', { cx: (FX + (c[0] - g.e0 + 0.5) * cw).toFixed(1), cy: (FY + (g.j1 - c[1] + 0.5) * ch).toFixed(1),
+        r: (1.5 + 7.5 * Math.sqrt(c[2] / top)).toFixed(1), 'class': 'bbc-bub' }));
+    });
+    if (F.lg_core.length) { svg.appendChild(svgEl('path', { d: outline(F.lg_core, g, cw, ch), 'class': 'bbc-lgcore' })); }
+    if (F.barrel.length) { svg.appendChild(svgEl('path', { d: outline(F.barrel, g, cw, ch), 'class': 'bbc-brl' })); }
+    svg.appendChild(svgEl('path', { d: outline(F.his_core, g, cw, ch), 'class': 'bbc-core' }));
+    F.cells.forEach(function (c) {
+      svg.appendChild(svgEl('rect', { x: (FX + (c[0] - g.e0) * cw).toFixed(1), y: (FY + (g.j1 - c[1]) * ch).toFixed(1), width: cw.toFixed(1), height: ch.toFixed(1),
+        'class': 'bbc-cell', 'data-tip': cellTip(d, c, g) }));
+    });
+    var w1 = svgEl('text', { x: FX - 6, y: FY, 'text-anchor': 'end', transform: 'rotate(-90 ' + (FX - 6) + ' ' + FY + ')' }); w1.textContent = 'in the air'; svg.appendChild(w1);
+    var w2 = svgEl('text', { x: FX - 6, y: FY + FPH, transform: 'rotate(-90 ' + (FX - 6) + ' ' + (FY + FPH) + ')' }); w2.textContent = 'on the ground'; svg.appendChild(w2);
+    var w3 = svgEl('text', { x: FX + FPW, y: FH - 6, 'text-anchor': 'end' }); w3.textContent = 'harder \u2192'; svg.appendChild(w3);
+    return svg;
+  }
+
   function figure(svg, label) {
     var f = make('figure', 'bbc-fig');
     f.setAttribute('role', 'img');
@@ -179,11 +246,29 @@
       return;
     }
     ui.body.appendChild(headline(d));
-    ui.body.appendChild(figure(ribbon(d), d.summary));
-    if (d.luck) { ui.body.appendChild(figure(gauge(d), d.luck.tip + ' ' + d.luck.word + '.')); }
-    ui.body.appendChild(make('p', 'bbc-legend', d.luck
-      ? 'Triangles: the league. Gold: barrels. Red is better, blue is worse. Ring: what the contact deserved. Dot: what it produced. Grey bars: the league\u2019s players.'
-      : 'Triangles: the league.' + (d.mix.barrel ? ' Gold: barrels.' : '')));
+    var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col'), pit = d.side === 'pitcher';
+    var hasFp = d.fingerprint && d.fingerprint.cells.length;
+    if (hasFp) {
+      var ff = figure(fingerprint(d), 'Where the balls land, by exit velocity and launch angle. ' + (d.fingerprint.his_core.length ? 'Half of ' + (pit ? 'the contact allowed' : 'his contact') + ' is inside the solid outline.' : ''));
+      ff.className += ' bbc-fp';
+      grid.appendChild(ff);
+    }
+    col.appendChild(figure(ribbon(d), d.summary));
+    if (d.luck) { col.appendChild(figure(gauge(d), d.luck.tip + ' ' + d.luck.word + '.')); }
+    grid.appendChild(col);
+    if (!hasFp) { grid.className += ' single'; }
+    ui.body.appendChild(grid);
+    var parts = [];
+    if (hasFp) {
+      if (d.fingerprint.league) {
+        parts.push(pit ? 'Shading: red is the contact a pitcher wants, blue is the contact he does not.' : 'Shading: red is better, blue is worse.');
+      }
+      parts.push('Bubbles: ' + (pit ? 'the balls allowed' : 'his balls') + '. Solid outline: where half of ' + (pit ? 'the contact' : 'his contact') + ' lands.' +
+        (d.fingerprint.league ? ' Dashed: the league\u2019s half.' : '') + (d.fingerprint.barrel.length ? ' Gold: barrels.' : ''));
+    }
+    parts.push('Triangles: the league.' + (!hasFp && d.mix.barrel ? ' Gold: barrels.' : '') + (d.luck ? ' Ring: what the contact deserved. Dot: what it produced. Grey bars: the league\u2019s players.' : ''));
+    if (!hasFp && d.luck) { parts.unshift('Red is better, blue is worse.'); }
+    ui.body.appendChild(make('p', 'bbc-legend', parts.join(' ')));
     ui.body.appendChild(numbers(d));
   }
 
