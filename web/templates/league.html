@@ -1,6 +1,17 @@
 {% extends "base.html" %}
 {% import "_prospect_macros.html" as pm %}
+{% import "_league_tab_states.html" as lt %}
 {% block content %}
+<link rel="stylesheet" href="/static/league_tabs.css">
+<script type="application/json" id="league-bootstrap">{{ {
+  "active_league_slug": active_league_slug, "my_team_id": my_team_id, "my_abbr": my_abbr, "year": summary.year, "num_teams": num_teams,
+  "pres": {"BUST_FLAG_PCT": pres.BUST_FLAG_PCT, "BUST_FLAG_MIN_FV": pres.BUST_FLAG_MIN_FV, "PROFILE_PROVEN_REALIZATION": pres.PROFILE_PROVEN_REALIZATION,
+    "PROFILE_STAR_PCT": pres.PROFILE_STAR_PCT, "PROFILE_UPSIDE_STAR_PCT": pres.PROFILE_UPSIDE_STAR_PCT, "PROFILE_REGULAR_PCT": pres.PROFILE_REGULAR_PCT,
+    "PROFILE_BOOM_BUST_PCT": pres.PROFILE_BOOM_BUST_PCT, "PROFILE_LOTTERY_PCT": pres.PROFILE_LOTTERY_PCT,
+    "PROFILE_LEGACY_CONTRIBUTOR_PCT": pres.PROFILE_LEGACY_CONTRIBUTOR_PCT, "PROFILE_LEGACY_LOTTERY_PCT": pres.PROFILE_LEGACY_LOTTERY_PCT,
+    "PROFILE_LEGACY_STEADY_PCT": pres.PROFILE_LEGACY_STEADY_PCT, "PROFILE_LEGACY_UPSIDE_STAR_PCT": pres.PROFILE_LEGACY_UPSIDE_STAR_PCT}
+}|tojson }}</script>
+<script src="/static/league_tabs.js"></script>
 
 {# ── Summary Bar ── #}
 <div class="summary-bar">
@@ -34,19 +45,17 @@
   </div>
 </div>
 <hr class="kpi-divider">
-<div class="tab-bar">
-  <button class="tab active" data-tab="overview">Overview</button>
-  <button class="tab" data-tab="standings">Standings</button>
-  <button class="tab" data-tab="prospects">Prospects</button>
-  <button class="tab" data-tab="rankings">Rankings</button>
-  <button class="tab" data-tab="advanced">Advanced</button>
-  <button class="tab" data-tab="waivers">Waivers</button>
-  <button class="tab" data-tab="trade">Trade</button>
-  <button class="tab" data-tab="draft">Draft</button>
+<div class="lt-tablist-wrap">
+  <div class="lt-tablist" role="tablist" aria-label="League views">
+    {% for k, lbl in [('overview','Overview'),('standings','Standings'),('prospects','Prospects'),('rankings','Rankings'),('advanced','Advanced'),('waivers','Waivers'),('trade','Trade'),('draft','Draft')] -%}
+    <button type="button" class="lt-tab{% if loop.first %} active{% endif %}" role="tab" id="t-{{ k }}" aria-selected="{{ 'true' if loop.first else 'false' }}" aria-controls="tab-{{ k }}" tabindex="{{ 0 if loop.first else -1 }}" data-tab="{{ k }}">{{ lbl }}</button>
+    {% endfor -%}
+  </div>
 </div>
+{{ lt.live_region() }}
 
 {# ══════ Overview Tab ══════ #}
-<div class="tab-content active" id="tab-overview">
+<div class="tab-content lt-panel active" id="tab-overview" role="tabpanel" aria-labelledby="t-overview" tabindex="-1">
 <div class="league-main">
 
   {# ── Left column: Standings + Power Rankings ── #}
@@ -145,7 +154,7 @@
 </div>
 
 {# ══════ Standings Tab ══════ #}
-<div class="tab-content" id="tab-standings">
+<div class="tab-content lt-panel" id="tab-standings" role="tabpanel" aria-labelledby="t-standings" tabindex="-1">
   <div class="league-expanded-standings">
     <div class="panel-tabs">
       <button class="panel-tab active" onclick="showStandingsTab('expanded')">Expanded</button>
@@ -239,7 +248,7 @@
 </div>
 
 {# ══════ Prospects Tab ══════ #}
-<div class="tab-content" id="tab-prospects">
+<div class="tab-content lt-panel" id="tab-prospects" role="tabpanel" aria-labelledby="t-prospects" tabindex="-1">
 
   {# Table + side panel layout #}
   <div class="prospect-layout">
@@ -281,7 +290,7 @@
 </div>
 
 {# ══════ Rankings Tab ══════ #}
-<div class="tab-content" id="tab-rankings">
+<div class="tab-content lt-panel" id="tab-rankings" role="tabpanel" aria-labelledby="t-rankings" tabindex="-1">
 <style>
 .pos-group { display: none; }
 .pos-group.active { display: block; }
@@ -334,7 +343,7 @@
 </div>
 
 {# ══════ Advanced Tab (distribution / scatter) ══════ #}
-<div class="tab-content" id="tab-advanced">
+<div class="tab-content lt-panel" id="tab-advanced" role="tabpanel" aria-labelledby="t-advanced" tabindex="-1">
   <div class="panel" style="max-width:100%">
     <h2>Advanced Stats</h2>
     <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px">
@@ -700,21 +709,19 @@
 </script>
 
 {# ══════ Waivers Tab ══════ #}
-<div class="tab-content" id="tab-waivers">
+<div class="tab-content lt-panel" id="tab-waivers" role="tabpanel" aria-labelledby="t-waivers" tabindex="-1">
   <div class="panel" style="max-width:100%">
     <h2>Waiver Wire <span id="waiver-count" style="font-size:12px; font-weight:400; color:var(--text-dim)"></span></h2>
-    <div id="waiver-wire-content" style="min-height:100px">
-      <p style="color:var(--text-dim)">Loading...</p>
-    </div>
+    <div id="waiver-wire-content" class="lt-scroll" data-lt-body style="min-height:100px"></div>
   </div>
 </div>
 
 {# ══════ Trade Tab ══════ #}
-<div class="tab-content" id="tab-trade">
+<div class="tab-content lt-panel" id="tab-trade" role="tabpanel" aria-labelledby="t-trade" tabindex="-1">
   <div class="trade-page">
     {% for side in ['a', 'b'] %}
     <div class="trade-side" id="trade-side-{{ side }}">
-      <select class="trade-org-select" id="org-{{ side }}" onchange="selectOrg('{{ side }}', this.value)">
+      <select class="trade-org-select" id="org-{{ side }}" aria-label="Organization {{ side|upper }}" onchange="selectOrg('{{ side }}', this.value)">
         <option value="">Select Organization</option>
       </select>
 
@@ -722,7 +729,7 @@
 
       <div class="trade-roster-controls" id="controls-{{ side }}" style="display:none">
         <div class="trade-level-tabs" id="levels-{{ side }}"></div>
-        <input type="text" class="trade-name-filter" placeholder="Filter by name..."
+        <input type="text" class="trade-name-filter" placeholder="Filter by name..." aria-label="Filter organization {{ side|upper }} roster"
                id="filter-{{ side }}" oninput="filterRoster('{{ side }}')">
       </div>
       <div class="trade-roster" id="roster-{{ side }}"></div>
@@ -738,7 +745,7 @@
 </div>
 
 {# ══════ Draft ══════ #}
-<div class="tab-content" id="tab-draft">
+<div class="tab-content lt-panel" id="tab-draft" role="tabpanel" aria-labelledby="t-draft" tabindex="-1">
 {% if draft_pool.players %}
   {% set dp_state = draft_pool.state %}
 
@@ -1333,11 +1340,12 @@ function renderPanel(d) {
 
 /* ── Trade Tab ── */
 const TRADE_ORGS = {{ trade_orgs|tojson }};
-const MY_TEAM_ID = {{ my_team_id|tojson }};
+const MY_TEAM_ID = LeagueTabs.getBootstrap().my_team_id;
 const sides = {
   a: { teamId: null, players: [], roster: [], cash: 0 },
   b: { teamId: null, players: [], roster: [], cash: 0 }
 };
+const tradeAborts = { a: null, b: null };
 
 function rebuildOrgDropdowns() {
   ['a', 'b'].forEach(side => {
@@ -1365,7 +1373,7 @@ function fvBadgeClass(fv) {
 }
 
 async function selectOrg(side, tid) {
-  tid = parseInt(tid);
+  tid = parseInt(tid, 10);
   const s = sides[side];
   if (s.players.length && s.teamId && s.teamId !== tid) {
     if (!confirm('Changing team will clear selected players. Continue?')) {
@@ -1376,14 +1384,44 @@ async function selectOrg(side, tid) {
     document.getElementById('cards-' + side).innerHTML = '';
     document.getElementById('total-' + side).innerHTML = '';
   }
+  if (tradeAborts[side]) { tradeAborts[side].abort(); tradeAborts[side] = null; }
+  const rosterEl = document.getElementById('roster-' + side);
+  const ctrlEl = document.getElementById('controls-' + side);
+  if (!tid) {
+    s.teamId = null; s.roster = [];
+    if (ctrlEl) ctrlEl.style.display = 'none';
+    if (rosterEl) { rosterEl.setAttribute('aria-busy', 'false'); rosterEl.innerHTML = ''; }
+    rebuildOrgDropdowns(); renderBalance();
+    return;
+  }
   s.teamId = tid;
   rebuildOrgDropdowns();
-  const resp = await fetch('/api/org-players/' + tid);
-  s.roster = await resp.json();
-  document.getElementById('controls-' + side).style.display = '';
-  buildLevelTabs(side);
-  filterRoster(side);
-  renderBalance();
+  const ctrl = new AbortController();
+  tradeAborts[side] = ctrl;
+  if (ctrlEl) ctrlEl.style.display = 'none';
+  if (rosterEl) {
+    rosterEl.setAttribute('aria-busy', 'true');
+    rosterEl.innerHTML = LeagueTabs.renderSkeleton({ rows: 5, toolbar: false });
+  }
+  LeagueTabs.announce('Loading organization roster…');
+  try {
+    const resp = await fetch('/api/org-players/' + tid, { signal: ctrl.signal });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+    if (ctrl.signal.aborted || tradeAborts[side] !== ctrl) return;
+    s.roster = Array.isArray(data) ? data : [];
+    if (rosterEl) rosterEl.setAttribute('aria-busy', 'false');
+    if (ctrlEl) ctrlEl.style.display = '';
+    buildLevelTabs(side); filterRoster(side); renderBalance();
+    LeagueTabs.announce('Organization roster loaded.');
+  } catch (err) {
+    if (ctrl.signal.aborted || tradeAborts[side] !== ctrl || (err && err.name === 'AbortError')) return;
+    if (rosterEl) {
+      rosterEl.setAttribute('aria-busy', 'false');
+      LeagueTabs.renderError(rosterEl, { label: 'organization roster', panel: rosterEl, onRetry: () => selectOrg(side, tid) });
+    }
+    LeagueTabs.announce('Failed to load organization roster.');
+  }
 }
 
 const LEVEL_ORDER = ['MLB', 'AAA', 'AA', 'A', 'A-Short', 'Rookie', 'International'];
@@ -2907,72 +2945,54 @@ function updateDraftPicks(btn) {
 
 renderMyPicks(DRAFT_PICKS_INIT);
 renderDraftBoard('all');
-
-// Auto-load waiver wire when tab is opened
-let waiversLoaded = false;
-document.querySelector('[data-tab="waivers"]').addEventListener('click', () => {
-  if (waiversLoaded) return;
-  waiversLoaded = true;
-  fetch('/api/waiver-wire')
-    .then(r => r.json())
-    .then(data => {
-      const players = data.players || [];
-      const container = document.getElementById('waiver-wire-content');
-      const countEl = document.getElementById('waiver-count');
-      countEl.textContent = `(${players.length} players)`;
-      if (!players.length) {
-        container.innerHTML = '<p style="color:var(--text-dim)">No players currently on waivers.</p>';
-        return;
-      }
-      let html = '<table class="sortable"><thead><tr>';
-      html += '<th class="left">Name</th><th>Pos</th><th>Age</th><th>Team</th>';
-      html += '<th>Comp</th><th>Ceil</th><th>FV</th>';
-      html += '<th>Stats</th><th>Salary</th><th>Svc</th><th>Days Left</th><th>Note</th>';
-      html += '</tr></thead><tbody>';
-      players.forEach(p => {
-        let statsStr = '-';
-        if (p.bat_stats) statsStr = `${p.bat_stats.year}: ${p.bat_stats.pa} PA, ${p.bat_stats.war} WAR`;
-        else if (p.pit_stats) statsStr = `${p.pit_stats.year}: ${p.pit_stats.ip} IP, ${p.pit_stats.era} ERA`;
-        let salStr = p.salary ? spFmtMoney(p.salary) : '-';
-        let notes = [];
-        if (p.was_dfa) notes.push('DFA');
-        if (p.injured) notes.push('🏥');
-        if (p.bust_pct != null) notes.push(Math.round(p.bust_pct) + '% bust');
-        html += '<tr>';
-        html += `<td class="left"><a href="/player/${p.player_id}">${p.name}</a></td>`;
-        html += `<td>${p.pos}</td>`;
-        html += `<td>${p.age}</td>`;
-        html += `<td>${p.team_abbr}</td>`;
-        html += `<td>${p.composite || '-'}</td>`;
-        html += `<td>${p.ceiling || '-'}</td>`;
-        html += `<td>${p.fv || '-'}</td>`;
-        html += `<td style="font-size:11px">${statsStr}</td>`;
-        html += `<td>${salStr}</td>`;
-        html += `<td>${p.service || '-'}</td>`;
-        html += `<td>${p.days_left || '?'}</td>`;
-        html += `<td style="font-size:11px">${notes.join(' ')}</td>`;
-        html += '</tr>';
-      });
-      html += '</tbody></table>';
-      container.innerHTML = html;
-      if (typeof initSort === 'function') {
-        initSort(container.querySelector('table'));
-      }
-    })
-    .catch(() => {
-      document.getElementById('waiver-wire-content').innerHTML = '<p style="color:#ff6b6b">Failed to load waiver wire.</p>';
-    });
+</script>
+<script>
+LeagueTabs.register('waivers', {
+  label: 'Waivers',
+  url: '/api/waiver-wire',
+  container: '#waiver-wire-content',
+  skeleton: { rows: 6, toolbar: false },
+  render(data, ctx) {
+    const esc = LeagueTabs.escapeHtml, players = (data && data.players) || [];
+    const countEl = document.getElementById('waiver-count');
+    if (countEl) countEl.textContent = `(${players.length} players)`;
+    if (!players.length) {
+      ctx.container.innerHTML = '<div class="lt-empty"><p>No players currently on waivers.</p></div>';
+      return;
+    }
+    const rows = players.map(p => {
+      let statsStr = '-';
+      if (p.bat_stats) statsStr = `${p.bat_stats.year}: ${p.bat_stats.pa} PA, ${p.bat_stats.war} WAR`;
+      else if (p.pit_stats) statsStr = `${p.pit_stats.year}: ${p.pit_stats.ip} IP, ${p.pit_stats.era} ERA`;
+      const salStr = p.salary ? spFmtMoney(p.salary) : '-', notes = [];
+      if (p.was_dfa) notes.push('DFA');
+      if (p.injured) notes.push('🏥');
+      if (p.bust_pct != null) notes.push(Math.round(p.bust_pct) + '% bust');
+      return `<tr><td class="left"><a href="/player/${encodeURIComponent(p.player_id)}">${esc(p.name)}</a></td>` +
+        `<td>${esc(p.pos)}</td><td>${esc(p.age)}</td><td>${esc(p.team_abbr)}</td>` +
+        `<td>${esc(p.composite || '-')}</td><td>${esc(p.ceiling || '-')}</td><td>${esc(p.fv || '-')}</td>` +
+        `<td style="font-size:11px">${esc(statsStr)}</td>` +
+        `<td data-sort-value="${Number(p.salary) || 0}">${esc(salStr)}</td>` +
+        `<td>${esc(p.service || '-')}</td><td>${esc(p.days_left ?? '?')}</td>` +
+        `<td style="font-size:11px">${esc(notes.join(' '))}</td></tr>`;
+    }).join('');
+    ctx.container.innerHTML = '<table class="sortable"><thead><tr>' +
+      '<th class="left" data-sort="text">Name</th><th data-sort="text">Pos</th><th data-sort="num">Age</th><th data-sort="text">Team</th>' +
+      '<th data-sort="num">Comp</th><th data-sort="num">Ceil</th><th data-sort="num">FV</th>' +
+      '<th data-sort="text">Stats</th><th data-sort="num">Salary</th><th data-sort="num">Svc</th><th data-sort="num">Days Left</th><th data-sort="text">Note</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+    if (typeof initSort === 'function') initSort(ctx.container.querySelector('table'));
+  },
 });
 
-// Auto-select user's team on Side A when trade tab is first opened
-let tradeInitialized = false;
-document.querySelector('[data-tab="trade"]').addEventListener('click', () => {
-  if (tradeInitialized) return;
-  tradeInitialized = true;
-  rebuildOrgDropdowns();
-  if (MY_TEAM_ID) {
-    selectOrg('a', MY_TEAM_ID);
-  }
+LeagueTabs.register('trade', {
+  label: 'Trade',
+  skeleton: false,
+  load() {
+    rebuildOrgDropdowns();
+    if (MY_TEAM_ID && !sides.a.teamId) selectOrg('a', MY_TEAM_ID);
+    return Promise.resolve(true);
+  },
 });
 
 // Auto-fetch picks when draft tab is opened (if draft is uploaded or active;
@@ -2989,14 +3009,7 @@ document.querySelector('[data-tab="draft"]').addEventListener('click', () => {
 {% endif %}
 
 /* ── Tabs ── */
-document.querySelectorAll('.tab-bar .tab').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-bar .tab').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-  });
-});
+LeagueTabs.init(document);
 
 function showPosGroup(key, btn) {
   document.querySelectorAll('.pos-group').forEach(g => g.classList.remove('active'));

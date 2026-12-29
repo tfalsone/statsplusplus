@@ -99,6 +99,7 @@
       e.tab.setAttribute('aria-selected', sel ? 'true' : 'false');
       e.tab.tabIndex = sel ? 0 : -1;
       e.tab.classList.toggle('active', sel);
+      if (sel && typeof e.tab.scrollIntoView === 'function') e.tab.scrollIntoView({ block: 'nearest', inline: 'center' });
       if (e.panel) e.panel.classList.toggle('active', sel);
     });
     abortOtherInFlight(target);
@@ -141,7 +142,7 @@
     registry.set(k, handlers || {});
     if (initialized && activeKey === k) ensureLoaded(k);
   }
-  const clearCache = () => { inFlight.forEach(e => e.controller.abort()); inFlight.clear(); cache.clear(); };
+  const clearCache = () => { inFlight.forEach(e => { e.controller.abort(); if (e.panel) e.panel.setAttribute('aria-busy', 'false'); }); inFlight.clear(); cache.clear(); };
   root.LeagueTabs = { init, register, activate, reload, renderSkeleton, renderError, announce, escapeHtml, getBootstrap, clearCache };
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('DOMContentLoaded', () => { if (!initialized && document.querySelector('.lt-tablist[role="tablist"]')) init(document); });
