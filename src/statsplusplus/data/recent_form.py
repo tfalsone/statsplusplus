@@ -39,13 +39,14 @@ MIN_EARLIER_PA = 50
 FORM_NOTE = ("Hot and cold are a rule of thumb, not a statistical test: his recent numbers have to be clearly better "
              "or worse than the rest of his season, by a margin that gets smaller the more plate appearances are counted.")
 FORM_NOTE_PITCHER = FORM_NOTE.replace("plate appearances", "batters faced")
+NO_FIP_TEXT = "Too few outs in this window to work out FIP"
 MIN_LEAGUE_PA = 2000                # below this a league average is not shown (a fixed floor, not tuned)
 DEFAULT_STAT = "woba"
 MAX_POINTS = 140                    # a trend line needs no more points than this to read the same
 MIN_DAY_POINTS = 30                 # a hitter's window is offered when it gives at least this many game days of trend
 MIN_BF_MARGIN = 30                  # a pitcher's window is offered when he has faced at least the window plus this many batters
 HINT = {"batter": f"Greyed out: under {MIN_DAY_POINTS} game days.",
-        "pitcher": f"Greyed out: needs {MIN_BF_MARGIN} more batters faced than its size."}
+        "pitcher": f"Greyed out: a window opens {MIN_BF_MARGIN} batters after its size."}
 _PITCHER_ROLES = (11, 12, 13)
 _PERCENT = ("k_pct", "bb_pct", "k_minus_bb")
 _ERA_LIKE = ("fip",)                # runs per 9 innings: read like an earned run average, two decimals
@@ -309,6 +310,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         league = fip.lg_era if (stat == "fip" and fip is not None) else rs.league_stat(mix, stat, weights=weights, batted=batted)
     current, season_value = _scale(stat, res.current), _scale(stat, res.season)
     form, form_text = _form(stat, window, current, _scale(stat, res.before), res.higher_is_better, res.before_n, side)
+    if stat == "fip" and res.enough and current is None:         # a window with fewer than rolling_stats.MIN_FIP_OUTS outs
+        form_text = NO_FIP_TEXT
     return {
         "available": True,
         "role": side,

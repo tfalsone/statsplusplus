@@ -37,20 +37,21 @@ def test_a_pitcher_is_better_with_a_higher_k_minus_bb_and_a_lower_fip():
 
 
 def test_fip_is_thirteen_home_runs_three_walks_and_hit_batters_minus_two_strikeouts_per_inning_plus_the_constant():
-    codes = [K, K, K, BB, HBP, HR, GO, AO, S, K]                           # 4 K, 1 BB, 1 HBP, 1 HR, and 6 outs (K K K GO AO K)
-    r = rs.rolling_stat(rows(codes), 10, "fip", side="pitcher", fip_constant=3.2)
-    assert r.current == pytest.approx((13 * 1 + 3 * 2 - 2 * 4) / (6 / 3) + 3.2) == pytest.approx(8.7)
-    last5 = rs.rolling_stat(rows(codes), 5, "fip", side="pitcher", fip_constant=3.2)    # HR GO AO S K: 3 outs, 1 inning
-    assert last5.current == pytest.approx((13 - 2) / 1 + 3.2) == pytest.approx(14.2)
-    first = rs.rolling_stat(rows(codes), 5, "fip", side="pitcher", fip_constant=3.2).points[0]      # K K K BB HBP: 3 outs
-    assert first.value == pytest.approx((3 * 2 - 2 * 3) / 1 + 3.2) == pytest.approx(3.2)
+    # 16 batters: 7 strikeouts, 1 walk, 1 hit batter, 1 home run, a single, 3 ground outs and 2 air outs; 12 outs: 4 innings
+    codes = [K, K, K, BB, HBP, HR, GO, AO, S, K, K, K, K, GO, GO, AO]
+    assert sum(1 for c in codes if c in (K, GO, AO)) == 12
+    r = rs.rolling_stat(rows(codes), 16, "fip", side="pitcher", fip_constant=3.2)
+    assert r.current == pytest.approx((13 * 1 + 3 * 2 - 2 * 7) / 4 + 3.2) == pytest.approx(4.45)
+    assert r.points[0].value == r.current                                         # one window: the whole series
+    short = rs.rolling_stat(rows(codes), 8, "fip", side="pitcher", fip_constant=3.2)    # K K K BB HBP HR GO AO: 5 outs: too few
+    assert short.points[0].value is None
 
 
 def test_the_innings_come_from_the_outs_made_not_from_the_results():
-    codes = [GO, K, HR, GO]
-    double_play = rs.rolling_stat(rows(codes, outs=[2, 1, 0, 1]), 4, "fip", side="pitcher", fip_constant=0.0)
-    plain = rs.rolling_stat(rows(codes, outs=[1, 1, 0, 1]), 4, "fip", side="pitcher", fip_constant=0.0)
-    assert double_play.current == pytest.approx((13 - 2) / (4 / 3)) and plain.current == pytest.approx((13 - 2) / 1)
+    codes = [GO, K, HR, GO] + [K] * 10                                            # 11 strikeouts, a home run, and the rest
+    double_play = rs.rolling_stat(rows(codes, outs=[2, 1, 0, 1] + [1] * 10), 14, "fip", side="pitcher", fip_constant=0.0)
+    plain = rs.rolling_stat(rows(codes, outs=[1, 1, 0, 1] + [1] * 10), 14, "fip", side="pitcher", fip_constant=0.0)
+    assert double_play.current == pytest.approx((13 - 2 * 11) / (14 / 3)) and plain.current == pytest.approx((13 - 2 * 11) / (13 / 3))
 
 
 def test_fip_with_no_outs_in_the_window_has_no_value():
@@ -67,3 +68,41 @@ def test_the_league_value_of_k_minus_bb_counts_the_same_way_and_fip_is_left_to_t
     mix = [(K, 0, 30), (BB, 0, 10), (GO, 0, 60)]
     assert rs.league_stat(mix, "k_minus_bb") == pytest.approx((30 - 10) / 100)
     assert rs.league_stat(mix, "fip") is None
+
+
+# --- a window with too few outs has no FIP (it would swing wildly or go negative)
+
+
+def test_a_window_holding_fewer_than_twelve_outs_has_no_fip():
+    """Two home runs and eight walks around eight strikeouts: 8 outs. Worked out, (13 x 2 + 3 x 8 - 2 x 8) / (8 / 3) = 12.75 runs
+    per 9 plus the constant, a number nobody should read. One out short of 12 is still None; 12 is a value."""
+    bad = [HR, HR] + [BB] * 8 + [K] * 8                                      # 18 batters, 8 outs
+    assert rs.MIN_FIP_OUTS == 12
+    r = rs.rolling_stat(rows(bad), 18, "fip", side="pitcher", fip_constant=3.0)
+    assert r.current is None and r.season is None
+    eleven = [HR, HR] + [BB] * 8 + [K] * 11
+    assert rs.rolling_stat(rows(eleven), 21, "fip", side="pitcher", fip_constant=3.0).current is None
+    twelve = [HR, HR] + [BB] * 8 + [K] * 12                                  # 12 outs: (26 + 24 - 24) / 4 + 3
+    assert rs.rolling_stat(rows(twelve), 22, "fip", side="pitcher", fip_constant=3.0).current == pytest.approx(26 / 4 + 3.0)
+
+
+def test_the_rolling_line_has_a_gap_where_the_window_is_too_thin_and_values_after_it():
+    codes = [BB] * 15 + [K] * 20                                             # outs in a 15-batter window ending at batter hi: max(0, hi - 15)
+    pts = rs.rolling_stat(rows(codes), 15, "fip", side="pitcher", fip_constant=3.0).points
+    assert [p.pa for p in pts if p.value is None] == list(range(15, 27))      # 12 windows with 0 to 11 outs
+    assert pts[12].pa == 27 and pts[12].value is not None
+    assert pts[-1].pa == 35 and pts[-1].value == pytest.approx(-2 * 15 / 5 + 3.0)      # 15 strikeouts, 15 outs, 5 innings
+
+
+def test_a_normal_window_keeps_its_value():
+    codes = [K, K, K, GO, AO, S, K, K, GO, BB, K, K, HR, GO, AO, K]          # 16 batters: 12 strikeouts and ground or air outs... counted below
+    made = [1 if c in (K, GO, AO) else 0 for c in codes]
+    assert sum(made) == 13 >= rs.MIN_FIP_OUTS
+    k, hr, bb = codes.count(K), codes.count(HR), codes.count(BB)
+    r = rs.rolling_stat(rows(codes), 16, "fip", side="pitcher", fip_constant=3.0)
+    assert r.current == pytest.approx((13 * hr + 3 * bb - 2 * k) / (13 / 3) + 3.0)
+
+
+def test_the_missing_constant_is_an_error_of_its_own_not_an_assertion():
+    with pytest.raises(ValueError, match="constant"):
+        rs._value("fip", {"hr": 1, "bb": 0, "hbp": 0, "k": 0, "outs": 30}, None, None)

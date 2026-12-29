@@ -162,6 +162,10 @@ def _actual_woba(e: Mapping[str, int], w: Mapping[str, float]) -> float:
 
 
 FIP_WEIGHTS = (13, 3, -2)          # home runs, walks plus hit batters, strikeouts
+# A window holding fewer outs than this (four innings) has no FIP: a few home runs and walks around a handful of outs gives a
+# number nobody should read (two home runs and eight walks in 8 outs is 12.75 runs per 9 before the constant, and a clean
+# window can go below zero). The window is shown as a gap in the line and has no card or summary value. A fixed floor, not tuned.
+MIN_FIP_OUTS = 12
 
 
 def _value(stat: str, c: Mapping[str, float], weights: Optional[LeagueWoba], fip_constant: Optional[float] = None) -> Optional[float]:
@@ -182,7 +186,10 @@ def _value(stat: str, c: Mapping[str, float], weights: Optional[LeagueWoba], fip
     if stat == "k_minus_bb":
         return _ratio(c["k"] - c["bb"], c["pa"])
     if stat == "fip":
-        assert fip_constant is not None
+        if fip_constant is None:
+            raise ValueError("FIP needs the league's constant (fip_constant=)")
+        if c["outs"] < MIN_FIP_OUTS:
+            return None
         raw = _ratio(FIP_WEIGHTS[0] * c["hr"] + FIP_WEIGHTS[1] * (c["bb"] + c["hbp"]) + FIP_WEIGHTS[2] * c["k"], c["outs"] / 3.0)
         return None if raw is None else raw + fip_constant
     assert weights is not None
@@ -239,7 +246,7 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
     for ``"woba"``. A series shorter than the window gives ``enough=False``: the count (``label``), the whole-series
     value, no current value and no trend. Otherwise ``points`` has one value per PA from the first full window on.
     ``"fip"`` is a pitcher's stat: it needs ``fip_constant`` (the league's, ``data/pitcher_outs.py``) and rows that carry
-    ``outs_made``; a window with no outs has no value.
+    ``outs_made``; a window holding fewer than MIN_FIP_OUTS outs has no value (None).
     """
     if stat not in ALL_STATS:
         raise ValueError(f"unknown stat {stat!r}; expected one of {ALL_STATS}")
