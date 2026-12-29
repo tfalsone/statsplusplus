@@ -4,13 +4,15 @@ Blueprint: api_bp
 Prefix: none (routes are /api/*, /refresh, /refresh/status)
 """
 
+from contextlib import nullcontext
+import hashlib
 import os
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
-from flask import Blueprint, g, jsonify, render_template, request, session
+from flask import Blueprint, current_app, g, has_app_context, jsonify, render_template, request, session
 
 from statsplusplus.config.league_context import (
     get_app_config_path,
@@ -19,12 +21,31 @@ from statsplusplus.config.league_context import (
     set_statsplus_token,
 )
 from statsplusplus.utils.logging import get_logger
+from statsplusplus.web.cache import get_league_cache
 
 api_bp = Blueprint("api", __name__)
 log = get_logger("web.api")
 
 _refresh_lock = threading.Lock()
 _refresh_status = {"running": False, "result": None, "message": "", "up_to_date": False}
+_GAME_DATE_OK_TTL = 60.0
+_GAME_DATE_ERR_TTL = 15.0
+
+
+def _active_slug(cfg=None) -> str:
+    return str(g.league_slug) if has_app_context() and getattr(g, "league_slug", None) else Path((cfg or _get_cfg()).league_dir).name
+
+
+def _invalidate_league(slug: str | None = None, *, app=None) -> None:
+    cache = get_league_cache(app)
+    target = slug if slug is not None else (_active_slug() if cache is not None else "")
+    if cache is not None and target:
+        cache.invalidate_league(target)
+
+
+def _client_lock():
+    cache = get_league_cache()
+    return cache.game_date_lock if cache is not None else nullcontext()
 
 
 def _get_cfg():
@@ -137,6 +158,7 @@ def toggle_offseason():
         new_val = not bool(state.get("offseason_mode", False))
         state["offseason_mode"] = new_val
         state_path.write_text(json.dumps(state, indent=2) + "\n")
+        _invalidate_league()
         return jsonify({"ok": True, "offseason_mode": new_val})
     except Exception as e:
         log.error("toggle-offseason failed: %s", e)
@@ -166,6 +188,7 @@ def set_offseason_phase():
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
         state["offseason_phase"] = phase  # "" clears the focus
         state_path.write_text(json.dumps(state, indent=2) + "\n")
+        _invalidate_league()
         return jsonify({"ok": True, "phase": phase})
     except Exception as e:
         log.error("set-offseason-phase failed: %s", e)
@@ -225,6 +248,7 @@ def api_spring_plan_save():
         return jsonify({"ok": False, "error": "team_id and config required"}), 400
     try:
         rec = osq.save_spring_plan(team_id, config, data.get("out_of_options"))
+        _invalidate_league()
         return jsonify({"ok": True, "saved": rec})
     except Exception as e:
         log.error("spring-plan POST failed: %s", e)
@@ -274,6 +298,7 @@ def api_spring_plan_delete():
         return jsonify({"ok": False, "error": "team_id required"}), 400
     try:
         existed = osq.delete_spring_plan(team_id)
+        _invalidate_league()
         return jsonify({"ok": True, "deleted": existed})
     except Exception as e:
         log.error("spring-plan DELETE failed: %s", e)
@@ -334,6 +359,7 @@ def api_finance_settings_post():
         import queries
         from statsplusplus.config import finance_settings as fin
         fin.save_settings(_get_cfg().league_dir, settings)
+        _invalidate_league()
         return jsonify({"ok": True, **finance_payload(queries.get_my_team_id())})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -451,6 +477,7 @@ def api_save_structure():
     settings_path = cfg.league_dir / "config" / "league_settings.json"
     settings_path.write_text(json.dumps(s, indent=2) + "\n")
     cfg.reload()
+    _invalidate_league()
     return jsonify({"ok": True})
 
 
@@ -496,6 +523,10 @@ def api_wipe_league():
     # Clear session if it pointed to a deleted league
     if session.get("active_league") in targets:
         session.pop("active_league", None)
+    if (cache := get_league_cache()) is not None:
+        for s in targets:
+            cache.invalidate_league(s)
+        cache.invalidate_global()
 
     return jsonify({"ok": True, "redirect": redirect_to})
 
@@ -761,10 +792,11 @@ def api_draft_picks():
         cfg = _get_cfg()
         slug = cfg.settings.get("statsplus_slug", "")
         token = get_statsplus_token(cfg.league_dir)
-        if slug and token:
-            client.configure(slug, token)
         include_all = request.args.get("all") in ("1", "true", "yes")
-        raw = client.get_draft(all_picks=include_all)
+        with _client_lock():
+            if slug and token:
+                client.configure(slug, token)
+            raw = client.get_draft(all_picks=include_all)
         picks = [
             {
                 "pid": d["ID"], "name": d["Player Name"], "team": d["Team"],
@@ -833,6 +865,7 @@ def api_draft_pool_upload():
             return jsonify({"ok": False, "error": "No valid player IDs found in file"}), 400
         pool_path = _get_cfg().league_dir / "config" / "draft_pool.json"
         pool_path.write_text(json.dumps({"player_ids": pids}, indent=2))
+        _invalidate_league()
         return jsonify({"ok": True, "total": len(pids)})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -948,6 +981,7 @@ def api_draft_settings_post():
     try:
         from statsplusplus.config.draft_settings import save_settings
         save_settings(_get_cfg().league_dir, settings)
+        _invalidate_league()
         return jsonify({"ok": True})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -971,6 +1005,7 @@ def api_draft_settings_copy():
             return jsonify({"ok": False, "error": f"League '{from_league}' not found"}), 404
 
         copied = copy_settings(source_dir, _get_cfg().league_dir)
+        _invalidate_league()
         return jsonify({"ok": True, "settings": copied})
     except FileNotFoundError as e:
         return jsonify({"ok": False, "error": str(e)}), 404
@@ -1004,7 +1039,7 @@ def _refresh_error_message(err):
     return last
 
 
-def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False):
+def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False, *, app=None):
     """Run refresh.py in background thread."""
     _log = get_logger("web")
     _log.info("=== dashboard refresh started (league=%s, force=%s) ===", slug, force)
@@ -1076,8 +1111,13 @@ def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False):
         _refresh_status["up_to_date"] = False
         _refresh_status["message"] = str(e)[:200]
     finally:
-        _refresh_status["running"] = False
-        _refresh_lock.release()
+        try:
+            _invalidate_league(slug, app=app)
+        except Exception:
+            _log.warning("cache invalidation failed for %s", slug, exc_info=True)
+        finally:
+            _refresh_status["running"] = False
+            _refresh_lock.release()
 
 
 @api_bp.route("/refresh", methods=["POST"])
@@ -1092,6 +1132,7 @@ def refresh():
         league_dir = g.league_dir
         statsplus_slug = cfg.settings.get("statsplus_slug", "")
         token = get_statsplus_token(league_dir)
+        app = current_app._get_current_object()
         _refresh_status["running"] = True
         _refresh_status["result"] = None
         _refresh_status["up_to_date"] = False
@@ -1099,7 +1140,7 @@ def refresh():
         threading.Thread(
             target=_run_refresh,
             args=(slug, league_dir, statsplus_slug, token),
-            kwargs={"force": force},
+            kwargs={"force": force, "app": app},
             daemon=True,
         ).start()
     except Exception:
@@ -1126,17 +1167,27 @@ def refresh_status():
 def api_game_date():
     """Return local and remote game dates for staleness check."""
     import queries
+    from statsplusplus.client import statsplus as client
     local_date = queries.get_state().get("game_date", "")
-    try:
-        from statsplusplus.client import statsplus as client
-        cfg = _get_cfg()
-        slug = cfg.settings.get("statsplus_slug", "")
-        token = get_statsplus_token(cfg.league_dir)
-        if slug and token:
-            client.configure(slug, token)
-        remote_date = client.get_date().strip()
-    except Exception:
-        remote_date = None
+    cfg = _get_cfg()
+    league_slug, sp_slug = _active_slug(cfg), cfg.settings.get("statsplus_slug", "")
+    token = get_statsplus_token(cfg.league_dir) or ""
+    if not (sp_slug and token):
+        return jsonify({"local": local_date, "remote": None})
+    cache_key = ("game_date", league_slug, sp_slug, hashlib.sha256(token.encode("utf-8")).hexdigest()[:16])
+    cache = get_league_cache()
+    if cache is not None and (cached := cache.get_ttl(league_slug, cache_key, copy_value=False)) is not None:
+        return jsonify({"local": local_date, "remote": cached[0]})
+    with _client_lock():
+        if cache is not None and (cached := cache.get_ttl(league_slug, cache_key, copy_value=False)) is not None:
+            return jsonify({"local": local_date, "remote": cached[0]})
+        try:
+            client.configure(sp_slug, token)
+            remote_date: str | None = client.get_date().strip()
+        except Exception:
+            remote_date = None
+        if cache is not None:
+            cache.set_ttl(league_slug, cache_key, (remote_date,), _GAME_DATE_OK_TTL if remote_date else _GAME_DATE_ERR_TTL, copy_value=False)
     return jsonify({"local": local_date, "remote": remote_date})
 
 
@@ -1154,6 +1205,7 @@ def api_save_token():
     token = (data.get("token") or "").strip()
     try:
         set_statsplus_token(token, _get_cfg().league_dir)
+        _invalidate_league()
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
@@ -1182,8 +1234,9 @@ def api_test_connection():
         return jsonify({"ok": False, "error": f"Token check failed: {detail}"})
     # Token is valid; also report the game date for a friendly confirmation.
     try:
-        client.configure(slug, token)
-        date = client.get_date()
+        with _client_lock():
+            client.configure(slug, token)
+            date = client.get_date()
     except Exception:
         date = None
     return jsonify({"ok": True, "method": "token", "team_id": detail, "game_date": date})

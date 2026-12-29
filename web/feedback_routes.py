@@ -29,6 +29,7 @@ from statsplusplus.config.league_context import (
 )
 from statsplusplus.utils import feedback as fb
 from statsplusplus.version import current_version
+from statsplusplus.web.cache import get_league_cache
 
 feedback_bp = Blueprint("feedback", __name__)
 
@@ -364,4 +365,7 @@ def api_dev_mode():
         }), 409
     set_dev_mode(data["enabled"])
     _clear_dev_cache()
+    cache = get_league_cache()
+    if cache is not None:
+        cache.invalidate_global()
     return jsonify({"ok": True, "dev_mode": get_dev_mode(), "env_locked": False})
