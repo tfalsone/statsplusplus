@@ -4,6 +4,12 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 139 — `/league` APG tab shell, hash sync, Waivers retry & Trade error/abort (`#142`, slice 3a-2)
+
+- **`web/templates/league.html` & `web/static/league_tabs.js`.** Wired `/static/league_tabs.{css,js}`, `#league-bootstrap` JSON island, `lt.live_region()`, manual-activation W3C APG tabs (`role="tablist"`/`"tab"`/`"tabpanel"`, `tabindex="-1"` on panels, centered narrow scroll-into-view, hash deep-linking via `LeagueTabs.init(document)`), Waivers `LeagueTabs.register` (skeleton, `escapeHtml`, sortable headers, `.lt-empty`, working Retry without `#ff6b6b`), Trade `selectOrg` per-side `AbortController`/`resp.ok`/skeleton/Retry, and `clearCache()` `aria-busy="false"` reset. Tests: `tests/web/test_league_tab_shell.py`.
+
+---
+
 ## Session 138 — Shared `/league` lazy-tab assets, skeleton macros & `sort.js` colspan guard (`#142`, slice 3a-1)
 
 - **`web/static/league_tabs.css` & `web/templates/_league_tab_states.html`.** Added strictly `.lt-*`-scoped styles (only `:root` tokens from `style.css` with plain-token fallbacks, Option A shimmer skeleton + `prefers-reduced-motion: reduce`, `--green` `:focus-visible`, `--red` error left border with `--text`/`--text-dim` copy) and reusable Jinja macros (`live_region`, `skeleton`, `empty_state`, `error_state`).
