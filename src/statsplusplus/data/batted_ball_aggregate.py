@@ -317,7 +317,8 @@ _TOTALS_SELECT = (", ".join(f"SUM({c}) AS {c}" for c in _SUM_COLS)
 
 def _totals_where(side: str, years: Optional[Sequence[int]]) -> tuple[str, list[Any]]:
     """``years`` None is every season; an empty list is no season (so no row)."""
-    where, args = "side = ?", [side]
+    where = "side = ?"
+    args: list[Any] = [side]
     if years is not None:
         where += f" AND year IN ({','.join('?' * len(years))})"
         args += list(years)
