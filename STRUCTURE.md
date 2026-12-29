@@ -89,6 +89,7 @@ statsplusplus/
 │   │   └── comps.py                    # Tool-profile comps (find_comps, summarize; explicit ratings scale)
 │   ├── web/                        # Canonical Flask app factory, core blueprints, context
 │   │   ├── app.py                      # Canonical create_app() + spp-web main() + middleware/filters/error handler
+│   │   ├── cache.py                    # Per-app thread-safe read-only LeagueCache (app.extensions["league_cache"])
 │   │   ├── context.py                  # Request-scoped DB + config
 │   │   └── routes/                     # Core page blueprints (pages.py, team.py, league.py, player.py)
 │   ├── cli/                        # CLI entry points (spp-* commands)

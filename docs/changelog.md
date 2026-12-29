@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 137 — Per-app read-only `LeagueCache`, metadata caching & `LeagueConfig` close (`#142`, slice 2b)
+
+- **`src/statsplusplus/web/cache.py` & `src/statsplusplus/web/app.py`.** Added bounded, thread-safe per-app `LeagueCache` on `app.extensions["league_cache"]` (WAL/config-mtime + league-dir + env-aware signatures, deep-copy mutator safety, TTL bucket + `game_date_lock`, `get_league_cache`) and mtime-cached per-app `league_settings.json`, `state.json`, `league_averages.json`, `app_config.json`, `league_list`, `all_teams`, `money_unit`, and `dev_mode` with strict session-league isolation and safe fallback on malformed JSON.
+- **`src/statsplusplus/config/league_config.py`.** Closed SQLite connections in `team_abbr_map`, `team_names_map`, `mlb_team_ids`, and `has_extended_ratings` via `contextlib.closing`, and added optional backwards-compatible `preloaded_settings`/`preloaded_state` kwargs.
+- Tests: `tests/web/test_cache.py`, `tests/test_route_bench.py`.
+
+---
+
 ## Session 137 — Recent form panel on the player page (`#145`, slice 5, page half)
 
 A "Recent form" panel on the Overview tab of the player page, below the stats snapshot, for any player the league has stored plate appearances for (hitters, and pitchers read as batters faced).
