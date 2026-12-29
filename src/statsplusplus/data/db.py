@@ -560,6 +560,70 @@ CREATE TABLE IF NOT EXISTS atbats_pull (
     pulled_at   TEXT
 );
 
+-- Per-season batted-ball aggregates built from plate_appearances by data/batted_ball_aggregate.py (#145, slice 7):
+-- one row per (season, player, side), side 'batter' or 'pitcher' (a pitcher's row is the balls he allowed). COUNTS and
+-- SUMS only, never rates, so stints and seasons combine and every rate is recomputed. A stint on another team is the same
+-- row. barrel_n, sum_xwoba (the contact model's expected wOBA value, summed) are NULL when the model's gate failed for
+-- that season; sum_woba (the same balls as they scored) is NULL without the league's wOBA weights; the sprint columns are
+-- NULL for a pitcher. Display only: nothing in the evaluation reads these tables.
+CREATE TABLE IF NOT EXISTS batted_ball_season (
+    year       INTEGER NOT NULL,
+    player_id  INTEGER NOT NULL,
+    side       TEXT NOT NULL,
+    pa         INTEGER NOT NULL,     -- regular-season plate appearances (all, not only batted balls)
+    bip        INTEGER NOT NULL,     -- batted balls (contact_quality.is_batted)
+    sum_ev     REAL NOT NULL,        -- summed exit velocity, mph
+    max_ev     REAL,
+    hard_n     INTEGER NOT NULL,     -- balls at or above the league's hard-hit cut that season
+    sweet_n    INTEGER NOT NULL,     -- launch angle inside the league row's sweet-spot band
+    barrel_n   INTEGER,
+    gb_n       INTEGER NOT NULL,     -- launch angle under gb_max
+    ld_n       INTEGER NOT NULL,     -- gb_max to under ld_max
+    fb_n       INTEGER NOT NULL,     -- ld_max to under fb_max
+    pu_n       INTEGER NOT NULL,     -- fb_max and over (popups)
+    sum_xwoba  REAL,
+    sum_woba   REAL,
+    sprint_n   INTEGER,
+    sprint_sum REAL,
+    sprint_max REAL,
+    PRIMARY KEY (year, player_id, side)
+) WITHOUT ROWID;
+
+-- The league's thresholds for one season and its own averages, so an old season stays comparable. source_sig is a
+-- fingerprint of the raw rows the season was built from (the rebuild runs when it changes).
+CREATE TABLE IF NOT EXISTS batted_ball_league_season (
+    year             INTEGER PRIMARY KEY,
+    pa               INTEGER NOT NULL,
+    bip              INTEGER NOT NULL,
+    hard_ev_cut      REAL NOT NULL,   -- mph: the exit velocity the harder-hit hard_share of the league's balls reach
+    hard_share       REAL NOT NULL,
+    sweet_lo         INTEGER NOT NULL,
+    sweet_hi         INTEGER NOT NULL,
+    gb_max           INTEGER NOT NULL,
+    ld_max           INTEGER NOT NULL,
+    fb_max           INTEGER NOT NULL,
+    barrel_value_cut REAL,            -- expected wOBA value a ball's bin needs to be a barrel; NULL when the gate failed
+    barrel_share     REAL,
+    gate_passed      INTEGER NOT NULL,
+    gate_reason      TEXT,
+    gate_n_train     INTEGER,
+    gate_n_test      INTEGER,
+    gate_r2          REAL,
+    lg_ev            REAL,
+    lg_hard          REAL,
+    lg_sweet         REAL,
+    lg_barrel        REAL,
+    lg_gb            REAL,
+    lg_ld            REAL,
+    lg_fb            REAL,
+    lg_pu            REAL,
+    lg_xwoba_con     REAL,
+    lg_woba_con      REAL,
+    lg_sprint        REAL,
+    source_sig       TEXT NOT NULL,
+    built_at         TEXT NOT NULL
+);
+
 -- MLB stat views: top-level stats (league_id IS NULL) for the PRIMARY league
 -- only. When a co-resident top-level league exists (e.g. NPB in PPL, a separate
 -- non-primary level-1 league), its players' top-level stats also carry
@@ -672,6 +736,8 @@ SECONDARY_INDEXES: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS ix_plate_appearances_batter ON plate_appearances(batter_id, date, game_id)",
     "CREATE INDEX IF NOT EXISTS ix_plate_appearances_pitcher ON plate_appearances(pitcher_id, date, game_id)",
     "CREATE INDEX IF NOT EXISTS ix_plate_appearances_game ON plate_appearances(game_id)",
+    # batted_ball_season (#145 slice 7): one player across seasons (the year-first primary key serves one season at a time).
+    "CREATE INDEX IF NOT EXISTS ix_batted_ball_season_player ON batted_ball_season(player_id, side, year)",
 )
 
 _ANALYZE_PROBE_TABLES: tuple[str, ...] = (
