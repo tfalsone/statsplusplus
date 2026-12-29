@@ -95,6 +95,11 @@
     return MONTHS[p[1] - 1] + ' ' + ordinal(p[2]);
   }
 
+  function dateShort(iso) {                                  /* "Aug 13" */
+    var p = iso.split('-').map(Number);
+    return MONTHS[p[1] - 1] + ' ' + p[2];
+  }
+
   function statOf(data, key) {
     return data.stats.filter(function (x) { return x.key === key; })[0];
   }
@@ -445,7 +450,8 @@
       tip.textContent = '';
       tip.hidden = false;
       tip.appendChild(make('div', 'rf-t-m', name + ': ' + fmt(data, p.v)));
-      tip.appendChild(make('div', 'rf-t-m', 'Last ' + data.unit + ': ' + dateText(p.d)));
+      /* a hitter's point is "Last PA: Aug 13th"; a pitcher's window ends on a batter in some outing: "Through Aug 13" */
+      tip.appendChild(make('div', 'rf-t-m', data.unit === 'BF' ? 'Through ' + dateShort(p.d) : 'Last ' + data.unit + ': ' + dateText(p.d)));
       tip.appendChild(make('div', 'rf-t-d', data.unit + ' ' + Math.max(1, p.pa - data.window + 1) + '\u2013' + p.pa));
       var tw = tip.offsetWidth;
       tip.style.left = Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px';
@@ -496,15 +502,22 @@
     return p;
   }
 
+  /* how many points have a value (a FIP window with too few outs has none) */
+  function valued(data) {
+    return data.points.filter(function (p) { return p.v !== null; }).length;
+  }
+
   function renderBody(data) {
     var frag = document.createDocumentFragment();
     frag.appendChild(summary(data));
     var box = null;
     if (!data.enough) {
       frag.appendChild(make('p', 'rf-state', data.label + ' so far. Trend needs ' + data.window + '.'));
-    } else if (data.points.some(function (p) { return p.v !== null; })) {
+    } else if (valued(data) > 0) {
       box = chart(data);
       frag.appendChild(box);
+    } else {                                                    /* every point in this window lacks a value: say so, draw nothing */
+      frag.appendChild(make('p', 'rf-state', data.stat === 'fip' ? 'Too few outs for FIP in this window' : 'Nothing to show for this window.'));
     }
     ui.body.textContent = '';
     ui.body.appendChild(frag);
@@ -560,7 +573,7 @@
         if (seq !== state.seq) { return; }
         root.removeAttribute('aria-busy');
         if (!data.available) { root.hidden = true; return; }
-        if ((!data.enough || data.points.length < 2) && data.window !== data.default_window) {  /* a remembered window that gives no line (too few plate appearances, or one game day): show his own default, and keep what was remembered */
+        if ((!data.enough || valued(data) < 2) && data.window !== data.default_window) {  /* a remembered window that gives no line (too few plate appearances, one game day, or no point with a value): show his own default, and keep what was remembered */
           state.sel = { window: data.default_window, stat: data.stat };
           return load(state.sel, false, refocus, false);
         }

@@ -41,10 +41,10 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from statsplusplus.data import plate_appearance_reader as reader
+from statsplusplus.rolling_stats import FIP_WEIGHTS          # home runs, walks plus hit batters, strikeouts: one definition
 
 OUT_RESULTS = (1, 4, 5)          # strikeout, ground-ball out, air out: the results that are an out on the batter
 _CHUNK = 400                     # game ids per query (SQLite's limit on bound parameters is far above this)
-FIP_NUMERATOR = (13, 3, -2)      # FIP's weights: home runs, walks plus hit batters, strikeouts
 MIN_LEAGUE_OUTS = 3000           # a league constant needs at least this many stored outs (1,000 innings); a fixed floor, not tuned
 
 
@@ -135,7 +135,7 @@ def league_fip_constant(conn: sqlite3.Connection, season: int) -> Optional[FipCo
     if row is not None and (row[1] or 0) >= MIN_LEAGUE_OUTS and row[0] is not None:
         er, outs, hr, bb, hp, k = (float(x or 0) for x in row)
         innings = outs / 3.0
-        raw = (FIP_NUMERATOR[0] * hr + FIP_NUMERATOR[1] * (bb + hp) + FIP_NUMERATOR[2] * k) / innings
+        raw = (FIP_WEIGHTS[0] * hr + FIP_WEIGHTS[1] * (bb + hp) + FIP_WEIGHTS[2] * k) / innings
         lg_era = 9.0 * er / innings
         value = FipConstant(constant=lg_era - raw, lg_era=lg_era)
     if path is not None:

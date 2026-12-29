@@ -175,3 +175,36 @@ def build_fixture(slug: str, with_ovr: bool) -> Path:
 
 def remove_fixture(slug: str) -> None:
     shutil.rmtree(get_data_dir() / slug, ignore_errors=True)
+
+
+def seed_plate_appearances(slug: str) -> None:
+    """Give the fixture league's hitter and starter some regular-season plate appearances, so the player page's Recent form
+    panel renders for them (the UI sweep needs a panel to look at). Not part of ``build_fixture``: other tests count on a league
+    with no at-bat data. 260 PAs for the hitter (four a game), 220 batters faced for the starter (22 an outing), in the
+    fixture's season, plus enough league background for a league average."""
+    from datetime import date, timedelta
+
+    from statsplusplus.data import atbats_ingest
+
+    results = [1, 6, 2, 4, 9, 5, 4]
+
+    def row(pa_id, day, game, result, batter, pitcher):
+        return {"id": pa_id, "player_id": batter, "pitcher_id": pitcher, "team_id": TEAM_ID, "game_id": game,
+                "date": day.isoformat(), "time": 1905, "game_type": 0, "inning": 1, "outs": 0, "result": result, "sac": 0,
+                "hit_loc": 0, "hit_xy": 255, "exit_velo": 90.0 if result in (4, 5, 6, 9) else 0.0,
+                "launch_angle": 12 if result in (4, 5, 6, 9) else 0, "sprint_speed": 28 if result in (4, 5, 6, 9) else 0}
+
+    start = date(YEAR, 4, 1)
+    rows = [row(1 + i, start + timedelta(days=i // 4), 100 + i // 4, results[i % 7], MLB_HITTER_ID, 201) for i in range(260)]
+    rows += [row(1000 + i, start + timedelta(days=5 * (i // 22)), 500 + i // 22, results[i % 7], 200, MLB_SP_ID) for i in range(220)]
+    rows += [row(5000 + i, start + timedelta(days=i // 10), 900 + i // 10, results[i % 7], 300 + i % 20, 400 + i % 15) for i in range(2200)]
+    league_dir = get_data_dir() / slug
+    weights_path = league_dir / "config" / "tool_weights.json"           # wOBA needs the league's calibration: add its run space
+    doc = json.loads(weights_path.read_text()) if weights_path.exists() else {}
+    doc["run_space"] = {"woba_scale": 1.25, "lg_woba": 0.331,
+                        "woba_weights": {"ubb": 0.7, "hbp": 0.75, "b1": 0.9, "b2": 1.25, "b3": 1.6, "hr": 2.0}}
+    weights_path.write_text(json.dumps(doc))
+    conn = get_connection(league_dir)
+    atbats_ingest.upsert_plate_appearances(conn, rows)
+    conn.commit()
+    conn.close()

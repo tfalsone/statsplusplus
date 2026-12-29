@@ -28,12 +28,17 @@ from statsplusplus.data import plate_appearance_reader as reader
 # appearances (about the usual swing of that many plate appearances in a stat) and narrows with the square root of the
 # window, because a longer window moves around less. Inside it he is steady. A window shorter than MIN_VERDICT_WINDOW
 # is too few plate appearances to call, and so is an earlier season shorter than MIN_EARLIER_PA to compare it with.
-STEADY_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0,
-                      "k_minus_bb": 4.5, "fip": 0.8}       # the last two are a pitcher's only
+STEADY_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
+# A pitcher's margins at 100 batters faced: each is about 0.6 of how far that stat typically moves between 100-batter windows,
+# its spread across pitchers with 300 or more batters faced, measured on one league (wOBA against .035 of .056, xwOBA against
+# .025 of .040, FIP 0.8 of 1.3 runs, K-BB% 4.5 of 7.1 points, K% 3.5 of 5.8, BB% 2.0 of 3.4). A starting rule of thumb,
+# unvalidated (not fitted, not tested on other leagues); like the hitter's it narrows with the square root of the window.
+PITCHER_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.025, "fip": 0.8, "k_minus_bb": 4.5, "k_pct": 3.5, "bb_pct": 2.0}
 MIN_VERDICT_WINDOW = 50
 MIN_EARLIER_PA = 50
-FORM_NOTE = ("Hot and cold are a rule of thumb, not a statistical test: his recent numbers have to be clearly better "
+FORM_NOTE = ("Hot and cold are only a rule of thumb: his recent numbers have to be clearly better "
              "or worse than the rest of his season, by a margin that gets smaller the more plate appearances are counted.")
+FORM_NOTE_PITCHER = FORM_NOTE.replace("plate appearances", "batters faced")
 NO_FIP_TEXT = "Too few outs in this window to work out FIP"
 MIN_LEAGUE_PA = 2000                # below this a league average is not shown (a fixed floor, not tuned)
 DEFAULT_STAT = "woba"
@@ -53,7 +58,7 @@ _ERA_LIKE = ("fip",)                # runs per 9 innings: read like an earned ru
 _STATS_BY_SIDE: dict[str, tuple[tuple[str, str, str], ...]] = {
     "batter": (("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"), ("k_pct", "K%", "Discipline"),
                ("bb_pct", "BB%", "Discipline"), ("ops", "OPS", "Results")),
-    "pitcher": (("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"), ("fip", "FIP", "Expected"),
+    "pitcher": (("woba", "wOBA against", "Results"), ("xwoba", "xwOBA against", "Expected"), ("fip", "FIP", "Expected"),
                 ("k_minus_bb", "K-BB%", "Strikeouts and walks"), ("k_pct", "K%", "Strikeouts and walks"),
                 ("bb_pct", "BB%", "Strikeouts and walks")),
 }
@@ -64,9 +69,9 @@ MAX_CARD_POINTS = 60                # a card's sparkline needs no more points th
 # One plain sentence per stat, worded for the batter and for the pitcher whose batters faced are counted (see _describe).
 _DESC = {
     "woba": {"batter": "How much each trip to the plate was worth.",
-             "pitcher": "How much each trip to the plate against him was worth."},
+             "pitcher": "How much each batter he faced added for the batting team."},
     "xwoba": {"batter": "The same, but each ball in play is valued by how hard and at what angle it was hit.",
-              "pitcher": "The same, but each ball in play against him is valued by how hard and at what angle it was hit."},
+              "pitcher": "The same, but each ball in play is valued by how hard and at what angle it was hit."},
     "ops": {"batter": "Getting on base plus power.", "pitcher": "Getting on base plus power, against him."},
     "k_pct": {"batter": "Share of plate appearances that end in a strikeout.", "pitcher": "Share of batters faced that strike out."},
     "bb_pct": {"batter": "Share of plate appearances that end in a walk.", "pitcher": "Share of batters faced that walk."},
@@ -91,13 +96,15 @@ class BadRequest(ValueError):
     """A window or stat the caller asked for that the league cannot offer (a 400). Any other ValueError is a fault."""
 
 
-def band(stat: str, window: int) -> float:
-    """How far the recent value must be from the earlier season to be called hot or cold (see STEADY_BAND_AT_100)."""
-    return STEADY_BAND_AT_100[stat] * math.sqrt(100 / window)
+def band(stat: str, window: int, side: str = "batter") -> float:
+    """How far the recent value must be from the earlier season to be called hot or cold: the side's margin at 100 plate
+    appearances or batters faced (STEADY_BAND_AT_100, PITCHER_BAND_AT_100), scaled by the square root of 100 over the window."""
+    table = PITCHER_BAND_AT_100 if side == "pitcher" else STEADY_BAND_AT_100
+    return table[stat] * math.sqrt(100 / window)
 
 
 def _form(stat: str, window: int, current: Optional[float], before: Optional[float], higher_is_better: bool,
-          before_n: int = MIN_EARLIER_PA) -> tuple[Optional[str], Optional[str]]:
+          before_n: int = MIN_EARLIER_PA, side: str = "batter") -> tuple[Optional[str], Optional[str]]:
     """``(hot|cold|steady|None, sentence)`` for the recent window against the rest of his season. Hot means better for
     the player, so a pitcher is hot when the numbers against him improve (``higher_is_better`` carries the direction)."""
     if current is None:
@@ -107,7 +114,7 @@ def _form(stat: str, window: int, current: Optional[float], before: Optional[flo
     if before is None or before_n < MIN_EARLIER_PA:
         return None, "Too few earlier to compare with"
     diff = current - before
-    if abs(diff) < band(stat, window):
+    if abs(diff) < band(stat, window, side):
         return "steady", "Steady compared with the rest of his season"
     form = "hot" if (diff > 0) == higher_is_better else "cold"
     return form, f"Running {form} compared with the rest of his season"
@@ -227,7 +234,8 @@ def _card(key: str, label: str, res: rs.RollingResult, side: str = "batter") -> 
     """One stat's card for the menu: its value in this window (the season's when there is no full window yet, exact)
     and a small trend of its own (its points rounded to 4 decimals; the chart carries the series at full length).
     The trend is left empty when it is not a line: a series shorter than the window, a window that is the whole series
-    (one point), or any point the stat cannot compute (for example OPS over a run of walks, with no at-bats)."""
+    (one point), or any point the stat cannot compute (for example OPS over a run of walks, with no at-bats, or a pitcher's FIP
+    in a window with too few outs): the card then shows its value and no sparkline, and the chart itself has a gap there."""
     value = _scale(key, res.current if res.enough else res.season)
     pts = [_scale(key, p.value) for p in _thin(_trend(res.points, side), MAX_CARD_POINTS)]
     trend = [round(v, 4) for v in pts if v is not None] if len(pts) >= 2 and None not in pts else []
@@ -302,7 +310,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         batted = (model.total_expected(), model.total_actual()) if (stat == "xwoba" and model is not None) else None
         league = fip.lg_era if (stat == "fip" and fip is not None) else rs.league_stat(mix, stat, weights=weights, batted=batted)
     current, season_value = _scale(stat, res.current), _scale(stat, res.season)
-    form, form_text = _form(stat, window, current, _scale(stat, res.before), res.higher_is_better, res.before_n)
+    form, form_text = _form(stat, window, current, _scale(stat, res.before), res.higher_is_better, res.before_n, side)
     if stat == "fip" and res.enough and current is None:         # a window with fewer than rolling_stats.MIN_FIP_OUTS outs
         form_text = NO_FIP_TEXT
     return {
@@ -328,11 +336,11 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "season_value": season_value,
         "form": form,
         "form_text": form_text,
-        "form_note": FORM_NOTE,
+        "form_note": FORM_NOTE_PITCHER if side == "pitcher" else FORM_NOTE,
         # What the verdict compared the recent value with and how far apart counts as a real move, so the chart can paint
         # the line by the same rule. Both are None where there is no verdict (a window under 50, too little earlier season).
         "earlier": _scale(stat, res.before) if form is not None else None,
-        "band": band(stat, window) if form is not None else None,
+        "band": band(stat, window, side) if form is not None else None,
         "league": _scale(stat, league),
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_FIP if stat == "fip" else _BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
