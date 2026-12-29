@@ -184,7 +184,7 @@ def _enough_batted_balls(conn: sqlite3.Connection, year: int) -> bool:
     n = conn.execute(
         f"SELECT COUNT(*) FROM plate_appearances WHERE year = ? AND game_type = ? AND exit_velo > 0 AND launch_angle IS NOT NULL "
         f"AND result IN ({codes}) AND NOT (COALESCE(sac, 0) <> 0 AND result = 4)", (year, reader.REGULAR_SEASON)).fetchone()[0]
-    return n >= MIN_LEAGUE_BIP
+    return bool(n >= MIN_LEAGUE_BIP)
 
 
 _PLAYER_COLS = ("year", "player_id", "side", "pa", "bip", "sum_ev", "max_ev", "hard_n", "sweet_n", "barrel_n", "gb_n", "ld_n",
