@@ -242,7 +242,7 @@
       else if (k === 'Home') { go(0); }
       else if (k === 'End') { go(items.length - 1); }
       else if (k === 'Escape') { event.preventDefault(); closeMenu(true); }
-      else if (k === 'Tab') { closeMenu(false); }
+      else if (k === 'Tab') { closeMenu(true); }          /* focus goes back to the control, and the Tab carries on from there to the next one */
     });
     return el;
   }
@@ -288,19 +288,30 @@
     return fmt(data, v);
   }
 
-  /* the line is green (the same token as "Running hot", .rf-good) where the value is better than the league's for this
-     player and fades to grey toward and past it; worse than the league stays grey, so red keeps one meaning ("cold" and
-     a bad number) and is never used for the line. The direction follows the stat and the side: for a pitcher, and for a
-     lower-is-better stat, below the league is the good end. Colour never carries a number: the tooltip and the summary
-     line do. */
+  /* The line is coloured by the same rule as the verdict: each stretch against HIS OWN earlier season (data.earlier, the
+     reference "Running hot" and "Running cold" use), with the same steady band (data.band, scaled by the window) and the
+     same direction (data.higher_is_better, so a lower K% for a batter, and a lower wOBA against a pitcher, is the good
+     end). Within the band it stays grey; past it, it moves toward .rf-good's green when better and .rf-bad's red when
+     worse: visible as soon as it passes the band, full colour at twice the band. With no verdict (a window under 50, too little earlier season) the whole line is
+     grey: no claim is made. The league is only the dashed reference line. Colour never carries a number: the tooltip and
+     the summary line do. */
+  var GOOD = 'var(--green)';
+  var BAD = 'color-mix(in srgb, var(--red) 65%, var(--text))';
+
+  /* nothing inside the band; the moment a stretch passes it the colour is already visible (40%), full at twice the band */
+  function ramp(signed, band) {
+    return signed <= band ? 0 : Math.min(1, 0.4 + 0.6 * (signed - band) / band);
+  }
+
   function gradient(data, lo, hi, top, bottom) {
-    var ref = data.league !== null ? data.league : data.season_value, dir = data.higher_is_better ? 1 : -1;
+    var judged = data.form !== null && data.earlier !== null && data.band, dir = data.higher_is_better ? 1 : -1;
     var g = svgEl('linearGradient', { id: 'rf-grad', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: top, y2: bottom });
     for (var k = 0; k <= 12; k += 1) {
-      var v = hi - (hi - lo) * k / 12;
-      var good = Math.max(0, Math.min(1, dir * (v - ref) / ((hi - lo) * 0.45)));
+      var v = hi - (hi - lo) * k / 12, signed = judged ? dir * (v - data.earlier) : 0;
+      var better = judged ? ramp(signed, data.band) : 0, worse = judged ? ramp(-signed, data.band) : 0;
+      var tone = better > 0 ? GOOD : BAD, amount = better > 0 ? better : worse;
       var stop = svgEl('stop', { offset: String(k / 12), 'stop-color': 'currentColor' });
-      stop.style.stopColor = 'color-mix(in srgb, var(--green) ' + Math.round(good * 100) + '%, var(--text-dim))';
+      stop.style.stopColor = 'color-mix(in srgb, ' + tone + ' ' + Math.round(amount * 100) + '%, var(--text-dim))';
       g.appendChild(stop);
     }
     return g;

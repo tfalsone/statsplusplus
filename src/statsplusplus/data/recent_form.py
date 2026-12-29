@@ -215,6 +215,10 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "form": form,
         "form_text": form_text,
         "form_note": FORM_NOTE,
+        # What the verdict compared the recent value with and how far apart counts as a real move, so the chart can paint
+        # the line by the same rule. Both are None where there is no verdict (a window under 50, too little earlier season).
+        "earlier": _scale(stat, res.before) if form is not None else None,
+        "band": band(stat, window) if form is not None else None,
         "league": _scale(stat, league),
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,

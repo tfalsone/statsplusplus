@@ -388,6 +388,22 @@ def test_the_menus_work_from_the_keyboard_and_return_focus(page, base_url):
     assert focused(page) == "stat-btn"
 
 
+def test_tab_from_a_menu_closes_it_and_moves_on_to_the_next_control(page, base_url):
+    open_panel(page, base_url)
+    page.focus("#recent-form [data-rf=win-btn]")
+    page.keyboard.press("Enter")
+    assert page.locator("#recent-form [data-rf=menu]").count() == 1
+    page.keyboard.press("Tab")
+    assert page.locator("#recent-form [data-rf=menu]").count() == 0 and focused(page) == "stat-btn"     # the next control
+    page.keyboard.press("Enter")
+    page.keyboard.press("Tab")
+    assert page.locator("#recent-form [data-rf=menu]").count() == 0 and focused(page) == "info"          # and on to the next
+    page.focus("#recent-form [data-rf=stat-btn]")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Shift+Tab")
+    assert page.locator("#recent-form [data-rf=menu]").count() == 0 and focused(page) == "win-btn"       # backwards, too
+
+
 def test_tab_and_a_click_elsewhere_close_a_menu(page, base_url):
     open_panel(page, base_url)
     page.click("#recent-form [data-rf=stat-btn]")
@@ -599,33 +615,99 @@ def _greenness(css):
     return g - r
 
 
-def test_the_good_end_of_the_line_is_the_same_green_as_a_hot_verdict_and_never_red(page, base_url):
-    open_panel(page, base_url)
-    got = page.evaluate("""() => {
-        const probe = document.createElement('span'); probe.className = 'rf-good';
-        document.querySelector('#recent-form').appendChild(probe);
-        const good = getComputedStyle(probe).color; probe.remove();
-        const bad = document.createElement('span'); bad.className = 'rf-bad';
-        document.querySelector('#recent-form').appendChild(bad);
-        const cold = getComputedStyle(bad).color; bad.remove();
-        const stops = [...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor);
-        return {good, cold, stops};
+def _payload(*, stat="woba", label="wOBA", fmt="rate", hib=True, earlier=0.320, band=0.030, values, form, text,
+             unit="PA", league=0.320):
+    """A hand-made reply for the route, so the line's colours are checked against known numbers and not a fixture's luck."""
+    window = 100
+    pts = [{"pa": window + i, "d": f"2034-05-{1 + i // 2:02d}", "v": v} for i, v in enumerate(values)]
+    return {"available": True, "role": "batter" if unit == "PA" else "pitcher", "unit": unit,
+            "unit_name": "plate appearances" if unit == "PA" else "batters faced", "season": 2034, "n": 300, "label": "300 PA",
+            "enough": True, "window": window, "windows": [25, 50, 100, 200], "stat": stat,
+            "stats": [{"key": stat, "label": label, "group": "Results", "desc": "A stat. Higher is better.", "tip": "A stat."}],
+            "cards": [{"key": stat, "value": values[-1], "format": fmt, "points": []}], "format": fmt, "current": values[-1],
+            "season_value": earlier, "form": form, "form_text": text, "form_note": "A rule of thumb.", "league": league,
+            "league_label": "League average", "league_basis": "x", "higher_is_better": hib, "earlier": earlier if form else None,
+            "band": band if form else None, "points": pts}
+
+
+def _line_colours(page, base_url, payload):
+    """(stops top to bottom, the three reference colours, the verdict's class) of the line drawn for a given reply."""
+    page.route(ROUTE, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(payload)))
+    page.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
+    page.wait_for_selector("#recent-form:not([hidden]) [data-rf=chart]")
+    return page.evaluate("""() => {
+        const root = document.querySelector('#recent-form');
+        const colour = (cls, style) => { const s = document.createElement('span'); if (cls) s.className = cls; if (style) s.style.color = style;
+            root.appendChild(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+        return {stops: [...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor),
+                good: colour('rf-good'), bad: colour('rf-bad'), grey: colour('', 'var(--text-dim)'),
+                verdict: document.querySelector('#recent-form .rf-verdict').className};
     }""")
-    greenest = max(got["stops"], key=_greenness)
-    assert _rgb(greenest) == pytest.approx(_rgb(got["good"]), abs=0.02), got        # the same token as .rf-good
-    for stop in got["stops"]:
-        r, g, _ = _rgb(stop)
-        assert r <= g + 0.02, (stop, got)                                          # nothing on the line reads as red
-        assert _rgb(stop) != pytest.approx(_rgb(got["cold"]), abs=0.05)
 
 
-def test_for_a_pitcher_the_low_end_is_the_good_end_and_for_a_hitter_the_high_end(page, base_url):
-    for pid, low_is_good in ((HITTER, False), (PITCHER, True)):
-        open_panel(page, base_url, pid)
-        stops = page.evaluate("[...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor)")
-        top, bottom = _greenness(stops[0]), _greenness(stops[-1])                   # stops run from the top of the chart down
-        assert (bottom >= top) if low_is_good else (top >= bottom), (pid, stops)
-        assert top != bottom, (pid, stops)                                         # and the line does tell good from not
+def _near(a, b):
+    return _rgb(a) == pytest.approx(_rgb(b), abs=0.02)
+
+
+def _spread(centre, band):
+    """Twelve values from 3 bands below the earlier season to 3 above it: the line passes every colour."""
+    return [round(centre - 3 * band + i * (6 * band) / 11, 4) for i in range(12)]
+
+
+def test_a_hitter_running_hot_has_a_green_top_a_red_bottom_and_a_grey_middle_in_the_verdicts_own_tokens(page, base_url):
+    values = _spread(0.320, 0.030)                                              # ends at its highest: better, for a hitter
+    got = _line_colours(page, base_url, _payload(values=values, form="hot", text="Running hot compared with the rest of his season"))
+    assert _near(got["stops"][0], got["good"]) and _near(got["stops"][-1], got["bad"]), got      # exactly .rf-good and .rf-bad
+    assert _near(got["stops"][6], got["grey"]), got                                              # at his own season: grey
+    assert got["verdict"].split() == ["rf-verdict", "rf-good"]                                   # and the verdict agrees with the line's end
+
+
+def test_a_pitcher_running_cold_ends_toward_red_and_the_verdict_is_red_too(page, base_url):
+    values = _spread(0.250, 0.030)                                              # ends at its highest: worse, for a pitcher
+    got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="cold",
+                                                 text="Running cold compared with the rest of his season", league=0.320))
+    assert _near(got["stops"][0], got["bad"]), got                              # the high end (his last value) is red
+    assert _near(got["stops"][-1], got["good"]), got                            # the low end is green: lower is better for him
+    assert got["verdict"].split() == ["rf-verdict", "rf-bad"]
+
+
+def test_a_pitcher_running_hot_ends_green_with_a_green_verdict(page, base_url):
+    values = list(reversed(_spread(0.250, 0.030)))                              # ends at its lowest: better, for a pitcher
+    got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="hot",
+                                                 text="Running hot compared with the rest of his season"))
+    assert _near(got["stops"][-1], got["good"]) and _near(got["stops"][0], got["bad"]), got
+    assert got["verdict"].split() == ["rf-verdict", "rf-good"]
+
+
+def test_a_batters_strikeout_rate_flips_the_direction_a_lower_rate_is_green(page, base_url):
+    values = list(reversed(_spread(22.0, 4.0)))                                 # K%: falls to its lowest, which is better
+    got = _line_colours(page, base_url, _payload(stat="k_pct", label="K%", fmt="pct", hib=False, earlier=22.0, band=4.0,
+                                                 values=values, form="hot", text="Running hot compared with the rest of his season",
+                                                 league=22.0))
+    assert _near(got["stops"][-1], got["good"]) and _near(got["stops"][0], got["bad"]), got
+    assert got["verdict"].split() == ["rf-verdict", "rf-good"]
+
+
+def test_a_steady_stretch_stays_grey_the_whole_way(page, base_url):
+    values = _spread(0.320, 0.005)                                              # never more than half a band from his season
+    got = _line_colours(page, base_url, _payload(values=values, form="steady", text="Steady compared with the rest of his season"))
+    assert all(_near(s, got["grey"]) for s in got["stops"]), got
+    assert got["verdict"].split() == ["rf-verdict"]
+
+
+def test_with_no_verdict_the_line_makes_no_claim_and_is_grey(page, base_url):
+    values = _spread(0.320, 0.030)
+    got = _line_colours(page, base_url, _payload(values=values, form=None, text="Too few to call hot or cold"))
+    assert all(_near(s, got["grey"]) for s in got["stops"]), got
+
+
+def test_the_league_is_only_a_dashed_reference_and_never_colours_the_line(page, base_url):
+    values = _spread(0.320, 0.030)
+    low = _line_colours(page, base_url, _payload(values=values, form="hot", text="Running hot", league=0.300))
+    page.unroute(ROUTE)
+    high = _line_colours(page, base_url, _payload(values=values, form="hot", text="Running hot", league=0.340))   # both inside the line's own range
+    assert [_rgb(a) for a in low["stops"]] == [_rgb(b) for b in high["stops"]]      # the same line whatever the league is
+    assert page.locator("#recent-form .rf-league-line").count() == 1
 
 
 def test_a_reply_that_lands_while_a_menu_is_open_keeps_the_menu_and_the_focus(page, base_url):

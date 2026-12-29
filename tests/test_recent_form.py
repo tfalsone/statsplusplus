@@ -214,6 +214,28 @@ def test_the_cards_give_every_stats_value_and_a_small_trend_for_the_chosen_windo
     assert len(json.dumps(out["cards"])) < 4_000 and len(json.dumps(out)) < 12_000   # small enough to ride along every request
 
 
+def test_the_payload_carries_the_reference_and_the_band_the_verdict_used(tmp_path):
+    d = make_league(tmp_path)
+    mine = player_rows(220)
+    seed(d, mine + background(6000, 3))
+    codes = [r["result"] for r in mine]
+    out = run(d, window=50)
+    assert out["earlier"] == pytest.approx(hand_woba(codes[:-50]))           # the rest of his season: what the verdict compares with
+    assert out["band"] == pytest.approx(rf.band("woba", 50))
+    diff = out["current"] - out["earlier"]
+    assert out["form"] == ("steady" if abs(diff) < out["band"] else "hot" if diff > 0 else "cold")
+    k = run(d, window=100, stat="k_pct")                                    # a percent stat: points, as the verdict reads it
+    assert k["earlier"] == pytest.approx(100 * codes[:-100].count(K_) / 120) and k["band"] == pytest.approx(rf.band("k_pct", 100))
+
+
+def test_no_reference_or_band_is_given_where_there_is_no_verdict(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(220) + background(6000, 3))
+    for kw in ({"window": 25}, {"window": 200}):                             # under 50, and too little earlier season (20 PA)
+        out = run(d, **kw)
+        assert out["form"] is None and out["earlier"] is None and out["band"] is None, kw
+
+
 def test_every_card_equals_the_same_stat_asked_for_on_its_own(tmp_path):
     d = make_league(tmp_path)
     seed(d, player_rows(400) + background(6000, 3))
