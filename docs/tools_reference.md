@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 153 (`evaluation_store.outcome_view_cols` / `get_outcome_view(cols=...)`, batched `get_draft_pool` views, request-memoized `get_payroll_summary` / `_league_pos_rankings`, per-pid `get_path` cache in `get_depth_chart`, and `get_affiliates` `level_num`, `#142` slice 2d); Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1071,7 +1071,7 @@ Typed readers of the stored evaluation (Phase R, step R5). The only module outsi
 - Single and batch: `get_evaluation(conn, pid, eval_date=None) -> PlayerEvaluation | None`, `get_evaluations(conn, ids, eval_date=None) -> dict`,
   `get_path(conn, pid, eval_date=None) -> list[YearValue]`, `season_war_rates(conn, season, eval_date=None) -> {pid: war_rate}` (nearest path season), `get_prospect(...) -> ProspectRow | None`, `get_surplus(...) -> SurplusRow | None`,
   `get_graded_evaluation(conn, pid)`, `graded_evaluations(conn, eval_date=None) -> dict`, `stored_bucket(conn, pid)`, `evaluation_buckets(conn) -> {pid: bucket}` (latest date; the anchor sample's bucket), `peak_wars(conn, ids) -> {pid: peak_war}` (latest date; the pitcher bell's peer pool),
-  `get_outcome_view(conn, pid) -> OutcomeView | None` / `get_outcome_views(conn, ids) -> {pid: OutcomeView}` (the stored FV chart / chip / Career Outcome panel view, `player_outcome_view`; `models.outcome.OutcomeView`; the single-player reader also returns the §6z projection views in `OutcomeView.detail`, the list reader leaves them out),
+  `outcome_view_cols(conn) -> str`, `get_outcome_view(conn, pid, cols=None) -> OutcomeView | None` / `get_outcome_views(conn, ids) -> {pid: OutcomeView}` (the stored FV chart / chip / Career Outcome panel view, `player_outcome_view`; `models.outcome.OutcomeView`; the single-player reader also returns the §6z projection views in `OutcomeView.detail` unless `cols` omits it, the list reader leaves them out),
   `get_outcome_points(conn, pid) -> (floor, ceiling, [mid-quantiles]) | None` (a pitcher prospect's stored distribution, `player_outcome_points`),
   `get_arb_fit(conn, kind) -> ArbFit | None` (`kind` `pitcher` or `hitter`; the stored arbitration fit, `arb_fit`).
 - Lists and aggregates: `rookie_eligible_ids`, `evaluation_records` (column-name dicts for research scripts), `team_surplus_total`,
@@ -1477,7 +1477,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `get_draft_org_depth(team_id, secondary=False, secondary_weight=None)` | Per-position positive surplus totals (MLB + farm split) for draft needs panel. Returns `{pos: {mlb, farm, total, ratio}}` in $M. `secondary=True` (no caller sets it) also credits a player to the secondary positions his potential grades qualify for, splitting his surplus with the explicit `secondary_weight`; team and league sums use the same credit. |
 | `get_org_overview(team_id)` | Cross-level org summary: position depth, surplus leaders, retention priorities, payroll shape |
 | `get_farm_depth(team_id)` | Farm system depth by positional bucket |
-| `get_affiliates(team_id)` | List of minor league affiliates for an MLB team (team_id, name, level) |
+| `get_affiliates(team_id)` | List of minor league affiliates for an MLB team (`team_id`, `name`, `level`, `level_num`) |
 | `get_minor_league_team(team_id)` | Minor league team info: name, level, parent org, sibling affiliates |
 | `get_minor_league_roster(team_id)` | Full roster sorted by composite with FV/risk/surplus |
 | `get_minor_league_notables(team_id)` | Notable players: FV 45+, composite 50+, ceiling 55+, or young-for-level |
