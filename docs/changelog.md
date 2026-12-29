@@ -4,6 +4,20 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 147 — Recent form for pitchers: names, descriptions and margins (`#145`, pitcher panel 3 of 3)
+
+The words and the hot and cold rule of the pitcher panel. With the previous two changes a pitcher has the owner's menu; this one makes it read as a pitcher's.
+
+- **Names.** A pitcher's title reads "200 BF Rolling FIP", "100 BF Rolling wOBA against" or "100 BF Rolling xwOBA against"; the y axis and the tooltip use the same name (`recent_form.py` `_STATS_BY_SIDE`). `BF` stays in the title and its tooltip, and the window buttons' labels, spell it out ("BF = batters faced"). A hitter's names are unchanged.
+- **Cards.** The six cards, with a plain line under each and which way is better: wOBA against ("How much each batter he faced was worth to his team. Lower is better."), xwOBA against ("The same, but each ball in play is valued by how hard and at what angle it was hit. Lower is better."), FIP ("Runs per 9 innings he should have allowed, judged only by strikeouts, walks, hit batters and home runs. Lower is better."), K-BB%, K% and BB%, in the groups Results, Expected and Strikeouts and walks. FIP reads like an earned run average, two decimals (`era` format, added in the previous change).
+- **Hot and cold margins for a pitcher.** `PITCHER_BAND_AT_100`: wOBA against .035, xwOBA against .025, FIP 0.8 runs, K-BB% 4.5 points, K% 3.5, BB% 2.0, at 100 batters faced, narrowing with the square root of the window exactly as a hitter's do (`band(stat, window, side)`). Each is about 0.6 of how far that stat moves from one 100-batter window to another across pitchers with 300 or more batters faced, measured on one league. They are a starting rule of thumb for what an ordinary swing looks like, not a fitted or tested value, and the note under the `?` and the sentence's tooltip say so in the pitcher's words ("batters faced"). A hitter's margins are unchanged.
+- **Evidence.** `docs/screenshots/145-pitcher-form-prod/`: a starter (671 batters faced over 28 starts) and a reliever, the real panel on a copy of a league, at desktop width and exactly 390 px wide: the default view, a hover, the window strip and the six-card stat menu.
+- **UI sweep.** The sweep's fixture league had no plate appearances, so the panel was never on a page it looked at. `tests/_fixture_league.py` `seed_plate_appearances` (called from `scripts/ui_check.py`, not from `build_fixture`) gives the hitter, the starter and the league some, with the league's wOBA calibration, so `/player/100` shows the panel at desktop and 390 px. The sweep passes with no new finding and the axe baseline unchanged. A league with no wOBA calibration would answer the panel's first request (`stat=woba`) with a 400 and show its error line; that was already so and is not changed here (the sweep fixture is calibrated).
+- **Stored values.** None. Display only.
+- Tests: `tests/test_recent_form_pitcher.py` (each stat's margin and its narrowing, the hitter's unchanged, the payload's margin and note, the descriptions), `tests/test_recent_form_pitcher_browser.py` (the title, axis and tooltip name, the cards and groups, the unit spelled out, the longest title and both menus inside a 390 px phone with a capture exactly 390 px wide), and the pitcher titles in `tests/test_recent_form_browser.py`.
+
+---
+
 ## Session 146 — Recent form for pitchers: FIP and K-BB% (`#145`, pitcher panel 2 of 3)
 
 The data half of the pitcher menu the owner chose: wOBA, xwOBA, FIP, K-BB%, K% and BB%. No OPS (it says what wOBA does), no GB%, no home-run rates, no hard-hit rate (a 100-batter window of any of them is mostly luck: measured on one league, the home-run and hard-hit rates did not carry from one 100-batter window to the next) and no SIERA (a league-internal fit did not beat FIP on held-out pitchers, and the project already shows the published one elsewhere).
