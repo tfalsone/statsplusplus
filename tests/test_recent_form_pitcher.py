@@ -21,7 +21,7 @@ sys.path.insert(0, str(_ROOT / "web"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 from test_recent_form import (  # noqa: E402,F401  (the fixtures are used by name)
-    BB, GO, HR, HITTER, K_, PITCHER, S, _fresh_cache, api_row, background, hand_woba, make_league, run, seed)
+    BB, GO, HR, HITTER, K_, PITCHER, S, _fresh_cache, api_row, background, day, hand_woba, make_league, rf, run, seed)
 
 PATTERN = [K_, S, BB, GO, HR, K_, GO]            # repeating results; a mix so every window has its own value
 
@@ -165,3 +165,147 @@ def test_a_hitter_keeps_the_date_axis_and_the_game_day_rule(tmp_path):
 def test_a_pitchers_hint_for_a_greyed_window_says_batters_faced(tmp_path):
     d, _ = starter(tmp_path)
     assert run(d, PITCHER)["window_hint"] == "Greyed out: needs 30 more batters faced than its size."
+
+
+# --- the pitcher's menu: FIP and K-BB% (PR 2); the league's pitching lines give FIP its constant
+
+from statsplusplus.data import pitcher_outs as po  # noqa: E402
+from statsplusplus.data.db import get_connection  # noqa: E402
+
+INNING = [(0, K_), (1, 9), (1, K_), (2, K_)]      # outs before, result: a strikeout, a home run, two more strikeouts: 4 batters, 3 outs
+INNING_OUTS = [1, 0, 1, 1]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_outs_cache():
+    po.clear_cache()
+    yield
+    po.clear_cache()
+
+
+def innings_rows(games, innings=9, *, pitcher=PITCHER, first=date(2034, 4, 1)):
+    """``games`` outings of ``innings`` whole innings each (4 batters, 3 outs, one home run: raw FIP 7 an inning).
+    Returns (rows, results, outs_made) in order."""
+    rows, results, made, pid = [], [], [], 1
+    for g in range(games):
+        day = (first + timedelta(days=5 * g)).isoformat()
+        for inn in range(1, innings + 1):
+            for (outs, res), o in zip(INNING, INNING_OUTS):
+                r = api_row(pid, day, res, pitcher=pitcher, game=2000 + g)
+                r.update(inning=inn, outs=outs, team_id=10)
+                rows.append(r)
+                results.append(res)
+                made.append(o)
+                pid += 1
+    return rows, results, made
+
+
+def seed_pitching_lines(league_dir, *, outs=270, er=60, hra=10, bb=30, hp=5, k=90):
+    conn = get_connection(league_dir)
+    conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, outs, er, hra, bb, hp, k) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                 (900, 2034, 1, 1, outs, er, hra, bb, hp, k))
+    conn.commit()
+    conn.close()
+
+
+LG_ERA = 6.0
+C_FIP = 6.0 - (13 * 10 + 3 * 35 - 2 * 90) / 90.0      # 90 innings: raw FIP (130 + 105 - 180) / 90
+
+
+def hand_fip(results, made, const):
+    hr, bbhbp, k = results.count(9), results.count(BB) + results.count(10), results.count(K_)
+    return (13 * hr + 3 * bbhbp - 2 * k) / (sum(made) / 3.0) + const
+
+
+def fip_league(tmp_path):
+    d = make_league(tmp_path)
+    rows, results, made = innings_rows(6)                                      # 6 games, 216 batters faced
+    seed(d, rows + background(6000, 5))
+    seed_pitching_lines(d)
+    return d, results, made
+
+
+def test_a_pitchers_menu_is_woba_xwoba_fip_k_minus_bb_k_and_bb_and_has_no_ops(tmp_path):
+    d, _, _ = fip_league(tmp_path)
+    out = run(d, PITCHER)
+    assert [(s["key"], s["label"], s["group"]) for s in out["stats"]] == [
+        ("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"), ("fip", "FIP", "Expected"),
+        ("k_minus_bb", "K-BB%", "Strikeouts and walks"), ("k_pct", "K%", "Strikeouts and walks"),
+        ("bb_pct", "BB%", "Strikeouts and walks")]
+    assert [c["key"] for c in out["cards"]] == [s["key"] for s in out["stats"]]
+    for k in ("ops", "gb_pct", "hr_pct"):
+        with pytest.raises(rf.BadRequest):
+            run(d, PITCHER, stat=k)
+
+
+def test_a_hitters_menu_is_unchanged_and_has_no_fip_or_k_minus_bb(tmp_path):
+    d, _, _ = fip_league(tmp_path)
+    seed(d, [api_row(70_000 + i, day(i), [K_, S, BB, HR][i % 4], batter=HITTER, pitcher=777) for i in range(60)])
+    out = run(d, HITTER)
+    assert [s["key"] for s in out["stats"]] == ["woba", "xwoba", "k_pct", "bb_pct", "ops"]
+    for k in ("fip", "k_minus_bb"):
+        with pytest.raises(rf.BadRequest):
+            run(d, HITTER, stat=k)
+
+
+def test_fip_is_the_hand_computed_value_of_his_last_window_and_the_league_value_is_its_era(tmp_path):
+    d, results, made = fip_league(tmp_path)
+    out = run(d, PITCHER, window=100, stat="fip")
+    assert out["format"] == "era" and out["higher_is_better"] is False
+    assert out["current"] == pytest.approx(hand_fip(results[-100:], made[-100:], C_FIP), abs=1e-9)
+    assert out["current"] == pytest.approx(7.0 + C_FIP)                          # 25 innings of 4 batters: 7 an inning
+    assert out["season_value"] == pytest.approx(hand_fip(results, made, C_FIP))
+    assert out["league"] == pytest.approx(LG_ERA) and "earned run" in out["league_basis"]
+    for p in (out["points"][0], out["points"][50], out["points"][-1]):
+        assert p["v"] == pytest.approx(hand_fip(results[p["pa"] - 100:p["pa"]], made[p["pa"] - 100:p["pa"]], C_FIP), abs=1e-3)
+
+
+def test_fip_is_not_offered_when_the_league_has_no_stored_pitching_lines(tmp_path):
+    d = make_league(tmp_path)
+    rows, _, _ = innings_rows(6)
+    seed(d, rows + background(6000, 5))
+    out = run(d, PITCHER)
+    assert "fip" not in [s["key"] for s in out["stats"]] and "fip" not in [c["key"] for c in out["cards"]]
+    with pytest.raises(rf.BadRequest):
+        run(d, PITCHER, stat="fip")
+
+
+def test_k_minus_bb_is_in_percent_points_and_a_higher_value_is_better_for_a_pitcher(tmp_path):
+    d = make_league(tmp_path)
+    rows, codes = appearances([20, 20, 20, 20])                                  # the 7-result pattern: 2 strikeouts and 1 walk in 7
+    seed(d, rows + background(6000, 5))
+    out = run(d, PITCHER, window=25, stat="k_minus_bb")
+    last = codes[-25:]
+    assert out["format"] == "pct" and out["higher_is_better"] is True
+    assert out["current"] == pytest.approx(100.0 * (last.count(K_) - last.count(BB)) / 25)
+    assert out["league"] is not None
+
+
+def test_the_fip_tooltip_says_how_the_innings_are_counted_and_what_it_can_miss(tmp_path):
+    d, _, _ = fip_league(tmp_path)
+    fip = {s["key"]: s for s in run(d, PITCHER)["stats"]}["fip"]
+    assert fip["desc"].startswith("Runs per 9 innings he should have allowed") and fip["desc"].endswith("Lower is better.")
+    assert "last inning" in fip["tip"] and "intentional" in fip["tip"]
+
+
+def test_the_fip_card_has_the_value_and_a_trend_ending_on_it(tmp_path):
+    d, _, _ = fip_league(tmp_path)
+    out = run(d, PITCHER, window=100)
+    card = {c["key"]: c for c in out["cards"]}["fip"]
+    assert card["format"] == "era" and card["value"] == pytest.approx(7.0 + C_FIP)
+    assert len(card["points"]) == 60 and card["points"][-1] == pytest.approx(card["value"], abs=1e-3)
+
+
+def test_a_pitcher_whose_fip_fell_is_hot_and_one_whose_fip_rose_is_cold(tmp_path):
+    for name, hr_free_first, want in (("hot", False, "hot"), ("cold", True, "cold")):
+        d = make_league(tmp_path / name)
+        rows, _, _ = innings_rows(4)                                             # 4 outings of 36 batters: 7 an inning with the home runs
+        free = slice(0, 72) if hr_free_first else slice(72, 144)
+        for r in rows[free]:
+            if r["result"] == 9:
+                r["result"] = K_                                                 # the home runs become strikeouts: -2 an inning
+        seed(d, rows + background(6000, 5))
+        seed_pitching_lines(d)
+        out = run(d, PITCHER, window=50, stat="fip")
+        assert out["form"] == want, (name, out["current"], out["earlier"], out["band"])
+        assert out["band"] == pytest.approx(0.8 * (100 / 50) ** 0.5)               # 0.8 runs at 100 batters faced, wider for 50

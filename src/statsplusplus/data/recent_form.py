@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from statsplusplus import contact_quality as cq
 from statsplusplus import rolling_stats as rs
+from statsplusplus.data import pitcher_outs
 from statsplusplus.data import plate_appearance_reader as reader
 
 # "Is he hot or cold": the recent window against the rest of his season, in the stat's own units (a rate in percentage
@@ -27,7 +28,8 @@ from statsplusplus.data import plate_appearance_reader as reader
 # appearances (about the usual swing of that many plate appearances in a stat) and narrows with the square root of the
 # window, because a longer window moves around less. Inside it he is steady. A window shorter than MIN_VERDICT_WINDOW
 # is too few plate appearances to call, and so is an earlier season shorter than MIN_EARLIER_PA to compare it with.
-STEADY_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
+STEADY_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0,
+                      "k_minus_bb": 4.5, "fip": 0.8}       # the last two are a pitcher's only
 MIN_VERDICT_WINDOW = 50
 MIN_EARLIER_PA = 50
 FORM_NOTE = ("Hot and cold are a rule of thumb, not a statistical test: his recent numbers have to be clearly better "
@@ -40,14 +42,21 @@ MIN_BF_MARGIN = 30                  # a pitcher's window is offered when he has 
 HINT = {"batter": f"Greyed out: under {MIN_DAY_POINTS} game days.",
         "pitcher": f"Greyed out: needs {MIN_BF_MARGIN} more batters faced than its size."}
 _PITCHER_ROLES = (11, 12, 13)
-_PERCENT = ("k_pct", "bb_pct")
+_PERCENT = ("k_pct", "bb_pct", "k_minus_bb")
+_ERA_LIKE = ("fip",)                # runs per 9 innings: read like an earned run average, two decimals
 
-# Menu order, name and group. The labels are the standard names; the group headings and the one-line description under
-# each stat carry the plain meaning. "Results" is what happened, "Expected" what the contact says should have.
-_STATS: tuple[tuple[str, str, str], ...] = (("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"),
-                                             ("k_pct", "K%", "Discipline"), ("bb_pct", "BB%", "Discipline"),
-                                             ("ops", "OPS", "Results"))
-_KNOWN_STATS = frozenset(k for k, _, _ in _STATS)
+# Menu order, name and group, by side. The labels are the standard names; the group headings and the one-line description
+# under each stat carry the plain meaning. "Results" is what happened, "Expected" what the contact (or his own
+# strikeouts, walks and home runs) says should have. A pitcher's menu has no OPS (it says what wOBA does), and a hitter's
+# has no FIP or K-BB%.
+_STATS_BY_SIDE: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "batter": (("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"), ("k_pct", "K%", "Discipline"),
+               ("bb_pct", "BB%", "Discipline"), ("ops", "OPS", "Results")),
+    "pitcher": (("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"), ("fip", "FIP", "Expected"),
+                ("k_minus_bb", "K-BB%", "Strikeouts and walks"), ("k_pct", "K%", "Strikeouts and walks"),
+                ("bb_pct", "BB%", "Strikeouts and walks")),
+}
+_KNOWN_STATS = frozenset(k for menu in _STATS_BY_SIDE.values() for k, _, _ in menu)
 _UNIT_NAMES = {"PA": "plate appearances", "BF": "batters faced"}
 _UNIT_OF_SIDE = {"batter": "PA", "pitcher": "BF"}
 MAX_CARD_POINTS = 60                # a card's sparkline needs no more points than this
@@ -60,11 +69,19 @@ _DESC = {
     "ops": {"batter": "Getting on base plus power.", "pitcher": "Getting on base plus power, against him."},
     "k_pct": {"batter": "Share of plate appearances that end in a strikeout.", "pitcher": "Share of batters faced that strike out."},
     "bb_pct": {"batter": "Share of plate appearances that end in a walk.", "pitcher": "Share of batters faced that walk."},
+    "k_minus_bb": {"batter": "Strikeouts minus walks, as a share of plate appearances.",
+                   "pitcher": "Share of batters faced that strike out, minus the share that walk."},
+    "fip": {"batter": "", "pitcher": "Runs per 9 innings he should have allowed, judged only by strikeouts, walks, hit batters "
+                                     "and home runs."},
 }
-_TIP_EXTRA = {"xwoba": "The league figure is counted the same way over all of this season's plate appearances."}
+_TIP_EXTRA = {"xwoba": "The league figure is counted the same way over all of this season's plate appearances.",
+              "fip": "The league figure is the league's earned run average this season so far: FIP is set so the league "
+                     "averages it. Innings are counted from the outs made while he faced each batter, which can miss an out "
+                     "in the last inning of a game (about half a percent of a league's outs)."}
 
 
 _BASIS = "Every plate appearance in the league this season so far, counted the way his are."
+_BASIS_FIP = "The league's earned run average this season so far: FIP is set so the league averages it."
 _BASIS_CONTACT = ("Every plate appearance in the league this season so far, counted the same way: each ball in play at its "
                   "modelled value, everything else as it happened.")
 
@@ -120,6 +137,10 @@ def _expected_from(model: Optional[cq.ContactModel]) -> Optional[rs.Expected]:
     def expected(row: Any) -> Optional[float]:
         return model.predict(row["exit_velo"], row["launch_angle"]) if cq.is_batted(row) else None
     return expected
+
+
+def _format(stat: str) -> str:
+    return "pct" if stat in _PERCENT else "era" if stat in _ERA_LIKE else "rate"
 
 
 def _scale(stat: str, value: Optional[float]) -> Optional[float]:
@@ -209,7 +230,7 @@ def _card(key: str, label: str, res: rs.RollingResult, side: str = "batter") -> 
     value = _scale(key, res.current if res.enough else res.season)
     pts = [_scale(key, p.value) for p in _thin(_trend(res.points, side), MAX_CARD_POINTS)]
     trend = [round(v, 4) for v in pts if v is not None] if len(pts) >= 2 and None not in pts else []
-    return {"key": key, "value": value, "format": "pct" if key in _PERCENT else "rate", "points": trend}
+    return {"key": key, "value": value, "format": _format(key), "points": trend}
 
 
 def _round(value: Optional[float]) -> Optional[float]:
@@ -249,18 +270,24 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     weights = reader.load_league_woba(league_dir)
     contact = reader.league_contact_model(conn, weights, series.year) if weights is not None else None
     model = contact.model if contact is not None else None
-    offered = [(k, label, group) for k, label, group in _STATS
-               if (k not in ("woba", "xwoba") or weights is not None) and (k != "xwoba" or model is not None)]
+    fip = pitcher_outs.league_fip_constant(conn, series.year) if side == "pitcher" else None
+    offered = [(k, label, group) for k, label, group in _STATS_BY_SIDE[side]
+               if (k not in ("woba", "xwoba") or weights is not None) and (k != "xwoba" or model is not None)
+               and (k != "fip" or fip is not None)]
     keys = [k for k, _, _ in offered]
     if stat is None:
-        stat = DEFAULT_STAT if DEFAULT_STAT in keys else "ops"
+        stat = DEFAULT_STAT if DEFAULT_STAT in keys else ("ops" if "ops" in keys else keys[0])
     if stat not in keys:
         raise BadRequest(f"stat must be one of {keys}")
+    if fip is not None:                                           # his innings, from the outs made while he faced each batter
+        made = pitcher_outs.load_outs(conn, {r["game_id"] for r in series.rows}, series.year)
+        series = rs.PaSeries(side=side, rows=tuple({**r, "outs_made": made.get(r["pa_id"], 0)} for r in series.rows), year=series.year)
 
     expected = _expected_from(model)
 
     def rolled(key: str) -> rs.RollingResult:
-        return rs.rolling_stat(series, window, key, weights=weights, expected=expected if key == "xwoba" else None)
+        return rs.rolling_stat(series, window, key, weights=weights, expected=expected if key == "xwoba" else None,
+                               fip_constant=fip.constant if fip is not None else None)
 
     res = rolled(stat)
     cards = [_card(k, label, res if k == stat else rolled(k), side) for k, label, _ in offered]
@@ -271,7 +298,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         league = None
     else:
         batted = (model.total_expected(), model.total_actual()) if (stat == "xwoba" and model is not None) else None
-        league = rs.league_stat(mix, stat, weights=weights, batted=batted)
+        league = fip.lg_era if (stat == "fip" and fip is not None) else rs.league_stat(mix, stat, weights=weights, batted=batted)
     current, season_value = _scale(stat, res.current), _scale(stat, res.season)
     form, form_text = _form(stat, window, current, _scale(stat, res.before), res.higher_is_better, res.before_n)
     return {
@@ -292,7 +319,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "stats": [{"key": k, "label": label, "group": group, "desc": _describe(k, side), "tip": _tip(k, side)}
                   for k, label, group in offered],
         "cards": cards,
-        "format": "pct" if stat in _PERCENT else "rate",
+        "format": _format(stat),
         "current": current,
         "season_value": season_value,
         "form": form,
@@ -304,7 +331,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "band": band(stat, window) if form is not None else None,
         "league": _scale(stat, league),
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
-        "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
+        "league_basis": (_BASIS_FIP if stat == "fip" else _BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
         "higher_is_better": res.higher_is_better,
         "points": [{"pa": p.pa, "d": p.date, "v": _round(_scale(stat, p.value))} for p in _thin(_trend(res.points, side))],
     }

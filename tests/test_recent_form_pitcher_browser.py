@@ -86,3 +86,21 @@ def test_the_hint_under_a_greyed_window_is_the_one_the_reply_carries(page, base_
     page.click("#recent-form [data-rf=win-btn]")
     assert page.inner_text("#rf-why") == "Greyed out: needs 30 more batters faced than its size."
     assert title(page) == "100 BF Rolling wOBA"
+
+
+def test_fip_reads_like_an_earned_run_average_with_two_decimals_everywhere(page, base_url):
+    reply = _payload(stat="fip", label="FIP", fmt="era", hib=False, earlier=4.2, band=0.8, unit="BF", league=4.42,
+                     values=[4.0 + 0.05 * (i % 9) for i in range(60)], form="steady", text="Steady")
+    reply["x"] = "bf"
+    reply["season_value"] = 4.31
+    reply["cards"] = [{"key": "fip", "value": 4.2, "format": "era", "points": []}]
+    _show(page, base_url, reply)
+    summary = " ".join(page.inner_text("#recent-form .rf-sum").split())
+    assert summary.startswith("4.25 now") and "4.31 season" in summary                  # the last point, 4.25, and the season
+    ticks = page.eval_on_selector_all("#recent-form [data-rf=chart] text", "els => els.map(e => e.textContent)")
+    assert any(re.fullmatch(r"\d\.\d{2}", t) for t in ticks)                       # the y axis ticks and the league label: 4.42
+    assert "4.42" in ticks
+    page.click("#recent-form [data-rf=stat-btn]")
+    assert page.inner_text("#recent-form [data-rf=menu] .rf-c-val") == "4.20"
+    hover_chart(page, 0.5)
+    assert re.fullmatch(r"FIP: \d\.\d{2} \| Last BF: .* \| BF \d+–\d+", tip_text(page))

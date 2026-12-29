@@ -21,11 +21,14 @@ from dataclasses import dataclass
 from typing import Any, Optional, Union
 
 WINDOWS: tuple[int, ...] = (25, 50, 100, 200)
-STATS: tuple[str, ...] = ("woba", "ops", "avg", "obp", "slg", "k_pct", "bb_pct")
+STATS: tuple[str, ...] = ("woba", "ops", "avg", "obp", "slg", "k_pct", "bb_pct", "k_minus_bb")
 # Contact quality (#145 slice 5): wOBA with each batted ball counted at the value its exit velocity and launch angle
 # predict. It needs a model, so ``rolling_stat`` takes ``expected`` for it and it is not one of the plain ``STATS``.
 EXPECTED_STATS: tuple[str, ...] = ("xwoba",)
-ALL_STATS: tuple[str, ...] = STATS + EXPECTED_STATS
+# FIP (#145, pitchers): runs per 9 innings from home runs, walks, hit batters and strikeouts only. It needs the innings, which
+# the rows carry as ``outs_made`` (``data/pitcher_outs.py``), and the league's constant, so ``rolling_stat`` takes ``fip_constant``.
+PITCHER_STATS: tuple[str, ...] = ("fip",)
+ALL_STATS: tuple[str, ...] = STATS + EXPECTED_STATS + PITCHER_STATS
 # A row's predicted value, or None when the row is not a batted ball (it then counts at what happened).
 Expected = Callable[[Mapping[str, Any]], Optional[float]]
 
@@ -53,11 +56,11 @@ LEAGUE_REFERENCE_LABEL = "League average, last full season"
 LEAGUE_SEASON_LABEL = "League average, this season so far"
 # Shown with the stat wherever it is displayed (the API has no intentional-walk flag).
 NOTES: dict[str, str] = {s: "Walks include intentional walks (the data does not separate them)."
-                         for s in ("woba", "xwoba", "obp", "ops", "bb_pct")}
+                         for s in ("woba", "xwoba", "obp", "ops", "bb_pct", "k_minus_bb", "fip")}
 # Whether a higher value is better for the BATTER; for a pitcher the opposing stat reads the other way.
 _BATTER_HIGHER_IS_BETTER = {"woba": True, "xwoba": True, "ops": True, "avg": True, "obp": True, "slg": True,
-                            "bb_pct": True, "k_pct": False}
-_COUNT_KEYS = ("pa", "ab", "h", "tb", "k", "bb", "hbp", "sf", "b1", "b2", "b3", "hr")
+                            "bb_pct": True, "k_pct": False, "k_minus_bb": False, "fip": True}
+_COUNT_KEYS = ("pa", "ab", "h", "tb", "k", "bb", "hbp", "sf", "b1", "b2", "b3", "hr", "outs")
 _UNITS = {"batter": "PA", "pitcher": "BF"}
 
 
@@ -131,6 +134,7 @@ def _events(r: Mapping[str, Any]) -> dict[str, int]:
     code = RESULT_CODES.get(r.get("result"))                  # type: ignore[arg-type]
     e = dict.fromkeys(_COUNT_KEYS, 0)
     e["pa"] = 1
+    e["outs"] = int(r.get("outs_made") or 0)                  # outs made on the PA: only a pitcher's rows carry it (FIP's innings)
     if code is None:
         return e                                              # an unknown code is a PA and nothing else
     sac = bool(r.get("sac"))
@@ -157,7 +161,10 @@ def _actual_woba(e: Mapping[str, int], w: Mapping[str, float]) -> float:
             + w["b3"] * e["b3"] + w["hr"] * e["hr"])
 
 
-def _value(stat: str, c: Mapping[str, float], weights: Optional[LeagueWoba]) -> Optional[float]:
+FIP_WEIGHTS = (13, 3, -2)          # home runs, walks plus hit batters, strikeouts
+
+
+def _value(stat: str, c: Mapping[str, float], weights: Optional[LeagueWoba], fip_constant: Optional[float] = None) -> Optional[float]:
     if stat == "avg":
         return _ratio(c["h"], c["ab"])
     if stat == "slg":
@@ -172,6 +179,12 @@ def _value(stat: str, c: Mapping[str, float], weights: Optional[LeagueWoba]) -> 
         return _ratio(c["k"], c["pa"])
     if stat == "bb_pct":
         return _ratio(c["bb"], c["pa"])
+    if stat == "k_minus_bb":
+        return _ratio(c["k"] - c["bb"], c["pa"])
+    if stat == "fip":
+        assert fip_constant is not None
+        raw = _ratio(FIP_WEIGHTS[0] * c["hr"] + FIP_WEIGHTS[1] * (c["bb"] + c["hbp"]) + FIP_WEIGHTS[2] * c["k"], c["outs"] / 3.0)
+        return None if raw is None else raw + fip_constant
     assert weights is not None
     num = c["xnum"] if stat == "xwoba" else _actual_woba(c, weights.weights)
     return _ratio(num, c["ab"] + c["bb"] + c["hbp"] + c["sf"])
@@ -194,6 +207,8 @@ def league_stat(mix: Iterable[tuple[int, int, int]], stat: str, *, weights: Opti
     """
     if stat not in ALL_STATS:
         raise ValueError(f"unknown stat {stat!r}; expected one of {ALL_STATS}")
+    if stat == "fip":                                         # the league's FIP is its earned run average, which the plate appearances do not carry
+        return None
     if stat in ("woba", "xwoba") and weights is None:
         return None
     if stat == "xwoba" and batted is None:
@@ -215,7 +230,7 @@ def league_stat(mix: Iterable[tuple[int, int, int]], stat: str, *, weights: Opti
 
 def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: int, stat: str, *,
                  weights: Optional[LeagueWoba] = None, side: Optional[str] = None,
-                 expected: Optional[Expected] = None) -> RollingResult:
+                 expected: Optional[Expected] = None, fip_constant: Optional[float] = None) -> RollingResult:
     """The stat over the last ``window`` PAs of ``series`` and its trend.
 
     ``stat`` is one of ``STATS``; ``window`` a positive count (the presets are ``WINDOWS``). The side ("batter", or
@@ -223,6 +238,8 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
     ``side`` says otherwise, and a ``side`` that contradicts a ``PaSeries`` is refused. ``weights`` is required
     for ``"woba"``. A series shorter than the window gives ``enough=False``: the count (``label``), the whole-series
     value, no current value and no trend. Otherwise ``points`` has one value per PA from the first full window on.
+    ``"fip"`` is a pitcher's stat: it needs ``fip_constant`` (the league's, ``data/pitcher_outs.py``) and rows that carry
+    ``outs_made``; a window with no outs has no value.
     """
     if stat not in ALL_STATS:
         raise ValueError(f"unknown stat {stat!r}; expected one of {ALL_STATS}")
@@ -235,6 +252,8 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
     side = side or "batter"
     if side not in _UNITS:
         raise ValueError(f"side must be 'batter' or 'pitcher', not {side!r}")
+    if stat == "fip" and (side != "pitcher" or fip_constant is None):
+        raise ValueError("FIP is a pitcher's stat and needs the league's constant (fip_constant=)")
     if not isinstance(window, int) or window < 1:
         raise ValueError("window must be a positive number of PAs")
     if stat == "woba" and weights is None:
@@ -257,14 +276,14 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
     def counts(lo: int, hi: int) -> dict[str, float]:
         return {k: prefix[k][hi] - prefix[k][lo] for k in (*_COUNT_KEYS, "xnum")}
 
-    season = _value(stat, counts(0, n), weights) if n else None
+    season = _value(stat, counts(0, n), weights, fip_constant) if n else None
     league = weights.lg_woba if (stat == "woba" and weights is not None) else None
     unit = _UNITS[side]
     better = higher_is_better(stat, side)
     if n < window:
         return RollingResult(stat, window, unit, n, False, None, season, league, better, ())
-    points = tuple(TrendPoint(hi, rows[hi - 1].get("date"), _value(stat, counts(hi - window, hi), weights))
+    points = tuple(TrendPoint(hi, rows[hi - 1].get("date"), _value(stat, counts(hi - window, hi), weights, fip_constant))
                    for hi in range(window, n + 1))
     earlier = n - window
-    before = _value(stat, counts(0, earlier), weights) if earlier else None
+    before = _value(stat, counts(0, earlier), weights, fip_constant) if earlier else None
     return RollingResult(stat, window, unit, n, True, points[-1].value, season, league, better, points, before, earlier)

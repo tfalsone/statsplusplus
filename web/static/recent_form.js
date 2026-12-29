@@ -78,6 +78,7 @@
   function fmtValue(format, value) {
     if (value === null || value === undefined) { return '\u2013'; }
     if (format === 'pct') { return value.toFixed(1) + '%'; }
+    if (format === 'era') { return value.toFixed(2); }          /* runs per 9 innings (FIP): two decimals, like an earned run average */
     return value < 1 ? value.toFixed(3).replace(/^0\./, '.') : value.toFixed(3);
   }
 
