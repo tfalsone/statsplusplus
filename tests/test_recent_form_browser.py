@@ -48,8 +48,9 @@ def base_url():
     for pid in (ONE_SHORT, JUST_ENOUGH):
         conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (?,?,?,?,?,?,?)",
                      (pid, f"P{pid}", 27, 1, "1", 1, 11))
-    conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, outs, er, hra, bb, hp, k) "      # the league's pitching lines:
-                 "VALUES (900, 2034, 1, 1, 4050, 900, 150, 450, 75, 1350)")                                  # FIP's constant (ERA 6.00)
+    # the league's pitching lines (1,350 innings, ERA 6.00): the base of FIP's constant
+    conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, outs, er, hra, bb, hp, k) "
+                 "VALUES (900, 2034, 1, 1, 4050, 900, 150, 450, 75, 1350)")
     conn.commit()
     conn.close()
     seed(league, player_rows(220) + player_rows(60, start_id=2000, batter=HITTER, pitcher=RELIEVER)
@@ -889,7 +890,7 @@ def test_a_first_visit_asks_for_no_window_and_gets_the_players_own_default_witho
     assert title(fresh_page) == "200 PAs Rolling wOBA"                               # a 280 PA hitter: 200 gives 40 game days
     assert _saved(fresh_page) is None                                                # a default is not a choice
     open_panel(fresh_page, base_url, PITCHER)
-    assert title(fresh_page) == "100 BF Rolling wOBA against"                                # 200 BF would give 11 game days: 100 is the longest that gives 30
+    assert title(fresh_page) == "100 BF Rolling wOBA against"                        # 220 BF: 200 needs 230, so 100 is the longest offered
     assert _saved(fresh_page) is None
 
 
@@ -922,7 +923,7 @@ def test_a_remembered_window_that_is_disabled_but_still_gives_a_series_is_shown_
     ctx = _remembered(browser, 200)
     pg = ctx.new_page()
     open_panel(pg, base_url, PITCHER)
-    assert title(pg) == "200 BF Rolling wOBA against"                                         # 220 BF: 200 gives a series, of 21 points
+    assert title(pg) == "200 BF Rolling wOBA against"                                 # 220 BF: 200 gives a series, of 21 points
     assert pg.locator("#recent-form .rf-mark").count() == 21                         # drawn point by point
     assert _saved(pg) == {"window": 200, "stat": "woba"}
     pg.click("#recent-form [data-rf=win-btn]")

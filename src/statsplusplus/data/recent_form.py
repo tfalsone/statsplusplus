@@ -234,7 +234,8 @@ def _card(key: str, label: str, res: rs.RollingResult, side: str = "batter") -> 
     """One stat's card for the menu: its value in this window (the season's when there is no full window yet, exact)
     and a small trend of its own (its points rounded to 4 decimals; the chart carries the series at full length).
     The trend is left empty when it is not a line: a series shorter than the window, a window that is the whole series
-    (one point), or any point the stat cannot compute (for example OPS over a run of walks, with no at-bats)."""
+    (one point), or any point the stat cannot compute (for example OPS over a run of walks, with no at-bats, or a pitcher's FIP
+    in a window with too few outs): the card then shows its value and no sparkline, and the chart itself has a gap there."""
     value = _scale(key, res.current if res.enough else res.season)
     pts = [_scale(key, p.value) for p in _thin(_trend(res.points, side), MAX_CARD_POINTS)]
     trend = [round(v, 4) for v in pts if v is not None] if len(pts) >= 2 and None not in pts else []

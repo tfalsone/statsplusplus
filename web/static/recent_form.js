@@ -502,15 +502,22 @@
     return p;
   }
 
+  /* how many points have a value (a FIP window with too few outs has none) */
+  function valued(data) {
+    return data.points.filter(function (p) { return p.v !== null; }).length;
+  }
+
   function renderBody(data) {
     var frag = document.createDocumentFragment();
     frag.appendChild(summary(data));
     var box = null;
     if (!data.enough) {
       frag.appendChild(make('p', 'rf-state', data.label + ' so far. Trend needs ' + data.window + '.'));
-    } else if (data.points.some(function (p) { return p.v !== null; })) {
+    } else if (valued(data) > 0) {
       box = chart(data);
       frag.appendChild(box);
+    } else {                                                    /* every point in this window lacks a value: say so, draw nothing */
+      frag.appendChild(make('p', 'rf-state', data.stat === 'fip' ? 'Too few outs for FIP in this window' : 'Nothing to show for this window.'));
     }
     ui.body.textContent = '';
     ui.body.appendChild(frag);
@@ -566,7 +573,7 @@
         if (seq !== state.seq) { return; }
         root.removeAttribute('aria-busy');
         if (!data.available) { root.hidden = true; return; }
-        if ((!data.enough || data.points.length < 2) && data.window !== data.default_window) {  /* a remembered window that gives no line (too few plate appearances, or one game day): show his own default, and keep what was remembered */
+        if ((!data.enough || valued(data) < 2) && data.window !== data.default_window) {  /* a remembered window that gives no line (too few plate appearances, one game day, or no point with a value): show his own default, and keep what was remembered */
           state.sel = { window: data.default_window, stat: data.stat };
           return load(state.sel, false, refocus, false);
         }

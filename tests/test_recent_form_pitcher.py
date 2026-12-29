@@ -414,3 +414,31 @@ def test_a_pitchers_descriptions_say_batters_faced_and_which_way_is_better(tmp_p
     assert by["k_pct"]["desc"] == "Share of batters faced that strike out. Higher is better."
     assert by["bb_pct"]["desc"] == "Share of batters faced that walk. Lower is better."
     assert all(s["tip"].startswith(s["desc"]) for s in by.values())
+
+
+# --- review round 2: a card with a thin window in the middle, and the default stat of an uncalibrated pitcher
+
+
+def test_a_card_with_a_thin_window_in_its_series_has_its_value_and_no_sparkline_while_the_chart_has_the_gap(tmp_path):
+    d = make_league(tmp_path)
+    bad = [BB] * 16 + [K_] * 8 + [HR]                                           # 25 batters, 8 outs, then good again
+    seed(d, sim_rows([K_] * 30 + bad + [K_] * 29 + [BB]) + background(6000, 5))
+    seed_pitching_lines(d)
+    out = run(d, PITCHER, window=25, stat="fip")
+    card = {c["key"]: c for c in out["cards"]}["fip"]
+    assert card["value"] == pytest.approx((3 - 2 * 24) / 8 + C_FIP) and card["points"] == []        # 24 strikeouts and a walk: 8 innings; the rule: any point with no value, no sparkline
+    assert any(p["v"] is None for p in out["points"]) and out["points"][-1]["v"] is not None   # the chart keeps the values around the gap
+    other = {c["key"]: c for c in out["cards"]}["k_pct"]
+    assert len(other["points"]) > 2                                             # a card whose stat has a value everywhere keeps its sparkline
+
+
+def test_a_pitcher_in_a_league_with_no_calibration_opens_on_k_minus_bb_or_on_fip_when_it_has_pitching_lines(tmp_path):
+    d = make_league(tmp_path / "plain", weights=False)
+    rows, _ = appearances(STARTER_SIZES)
+    seed(d, rows + background(6000, 5))
+    out = run(d, PITCHER)
+    assert [s["key"] for s in out["stats"]] == ["k_minus_bb", "k_pct", "bb_pct"] and out["stat"] == "k_minus_bb"
+    d2 = make_league(tmp_path / "lines", weights=False)
+    seed(d2, sim_rows([K_] * 60) + background(6000, 5))
+    seed_pitching_lines(d2)
+    assert run(d2, PITCHER)["stat"] == "fip"                                    # the first stat on a pitcher's menu that the league offers
