@@ -95,9 +95,6 @@ def league():
     draft_pool = queries.get_draft_pool()
     draft_depth = queries.get_draft_org_depth(my_team_id()) if draft_pool else {}
 
-    # Positional rankings
-    pos_rankings = queries.get_positional_rankings()
-
     # Head-to-head
     h2h = queries.get_head_to_head_matrix()
 
@@ -119,7 +116,6 @@ def league():
         my_team_id=my_team_id(),
         draft_pool=draft_pool,
         draft_depth=draft_depth,
-        pos_rankings=pos_rankings,
         standings=standings,
         h2h=h2h,
         scatter=scatter,
