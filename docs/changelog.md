@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 138 — Shared `/league` lazy-tab assets, skeleton macros & `sort.js` colspan guard (`#142`, slice 3a-1)
+
+- **`web/static/league_tabs.css` & `web/templates/_league_tab_states.html`.** Added strictly `.lt-*`-scoped styles (only `:root` tokens from `style.css` with plain-token fallbacks, Option A shimmer skeleton + `prefers-reduced-motion: reduce`, `--green` `:focus-visible`, `--red` error left border with `--text`/`--text-dim` copy) and reusable Jinja macros (`live_region`, `skeleton`, `empty_state`, `error_state`).
+- **`web/static/league_tabs.js` & `web/static/sort.js`.** Added `window.LeagueTabs` (manual-activation APG tabs, hash sync/deep link/invalid fallback, `#lt-live-status`, per-league `${leagueSlug}:${key}` cache, in-flight dedup + `AbortController` race guard, Retry focus recovery, `escapeHtml`) and guarded `sortTable()` against empty/colspan placeholder rows. Tests: `tests/web/test_league_tabs_assets.py`.
+
+---
+
 ## Session 137 — Per-app read-only `LeagueCache`, metadata caching & `LeagueConfig` close (`#142`, slice 2b)
 
 - **`src/statsplusplus/web/cache.py` & `src/statsplusplus/web/app.py`.** Added bounded, thread-safe per-app `LeagueCache` on `app.extensions["league_cache"]` (WAL/config-mtime + league-dir + env-aware signatures, deep-copy mutator safety, TTL bucket + `game_date_lock`, `get_league_cache`) and mtime-cached per-app `league_settings.json`, `state.json`, `league_averages.json`, `app_config.json`, `league_list`, `all_teams`, `money_unit`, and `dev_mode` with strict session-league isolation and safe fallback on malformed JSON.
