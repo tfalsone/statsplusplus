@@ -64,7 +64,7 @@
     ctx.signal = controller.signal;
     if (panel) panel.setAttribute('aria-busy', 'true');
     if (spec.skeleton !== false && container) container.innerHTML = renderSkeleton(typeof spec.skeleton === 'object' ? spec.skeleton : null);
-    announce('Loading ' + label + '…');
+    if (spec.announce !== false) announce('Loading ' + label + '…');
     let req;
     try { req = Promise.resolve(typeof spec.load === 'function' ? spec.load(ctx) : defaultLoad(spec, ctx)); }
     catch (syncErr) { req = Promise.reject(syncErr); }
@@ -75,7 +75,7 @@
       inFlight.delete(cKey);
       if (spec.cache !== false) cache.set(cKey, data);
       if (panel) panel.setAttribute('aria-busy', 'false');
-      if (activeKey === key) { announce(label + ' loaded.'); if (opts && opts.fromRetry) focusPanel(panel); }
+      if (activeKey === key) { if (spec.announce !== false) announce(label + ' loaded.'); if (opts && opts.fromRetry) focusPanel(panel); }
       return data;
     }).catch(err => {
       if (controller.signal.aborted || !isCurrent()) return undefined;
@@ -83,7 +83,7 @@
       if (panel) panel.setAttribute('aria-busy', 'false');
       if (err && err.name === 'AbortError') return undefined;
       renderError(container, { label, message: spec.errorMessage || DEFAULT_ERR, panel, onRetry: () => reload(key, true) });
-      if (activeKey === key) announce('Failed to load ' + label + '.');
+      if (activeKey === key && spec.announce !== false) announce('Failed to load ' + label + '.');
       return undefined;
     });
     inFlight.set(cKey, { controller, promise, panel });
@@ -99,6 +99,7 @@
       e.tab.setAttribute('aria-selected', sel ? 'true' : 'false');
       e.tab.tabIndex = sel ? 0 : -1;
       e.tab.classList.toggle('active', sel);
+      if (sel && typeof e.tab.scrollIntoView === 'function') e.tab.scrollIntoView({ block: 'nearest', inline: 'center' });
       if (e.panel) e.panel.classList.toggle('active', sel);
     });
     abortOtherInFlight(target);
@@ -141,7 +142,7 @@
     registry.set(k, handlers || {});
     if (initialized && activeKey === k) ensureLoaded(k);
   }
-  const clearCache = () => { inFlight.forEach(e => e.controller.abort()); inFlight.clear(); cache.clear(); };
+  const clearCache = () => { inFlight.forEach(e => { e.controller.abort(); if (e.panel) e.panel.setAttribute('aria-busy', 'false'); }); inFlight.clear(); cache.clear(); };
   root.LeagueTabs = { init, register, activate, reload, renderSkeleton, renderError, announce, escapeHtml, getBootstrap, clearCache };
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('DOMContentLoaded', () => { if (!initialized && document.querySelector('.lt-tablist[role="tablist"]')) init(document); });
