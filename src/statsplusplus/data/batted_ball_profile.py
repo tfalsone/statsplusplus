@@ -26,7 +26,7 @@ MIN_BATTED_BALLS = 50          # below this a rate is not shown (a fixed constan
 
 # The words. One table, so the card never says anything that is not here. The bands below are rules of thumb, unvalidated (not
 # fitted, not tested across leagues), like the Recent form panel's hot and cold margins.
-PHRASES = {
+PHRASES: dict[str, Any] = {
     "type": {"batter": {"gb": "Ground-ball hitter", "ld": "Line-drive hitter", "fb": "Fly-ball hitter", "even": "Balanced hitter"},
              "pitcher": {"gb": "Ground-ball pitcher", "fb": "Fly-ball pitcher", "even": "Balanced pitcher"}},
     "quality": {"batter": {"good": "Strong contact", "even": "Average contact", "bad": "Weak contact"},
@@ -91,7 +91,7 @@ def luck_key(gap: float, bip: int, side: str) -> Optional[str]:
 
 
 # ---------------------------------------------------------------- the figures
-def figures(t: dict[str, Any]) -> dict[str, Optional[float]]:
+def figures(t: dict[str, Any]) -> dict[str, Any]:
     """Every figure of one player's season totals; None where the denominator is missing (a failed gate has no model figures)."""
     bip = t["bip"]
     xw = t["sum_xwoba"] / t["xwoba_bip"] if t["sum_xwoba"] is not None and t["xwoba_bip"] else None
@@ -102,8 +102,12 @@ def figures(t: dict[str, Any]) -> dict[str, Optional[float]]:
             "sprint": t["sprint_sum"] / t["sprint_n"] if t["sprint_n"] else None}
 
 
-def _league_values(lg: dict[str, Any]) -> dict[str, Optional[float]]:
-    pct = lambda v: None if v is None else 100 * v                     # noqa: E731
+def _pct(v: Optional[float]) -> Optional[float]:
+    return None if v is None else 100 * v
+
+
+def _league_values(lg: dict[str, Any]) -> dict[str, Any]:
+    pct = _pct
     return {"ev": lg["lg_ev"], "sweet": pct(lg["lg_sweet"]), "barrel": pct(lg["lg_barrel"]), "xw": lg["lg_xwoba_con"], "woba": lg["lg_woba_con"],
             "gb": pct(lg["lg_gb"]), "ld": pct(lg["lg_ld"]), "fb": pct(lg["lg_fb"]), "pu": pct(lg["lg_pu"]), "sprint": lg["lg_sprint"]}
 
@@ -156,7 +160,7 @@ def _fmt(v: float, dec: int) -> str:
     return f"{v:.{dec}f}"
 
 
-def _numbers(side: str, f: dict[str, Optional[float]], lgv: dict[str, Optional[float]], cut: float, gate: bool) -> list[dict[str, str]]:
+def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate: bool) -> list[dict[str, str]]:
     """The exact figures for the 'Show the numbers' disclosure, in plain labels (the standard name is the tooltip)."""
     pit = side == "pitcher"
     he = "they" if pit else "he"
@@ -208,10 +212,10 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
     who = "the balls he allowed" if pit else "his batted balls"
     tints = _tints(conn, league_dir, pid, side, season) if gate else {k: None for k, _ in _CLASS_NAMES}
     tips = {k: f"{name} balls: {mix[k]:.0f}% of {who} (league {lmix[k]:.0f}%)." for k, name in _CLASS_NAMES}
-    barrel = {"value": round(f["barrel"], 1), "league": round(lgv["barrel"], 1),
+    barrel: Optional[dict[str, Any]] = {"value": round(f["barrel"], 1), "league": round(lgv["barrel"], 1),
               "tip": f"Barrels: {f['barrel']:.1f}% of {who} (league {lgv['barrel']:.1f}%). The best contact there is: hard and in the air."} \
         if gate and f["barrel"] is not None and lgv["barrel"] is not None else None
-    luck = None
+    luck: Optional[dict[str, Any]] = None
     if gate and f["xw"] is not None and f["woba"] is not None:
         gap = f["woba"] - f["xw"]
         key = luck_key(gap, t["bip"], side)
@@ -223,7 +227,7 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
         luck = {"kind": key, "word": PHRASES["luck"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),
                 "score": round(score, 4), "span": HIST_SPAN, "band": round(luck_band(t["bip"]), 4), "hist": bars,
                 "tip": sentence + (f" Luckier than {ahead:.0f}% of the league's {'pitchers' if pit else 'hitters'}." if ahead is not None else "")}
-    headline = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
+    headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     summary = f"{headline['type']}{', ' + headline['quality'].lower() if headline['quality'] else ''}. {t['bip']} batted balls{' allowed' if pit else ''} in {season}."
     summary += " " + ", ".join(f"{name.lower()} {mix[k]:.0f}% (league {lmix[k]:.0f}%)" for k, name in _CLASS_NAMES) + "."
     if barrel:
