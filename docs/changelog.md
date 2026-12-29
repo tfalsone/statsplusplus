@@ -19,6 +19,21 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 139 — Recent form v2: the title is the control (`#145`, closes `#166`)
+
+The player page's Recent form panel is reworked after the owner's review of the first version. It now follows the Baseball Savant rolling chart. It reads the data fields added in Session 138.
+
+- **What a GM sees.** The title reads "100 PAs Rolling wOBA" ("100 BF Rolling wOBA" for a pitcher). The number and the stat name are the controls, underlined with a dotted line and a caret. The number opens a strip of windows (25, 50, 100, 200). The stat opens cards grouped Results (wOBA, OPS), Expected (xwOBA) and Discipline (K%, BB%); each card shows the stat's value in the chosen window, a small trend of its own and one plain line on what it is and which way is better. xwOBA is offered only when the league's own check of the model passed. The chip rows and the three number cells are gone: one quiet line under the title gives the recent value, his season and the verdict ("Running hot", "Running cold", "Steady", or "Too few to call hot or cold"; the full sentence and the rule-of-thumb note stay in its tooltip and the `?` note).
+- **The chart.** A labelled y axis (the stat's name, bare tick numbers, a thin bracket), dashed gridlines at every tick, no x axis labels, and a dashed league line labelled "Lg avg" with its value. The line is warm where the value is better than the league's for that player and fades to grey toward and below it (the direction follows the stat, so a lower K% is warm for a batter); the number is always in the tooltip and the summary line. Hovering shows a guide, a dot on the nearest point and a bordered tooltip: "wOBA: .347", "Last PA: Sep 15th" and "PA 121–220" (batters faced for a pitcher). The chart answers the pointer only: no click or tap pins a point, no key moves it, a touch shows nothing, and there is no hint line. Its text alternative is a plain `img` label with the series' start and end, the current, season and league values and the verdict.
+- **Keyboard and screen readers.** Both title values are buttons (`aria-haspopup`, `aria-expanded`, a name that starts with the visible text). A menu is `role="menu"` of `menuitemradio` items with one checked, a roving tab stop, arrows, Home and End to move, Enter or Space to choose, Esc to close with focus back on the control, and Tab or a click elsewhere to close. A choice marks the title at once and updates the panel in place, as before; the menus keep working while the body shows an error.
+- **`web/static/recent_form.js`, `recent_form.css`, `web/templates/_recent_form.html`.** Rewritten for the above; no inline script, every class `rf-`, design tokens only. `.rf.panel` lets the menus hang below the title (the shared `.panel` scrolls sideways, which would clip them).
+- **`#166` folded in.** The Try again focus belongs to that one request and is dropped when it fails, so a later success no longer moves focus; the contrast comment in the styles quotes the computed 4.15:1 and 5.74:1.
+- **Evidence.** `docs/screenshots/145-recent-form-v2/`: real-page screenshots at desktop and narrow width of the panel, the hover tooltip, both menus open, a pitcher, a short series, loading and an error; `mockups/` holds the mockups the owner chose from.
+- **Stored values.** None change. No schema change. The evaluation is untouched.
+- Tests: `tests/test_recent_form_browser.py` (hover only: no pin, no key movement, no hint, no x labels, no tooltip on touch; the title and menus from the keyboard with focus return; the cards come with the panel's data; races and failures as before; contrast and target sizes), `tests/test_recent_form_page.py` (shell, scoped styles, tokens).
+
+---
+
 ## Session 138 — Recent form data v2: standard names, descriptions and a card per stat (`#145`)
 
 The data half of the Recent form rework the owner asked for after reviewing the first panel. The panel itself (title as the control, card menus, hover chart) follows in the next change; nothing on a page reads the new fields yet.
