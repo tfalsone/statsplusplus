@@ -1,0 +1,23 @@
+/* Season stepper on the league Advanced tab (#145). Every class is prefixed advs-; colours are the :root tokens in style.css. */
+.advs[hidden], .advs [hidden] { display: none; }
+.advs { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; max-width: 1100px; margin: 0 0 6px; font-size: 13px; }
+.advs .advs-step { display: inline-flex; align-items: center; gap: 4px; order: 2; margin-left: auto; }
+.advs .advs-year { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; }
+.advs .advs-note { order: 1; margin: 0; font-size: 12px; color: var(--text-dim); flex: 1 1 220px; }
+.advs .advs-info, .advs .advs-status { order: 3; flex: 1 0 100%; margin: 0; font-size: 12px; color: var(--text-dim); }
+/* a control's edge needs 3:1 against the panel (WCAG 1.4.11): --text-dim does, --border does not */
+.advs .advs-btn {
+  font: inherit; font-size: 12px; min-width: 32px; min-height: 28px; padding: 3px 8px; cursor: pointer;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
+}
+/* aria-disabled, not disabled: a pressed button keeps keyboard focus while the season loads and at the ends of the list */
+.advs .advs-btn:hover:not([aria-disabled="true"]) { background: var(--highlight); }
+.advs .advs-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.advs .advs-btn:focus-visible, .advs .advs-retry:focus-visible, .advs .advs-year:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.advs .advs-retry {
+  font: inherit; font-size: 12px; min-height: 26px; padding: 3px 10px; margin-left: 8px; cursor: pointer;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
+}
+.advs[aria-busy="true"] .advs-year { opacity: .6; }
+/* spoken only: the season that is now on the chart */
+.advs .advs-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

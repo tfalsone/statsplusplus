@@ -506,3 +506,48 @@ def test_a_failure_in_the_aggregate_never_fails_the_ingest(league, monkeypatch):
     monkeypatch.setattr(bba, "refresh", boom)
     monkeypatch.setattr(ab, "atbats_needed", lambda conn, now=None: False)
     assert ab.ingest_atbats(league, _Client([])) is None                            # logged, not raised
+
+
+# --- one query for every player, and the years rule
+
+
+def test_the_bulk_totals_equal_the_per_player_totals_and_leave_out_players_under_the_minimum(league):
+    insert(league, signal_league(year=2033, n=2500, seed=1) + small_league(year=2034))
+    refreshed(league)
+    conn = get_connection(league)
+    for side in ("batter", "pitcher"):
+        for years in ([2033], [2034], [2033, 2034], None):
+            bulk = bba.season_totals_by_player(conn, side, years)
+            assert bulk and all(t == bba.season_totals(conn, pid, side, years) for pid, t in bulk.items())
+    everyone = bba.season_totals_by_player(conn, "batter", [2034])
+    some = bba.season_totals_by_player(conn, "batter", [2034], min_bip=101)
+    assert set(some) == {pid for pid, t in everyone.items() if t["bip"] >= 101} and len(some) < len(everyone)
+    conn.close()
+
+
+def test_an_empty_list_of_years_means_no_season_and_none_means_every_season(league):
+    insert(league, small_league(year=2033) + small_league(year=2034))
+    refreshed(league)
+    conn = get_connection(league)
+    assert bba.season_totals(conn, 1, "batter", [])["bip"] is None
+    assert bba.season_totals_by_player(conn, "batter", []) == {}
+    both = bba.season_totals(conn, 1, "batter", None)["bip"]
+    assert both == bba.season_totals(conn, 1, "batter", [2033])["bip"] + bba.season_totals(conn, 1, "batter", [2034])["bip"]
+    conn.close()
+
+
+def test_one_season_that_fails_does_not_block_the_later_ones(league, monkeypatch):
+    insert(league, small_league(year=2033) + small_league(year=2034))
+    real = bba.build_season
+
+    def flaky(conn, d, y):
+        if y == 2033:
+            raise RuntimeError("bad season")
+        return real(conn, d, y)
+    monkeypatch.setattr(bba, "build_season", flaky)
+    conn = get_connection(league)
+    assert bba.refresh(conn, league) == [2034]                                       # 2033 is logged and left for the next call
+    assert one(league, "SELECT COUNT(*) AS n FROM batted_ball_league_season WHERE year = 2034")["n"] == 1
+    monkeypatch.setattr(bba, "build_season", real)
+    assert bba.refresh(conn, league) == [2033]                                       # retried, 2034 untouched
+    conn.close()

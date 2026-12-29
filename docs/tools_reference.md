@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -1458,7 +1458,7 @@ Import with `sys.path.insert(0, 'web')`. All are read-only against the DB.
 | `get_division_standings(team_id)` | Division-only standings for a team |
 | `get_power_rankings()` | Composite rankings — pyth, L10, RD/G, surplus |
 | `get_head_to_head_matrix(year)` | Full NxN team-vs-team W-L matrix for a season |
-| `get_scatter_data(year)` | Per-player qualified hitter+pitcher pools for the league Advanced tab (1D distribution / 2D scatter). Aggregated per player across stints; stat sets + current-rating sets (normalized 20-80) + per-player `pid` + PA/IP + position + my-org flag; a `direction` map (high/low/neutral per axis, for the good-zone gradient + goodness-oriented r) and an `lgavg` map (league-average per stat); same games-scaled qualifier as the leaders (lowered floor for the client threshold slider) |
+| `get_scatter_data(yr=None, season=None)` | Per-player qualified hitter+pitcher pools for the league Advanced tab (1D distribution / 2D scatter). Aggregated per player across stints; stat sets + current-rating sets (normalized 20-80) + per-player `pid` + PA/IP + position + my-org flag; a `direction` map (high/low/neutral per axis, for the good-zone gradient + goodness-oriented r) and an `lgavg` map (league-average per stat); with batted-ball aggregates, a `season` (default the newest stat season; the existing stats follow it where the stat tables have the year) plus the batted-ball metrics, `decimals`, `descriptions` and a `bb` block (`web/batted_ball_queries.py`); same games-scaled qualifier as the leaders (lowered floor for the client threshold slider) |
 | `get_roster(team_id)` | Full MLB roster with ratings, contract, surplus |
 | `get_roster_hitters(team_id)` | Hitters with full stat lines and ratings |
 | `get_roster_pitchers(team_id)` | Pitchers with full stat lines and ratings |

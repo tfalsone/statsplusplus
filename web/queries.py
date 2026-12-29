@@ -300,7 +300,7 @@ SCATTER_STAT_DIRECTION = {
 }
 
 
-def get_scatter_data(yr=None):
+def get_scatter_data(yr=None, season=None):
     """League-wide per-player stat points for the Advanced scatter/distribution tab.
 
     Returns ``{"hitters": [...], "pitchers": [...], "hitter_stats": [...],
@@ -309,6 +309,11 @@ def get_scatter_data(yr=None):
     players who clear the same games-scaled qualifier used by the leaders panels
     are included (hitters 3.1 PA/team-game, pitchers 1.0 IP/team-game). "mine" is
     1 when the player's org matches ``my_team_id``. Pure display data — no eval.
+
+    ``season`` picks the season when the league has batted-ball aggregates (the
+    default is the newest season in them): the stats follow it where the stat
+    tables have that year, and ``batted_ball_queries`` adds the batted-ball
+    metrics. Without aggregates the data is the newest stat year, as before.
     """
     yr = yr or year()
     conn = get_db()
@@ -318,6 +323,7 @@ def get_scatter_data(yr=None):
     def _rt(v):
         """Normalize a raw tool rating to the 20-80 scale; None when unrated."""
         return _norm(v) if v is not None else None
+    import batted_ball_queries as _bbq
     # Use the latest year that actually HAS stats, not the state game-year — in
     # the offseason the current season (e.g. 2035) is unplayed, so year() points
     # at an empty year. Fall back to the newest year present in the stat tables.
@@ -325,6 +331,19 @@ def get_scatter_data(yr=None):
     stat_bat_yr = row[0] if row and row[0] else yr
     row = conn.execute("SELECT MAX(year) FROM mlb_pitching_stats").fetchone()
     stat_pit_yr = row[0] if row and row[0] else yr
+    latest_stats_yr = stat_bat_yr
+    # With batted-ball aggregates the stepper may choose another season; the default is the newest STAT season (the aggregate is
+    # built in the background and can lag), so the existing metrics never move back a year.
+    agg_years = _bbq.seasons(conn)
+    stepper = _bbq.stepper_seasons(agg_years, latest_stats_yr)
+    if not agg_years:
+        season = None
+    elif season not in stepper:
+        season = latest_stats_yr
+    if season is not None:                                  # its own stat line (none when the tables lack the year)
+        stat_bat_yr = stat_pit_yr = season
+    # Today's roster filter (level 1) only fits today's season; an earlier season shows everyone who played in it.
+    level_sql = "AND p.level='1'" if stat_bat_yr == latest_stats_yr else ""
     tip = conn.execute(
         "SELECT AVG(ip) FROM team_pitching_stats WHERE year=? AND split_id=1", (stat_pit_yr,)
     ).fetchone()
@@ -342,7 +361,7 @@ def get_scatter_data(yr=None):
     _POS = {1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF', 10: 'DH'}
     # The Surplus axis reads in the league's unit (millions or thousands).
     _surplus_div = {"M": 1e6, "K": 1e3}[money_unit(get_eval_ctx().league_minimum)]
-    hrows = conn.execute("""
+    hrows = conn.execute(f"""
         SELECT b.player_id, p.name, p.team_id, p.pos,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) AS org,
                SUM(b.pa) pa, SUM(b.ab) ab, SUM(b.h) h, SUM(b.d) d, SUM(b.t) t,
@@ -354,7 +373,7 @@ def get_scatter_data(yr=None):
         JOIN players p ON p.player_id = b.player_id
         LEFT JOIN player_surplus pe ON pe.player_id = b.player_id
         LEFT JOIN latest_ratings r ON r.player_id = b.player_id
-        WHERE b.year=? AND b.split_id=1 AND p.level='1'
+        WHERE b.year=? AND b.split_id=1 {level_sql}
         GROUP BY b.player_id
         HAVING SUM(b.pa) >= ?
     """, (stat_bat_yr, pa_floor)).fetchall()
@@ -392,7 +411,7 @@ def get_scatter_data(yr=None):
     # Pitchers — aggregate per player (SUM across stints); ERA and all rates
     # recomputed from summed er/outs/ip, not averaged. FIP C ~3.10.
     FIP_C = 3.10
-    prows = conn.execute("""
+    prows = conn.execute(f"""
         SELECT ps.player_id, p.name, p.team_id, p.role,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) AS org,
                SUM(ps.ip) ip, SUM(ps.outs) outs, SUM(ps.er) er, SUM(ps.k) k,
@@ -404,7 +423,7 @@ def get_scatter_data(yr=None):
         JOIN players p ON p.player_id = ps.player_id
         LEFT JOIN player_surplus pe ON pe.player_id = ps.player_id
         LEFT JOIN latest_ratings r ON r.player_id = ps.player_id
-        WHERE ps.year=? AND ps.split_id=1 AND p.level='1'
+        WHERE ps.year=? AND ps.split_id=1 {level_sql}
         GROUP BY ps.player_id
         HAVING SUM(ps.ip) >= ?
     """, (stat_pit_yr, ip_floor)).fetchall()
@@ -466,7 +485,9 @@ def get_scatter_data(yr=None):
     except Exception:
         lgavg = {}
 
-    return {
+    if stat_bat_yr != latest_stats_yr:     # league_averages.json is the newest season's: no league line for an earlier one
+        lgavg = {}
+    data = {
         "hitters": hitters, "pitchers": pitchers,
         "hitter_stats": SCATTER_HITTER_STATS, "pitcher_stats": SCATTER_PITCHER_STATS,
         "hitter_ratings": SCATTER_HITTER_RATINGS, "pitcher_ratings": SCATTER_PITCHER_RATINGS,
@@ -476,7 +497,11 @@ def get_scatter_data(yr=None):
         "pitcher_pos": ["SP", "RP"],
         "pa_qual": pa_qual, "ip_qual": ip_qual,
         "pa_floor": pa_floor, "ip_floor": ip_floor,
+        "stats_season": stat_bat_yr if hitters or pitchers else None,
     }
+    if season is not None:
+        _bbq.add_batted_ball(conn, data, season, _abbr, my_tid, _POS, agg_years, stepper)
+    return data
 
 
 def search_players(query):
