@@ -4,6 +4,20 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 142 — Recent form: one point per game day and windows that only appear when they give a trend (`#145`)
+
+The owner's decision after the choppy-line review: build options (d) and (c) from the smoothing findings. No smoothing of the line or the values.
+
+- **One point per game day.** A hitter has about four plate appearances a game, and the chart puts the date on its x axis, so each game gave about four points on one x, drawn as a vertical stalk: most of the jagged look. The data layer (`data/recent_form.py`, `_by_day`) now keeps the last rolling value of each game date, before thinning. The point carries that day's last plate appearance (`pa`), the date and the value, so the tooltip's "PA 64-113" range and "Last PA" date stay exact, the last point is the current value and the summary-line value, and the first point is the first game day with a full window. More than 140 days are thinned evenly, keeping both ends; the stat cards use the same day series, at most 60 points.
+- **Adaptive windows.** The payload's `windows` is now a list: for each of 25, 50, 100 and 200, `n`, `available` (the window gives at least 30 game days of trend), `points` (the game days it gives) and `reason` ("124 PA so far" when he has fewer plate appearances than the window, or "needs about 34 more PA" at his own pace), all from one pass over his dates. `default_window` is the longest available window, else 25, and the route without `?window=` uses it.
+- **What a GM sees.** A window that would give too few game days stays in the strip but is greyed and struck through, cannot be chosen, and its reason is in its tooltip and in a line under the strip. The first visit shows the player's own default (a 600 plate appearance hitter starts on 200, a 130 one on 50 or less) and does not remember it; only a window or stat the reader picks is remembered. A remembered window that is disabled for this player but still gives a series is shown as it is (and marked as the current choice in the strip); one that gives none (he has fewer plate appearances than it) shows his own default for this visit and the remembered choice stays. A series under 40 game days is drawn with a small dot on each point (the current value's dot stays the filled one); more than that, none. With fewer plate appearances than the smallest window the panel still says "12 PA so far. Trend needs 25."
+- **`web/api_routes.py`.** `window` is optional; a window that is not 25, 50, 100 or 200 is still a 400.
+- **Evidence.** `docs/screenshots/145-recent-form-v3/day-*.png`: Ronald Acuna Jr. on his default and on a remembered 100 (29 game days, markers), a 124 plate appearance hitter with every window greyed and its reasons, and a 706 plate appearance hitter on 200, each at desktop width and exactly 390 px wide (the page itself is 844 px wide at that viewport, a recorded known issue, so the panel is shown in a 374 px column).
+- **Stored values.** None change. No schema change. The evaluation is untouched.
+- Tests: `tests/test_recent_form.py` (a hand-computed day collapse over a series with four plate appearances a date, the last point equal to the current value, cards and thinning, each window's game days and reason for a batter and a pitcher, the default window for 124, 40 and 600 plate appearance hitters, payload size); `tests/test_recent_form_browser.py` (markers below 40 points and not above, disabled windows that cannot be chosen and say why, a remembered disabled window kept and one with no series falling back without touching the memory, no remembered default, the last game day reachable on hover).
+
+---
+
 ## Session 141 — Recent form: hot is red, cold is blue, like the percentile rankings (`#145`)
 
 The owner's review of the Recent form panel: the line and the verdict now use the colours of the percentile rankings, where better is red and worse is blue.
