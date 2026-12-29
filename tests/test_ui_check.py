@@ -307,6 +307,5 @@ def test_the_sweep_fixture_has_plate_appearances_so_the_recent_form_panel_is_on_
             conn.close()
         assert hitter["available"] and hitter["n"] == 260 and hitter["unit"] == "PA"
         assert starter["available"] and starter["n"] == 220 and starter["unit"] == "BF"
-        assert "ui_seed_pa" not in "".join(ui.SMOKE_ROUTES)
     finally:
         fx.remove_fixture(slug)

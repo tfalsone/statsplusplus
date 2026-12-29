@@ -2,11 +2,12 @@
 
     1. Copy a league database with ingested at-bats into a temp data dir (sqlite backup, not a file copy of a live WAL).
     2. Start the app on it:  STATSPP_DATA_DIR=<tmp> STATSPP_LEAGUE=<slug> python serve.py <port>
-    3. python shoot.py http://127.0.0.1:<port> OUT_DIR STARTER_PID RELIEVER_PID
+    3. python shoot.py http://127.0.0.1:<port> OUT_DIR STARTER_PID RELIEVER_PID SHORT_PID
 
-Every capture is the panel plus its open menu, at desktop width and exactly 390 px wide (asserted from the PNG header).
-The page itself is wider than a 390 px viewport (a recorded known issue), so at 390 px the panel is shown in a phone-width
-column: 374 px with an 8 px margin on each side.
+Two widths. "desktop" is a 1240 px window and the capture is the panel and its open menu. "forced-374-column" is NOT the page at
+a phone width: the page itself is wider than a 390 px window (about 844 px, on every route; known issue #141), so these shots
+force the panel into a 374 px column (plus 8 px each side, a 390 px capture, asserted from the PNG header) to show how the
+panel itself lays out on a phone. They do not show that the real page fits a phone, because it does not.
 """
 import sys
 from pathlib import Path
@@ -14,8 +15,9 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 BASE, OUT = sys.argv[1], Path(sys.argv[2])
-STARTER, RELIEVER = int(sys.argv[3]), int(sys.argv[4])
+STARTER, RELIEVER, SHORT = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
 OUT.mkdir(parents=True, exist_ok=True)
+COLUMN = "forced-374-column"
 
 
 def doc_box(pg, loc):
@@ -31,7 +33,7 @@ def shot(pg, name, narrow, menu=False):
         m = doc_box(pg, pg.locator("[data-rf=menu]"))
         y1 = max(y1, m["y"] + m["height"])
     pad = 8
-    x, w = (max(0, box["x"] - pad), 390) if narrow else (max(0, box["x"] - pad), box["width"] + 2 * pad)      # a phone: 374 px panel + 8 px each side
+    x, w = (max(0, box["x"] - pad), 390) if narrow else (max(0, box["x"] - pad), box["width"] + 2 * pad)
     pg.screenshot(path=str(OUT / f"{name}.png"), full_page=True,
                   clip={"x": x, "y": max(0, box["y"] - pad), "width": w, "height": y1 - box["y"] + 2 * pad})
     width = int.from_bytes((OUT / f"{name}.png").read_bytes()[16:20], "big")
@@ -51,8 +53,8 @@ def hover(pg, fraction=0.6):
 
 with sync_playwright() as p:
     br = p.chromium.launch()
-    for label, width in (("desktop", 1240), ("narrow", 390)):
-        for who, pid in (("starter", STARTER), ("reliever", RELIEVER)):
+    for label, width in (("desktop", 1240), (COLUMN, 390)):
+        for who, pid in (("starter", STARTER), ("reliever", RELIEVER), ("short-series", SHORT)):
             ctx = br.new_context(viewport={"width": width, "height": 1000})
             pg = ctx.new_page()
             errs = []
@@ -60,11 +62,11 @@ with sync_playwright() as p:
             pg.goto(f"{BASE}/player/{pid}", wait_until="domcontentloaded")
             pg.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
             pg.wait_for_timeout(300)
-            if label == "narrow":
+            narrow = label == COLUMN
+            if narrow:
                 pg.add_style_tag(content="#recent-form { width: 374px; box-sizing: border-box; }")
             pg.locator("#recent-form").scroll_into_view_if_needed()
             pg.wait_for_timeout(250)
-            narrow = label == "narrow"
             shot(pg, f"{who}-default-{label}", narrow)
             hover(pg)
             assert pg.locator("#recent-form .rf-tip").is_visible()
@@ -74,17 +76,18 @@ with sync_playwright() as p:
             pg.wait_for_timeout(150)
             shot(pg, f"{who}-window-menu-{label}", narrow, menu=True)
             pg.keyboard.press("Escape")
-            pg.click("[data-rf=stat-btn]")
-            pg.wait_for_timeout(150)
-            shot(pg, f"{who}-stat-menu-{label}", narrow, menu=True)
-            pg.keyboard.press("Escape")
-            pg.click("[data-rf=stat-btn]")
-            pg.click("[data-stat=fip]")
-            pg.wait_for_selector("#recent-form .rf-sum")
-            pg.wait_for_timeout(250)
-            shot(pg, f"{who}-fip-{label}", narrow)
-            hover(pg, 0.4)
-            shot(pg, f"{who}-fip-hover-{label}", narrow)
+            if who != "short-series":
+                pg.click("[data-rf=stat-btn]")
+                pg.wait_for_timeout(150)
+                shot(pg, f"{who}-stat-menu-{label}", narrow, menu=True)
+                pg.keyboard.press("Escape")
+                pg.click("[data-rf=stat-btn]")
+                pg.click("[data-stat=fip]")
+                pg.wait_for_selector("#recent-form .rf-sum")
+                pg.wait_for_timeout(250)
+                shot(pg, f"{who}-fip-{label}", narrow)
+                hover(pg, 0.4)
+                shot(pg, f"{who}-fip-hover-{label}", narrow)
             print(who, label, "errors:", errs)
             ctx.close()
     br.close()

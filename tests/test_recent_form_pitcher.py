@@ -401,14 +401,14 @@ def test_the_payload_carries_the_margin_of_the_side_and_the_note_says_it_is_a_ru
     d, _ = starter(tmp_path)
     out = run(d, PITCHER, window=100, stat="k_pct")
     assert out["form"] is not None and out["band"] == pytest.approx(3.5)
-    assert "rule of thumb, not a statistical test" in out["form_note"] and "batters faced" in out["form_note"]
+    assert "only a rule of thumb" in out["form_note"] and "statistical" not in out["form_note"] and "batters faced" in out["form_note"]
     assert "plate appearances" not in out["form_note"]
 
 
 def test_a_pitchers_descriptions_say_batters_faced_and_which_way_is_better(tmp_path):
     d, _ = starter(tmp_path)
     by = {s["key"]: s for s in run(d, PITCHER)["stats"]}
-    assert by["woba"]["desc"] == "How much each batter he faced was worth to his team. Lower is better."
+    assert by["woba"]["desc"] == "How much each batter he faced added for the batting team. Lower is better."
     assert by["xwoba"]["desc"] == "The same, but each ball in play is valued by how hard and at what angle it was hit. Lower is better."
     assert by["k_minus_bb"]["desc"] == "Share of batters faced that strike out, minus the share that walk. Higher is better."
     assert by["k_pct"]["desc"] == "Share of batters faced that strike out. Higher is better."

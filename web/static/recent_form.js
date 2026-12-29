@@ -95,6 +95,11 @@
     return MONTHS[p[1] - 1] + ' ' + ordinal(p[2]);
   }
 
+  function dateShort(iso) {                                  /* "Aug 13" */
+    var p = iso.split('-').map(Number);
+    return MONTHS[p[1] - 1] + ' ' + p[2];
+  }
+
   function statOf(data, key) {
     return data.stats.filter(function (x) { return x.key === key; })[0];
   }
@@ -445,7 +450,8 @@
       tip.textContent = '';
       tip.hidden = false;
       tip.appendChild(make('div', 'rf-t-m', name + ': ' + fmt(data, p.v)));
-      tip.appendChild(make('div', 'rf-t-m', 'Last ' + data.unit + ': ' + dateText(p.d)));
+      /* a hitter's point is "Last PA: Aug 13th"; a pitcher's window ends on a batter in some outing: "Through Aug 13" */
+      tip.appendChild(make('div', 'rf-t-m', data.unit === 'BF' ? 'Through ' + dateShort(p.d) : 'Last ' + data.unit + ': ' + dateText(p.d)));
       tip.appendChild(make('div', 'rf-t-d', data.unit + ' ' + Math.max(1, p.pa - data.window + 1) + '\u2013' + p.pa));
       var tw = tip.offsetWidth;
       tip.style.left = Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px';

@@ -48,6 +48,8 @@ def base_url():
     for pid in (ONE_SHORT, JUST_ENOUGH):
         conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (?,?,?,?,?,?,?)",
                      (pid, f"P{pid}", 27, 1, "1", 1, 11))
+    conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, outs, er, hra, bb, hp, k) "      # the league's pitching lines:
+                 "VALUES (900, 2034, 1, 1, 4050, 900, 150, 450, 75, 1350)")                                  # FIP's constant (ERA 6.00)
     conn.commit()
     conn.close()
     seed(league, player_rows(220) + player_rows(60, start_id=2000, batter=HITTER, pitcher=RELIEVER)
@@ -357,7 +359,7 @@ def test_the_question_mark_opens_the_stats_tooltip_and_the_rule_of_thumb_note(pa
     page.click("#recent-form [data-rf=info]")
     note = page.inner_text("#rf-note")
     assert page.get_attribute("#recent-form [data-rf=info]", "aria-expanded") == "true"
-    assert "How much each trip to the plate was worth" in note and "not a statistical test" in note
+    assert "How much each trip to the plate was worth" in note and "only a rule of thumb" in note and "statistical" not in note
 
 
 def test_the_stat_menu_has_a_card_per_stat_with_a_value_a_trend_and_a_plain_line_under_the_name(page, base_url):
@@ -633,7 +635,7 @@ def test_a_pitcher_reads_batters_faced(page, base_url):
     assert page.get_attribute("#recent-form [data-window='50']", "aria-label") == "50 batters faced"
     assert not page.errors
     hover_chart(page, 0.5)
-    assert "Last BF:" in tip_text(page) and re.search(r"BF \d+–\d+", tip_text(page))
+    assert re.search(r"Through [A-Z][a-z]{2} \d{1,2}( |$)", tip_text(page)) and re.search(r"BF \d+–\d+", tip_text(page))
 
 
 def test_the_unit_in_the_title_explains_itself_in_a_tooltip(page, base_url):

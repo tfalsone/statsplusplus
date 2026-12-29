@@ -57,7 +57,7 @@ def test_a_reply_without_an_axis_is_placed_by_date_as_before(page, base_url):
 def test_the_tooltip_of_a_pitcher_gives_the_date_of_the_last_batter_and_the_batters_faced_range(page, base_url):
     _show(page, base_url, _starter_reply())
     hover_chart(page, 0.999)
-    assert tip_text(page) == "wOBA: .310 | Last BF: May 11th | BF 60\u2013159"       # the last point: the 100 batters faced ending on the 159th
+    assert tip_text(page) == "wOBA: .310 | Through May 11 | BF 60\u2013159"       # the last point: the 100 batters faced ending on the 159th
 
 
 @pytest.mark.parametrize("gone", ["gb_pct", "ops"])
@@ -103,7 +103,7 @@ def test_fip_reads_like_an_earned_run_average_with_two_decimals_everywhere(page,
     page.click("#recent-form [data-rf=stat-btn]")
     assert page.inner_text("#recent-form [data-rf=menu] .rf-c-val") == "4.20"
     hover_chart(page, 0.5)
-    assert re.fullmatch(r"FIP: \d\.\d{2} \| Last BF: .* \| BF \d+–\d+", tip_text(page))
+    assert re.fullmatch(r"FIP: \d\.\d{2} \| Through [A-Z][a-z]{2} \d{1,2} \| BF \d+–\d+", tip_text(page))
 
 
 # --- review round 1 (#183 minors and #184)
@@ -181,10 +181,19 @@ def test_a_pitchers_panel_names_the_stat_against_him_and_its_menu_has_the_six_ca
     assert tip_text(page).startswith("wOBA against: ")
     page.click("#recent-form [data-rf=stat-btn]")
     cards = page.eval_on_selector_all("#recent-form [data-rf=menu] .rf-card .rf-c-name", "els => els.map(e => e.textContent)")
-    assert cards == ["wOBA against", "xwOBA against", "K-BB%", "K%", "BB%"]           # no FIP: this league has no pitching lines
+    assert cards == ["wOBA against", "xwOBA against", "FIP", "K-BB%", "K%", "BB%"]
     groups = page.eval_on_selector_all("#recent-form [data-rf=menu] .rf-grp", "els => els.map(e => e.textContent)")
     assert groups == ["Results", "Expected", "Strikeouts and walks"]
-    assert "Lower is better." in page.inner_text("#recent-form [data-rf=menu] .rf-card .rf-c-desc")
+    lines = page.eval_on_selector_all("#recent-form [data-rf=menu] .rf-card .rf-c-desc", "els => els.map(e => e.textContent)")
+    assert lines == [
+        "How much each batter he faced added for the batting team. Lower is better.",
+        "The same, but each ball in play is valued by how hard and at what angle it was hit. Lower is better.",
+        "Runs per 9 innings he should have allowed, judged only by strikeouts, walks, hit batters and home runs. Lower is better.",
+        "Share of batters faced that strike out, minus the share that walk. Higher is better.",
+        "Share of batters faced that strike out. Higher is better.",
+        "Share of batters faced that walk. Lower is better."]
+    fip = page.inner_text("#recent-form [data-rf=menu] [data-stat=fip] .rf-c-val")
+    assert re.fullmatch(r"-?\d+\.\d{2}", fip)                                          # two decimals, runs per 9
     assert "ops" not in page.inner_html("#recent-form [data-rf=menu]").lower()
 
 

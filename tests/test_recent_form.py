@@ -193,7 +193,7 @@ def test_a_pitchers_descriptions_read_the_other_way_and_say_batters_faced(tmp_pa
     seed(d, player_rows(130) + background(6000, 3))
     by = {s["key"]: s for s in run(d, PITCHER)["stats"]}
     assert by["k_pct"]["desc"] == "Share of batters faced that strike out. Higher is better."
-    assert by["woba"]["desc"] == "How much each batter he faced was worth to his team. Lower is better."
+    assert by["woba"]["desc"] == "How much each batter he faced added for the batting team. Lower is better."
     assert by["woba"]["label"] == "wOBA against" and by["xwoba"]["label"] == "xwOBA against"
 
 
@@ -725,7 +725,7 @@ def test_the_note_on_hot_and_cold_says_it_is_a_rule_of_thumb(tmp_path):
     d = make_league(tmp_path)
     seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
     note = run(d, window=50)["form_note"]
-    assert "rule of thumb" in note and "not a statistical test" in note
+    assert "only a rule of thumb" in note and "statistical" not in note
     assert run(d, window=25)["form_note"] == note                                # said whatever the window
 
 

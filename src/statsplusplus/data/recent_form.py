@@ -29,14 +29,14 @@ from statsplusplus.data import plate_appearance_reader as reader
 # window, because a longer window moves around less. Inside it he is steady. A window shorter than MIN_VERDICT_WINDOW
 # is too few plate appearances to call, and so is an earlier season shorter than MIN_EARLIER_PA to compare it with.
 STEADY_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
-# A pitcher's margins at 100 batters faced, set the same way: about 0.6 of the spread of that stat across 100-batter windows
-# of pitchers with 300 or more batters faced, measured on one league (wOBA against .035 of .056, xwOBA against .025 of .040,
-# FIP 0.8 of 1.3 runs, K-BB% 4.5 of 7.1 points, K% 3.5 of 5.8, BB% 2.0 of 3.4). A starting rule of thumb for what a 100-batter
-# swing looks like, not a fitted or tested value; like the hitter's it narrows with the square root of the window.
+# A pitcher's margins at 100 batters faced: each is about 0.6 of how far that stat typically moves between 100-batter windows,
+# its spread across pitchers with 300 or more batters faced, measured on one league (wOBA against .035 of .056, xwOBA against
+# .025 of .040, FIP 0.8 of 1.3 runs, K-BB% 4.5 of 7.1 points, K% 3.5 of 5.8, BB% 2.0 of 3.4). A starting rule of thumb,
+# unvalidated (not fitted, not tested on other leagues); like the hitter's it narrows with the square root of the window.
 PITCHER_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.025, "fip": 0.8, "k_minus_bb": 4.5, "k_pct": 3.5, "bb_pct": 2.0}
 MIN_VERDICT_WINDOW = 50
 MIN_EARLIER_PA = 50
-FORM_NOTE = ("Hot and cold are a rule of thumb, not a statistical test: his recent numbers have to be clearly better "
+FORM_NOTE = ("Hot and cold are only a rule of thumb: his recent numbers have to be clearly better "
              "or worse than the rest of his season, by a margin that gets smaller the more plate appearances are counted.")
 FORM_NOTE_PITCHER = FORM_NOTE.replace("plate appearances", "batters faced")
 NO_FIP_TEXT = "Too few outs in this window to work out FIP"
@@ -69,7 +69,7 @@ MAX_CARD_POINTS = 60                # a card's sparkline needs no more points th
 # One plain sentence per stat, worded for the batter and for the pitcher whose batters faced are counted (see _describe).
 _DESC = {
     "woba": {"batter": "How much each trip to the plate was worth.",
-             "pitcher": "How much each batter he faced was worth to his team."},
+             "pitcher": "How much each batter he faced added for the batting team."},
     "xwoba": {"batter": "The same, but each ball in play is valued by how hard and at what angle it was hit.",
               "pitcher": "The same, but each ball in play is valued by how hard and at what angle it was hit."},
     "ops": {"batter": "Getting on base plus power.", "pitcher": "Getting on base plus power, against him."},
