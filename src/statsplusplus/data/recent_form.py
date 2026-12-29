@@ -35,7 +35,10 @@ FORM_NOTE = ("Hot and cold are a rule of thumb, not a statistical test: his rece
 MIN_LEAGUE_PA = 2000                # below this a league average is not shown (a fixed floor, not tuned)
 DEFAULT_STAT = "woba"
 MAX_POINTS = 140                    # a trend line needs no more points than this to read the same
-MIN_DAY_POINTS = 30                 # a window is offered when it gives at least this many game days of trend
+MIN_DAY_POINTS = 30                 # a hitter's window is offered when it gives at least this many game days of trend
+MIN_BF_MARGIN = 30                  # a pitcher's window is offered when he has faced at least the window plus this many batters
+HINT = {"batter": f"Greyed out: under {MIN_DAY_POINTS} game days.",
+        "pitcher": f"Greyed out: needs {MIN_BF_MARGIN} more batters faced than its size."}
 _PITCHER_ROLES = (11, 12, 13)
 _PERCENT = ("k_pct", "bb_pct")
 
@@ -135,8 +138,32 @@ def _by_day(points: Sequence[rs.TrendPoint]) -> list[rs.TrendPoint]:
     return [p for i, p in enumerate(points) if p.date is None or i == len(points) - 1 or points[i + 1].date != p.date]
 
 
+def _pitcher_windows(n: int) -> tuple[list[dict[str, Any]], int]:
+    """A pitcher's windows: one point per batter faced, so a window of ``w`` ends on ``n - w + 1`` batters. It is
+    ``available`` once he has faced ``w + MIN_BF_MARGIN`` of them (a starter's 28 starts are 670 batters, not 28 points).
+    ``reason`` is how many batters he has so far, or how many more it needs."""
+    out: list[dict[str, Any]] = []
+    for w in rs.WINDOWS:
+        ok = n >= w + MIN_BF_MARGIN
+        if ok:
+            reason = None
+        elif n < w:
+            reason = f"{n} BF so far"
+        else:
+            reason = f"needs {w + MIN_BF_MARGIN - n} more BF"
+        out.append({"n": w, "available": ok, "points": max(0, n - w + 1), "reason": reason})
+    best = [x["n"] for x in out if x["available"]]
+    return out, (max(best) if best else rs.WINDOWS[0])
+
+
+def _trend(points: Sequence[rs.TrendPoint], side: str) -> list[rs.TrendPoint]:
+    """The points the chart is drawn from: a hitter's one per game day, a pitcher's one per batter faced (its x axis is
+    the count of batters faced, so no two share a position and nothing is drawn as a stalk)."""
+    return list(points) if side == "pitcher" else _by_day(points)
+
+
 def _windows(rows: Sequence[Mapping[str, Any]], unit: str) -> tuple[list[dict[str, Any]], int]:
-    """Each preset window with how many game days of trend it would give, in one pass over the player's dates.
+    """A hitter's windows: each preset with how many game days of trend it would give, in one pass over his dates.
 
     ``points`` is the count the day-collapsed chart would have (the window's ends, one per date). A window is
     ``available`` from MIN_DAY_POINTS of them. ``reason`` says why not: how many plate appearances he has so far, or how
@@ -174,13 +201,13 @@ def _thin(points: Sequence[rs.TrendPoint], limit: int = MAX_POINTS) -> list[rs.T
     return keep
 
 
-def _card(key: str, label: str, res: rs.RollingResult) -> dict[str, Any]:
+def _card(key: str, label: str, res: rs.RollingResult, side: str = "batter") -> dict[str, Any]:
     """One stat's card for the menu: its value in this window (the season's when there is no full window yet, exact)
     and a small trend of its own (its points rounded to 4 decimals; the chart carries the series at full length).
     The trend is left empty when it is not a line: a series shorter than the window, a window that is the whole series
     (one point), or any point the stat cannot compute (for example OPS over a run of walks, with no at-bats)."""
     value = _scale(key, res.current if res.enough else res.season)
-    pts = [_scale(key, p.value) for p in _thin(_by_day(res.points), MAX_CARD_POINTS)]
+    pts = [_scale(key, p.value) for p in _thin(_trend(res.points, side), MAX_CARD_POINTS)]
     trend = [round(v, 4) for v in pts if v is not None] if len(pts) >= 2 and None not in pts else []
     return {"key": key, "value": value, "format": "pct" if key in _PERCENT else "rate", "points": trend}
 
@@ -198,8 +225,11 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     plate appearance this season (a veteran early in a season, before his first game). Raises ``BadRequest`` (a ``ValueError``) for a
     window that is not one of ``rolling_stats.WINDOWS`` or a stat the league cannot offer (``stat`` defaults to the
     league's wOBA, or OPS when it has no calibration). Without a ``window`` the player's own default is used: the longest
-    window that gives at least MIN_DAY_POINTS game days of trend, else the smallest. The chart's points are one per game
-    day (see ``_by_day``); ``windows`` says which windows are offered and why one is not.
+    window that is offered, else the smallest. A hitter's window is offered from MIN_DAY_POINTS game days of trend and his
+    chart's points are one per game day (see ``_by_day``), placed by date (``x`` is "date"). A pitcher's window is offered
+    once he has faced the window plus MIN_BF_MARGIN batters and his points are one per batter faced, placed by the count
+    of batters faced (``x`` is "bf"): a starter's 20-plus batters share one date, and a date axis would draw them as a
+    stalk. ``windows`` says which windows are offered and why one is not, and ``window_hint`` is the line for the menu.
     """
     if window is not None and window not in rs.WINDOWS:
         raise BadRequest(f"window must be one of {rs.WINDOWS}")
@@ -212,7 +242,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     if not series.rows or series.year is None:
         return {"available": False}
 
-    windows, default_window = _windows(rs.ordered(series.rows), _UNIT_OF_SIDE[side])
+    windows, default_window = (_pitcher_windows(len(series.rows)) if side == "pitcher"
+                               else _windows(rs.ordered(series.rows), _UNIT_OF_SIDE[side]))
     if window is None:
         window = default_window
     weights = reader.load_league_woba(league_dir)
@@ -232,7 +263,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         return rs.rolling_stat(series, window, key, weights=weights, expected=expected if key == "xwoba" else None)
 
     res = rolled(stat)
-    cards = [_card(k, label, res if k == stat else rolled(k)) for k, label, _ in offered]
+    cards = [_card(k, label, res if k == stat else rolled(k), side) for k, label, _ in offered]
     # The result mix and the model are separate in-memory caches, each good for CONTACT_TTL seconds from its own read, so
     # for up to that long the two can describe slightly different data. Both feed one number only for xwOBA.
     mix = reader.league_result_mix(conn, series.year)
@@ -255,6 +286,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "window": window,
         "windows": windows,
         "default_window": default_window,
+        "window_hint": HINT[side],
+        "x": "bf" if side == "pitcher" else "date",
         "stat": stat,
         "stats": [{"key": k, "label": label, "group": group, "desc": _describe(k, side), "tip": _tip(k, side)}
                   for k, label, group in offered],
@@ -273,5 +306,5 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
         "higher_is_better": res.higher_is_better,
-        "points": [{"pa": p.pa, "d": p.date, "v": _round(_scale(stat, p.value))} for p in _thin(_by_day(res.points))],
+        "points": [{"pa": p.pa, "d": p.date, "v": _round(_scale(stat, p.value))} for p in _thin(_trend(res.points, side))],
     }

@@ -881,21 +881,21 @@ def test_a_first_visit_asks_for_no_window_and_gets_the_players_own_default_witho
     assert _saved(fresh_page) is None
 
 
-def test_a_window_that_gives_too_few_game_days_is_shown_disabled_with_its_reason(page, base_url):
+def test_a_window_that_gives_too_few_points_is_shown_disabled_with_its_reason(page, base_url):
     open_panel(page, base_url, PITCHER)
     asked = []
     page.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
     page.click("#recent-form [data-rf=win-btn]")
     off = "#recent-form [data-rf=menu] [data-window='200']"
     assert page.get_attribute(off, "aria-disabled") == "true"
-    assert page.get_attribute(off, "title") == "needs about 38 more BF"
+    assert page.get_attribute(off, "title") == "needs 10 more BF"                      # 220 batters faced: 200 needs 230
     assert page.get_attribute(off, "aria-describedby") is None and page.get_attribute("#rf-why", "aria-hidden") == "true"   # said once
-    assert "needs about 38 more BF" in page.get_attribute(off, "aria-label")
-    assert page.inner_text("#rf-why") == "Greyed out: under 30 game days."
+    assert "needs 10 more BF" in page.get_attribute(off, "aria-label")
+    assert page.inner_text("#rf-why") == "Greyed out: needs 30 more batters faced than its size."
     page.hover(off, force=True)                                                       # the pointer or focus shows that window's reason
-    assert page.inner_text("#rf-why") == "200: needs about 38 more BF"
+    assert page.inner_text("#rf-why") == "200: needs 10 more BF"
     page.hover("#recent-form [data-window='100']")
-    assert page.inner_text("#rf-why") == "Greyed out: under 30 game days."
+    assert page.inner_text("#rf-why") == "Greyed out: needs 30 more batters faced than its size."
     for w in (25, 50, 100):
         assert page.get_attribute(f"#recent-form [data-rf=menu] [data-window='{w}']", "aria-disabled") is None
     page.click(off, force=True)                                                       # it cannot be chosen
@@ -910,8 +910,8 @@ def test_a_remembered_window_that_is_disabled_but_still_gives_a_series_is_shown_
     ctx = _remembered(browser, 200)
     pg = ctx.new_page()
     open_panel(pg, base_url, PITCHER)
-    assert title(pg) == "200 BF Rolling wOBA"                                         # 220 BF: 200 gives a series, of 11 game days
-    assert pg.locator("#recent-form .rf-mark").count() == 11                         # drawn point by point
+    assert title(pg) == "200 BF Rolling wOBA"                                         # 220 BF: 200 gives a series, of 21 points
+    assert pg.locator("#recent-form .rf-mark").count() == 21                         # drawn point by point
     assert _saved(pg) == {"window": 200, "stat": "woba"}
     pg.click("#recent-form [data-rf=win-btn]")
     assert pg.get_attribute("#recent-form [data-window='200']", "aria-disabled") == "true"
@@ -943,16 +943,21 @@ def test_a_choice_the_reader_makes_is_remembered_and_a_default_is_not(fresh_page
     assert title(fresh_page) == "50 PAs Rolling wOBA"
 
 
-def test_markers_show_below_forty_points_and_not_above(page, base_url):
+def test_markers_show_below_forty_points_and_not_above(browser, page, base_url):
     open_panel(page, base_url)                                                        # 100 PA window of a 280 PA hitter: dozens of days
     points = page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=100&stat=woba')"
                            ".then(r => r.json()).then(j => j.points.length)")
     assert points >= 40 and page.locator("#recent-form .rf-mark").count() == 0
-    open_panel(page, base_url, RELIEVER)                                              # a short series
-    n = page.locator("#recent-form .rf-mark").count()
-    assert 2 <= n < 40 and n == page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=25&stat=woba')"
-                                              ".then(r => r.json()).then(j => j.points.length)")
-    assert page.locator("#recent-form [data-rf=chart] circle.rf-dot").count() == 1   # and the exact NOW dot is still the one filled dot
+    open_panel(page, base_url, RELIEVER)                                              # 72 batters faced, 25 window: 48 points, one per batter
+    assert page.locator("#recent-form .rf-mark").count() == 0
+    ctx = _remembered(browser, 200)
+    short = ctx.new_page()
+    open_panel(short, base_url, PITCHER)                                              # 220 batters faced, 200 window: a short series, 21 points
+    n = short.locator("#recent-form .rf-mark").count()
+    assert n == 21 and n == short.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=200&stat=woba')"
+                                           ".then(r => r.json()).then(j => j.points.length)")
+    assert short.locator("#recent-form [data-rf=chart] circle.rf-dot").count() == 1   # and the exact NOW dot is still the one filled dot
+    ctx.close()
 
 
 # --- review round 1 (#177): what is remembered, thresholds, a short remembered window, the strip in the flow
