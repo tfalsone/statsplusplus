@@ -51,8 +51,6 @@ def league():
             "divisions": lg_divs,
         })
 
-    prospects = queries.get_top_prospects(100)
-    all_prospects = queries.get_all_prospects()
     bat_leaders = queries.get_batting_leaders()
     pit_leaders = queries.get_pitching_leaders()
     power = queries.get_power_rankings()
@@ -104,8 +102,6 @@ def league():
     return render_template(
         "league.html",
         league_groups=league_groups,
-        prospects=prospects,
-        all_prospects=all_prospects,
         bat_leaders=bat_leaders,
         pit_leaders=pit_leaders,
         power=power,

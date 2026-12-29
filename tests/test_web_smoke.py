@@ -73,6 +73,7 @@ _ROUTES = [
     f"/api/draft-detail/{PROSPECT_ID}",
     f"/api/player-percentiles/{MLB_HITTER_ID}",
     "/api/log",
+    "/api/league/prospects",
     "/api/league/rankings",
     "/changelog",
 ]
@@ -167,6 +168,7 @@ _EXPECTED_ROUTE_INVENTORY: list[tuple[str, tuple[str, ...]]] = [
     ("/api/finance-settings", ("POST",)),
     ("/api/game-date", ("GET",)),
     ("/api/league/advanced", ("GET",)),
+    ("/api/league/prospects", ("GET",)),
     ("/api/league/rankings", ("GET",)),
     ("/api/log", ("GET",)),
     ("/api/open-file-location", ("POST",)),

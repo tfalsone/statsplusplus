@@ -438,6 +438,24 @@ def api_league_rankings():
     return jsonify({"html": html, "group_count": group_count})
 
 
+@api_bp.route("/api/league/prospects")
+def api_league_prospects():
+    """Return Top 100 and all FV>=40 prospects plus season year (cached)."""
+    import queries
+
+    def _build() -> dict:
+        return {"top100": queries.get_top_prospects(100), "all_prospects": queries.get_all_prospects(), "year": _get_cfg().year}
+
+    cache, league_dir = get_league_cache(), getattr(g, "league_dir", None)
+    if cache is not None and league_dir is not None:
+        slug = getattr(g, "league_slug", "") or Path(league_dir).name
+        sig = cache.league_signature(slug, Path(league_dir))
+        payload = cache.get_or_set_league(slug, sig, "league_prospects", _build, copy_value=True)
+    else:
+        payload = _build()
+    return jsonify(payload)
+
+
 @api_bp.route("/api/org-players/<int:team_id>")
 def api_org_players(team_id):
     import trade_queries
