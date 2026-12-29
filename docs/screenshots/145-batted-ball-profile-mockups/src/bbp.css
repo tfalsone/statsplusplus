@@ -1,0 +1,46 @@
+/* Batted-ball profile mockups (#145). Every class is prefixed bbp-; colours are the :root tokens in style.css. Red is better and blue is
+   worse, the percentile rankings' own gradient (hue 240 at the bottom, 0 at the top); the lucky and unlucky greens and purples are the
+   BABIP tags' own. The figures are plain SVG; their type is 10 SVG units in a 300-unit drawing, so it never prints below 10 px on a
+   390 px page. */
+.bbp [hidden] { display: none; }
+.bbp { position: relative; }
+.bbp h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
+.bbp .bbp-n { font-size: 11px; font-weight: 400; color: var(--text-dim); margin-left: 8px; text-transform: none; letter-spacing: 0; }
+.bbp .bbp-sofar { font-size: 12px; color: var(--text-dim); margin: 4px 0; }
+.bbp .bbp-quiet { font-size: 12px; color: var(--text-dim); margin: 6px 0 0; }
+.bbp .bbp-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* the headline: what kind of contact, and how good, in two phrases */
+.bbp .bbp-head1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.bbp .bbp-head1 .q { font-size: 13px; color: hsl(var(--qh), 70%, 66%); }
+.bbp .bbp-head1 .v { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 3px; }
+.bbp .bbp-head1 .v.lucky { background: rgba(46,204,113,0.2); color: #2ecc71; }
+.bbp .bbp-head1 .v.unlucky { background: rgba(155,89,182,0.2); color: #b88ad0; }
+.bbp .bbp-head1 .v.even { background: rgba(255,255,255,0.08); color: var(--text-dim); }
+
+/* the figures */
+.bbp svg { display: block; width: 100%; height: auto; overflow: visible; }
+.bbp .bbp-fig { margin: 0 auto; max-width: 380px; }
+.bbp svg .ax { font-size: 10px; fill: var(--text-dim); }
+.bbp svg .rb-lab { font-size: 10px; fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,0.5); stroke-width: 2px; }
+.bbp .bbp-fp { background: rgba(255,255,255,0.03); border-radius: 4px; }
+.bbp .bbp-fp .tip { fill: transparent; }
+.bbp .tip:hover { stroke: #fff; stroke-width: 1.2; }
+.bbp .bbp-rb { margin: 4px 0 0; }
+.bbp .bbp-legend { font-size: 11px; color: var(--text-dim); margin: 8px 0 0; }
+.bbp .bbp-gauge-head .v-lucky { color: #2ecc71; } .bbp .bbp-gauge-head .v-unlucky { color: #b88ad0; } .bbp .bbp-gauge-head .v-even { color: var(--text-dim); }
+.bbp .bbp-gauge-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 2px; font-size: 13px; font-weight: 700; }
+.bbp .bbp-merged { display: grid; gap: 14px; }
+
+/* the hover tooltip, as on the Recent form chart: pointer only */
+.bbp-tip { position: absolute; pointer-events: none; background: #000; border: 1px solid var(--border); border-radius: 5px; padding: 6px 9px;
+  font-size: 12px; max-width: 250px; z-index: 40; line-height: 1.4; }
+
+/* the baseline: a few rows inside the percentile rankings panel */
+.bbp-rows .pctile-label { width: 62px; }
+.bbp-subhead { font-size: 11px; color: var(--text-dim); margin: 8px 0 -2px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); }
+.bbp-rows .bbp-sofar { margin: 0; }
+
+/* the sheet that stacks the states for review */
+.bbp-sheet { display: flex; flex-direction: column; gap: 14px; }
+.bbp-sheet > .bbp-state { font-size: 11px; color: var(--text-dim); margin: 0 0 -8px; }
