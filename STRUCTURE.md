@@ -151,13 +151,14 @@ statsplusplus/
 │   ├── feedback_routes.py          # In-app feedback & Developer Mode API blueprint (#122)
 │   ├── web_league_context.py       # Request-scoped DB connection
 │   ├── queries.py                  # League-wide queries
+│   ├── batted_ball_queries.py      # Advanced tab: batted-ball metrics and the chosen season (reads the aggregate tables)
 │   ├── team_queries.py             # Team-specific queries
 │   ├── player_queries.py           # Player page data
 │   ├── percentiles.py              # Percentile rankings
 │   ├── trade_queries.py            # Trade tab queries
 │   ├── offseason_queries.py        # Offseason page: arb, FA board, extensions, phase gating
-│   ├── templates/                  # Jinja2 templates (shared partials: _dev_feedback.html, _league_tab_states.html, _prospect_macros.html, _recent_form.html, _structure_editor.html)
-│   └── static/                     # CSS, JS, favicon assets (style.css, dev_feedback.{css,js}, league_tabs.{css,js}, money.js, recent_form.{css,js}, sort.js)
+│   ├── templates/                  # Jinja2 templates (shared partials: _dev_feedback.html, _advanced_season.html, _league_tab_states.html, _prospect_macros.html, _recent_form.html, _structure_editor.html)
+│   └── static/                     # CSS, JS, favicon assets (style.css, advanced_season.{css,js}, dev_feedback.{css,js}, league_tabs.{css,js}, money.js, recent_form.{css,js}, sort.js)
 │
 ├── tests/                      # Test suite (~975 tests)
 │   ├── models/                     # Model + utility tests
