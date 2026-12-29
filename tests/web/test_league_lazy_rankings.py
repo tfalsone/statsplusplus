@@ -107,7 +107,7 @@ def _live_pw(tmp_path_factory: pytest.TempPathFactory):
 
 
 def _track_err(errors: list[str]):
-    return lambda e: None if "Cannot set properties of null" in str(e) else errors.append(str(e))
+    return lambda e: None if ("Cannot set properties of null (setting 'innerHTML')" in str(e) and "renderMyPicks" in (getattr(e, "stack", "") or str(e))) else errors.append(str(e))
 
 
 @pytest.mark.real_web
@@ -157,15 +157,18 @@ def test_browser_axe_rankings_desktop_and_narrow(_live_pw) -> None:
         from flask import render_template
         rich_html = render_template("_league_rankings.html", pos_rankings=_RICH, my_abbr="TST")
     for vp in ({"width": 1280, "height": 800}, {"width": 390, "height": 844}):
-        ctx = browser.new_context(viewport=vp); pg, step = ctx.new_page(), [0]
-        def _mk(s): return lambda r: (s.__setitem__(0, s[0] + 1), r.fulfill(status=200, content_type="application/json", body=json.dumps({"html": rich_html, "group_count": 2})) if s[0] == 1 else (r.fulfill(status=500, body="err") if s[0] == 2 else r.fulfill(status=200, content_type="application/json", body='{"html":"","group_count":0}')))
-        pg.route("**/api/league/rankings", _mk(step))
+        ctx = browser.new_context(viewport=vp); pg, step, held, errs = ctx.new_page(), [0], [], []
+        pg.on("pageerror", _track_err(errs))
+        def _mk(s, h): return lambda r: (s.__setitem__(0, s[0] + 1), h.append(r) if s[0] == 1 else (r.fulfill(status=500, body="err") if s[0] == 2 else r.fulfill(status=200, content_type="application/json", body='{"html":"","group_count":0}')))
+        pg.route("**/api/league/rankings", _mk(step, held))
         pg.goto(f"{base}/league#rankings", wait_until="load")
-        for sel, act in (("#rankings-content .lt-pos-table", None), ("#rankings-content .lt-error", "LeagueTabs.reload('rankings')"), ("#rankings-content .lt-empty", "LeagueTabs.reload('rankings')")):
-            if act: pg.evaluate(act)
-            pg.wait_for_selector(sel)
-            if sel.endswith(".lt-pos-table"): pg.click("#rankings-content .lt-pos-legend summary")
+        def _axe(sel: str) -> None:
             pg.evaluate(axe_js)
             vs = pg.evaluate("axe.run(document.querySelector('#tab-rankings'), {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})")["violations"]
             assert not [v["id"] for v in vs if v.get("impact") in ("critical", "serious")], f"axe {vp} {sel}: {vs}"
-        ctx.close()
+        pg.wait_for_selector("#rankings-content .lt-skel"); _axe(".lt-skel")
+        held[0].fulfill(status=200, content_type="application/json", body=json.dumps({"html": rich_html, "group_count": 2}))
+        pg.wait_for_selector("#rankings-content .lt-pos-table"); pg.click("#rankings-content .lt-pos-legend summary"); _axe(".lt-pos-table")
+        for sel in ("#rankings-content .lt-error", "#rankings-content .lt-empty"):
+            pg.evaluate("LeagueTabs.reload('rankings')"); pg.wait_for_selector(sel); _axe(sel)
+        assert not errs; ctx.close()
