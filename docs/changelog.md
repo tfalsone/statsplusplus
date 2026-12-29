@@ -16,6 +16,13 @@ The owner's review of the pitcher panel: a starter with 168 innings could select
 
 ---
 
+## Session 144 — Lazy `/league` Positional Rankings (`/api/league/rankings`) (`#142`, slice 3b)
+
+- **`web/api_routes.py` & `src/statsplusplus/web/routes/league.py`.** Added `GET /api/league/rankings` returning `{"html", "group_count"}` rendered from `_league_rankings.html` and cached as an immutable `(html, group_count)` tuple via `LeagueCache.get_or_set_league(..., copy_value=False)` (with graceful uncached fallback when `LeagueCache` or `g.league_dir` is absent); dropped eager `queries.get_positional_rankings()` from `GET /league`.
+- **`web/templates/_league_rankings.html`, `web/templates/league.html` & `web/static/league_tabs.{css,js}`.** Extracted Positional Rankings into `_league_rankings.html` (zero inline `<style>`, `<button class="pos-subtab lt-pos-subtab" aria-controls aria-pressed>`, collapsible plain-language Column guide covering all abbreviations/markers, responsive `.lt-pos-grid` + `.lt-scroll`, `colspan="12"` empty-row fix, `data-sort`/`data-sort-value`/`lt-num` sorting, empty-state Settings CTA, AA-compliant `:root` token contrast + fallbacks) and wired `LeagueTabs.mountRankings` + AA `applyOvrColors`. Tests: `tests/web/test_league_lazy_rankings.py`, `tests/test_web_smoke.py` (58 → 59 routes).
+
+---
+
 ## Session 143 — Per-season batted-ball aggregate (`#145`, slice 7, part A)
 
 The data the Advanced tab's new metrics and the other batted-ball views will read: two small tables built from `plate_appearances`, kept for every season the league has ingested. Nothing reads them on a page yet, and nothing in the evaluation uses them (display only; no FV, composite or surplus change).

@@ -1,0 +1,46 @@
+{% import "_prospect_macros.html" as pm %}
+{% if pos_rankings %}
+<div class="lt-pos-subtabs" role="group" aria-label="Position groups">
+  {% for key, group in pos_rankings %}
+  <button type="button" class="pos-subtab lt-pos-subtab{% if loop.first %} active{% endif %}" data-pos-key="{{ key }}" aria-controls="pos-{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ group.label }}</button>
+  {% endfor %}
+</div>
+<details class="lt-pos-legend"><summary>Column guide</summary><p><strong>FA</strong>: available free agent. <strong>Comp</strong>: overall MLB grade (20–80). <strong>±Avg</strong>: points above/below the position's median Comp. <strong>OFF / DEF</strong>: hitting &amp; fielding grades. <strong>Ceil</strong>: peak ceiling grade. <strong>FV</strong>: expected future value (20–80). <strong>Upside</strong>: 1-in-10 peak grade. <strong>Risk</strong>: Low/Medium/High/Very High/Extreme spread between Upside and FV. <strong>Bust</strong>: chance of peaking below MLB part-timer. <strong>Range</strong>: outcome bar (red = Bust, bright = core 50%+ band, diamond = FV, gold tick = Upside). <strong>Dev</strong>: pace vs age/position peers (⚡ rising, ⚠ stalled, ↗ on pace; dimmed = low confidence). <strong>${{ money_unit }}</strong>: projected prospect surplus. <strong>—</strong>: not yet computed — run a refresh to compute odds.</p></details>
+{% for key, group in pos_rankings %}
+<div class="pos-group lt-pos-group{% if loop.first %} active{% endif %}" id="pos-{{ key }}">
+  <div class="lt-pos-grid">
+    <div class="lt-pos-col">
+      <h3 class="lt-pos-heading">MLB — {{ group.label }}</h3>
+      {% set is_hitter_group = key not in ('SP', 'RP') %}
+      <div class="lt-scroll">
+        <table class="pointed sortable lt-pos-table">
+          <thead><tr><th data-sort="num" data-sort-best="low">#</th><th data-sort="str" class="left">Name</th><th data-sort="num" data-sort-best="low">Age</th><th data-sort="str" class="left">Team</th><th data-sort="num">Comp</th><th data-sort="num">±Avg</th>{% if is_hitter_group %}<th data-sort="num">OFF</th><th data-sort="num">DEF</th>{% endif %}<th data-sort="num">Ceil</th></tr></thead>
+          <tbody>
+          {% for p in group.mlb %}
+          <tr{% if p.team == my_abbr %} class="highlight"{% endif %}><td class="lt-num">{{ p.rank }}</td><td class="left"><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a>{% if p.is_fa %} <span class="fa-tag" title="Available free agent">FA</span>{% endif %}</td><td class="lt-num" data-sort-value="{{ p.age if p.age is not none else 999 }}">{{ p.age }}</td><td class="left">{{ p.team }}</td><td class="lt-num" data-sort-value="{{ p.composite if p.composite is not none else -1 }}"><span class="ovr-color" data-g="{{ p.composite }}">{{ p.composite }}</span></td><td class="lt-num {% if p.vs_avg is not none and p.vs_avg > 0 %}lt-pos-delta-pos{% elif p.vs_avg is not none and p.vs_avg < 0 %}lt-pos-delta-neg{% else %}lt-pos-delta-zero{% endif %}" data-sort-value="{{ p.vs_avg if p.vs_avg is not none else -999 }}">{{ "%+d"|format(p.vs_avg) if p.vs_avg is not none else '—' }}</td>{% if is_hitter_group %}<td class="lt-num" data-sort-value="{{ p.off if p.off is not none else -1 }}">{% if p.off is not none %}<span class="ovr-color" data-g="{{ p.off }}">{{ p.off }}</span>{% else %}—{% endif %}</td><td class="lt-num" data-sort-value="{{ p.def if p.def is not none else -1 }}">{% if p.def is not none %}<span class="ovr-color" data-g="{{ p.def }}">{{ p.def }}</span>{% else %}—{% endif %}</td>{% endif %}<td class="lt-num" data-sort-value="{{ p.ceiling if p.ceiling is not none else -1 }}">{{ p.ceiling or '—' }}</td></tr>
+          {% endfor %}
+          {% if not group.mlb %}<tr><td colspan="{% if is_hitter_group %}9{% else %}7{% endif %}" class="lt-pos-empty">No players</td></tr>{% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="lt-pos-col">
+      <h3 class="lt-pos-heading">Prospects — {{ group.label }}</h3>
+      <div class="lt-scroll">
+        <table class="pointed sortable lt-pos-table">
+          <thead><tr><th data-sort="num" data-sort-best="low">#</th><th data-sort="str" class="left">Name</th><th data-sort="num" data-sort-best="low">Age</th><th data-sort="str" class="left">Org</th><th data-sort="num">FV</th><th data-sort="num" title="Upside: 1 in 10 chance he reaches this grade or better (never below his FV)">Upside</th><th data-sort="str" class="left" title="Risk label: how far Upside sits above FV (Low under 3, Medium 3-6, High 6-10, Very High 10-14, Extreme 14+)">Risk</th><th data-sort="num" data-sort-best="low" title="Chance he never becomes a big-league part-timer (peaks below an FV 40 role)">Bust</th><th title="His outcomes by grade: Bust red, the grades holding half or more of his outcomes bright, the rest dim; the diamond is FV, the gold tick Upside">Range</th><th data-sort="num" title="Development pace vs same-position/age peers (⚡ rising · ⚠ stalled). Dimmed = low confidence.">Dev</th><th data-sort="num">Ceil</th><th data-sort="num">${{ money_unit }}</th></tr></thead>
+          <tbody>
+          {% for p in group.prospects %}
+          <tr{% if p.team == my_abbr %} class="highlight"{% endif %}><td class="lt-num">{{ p.rank }}</td><td class="left"><a class="player-link" href="/player/{{ p.pid }}">{{ p.name }}</a></td><td class="lt-num" data-sort-value="{{ p.age if p.age is not none else 999 }}">{{ p.age }}</td><td class="left">{{ p.team }}</td><td class="lt-num" data-sort-value="{{ p.fv if p.fv is not none else -1 }}">{{ p.fv_str }}</td><td class="lt-num" data-sort-value="{{ p.fv_if_works if p.bust_pct is not none and p.fv_if_works is not none else -1 }}">{% if p.bust_pct is not none %}{{ pm.grade5(p.fv_if_works) }}{% else %}<span class="lt-pos-dim">—</span>{% endif %}</td><td class="left">{% if p.upside %}{{ p.upside }}{% else %}<span class="lt-pos-dim">—</span>{% endif %}</td><td class="lt-num" data-sort-value="{{ p.bust_pct if p.bust_pct is not none else 101 }}">{% if p.bust_pct is not none %}{{ p.bust_pct|round|int }}%{% else %}<span class="lt-pos-dim" title="Run a refresh to compute odds">—</span>{% endif %}</td><td>{% if p.chip %}{{ pm.chip(p) }}{% else %}<span class="lt-pos-dim">—</span>{% endif %}</td><td class="lt-num" data-sort-value="{{ p.dev.z if p.dev and p.dev.z is not none else -999 }}">{% if p.dev %}<span class="dev-{{ p.dev.css_class }}{% if p.dev.dim %} lt-pos-dev-low{% endif %}" title="{{ p.dev.label }} ({{ p.dev.confidence }} confidence)">{{ p.dev.icon }}</span>{% endif %}</td><td class="lt-num" data-sort-value="{{ p.ceiling if p.ceiling is not none else -1 }}">{{ p.ceiling or '—' }}</td><td class="lt-num" data-sort-value="{{ p.surplus if p.surplus is not none else -999999999 }}">{{ p.surplus|surplus_n }}</td></tr>
+          {% endfor %}
+          {% if not group.prospects %}<tr><td colspan="12" class="lt-pos-empty">No prospects</td></tr>{% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% else %}
+<div class="lt-empty"><p>No positional rankings available yet. Run a league refresh once player ratings and prospects are loaded to populate rankings.</p><a class="lt-cta" href="/settings">Open Settings</a></div>
+{% endif %}
