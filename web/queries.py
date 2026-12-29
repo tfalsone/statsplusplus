@@ -324,11 +324,6 @@ def get_scatter_data(yr=None, season=None):
         """Normalize a raw tool rating to the 20-80 scale; None when unrated."""
         return _norm(v) if v is not None else None
     import batted_ball_queries as _bbq
-    agg_years = _bbq.seasons(conn)
-    if agg_years and (season is None or season not in agg_years):
-        season = agg_years[0]
-    elif not agg_years:
-        season = None
     # Use the latest year that actually HAS stats, not the state game-year — in
     # the offseason the current season (e.g. 2035) is unplayed, so year() points
     # at an empty year. Fall back to the newest year present in the stat tables.
@@ -337,7 +332,15 @@ def get_scatter_data(yr=None, season=None):
     row = conn.execute("SELECT MAX(year) FROM mlb_pitching_stats").fetchone()
     stat_pit_yr = row[0] if row and row[0] else yr
     latest_stats_yr = stat_bat_yr
-    if season is not None:                                  # a chosen season: its own stat line (none when the tables lack the year)
+    # With batted-ball aggregates the stepper may choose another season; the default is the newest STAT season (the aggregate is
+    # built in the background and can lag), so the existing metrics never move back a year.
+    agg_years = _bbq.seasons(conn)
+    stepper = _bbq.stepper_seasons(agg_years, latest_stats_yr)
+    if not agg_years:
+        season = None
+    elif season not in stepper:
+        season = latest_stats_yr
+    if season is not None:                                  # its own stat line (none when the tables lack the year)
         stat_bat_yr = stat_pit_yr = season
     # Today's roster filter (level 1) only fits today's season; an earlier season shows everyone who played in it.
     level_sql = "AND p.level='1'" if stat_bat_yr == latest_stats_yr else ""
@@ -497,7 +500,7 @@ def get_scatter_data(yr=None, season=None):
         "stats_season": stat_bat_yr if hitters or pitchers else None,
     }
     if season is not None:
-        _bbq.add_batted_ball(conn, data, season, _abbr, my_tid, _POS)
+        _bbq.add_batted_ball(conn, data, season, _abbr, my_tid, _POS, agg_years, stepper)
     return data
 
 

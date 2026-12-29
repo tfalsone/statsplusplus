@@ -708,7 +708,7 @@ def api_league_advanced():
         return jsonify({"error": "season must be a number"}), 400
     import batted_ball_queries
     from web_league_context import get_db
-    if season is not None and season not in batted_ball_queries.seasons(get_db()):
+    if season is not None and season not in batted_ball_queries.valid_seasons(get_db()):
         return jsonify({"error": "no batted-ball data for that season"}), 404
     return jsonify(queries.get_scatter_data(season=season))
 

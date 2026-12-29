@@ -276,8 +276,11 @@ def refresh(conn: sqlite3.Connection, league_dir: Path) -> list[int]:
     """Rebuild the seasons that changed; returns the seasons that were built (a first run builds every one)."""
     built = []
     for year in seasons_to_build(conn, league_dir):
-        if build_season(conn, league_dir, year) is not None:
-            built.append(year)
+        try:
+            if build_season(conn, league_dir, year) is not None:
+                built.append(year)
+        except Exception as e:                      # one bad season does not block the later ones; it is retried on the next call
+            log.warning("batted-ball aggregate for season %s failed (will retry): %s", year, e)
     return built
 
 
@@ -291,15 +294,31 @@ def season_totals(conn: sqlite3.Connection, player_id: int, side: str, years: Op
     columns are present (their gate passed), and ``woba_bip`` of the seasons that have ``sum_woba``: divide
     ``sum_xwoba`` and ``barrel_n`` by those, never by ``bip``. A column with no season present is None.
     """
-    where, args = "player_id = ? AND side = ?", [player_id, side]
-    if years:
+    where, args = _totals_where(side, years)
+    row = conn.execute(f"SELECT {_TOTALS_SELECT} FROM batted_ball_season WHERE player_id = ? AND {where}", [player_id, *args]).fetchone()
+    return dict(zip(_TOTALS_KEYS, row))
+
+
+def season_totals_by_player(conn: sqlite3.Connection, side: str, years: Optional[Sequence[int]] = None,
+                            min_bip: int = 0) -> dict[int, dict[str, Any]]:
+    """``season_totals`` for every player on one side in a single query (``{player_id: totals}``), players under ``min_bip`` left out."""
+    where, args = _totals_where(side, years)
+    rows = conn.execute(f"SELECT player_id, {_TOTALS_SELECT} FROM batted_ball_season WHERE {where} "
+                        f"GROUP BY player_id HAVING SUM(bip) >= ?", [*args, min_bip]).fetchall()
+    return {r[0]: dict(zip(_TOTALS_KEYS, r[1:])) for r in rows}
+
+
+_TOTALS_KEYS = [*_SUM_COLS, "sum_xwoba", "xwoba_bip", "barrel_n", "barrel_bip", "sum_woba", "woba_bip", "max_ev"]
+_TOTALS_SELECT = (", ".join(f"SUM({c}) AS {c}" for c in _SUM_COLS)
+                  + ", SUM(sum_xwoba) AS sum_xwoba, SUM(CASE WHEN sum_xwoba IS NOT NULL THEN bip END) AS xwoba_bip, "
+                  "SUM(barrel_n) AS barrel_n, SUM(CASE WHEN barrel_n IS NOT NULL THEN bip END) AS barrel_bip, "
+                  "SUM(sum_woba) AS sum_woba, SUM(CASE WHEN sum_woba IS NOT NULL THEN bip END) AS woba_bip, MAX(max_ev) AS max_ev")
+
+
+def _totals_where(side: str, years: Optional[Sequence[int]]) -> tuple[str, list[Any]]:
+    """``years`` None is every season; an empty list is no season (so no row)."""
+    where, args = "side = ?", [side]
+    if years is not None:
         where += f" AND year IN ({','.join('?' * len(years))})"
         args += list(years)
-    cols = ", ".join(f"SUM({c}) AS {c}" for c in _SUM_COLS)
-    row = conn.execute(
-        f"SELECT {cols}, SUM(sum_xwoba) AS sum_xwoba, SUM(CASE WHEN sum_xwoba IS NOT NULL THEN bip END) AS xwoba_bip, "
-        f"SUM(barrel_n) AS barrel_n, SUM(CASE WHEN barrel_n IS NOT NULL THEN bip END) AS barrel_bip, "
-        f"SUM(sum_woba) AS sum_woba, SUM(CASE WHEN sum_woba IS NOT NULL THEN bip END) AS woba_bip, MAX(max_ev) AS max_ev "
-        f"FROM batted_ball_season WHERE {where}", args).fetchone()
-    keys = [*_SUM_COLS, "sum_xwoba", "xwoba_bip", "barrel_n", "barrel_bip", "sum_woba", "woba_bip", "max_ev"]
-    return dict(zip(keys, row))
+    return where, args
