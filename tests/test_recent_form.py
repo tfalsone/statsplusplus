@@ -10,6 +10,7 @@ import json
 import os
 import random
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,11 @@ K_, BB, GO, AO, S, D, T, HR, HBP = 1, 2, 4, 5, 6, 7, 8, 9, 10
 HITTER, PITCHER, PROSPECT, SLUG = 100, 101, 103, "_rf_route"
 
 
+def day(i, per_day=2):
+    """A real 2034 regular-season date for the i-th row: per_day rows a day from April 1 (400 rows end in October)."""
+    return (date(2034, 4, 1) + timedelta(days=i // per_day)).isoformat()
+
+
 def api_row(pa_id, date, result, ev=0.0, la=0, batter=HITTER, pitcher=PITCHER, game=None, sac=0, game_type=0):
     return {"id": pa_id, "player_id": batter, "pitcher_id": pitcher, "team_id": 1, "game_id": game or pa_id,
             "date": date, "time": 1905, "game_type": game_type, "inning": 1, "outs": 0, "result": result, "sac": sac,
@@ -38,7 +44,7 @@ def api_row(pa_id, date, result, ev=0.0, la=0, batter=HITTER, pitcher=PITCHER, g
 def player_rows(n, start_id=1, batter=HITTER, pitcher=PITCHER):
     """n PAs on consecutive days: a repeating strikeout, walk, single, ground out, home run, fly out pattern."""
     pattern = [(K_, 0.0, 0), (BB, 0.0, 0), (S, 92.0, 12), (GO, 70.0, -10), (HR, 104.0, 28), (AO, 85.0, 30)]
-    return [api_row(start_id + i, f"2034-{4 + i // 28:02d}-{1 + i % 28:02d}", *pattern[i % 6], batter=batter, pitcher=pitcher)
+    return [api_row(start_id + i, day(i), *pattern[i % 6], batter=batter, pitcher=pitcher)
             for i in range(n)]
 
 
@@ -166,15 +172,62 @@ def test_a_hitter_gets_the_last_100_pa_against_his_season_and_the_league(tmp_pat
     assert out["points"][0]["pa"] == 100 and out["points"][-1]["pa"] == 130
 
 
-def test_every_chip_the_league_can_show_is_listed_with_its_plain_name(tmp_path):
+def test_every_stat_the_league_can_show_is_listed_by_its_name_group_and_plain_description(tmp_path):
     d = make_league(tmp_path)
     seed(d, player_rows(130) + background(6000, 3))
     out = run(d)
-    assert [(s["key"], s["label"]) for s in out["stats"]] == [
-        ("woba", "Results"), ("xwoba", "Contact quality"), ("k_pct", "K%"), ("bb_pct", "BB%"), ("ops", "OPS")]
-    assert all(s["tip"] for s in out["stats"])                    # the standard name lives in the tooltip
-    assert "wOBA" in out["stats"][0]["tip"] and "xwOBA" in out["stats"][1]["tip"]
-    assert "intentional" in out["stats"][0]["tip"].lower()        # the walk caveat is a tooltip, not panel text
+    assert [(s["key"], s["label"], s["group"]) for s in out["stats"]] == [
+        ("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"), ("k_pct", "K%", "Discipline"),
+        ("bb_pct", "BB%", "Discipline"), ("ops", "OPS", "Results")]
+    by = {s["key"]: s for s in out["stats"]}
+    assert by["woba"]["desc"] == "How much each trip to the plate was worth. Higher is better."
+    assert by["k_pct"]["desc"] == "Share of plate appearances that end in a strikeout. Lower is better."
+    assert all(s["desc"] and s["tip"].startswith(s["desc"]) for s in out["stats"])
+    assert "intentional" in by["bb_pct"]["tip"].lower()                  # the walk caveat stays in the tooltip
+    assert not {s["label"] for s in out["stats"]} & {"Results", "Contact quality"}
+    assert "standard name" not in json.dumps(out["stats"])
+
+
+def test_a_pitchers_descriptions_read_the_other_way_and_say_batters_faced(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(130) + background(6000, 3))
+    by = {s["key"]: s for s in run(d, PITCHER)["stats"]}
+    assert by["k_pct"]["desc"] == "Share of batters faced that strike out. Higher is better."
+    assert by["woba"]["desc"] == "How much each trip to the plate against him was worth. Lower is better."
+
+
+def test_the_cards_give_every_stats_value_and_a_small_trend_for_the_chosen_window(tmp_path):
+    d = make_league(tmp_path)
+    mine = player_rows(400)
+    seed(d, mine + background(6000, 3))
+    out = run(d, window=50)
+    codes = [r["result"] for r in mine]
+    cards = {c["key"]: c for c in out["cards"]}
+    assert list(cards) == [s["key"] for s in out["stats"]]                # same stats, same order
+    assert cards["woba"]["value"] == pytest.approx(hand_woba(codes[-50:]))
+    assert cards["k_pct"]["value"] == pytest.approx(100 * codes[-50:].count(K_) / 50)
+    assert cards["k_pct"]["format"] == "pct" and cards["woba"]["format"] == "rate"
+    for c in cards.values():
+        assert 2 <= len(c["points"]) <= rf.MAX_CARD_POINTS == 60
+        assert c["points"][-1] == pytest.approx(c["value"], abs=1e-3)       # the sparkline ends on the card's value
+    assert out["cards"][0]["points"] != out["cards"][1]["points"]
+    assert len(json.dumps(out["cards"])) < 12_000                        # small enough to ride along every request
+
+
+def test_a_card_for_a_short_series_shows_the_season_and_no_trend(tmp_path):
+    d = make_league(tmp_path)
+    mine = player_rows(60)
+    seed(d, mine + background(6000, 3))
+    out = run(d)
+    card = {c["key"]: c for c in out["cards"]}["woba"]
+    assert card["points"] == [] and card["value"] == pytest.approx(hand_woba([r["result"] for r in mine]))
+
+
+def test_the_cards_follow_the_gate_and_the_side(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(130) + background(6000, 8, signal=False))
+    assert [c["key"] for c in run(d)["cards"]] == ["woba", "k_pct", "bb_pct", "ops"]
+    assert [c["key"] for c in run(d, PITCHER)["cards"]] == ["woba", "k_pct", "bb_pct", "ops"]
 
 
 def test_a_rate_in_percent_is_formatted_as_a_percent(tmp_path):
@@ -225,6 +278,7 @@ def test_contact_quality_is_offered_only_when_the_gate_passed(tmp_path):
     seed(d, player_rows(130) + background(6000, 8, signal=False))
     out = run(d)
     assert [s["key"] for s in out["stats"]] == ["woba", "k_pct", "bb_pct", "ops"]
+    assert "xwoba" not in [c["key"] for c in out["cards"]]
     with pytest.raises(ValueError):
         run(d, stat="xwoba")
 
@@ -485,7 +539,7 @@ def test_the_route_says_nothing_to_show_for_a_player_with_no_plate_appearances(r
 
 def rows_of(codes, start_id=1, batter=HITTER, pitcher=PITCHER):
     """One PA per code on consecutive days (no velocity, so a hit is a hit)."""
-    return [api_row(start_id + i, f"2034-{4 + i // 28:02d}-{1 + i % 28:02d}", c, batter=batter, pitcher=pitcher)
+    return [api_row(start_id + i, day(i), c, batter=batter, pitcher=pitcher)
             for i, c in enumerate(codes)]
 
 
