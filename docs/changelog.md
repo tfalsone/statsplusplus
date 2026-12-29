@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 148 — Explicit cache invalidation & `/api/game-date` short TTL cache (`#142`, slice 2c)
+
+- **`web/api_routes.py`.** Added per-app `LeagueCache` TTL caching to `/api/game-date` (`60.0s` success / `15.0s` failure wrapped in a 1-tuple so cached `None` is distinguished from a miss), keyed by `("game_date", league_slug, statsplus_slug, token_sha256_prefix)` (never storing raw tokens) with `client.configure()` + `client.get_date()` serialized under `cache.game_date_lock`; captured `app` before spawning `_run_refresh` to invalidate league + TTL in `finally`, and wired explicit `invalidate_league` (plus `invalidate_global` on `/api/wipe-league`) across all write endpoints.
+- **`web/settings_routes.py` & `web/feedback_routes.py`.** Wired `invalidate_league` across `/settings` POST writes, `/onboard/step3` POST, and captured-`app` `finally` blocks in `_run_onboard_refresh` and `_trigger_scale_recalculation`; wired synchronous `invalidate_global` in `/onboard/step1`, `/onboard/start-refresh`, and `/api/dev-mode` (leaving session-only `/switch-league/<slug>` uninvalidated).
+- Tests: `tests/web/test_cache_invalidation.py`.
+
+---
+
 ## Session 147 — Recent form for pitchers: FIP and K-BB% (`#145`, pitcher panel 2 of 3)
 
 The data half of the pitcher menu the owner chose: wOBA, xwOBA, FIP, K-BB%, K% and BB%. No OPS (it says what wOBA does), no GB%, no home-run rates, no hard-hit rate (a 100-batter window of any of them is mostly luck: measured on one league, the home-run and hard-hit rates did not carry from one 100-batter window to the next) and no SIERA (a league-internal fit did not beat FIP on held-out pitchers, and the project already shows the published one elsewhere).
@@ -16,8 +24,6 @@ The data half of the pitcher menu the owner chose: wOBA, xwOBA, FIP, K-BB%, K% a
 - **`web/static/recent_form.js`.** The `era` format (two decimals) in the summary line, axis, tooltip and cards; a point with no value is a gap in the line (nothing drawn or hovered there); a remembered stat the player's menu does not have falls back to no stat, so the server picks its default (a league with no calibration no longer ends on its error line).
 - **Stored values.** None. Display only.
 - Tests: `tests/test_pitcher_outs.py` (a clean half-inning, a double play, a runner caught stealing, a fielder's choice, a dropped third strike, an out on the bases after a pitching change, an inning closed on a walk, a walk-off, the top and bottom of the last inning, the known last-inning miss, two games apart, the constant worked out by hand, no lines, no outs, the minimum outs, the table reader and its regular-season filter), `tests/test_rolling_pitcher.py` (K-BB% and FIP by hand, the innings from the outs made, no outs, the constant required, the league value), `tests/test_recent_form_pitcher.py` (the two menus, FIP of a 216-batter season against a hand-computed value at several points, the league value, hidden without pitching lines, K-BB% in points, the tooltip, the card, hot and cold with the direction flipped), `tests/test_recent_form_pitcher_browser.py` (two decimals everywhere).
-
----
 
 ---
 
