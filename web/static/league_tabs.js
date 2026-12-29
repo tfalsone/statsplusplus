@@ -142,8 +142,25 @@
     registry.set(k, handlers || {});
     if (initialized && activeKey === k) ensureLoaded(k);
   }
+  const OVR_TIERS = [[80,'#6fa8ff'],[70,'#2fc4d8'],[60,'#2ecc71'],[55,'#7daf24'],[50,'#b7b020'],[45,'#d4ac0d'],[40,'#f1c40f'],[35,'#f39c12'],[30,'#f08c2e'],[25,'#f28540'],[20,'#f68279']];
+  const RANKINGS_EMPTY = '<div class="lt-empty"><p>No positional rankings available yet. Run a league refresh once player ratings and prospects are loaded to populate rankings.</p><a class="lt-cta" href="/settings">Open Settings</a></div>';
+  function applyOvrColors(rootEl) {
+    if (!rootEl || !rootEl.querySelectorAll) return;
+    rootEl.querySelectorAll('.ovr-color').forEach(el => { const g = parseInt(el.dataset.g, 10); for (let i = 0; i < OVR_TIERS.length; i++) if (g >= OVR_TIERS[i][0]) { el.style.color = OVR_TIERS[i][1]; break; } });
+  }
+  function mountRankings(data, ctx) {
+    if (!ctx || !ctx.container) return;
+    if (!data || !data.group_count || !data.html) { ctx.container.innerHTML = RANKINGS_EMPTY; return; }
+    ctx.container.innerHTML = data.html; applyOvrColors(ctx.container);
+    const btns = Array.from(ctx.container.querySelectorAll('.pos-subtab')), groups = Array.from(ctx.container.querySelectorAll('.pos-group'));
+    btns.forEach(btn => btn.addEventListener('click', () => {
+      const id = 'pos-' + btn.dataset.posKey; groups.forEach(g => g.classList.toggle('active', g.id === id));
+      btns.forEach(b => { const on = b === btn; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    }));
+    if (typeof root.initSort === 'function') ctx.container.querySelectorAll('table.sortable').forEach(t => root.initSort(t));
+  }
   const clearCache = () => { inFlight.forEach(e => { e.controller.abort(); if (e.panel) e.panel.setAttribute('aria-busy', 'false'); }); inFlight.clear(); cache.clear(); };
-  root.LeagueTabs = { init, register, activate, reload, renderSkeleton, renderError, announce, escapeHtml, getBootstrap, clearCache };
+  root.LeagueTabs = { init, register, activate, reload, renderSkeleton, renderError, announce, escapeHtml, getBootstrap, clearCache, applyOvrColors, mountRankings };
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('DOMContentLoaded', () => { if (!initialized && document.querySelector('.lt-tablist[role="tablist"]')) init(document); });
   }
