@@ -20,7 +20,8 @@
     season: root.querySelector('[data-bbc="season"]'),
     n: root.querySelector('[data-bbc="n"]'),
     body: root.querySelector('[data-bbc="body"]'),
-    status: root.querySelector('[data-bbc="status"]')
+    status: root.querySelector('[data-bbc="status"]'),
+    live: root.querySelector('[data-bbc="live"]')
   };
   var state = { data: null, seq: 0, open: false, tip: null };
 
@@ -45,7 +46,7 @@
     h.appendChild(make('span', 'bbc-type', d.headline.type));
     if (d.headline.quality) {
       var q = make('span', 'bbc-q', d.headline.quality);
-      q.style.setProperty('--tone', String(d.headline.tone));
+      q.style.setProperty('--t', String(d.headline.tone / 100));
       h.appendChild(q);
     }
     if (d.luck && d.luck.kind) { h.appendChild(make('span', 'bbc-chip ' + d.luck.kind, d.luck.word)); }
@@ -54,7 +55,7 @@
 
   /* ---------------------------------------------------------------- the contact ribbon */
   function ribbon(d) {
-    var W = 300, svg = svgEl('svg', { viewBox: '0 0 300 64', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
+    var W = 300, svg = svgEl('svg', { viewBox: '0 0 300 ' + (d.mix.barrel ? 70 : 52), preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
     var x = 0, cum = 0, shares = d.mix.shares, lg = d.mix.league;
     KINDS.forEach(function (k, i) {
       var w = shares[k] / 100 * W;
@@ -70,34 +71,42 @@
       cum += lg[k] / 100 * W;
       if (i < KINDS.length - 1) { svg.appendChild(svgEl('path', { d: 'M' + cum.toFixed(1) + ' 42l-4 7h8z', 'class': 'bbc-lgtri' })); }
     });
-    if (d.mix.barrel) {
-      var bw = Math.max(d.mix.barrel.value / 100 * W, 3);
-      var bx = (shares.gb + shares.ld) / 100 * W - bw / 2;
-      svg.appendChild(svgEl('rect', { x: bx.toFixed(1), y: 10, width: bw.toFixed(1), height: 34, rx: 1.5, 'class': 'bbc-barrel', 'data-tip': d.mix.barrel.tip }));
+    if (d.mix.barrel) {                 /* its own row under the ribbon, on the ribbon's scale, so it never covers a label */
+      var lab = svgEl('text', { x: 0, y: 64 });
+      lab.textContent = 'barrels';
+      svg.appendChild(lab);
+      var bx = 48, bw = Math.max(d.mix.barrel.value / 100 * W, 3), lx = bx + d.mix.barrel.league / 100 * W;
+      svg.appendChild(svgEl('rect', { x: bx, y: 56, width: bw.toFixed(1), height: 6, rx: 1.5, 'class': 'bbc-barrel', 'data-tip': d.mix.barrel.tip }));
+      svg.appendChild(svgEl('line', { x1: lx.toFixed(1), y1: 53, x2: lx.toFixed(1), y2: 65, 'class': 'bbc-brltick' }));
     }
     return svg;
   }
 
   /* ---------------------------------------------------------------- the luck gauge */
   function gauge(d) {
-    var L = d.luck, span = L.span, svg = svgEl('svg', { viewBox: '0 0 300 74', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
+    var L = d.luck, span = L.span, pit = d.side === 'pitcher', svg = svgEl('svg', { viewBox: '0 0 300 86', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
     function xOf(v) { return 150 + Math.max(-1, Math.min(1, v / span)) * 142; }
     var top = Math.max.apply(null, L.hist.concat([1])), bw = 284 / L.hist.length;
+    var Y = 61;                         /* the track's centre: the "produced" label above the bars, "deserved" under the ring */
     L.hist.forEach(function (n, i) {
       var h = 30 * n / top;
-      svg.appendChild(svgEl('rect', { x: (8 + i * bw).toFixed(1), y: (46 - h).toFixed(1), width: (bw - 1).toFixed(1), height: h.toFixed(1), 'class': 'bbc-bar' }));
+      svg.appendChild(svgEl('rect', { x: (8 + i * bw).toFixed(1), y: (Y - 3 - h).toFixed(1), width: (bw - 1).toFixed(1), height: h.toFixed(1), 'class': 'bbc-bar' }));
     });
     var z0 = xOf(-L.band), z1 = xOf(L.band);
-    svg.appendChild(svgEl('rect', { x: 8, y: 46, width: 284, height: 6, rx: 3, 'class': 'bbc-track' }));
-    svg.appendChild(svgEl('path', { d: 'M8 49H' + xOf(0).toFixed(1), 'class': 'bbc-zone-l' }));
-    svg.appendChild(svgEl('path', { d: 'M' + xOf(0).toFixed(1) + ' 49H292', 'class': 'bbc-zone-r' }));
-    svg.appendChild(svgEl('rect', { x: z0.toFixed(1), y: 46, width: (z1 - z0).toFixed(1), height: 6, 'class': 'bbc-even' }));
-    var kind = L.kind || 'even', cx = xOf(L.score);
-    svg.appendChild(svgEl('line', { x1: xOf(0).toFixed(1), y1: 49, x2: cx.toFixed(1), y2: 49, 'class': 'bbc-link ' + kind }));
-    svg.appendChild(svgEl('circle', { cx: xOf(0).toFixed(1), cy: 49, r: 7, 'class': 'bbc-ring', 'data-tip': 'What his contact should have produced: ' + L.expected.toFixed(3) }));
-    svg.appendChild(svgEl('circle', { cx: cx.toFixed(1), cy: 49, r: 6.5, 'class': 'bbc-dot ' + kind, 'data-tip': L.tip }));
-    var a = svgEl('text', { x: 8, y: 70 }); a.textContent = 'unlucky'; svg.appendChild(a);
-    var b = svgEl('text', { x: 292, y: 70, 'text-anchor': 'end' }); b.textContent = 'lucky'; svg.appendChild(b);
+    svg.appendChild(svgEl('rect', { x: 8, y: Y - 3, width: 284, height: 6, rx: 3, 'class': 'bbc-track' }));
+    svg.appendChild(svgEl('rect', { x: z0.toFixed(1), y: Y - 3, width: (z1 - z0).toFixed(1), height: 6, 'class': 'bbc-even' }));
+    var kind = L.kind || 'even', cx = xOf(L.score), c0 = xOf(0);
+    var whose = pit ? 'the contact he allows' : 'his contact';
+    svg.appendChild(svgEl('line', { x1: c0.toFixed(1), y1: Y, x2: cx.toFixed(1), y2: Y, 'class': 'bbc-link ' + kind }));
+    svg.appendChild(svgEl('circle', { cx: c0.toFixed(1), cy: Y, r: 7, 'class': 'bbc-ring',
+      'data-tip': 'Deserved: what ' + whose + ' should have ' + (pit ? 'allowed' : 'produced') + ', ' + L.expected.toFixed(3) + '.' }));
+    svg.appendChild(svgEl('circle', { cx: cx.toFixed(1), cy: Y, r: 6.5, 'class': 'bbc-dot ' + kind, 'data-tip': L.tip }));
+    var px = Math.max(26, Math.min(274, cx));
+    svg.appendChild(svgEl('line', { x1: cx.toFixed(1), y1: 15, x2: cx.toFixed(1), y2: Y - 8, 'class': 'bbc-lead' }));
+    var pl = svgEl('text', { x: px.toFixed(1), y: 11, 'text-anchor': 'middle' }); pl.textContent = 'produced'; svg.appendChild(pl);
+    var dl = svgEl('text', { x: c0.toFixed(1), y: Y + 19, 'text-anchor': 'middle' }); dl.textContent = 'deserved'; svg.appendChild(dl);
+    var a = svgEl('text', { x: 8, y: Y + 19 }); a.textContent = 'unlucky'; svg.appendChild(a);
+    var b = svgEl('text', { x: 292, y: Y + 19, 'text-anchor': 'end' }); b.textContent = 'lucky'; svg.appendChild(b);
     return svg;
   }
 
@@ -181,10 +190,17 @@
     ui.body.appendChild(headline(d));
     ui.body.appendChild(figure(ribbon(d), d.summary));
     if (d.luck) { ui.body.appendChild(figure(gauge(d), d.luck.tip + ' ' + d.luck.word + '.')); }
-    ui.body.appendChild(make('p', 'bbc-legend', d.luck
-      ? 'Triangles: the league. Gold: barrels. Red is better, blue is worse. Ring: what the contact deserved. Dot: what it produced. Grey bars: the league\u2019s players.'
-      : 'Triangles: the league.' + (d.mix.barrel ? ' Gold: barrels.' : '')));
+    ui.body.appendChild(make('p', 'bbc-legend', legend(d)));
     ui.body.appendChild(numbers(d));
+  }
+
+  /* one short sentence per figure */
+  function legend(d) {
+    var pit = d.side === 'pitcher', tinted = KINDS.some(function (k) { return d.mix.tint[k] !== null && d.mix.tint[k] !== undefined; });
+    var ribbonLine = tinted
+      ? 'Ribbon: red is better than the league' + (pit ? ' for a pitcher' : '') + ', blue is worse, triangles are its mix.'
+      : 'Ribbon: triangles are the league\u2019s mix.';
+    return d.luck ? ribbonLine + ' Gauge: grey bars are the league\u2019s ' + (pit ? 'pitchers' : 'hitters') + '.' : ribbonLine;
   }
 
   function setStatus(text, season) {
@@ -194,18 +210,23 @@
     ui.status.appendChild(document.createTextNode(text));
     var b = make('button', 'bbc-retry', 'Try again');
     b.type = 'button';
-    b.addEventListener('click', function () { load(season); });
+    b.addEventListener('click', function () { load(season, true); });
     ui.status.appendChild(b);
     b.focus();
   }
 
-  function load(season) {
+  function load(season, retried) {
     var mine = ++state.seq;
     root.setAttribute('aria-busy', 'true');
     setStatus('');
     fetch(endpoint + (season ? '?season=' + encodeURIComponent(season) : ''), { headers: { Accept: 'application/json' } })
       .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
-      .then(function (d) { if (mine === state.seq) { render(d); } })
+      .then(function (d) {
+        if (mine !== state.seq) { return; }
+        render(d);
+        if (season && ui.live) { ui.live.textContent = 'Showing ' + d.season + '.'; }      /* a change the user made, said once, politely */
+        if (retried) { ui.season.focus(); }                                                  /* Try again is gone: back to the menu */
+      })
       .catch(function () {
         if (mine !== state.seq) { return; }
         if (!state.data || !state.data.show) { root.hidden = true; return; }       /* a first load that fails shows nothing, quietly */

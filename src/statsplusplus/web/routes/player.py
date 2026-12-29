@@ -25,7 +25,7 @@ def _has_recent_form(pid: int) -> bool:
 
 
 def _has_batted_balls(pid: int) -> bool:
-    """Whether the batted-ball card's shell goes on the page: the player has aggregate rows on his side (one indexed lookup). The card
+    """Whether the batted-ball card's shell goes on the page: the player has aggregate rows on his side (a primary-key lookup per league season). The card
     itself decides, from the route's data, whether there is anything to show."""
     from statsplusplus.data import batted_ball_profile
     from web_league_context import get_db

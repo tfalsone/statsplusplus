@@ -296,11 +296,11 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
         key = luck_key(gap, t["bip"], side)
         bars, scores, overflow = league_luck(conn, side, season, lg["source_sig"])
         score = -gap if pit else gap
-        sentence = (f"{'He allowed' if pit else 'He produced'} {f['woba']:.3f} on contact; {'the contact he allowed' if pit else 'his contact'} "
+        sentence = (f"{'He allowed' if pit else 'He produced'} {f['woba']:.3f} on contact; {'the contact he allows' if pit else 'his contact'} "
                     f"should have {'allowed' if pit else 'produced'} {f['xw']:.3f}.")
         luck = {"kind": key, "word": PHRASES["luck"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),
                 "score": round(score, 4), "span": HIST_SPAN, "band": round(luck_band(t["bip"]), 4), "hist": bars, "overflow": overflow,
-                "tip": sentence + standing(score, scores, pit)}
+                "tip": sentence + (standing(score, scores, pit) if key != "even" else "")}      # inside the band the chip says "About even"
     headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     summary = f"{headline['type']}{', ' + headline['quality'].lower() if headline['quality'] else ''}. {t['bip']} batted balls{' allowed' if pit else ''} in {season}."
     summary += " " + ", ".join(f"{name.lower()} {mix[k]:.0f}%" + (f" (league {lmix[k]:.0f}%)" if lmix[k] is not None else "")

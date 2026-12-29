@@ -326,7 +326,9 @@ def test_a_pitchers_score_is_flipped_and_his_standing_is_among_pitchers(league):
     assert luck["gap"] == pytest.approx(-0.060, abs=1e-9) and luck["score"] == pytest.approx(0.060, abs=1e-9)
     assert luck["kind"] == "lucky" and luck["word"] == "Running lucky"
     assert luck["tip"].endswith(" Luckier than 75% of the league's pitchers.")
-    assert bbp.profile(conn, league, 14, "pitcher")["luck"]["tip"].endswith(" Unluckier than 75% of the league's pitchers.")
+    even = bbp.profile(conn, league, 14, "pitcher")["luck"]          # -0.04 at 200 balls is inside the band (0.041): no standing sentence
+    assert even["kind"] == "even" and "luckier" not in even["tip"].lower()
+    assert "the contact he allows should have allowed" in luck["tip"]
     assert luck["overflow"] == {"low": 0, "high": 0}
     conn.close()
 
@@ -391,3 +393,13 @@ def test_where_his_luck_sits_is_said_in_one_plain_sentence_either_way():
     assert bbp.standing(0.05, scores, False) == " Luckier than 67% of the league's hitters."
     assert bbp.standing(-0.05, scores, True) == " Unluckier than 67% of the league's pitchers."
     assert bbp.standing(0.0, [], False) == ""
+
+
+def test_outside_the_band_an_unlucky_hitter_is_told_how_unlucky_and_inside_it_nothing_is_said(league):
+    conn = hand_league(league, [(1, 400, 0.380, 0.330), (2, 400, 0.380, 0.370), (3, 400, 0.380, 0.400), (4, 400, 0.380, 0.420)])
+    bbp.clear_histogram_cache()
+    out = bbp.profile(conn, league, 1, "batter")["luck"]
+    assert out["kind"] == "unlucky" and out["tip"].endswith(" Unluckier than 75% of the league's hitters.")
+    assert "his contact should have produced" in out["tip"]
+    assert "luckier" not in bbp.profile(conn, league, 2, "batter")["luck"]["tip"].lower()        # -0.010 at 400 balls (band 0.029)
+    conn.close()
