@@ -168,7 +168,7 @@ def test_a_hitter_gets_the_last_100_pa_against_his_season_and_the_league(tmp_pat
     assert out["league"] == pytest.approx(hand_woba(codes + bg))
     assert out["higher_is_better"] is True and out["format"] == "rate"
     assert out["windows"] == [25, 50, 100, 200] and out["season"] == 2034
-    assert len(out["points"]) == 31 and out["points"][-1]["v"] == pytest.approx(out["current"])
+    assert len(out["points"]) == 31 and out["points"][-1]["v"] == pytest.approx(out["current"], abs=1e-4)
     assert out["points"][0]["pa"] == 100 and out["points"][-1]["pa"] == 130
 
 
@@ -211,7 +211,81 @@ def test_the_cards_give_every_stats_value_and_a_small_trend_for_the_chosen_windo
         assert 2 <= len(c["points"]) <= rf.MAX_CARD_POINTS == 60
         assert c["points"][-1] == pytest.approx(c["value"], abs=1e-3)       # the sparkline ends on the card's value
     assert out["cards"][0]["points"] != out["cards"][1]["points"]
-    assert len(json.dumps(out["cards"])) < 12_000                        # small enough to ride along every request
+    assert len(json.dumps(out["cards"])) < 4_000 and len(json.dumps(out)) < 12_000   # small enough to ride along every request
+
+
+def test_the_payload_carries_the_reference_and_the_band_the_verdict_used(tmp_path):
+    d = make_league(tmp_path)
+    mine = player_rows(220)
+    seed(d, mine + background(6000, 3))
+    codes = [r["result"] for r in mine]
+    out = run(d, window=50)
+    assert out["earlier"] == pytest.approx(hand_woba(codes[:-50]))           # the rest of his season: what the verdict compares with
+    assert out["band"] == pytest.approx(rf.band("woba", 50))
+    diff = out["current"] - out["earlier"]
+    assert out["form"] == ("steady" if abs(diff) < out["band"] else "hot" if diff > 0 else "cold")
+    k = run(d, window=100, stat="k_pct")                                    # a percent stat: points, as the verdict reads it
+    assert k["earlier"] == pytest.approx(100 * codes[:-100].count(K_) / 120) and k["band"] == pytest.approx(rf.band("k_pct", 100))
+
+
+def test_no_reference_or_band_is_given_where_there_is_no_verdict(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(220) + background(6000, 3))
+    for kw in ({"window": 25}, {"window": 200}):                             # under 50, and too little earlier season (20 PA)
+        out = run(d, **kw)
+        assert out["form"] is None and out["earlier"] is None and out["band"] is None, kw
+
+
+def test_every_card_equals_the_same_stat_asked_for_on_its_own(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(400) + background(6000, 3))
+    for pid in (HITTER, PITCHER):
+        for w in (25, 100):
+            out = run(d, pid, window=w)
+            for card in out["cards"]:
+                alone = run(d, pid, window=w, stat=card["key"])
+                assert card["value"] == alone["current"], (pid, w, card["key"])            # exactly the chart's number
+                main = [p["v"] for p in alone["points"]]
+                assert card["points"][0] == main[0] and card["points"][-1] == main[-1]       # same ends
+                assert set(card["points"]) <= set(main)                                      # every card point is a chart point
+    assert {c["key"] for c in run(d, PITCHER, window=50)["cards"]} == {"woba", "xwoba", "ops", "k_pct", "bb_pct"}
+
+
+def test_the_xwoba_card_is_the_hand_computed_value_of_his_last_window(tmp_path):
+    from statsplusplus import contact_quality as cq
+    d = make_league(tmp_path)
+    mine = player_rows(130)
+    seed(d, mine + background(6000, 9))
+    league_rows = [dict(result=r["result"], exit_velo=r["exit_velo"], launch_angle=r["launch_angle"], sac=r["sac"],
+                        date=r["date"]) for r in mine + background(6000, 9)]
+    model = cq.fit(league_rows, W)
+    key = {BB: "ubb", S: "b1", D: "b2", T: "b3", HR: "hr", HBP: "hbp"}
+    last = [r for r in mine][-50:]
+    want = sum(model.predict(r["exit_velo"], r["launch_angle"]) if cq.is_batted(r) else W.get(key.get(r["result"]), 0.0)
+               for r in last) / 50
+    card = {c["key"]: c for c in run(d, window=50)["cards"]}["xwoba"]
+    assert card["value"] == pytest.approx(want, abs=1e-9)
+    assert card["value"] != pytest.approx({c["key"]: c for c in run(d, window=50)["cards"]}["woba"]["value"], abs=1e-6)
+
+
+def test_a_card_has_no_trend_when_the_window_is_the_whole_series(tmp_path):
+    d = make_league(tmp_path)
+    mine = player_rows(100)
+    seed(d, mine + background(6000, 3))
+    out = run(d, window=100)                                                 # n == window: one point, not a line
+    assert len(out["points"]) == 1
+    cards = {c["key"]: c for c in out["cards"]}
+    assert cards["woba"]["value"] == pytest.approx(hand_woba([r["result"] for r in mine]))
+    assert all(c["points"] == [] for c in cards.values())
+
+
+def test_a_card_has_no_trend_when_a_stat_cannot_be_computed_somewhere_in_it(tmp_path):
+    d = make_league(tmp_path)
+    walks = rows_of([BB] * 30)                                               # no at-bats: slugging, so OPS, is undefined
+    seed(d, walks + background(6000, 3))
+    cards = {c["key"]: c for c in run(d, window=25)["cards"]}
+    assert cards["ops"]["points"] == [] and cards["ops"]["value"] is None
+    assert len(cards["woba"]["points"]) >= 2                                 # the others keep theirs
 
 
 def test_a_card_for_a_short_series_shows_the_season_and_no_trend(tmp_path):
@@ -346,7 +420,7 @@ def test_every_window_of_a_220_pa_season_has_its_own_hand_computed_value(tmp_pat
         out = run(d, window=w)
         assert out["enough"] is True and out["window"] == w
         assert out["current"] == pytest.approx(hand_woba(codes[-w:])), w
-        assert out["points"][-1]["v"] == pytest.approx(out["current"]) and len(out["points"]) == min(220 - w + 1, rf.MAX_POINTS)
+        assert out["points"][-1]["v"] == pytest.approx(out["current"], abs=1e-4) and len(out["points"]) == min(220 - w + 1, rf.MAX_POINTS)
         assert out["season_value"] == pytest.approx(hand_woba(codes))
         seen[w] = out["current"]
     assert len({round(v, 9) for v in seen.values()}) == 4             # four different numbers, one per window

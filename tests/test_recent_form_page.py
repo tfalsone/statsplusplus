@@ -154,3 +154,25 @@ def test_the_styles_are_scoped_and_use_the_design_tokens():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", css_no_comments)    # no raw colours
     selectors = [s.strip() for block in re.findall(r"([^{}]+)\{", css_no_comments) for s in block.split(",")]
     assert selectors and all(s.startswith(".rf") for s in selectors), [s for s in selectors if not s.startswith(".rf")]
+
+
+def test_the_line_uses_the_verdicts_own_tokens_and_nothing_else_for_colour():
+    js = (STATIC / "recent_form.js").read_text()
+    css = (STATIC / "recent_form.css").read_text()
+    good = re.search(r"\.rf \.rf-good \{ color: (var\(--[a-z-]+\)); \}", css)
+    bad = re.findall(r"\.rf \.rf-bad \{ color: var\(--red\); color: (color-mix\([^;]+\)); \}", css)
+    assert good and bad, "the verdict's colour rules"
+    grad = js[js.index("var GOOD ="):js.index("function chartLabel(")]
+    assert f"var GOOD = '{good.group(1)}'" in grad                     # the line's good end is .rf-good's token
+    assert f"var BAD = '{bad[0]}'" in grad                            # and its bad end is .rf-bad's expression
+    assert "var(--red)" not in grad.replace(bad[0], "")               # no other red anywhere in the line's colours
+    assert "data.league" not in grad                                  # the league never colours the line
+
+
+def test_every_narrow_screenshot_is_exactly_a_390_px_phone_wide():
+    shots = sorted((_ROOT / "docs" / "screenshots" / "145-recent-form-v2").glob("panel-*-narrow.png"))
+    assert len(shots) >= 11, [s.name for s in shots]                     # hitter, hover, both menus, pitcher x3, short, loading, error
+    for shot in shots:
+        header = shot.read_bytes()[:24]
+        assert header[:8] == b"\x89PNG\r\n\x1a\n"
+        assert int.from_bytes(header[16:20], "big") == 390, shot.name

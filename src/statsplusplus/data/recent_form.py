@@ -131,12 +131,19 @@ def _thin(points: tuple[rs.TrendPoint, ...], limit: int = MAX_POINTS) -> list[rs
 
 
 def _card(key: str, label: str, res: rs.RollingResult) -> dict[str, Any]:
-    """One stat's card for the menu: its value in this window (the season's when there is no full window yet) and a
-    small trend of its own. Values are rounded; a card is a preview, the chart carries the exact series."""
+    """One stat's card for the menu: its value in this window (the season's when there is no full window yet, exact)
+    and a small trend of its own (its points rounded to 4 decimals; the chart carries the series at full length).
+    The trend is left empty when it is not a line: a series shorter than the window, a window that is the whole series
+    (one point), or any point the stat cannot compute (for example OPS over a run of walks, with no at-bats)."""
     value = _scale(key, res.current if res.enough else res.season)
     pts = [_scale(key, p.value) for p in _thin(res.points, MAX_CARD_POINTS)]
-    return {"key": key, "value": value, "format": "pct" if key in _PERCENT else "rate",
-            "points": [round(v, 4) for v in pts if v is not None] if res.enough else []}
+    trend = [round(v, 4) for v in pts if v is not None] if len(pts) >= 2 and None not in pts else []
+    return {"key": key, "value": value, "format": "pct" if key in _PERCENT else "rate", "points": trend}
+
+
+def _round(value: Optional[float]) -> Optional[float]:
+    """The chart's points to 4 decimals (a rate reads to .001): a smaller payload, no visible difference."""
+    return None if value is None else round(value, 4)
 
 
 def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, window: int = DEFAULT_WINDOW,
@@ -208,9 +215,13 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "form": form,
         "form_text": form_text,
         "form_note": FORM_NOTE,
+        # What the verdict compared the recent value with and how far apart counts as a real move, so the chart can paint
+        # the line by the same rule. Both are None where there is no verdict (a window under 50, too little earlier season).
+        "earlier": _scale(stat, res.before) if form is not None else None,
+        "band": band(stat, window) if form is not None else None,
         "league": _scale(stat, league),
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
         "higher_is_better": res.higher_is_better,
-        "points": [{"pa": p.pa, "d": p.date, "v": _scale(stat, p.value)} for p in _thin(res.points)],
+        "points": [{"pa": p.pa, "d": p.date, "v": _round(_scale(stat, p.value))} for p in _thin(res.points)],
     }
