@@ -185,7 +185,8 @@ def test_the_line_and_the_sentence_use_those_tokens_and_nothing_else_for_colour(
     css = (STATIC / "recent_form.css").read_text()
     grad = js[js.index("var HOT ="):js.index("function chartLabel(")]
     assert "var HOT = 'var(--rf-hot-line)'" in grad and "var COLD = 'var(--rf-cold-line)'" in grad
-    assert "var(--red)" not in grad and "var(--green)" not in grad and "data.league" not in grad   # the league never colours it
+    assert "var(--red)" not in grad and "var(--green)" not in grad
+    assert "data.league" in grad and "data.earlier" not in grad and "data.form" not in grad       # the league is the one reference: his season is not
     assert re.search(r"\.rf \.rf-hot \{ color: var\(--rf-hot-text\); \}", css)
     assert re.search(r"\.rf \.rf-cold \{ color: var\(--rf-cold-text\); \}", css)
     assert "rf-good" not in css and "rf-bad" not in css and "rf-good" not in js and "rf-bad" not in js

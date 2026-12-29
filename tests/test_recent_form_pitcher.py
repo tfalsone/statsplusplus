@@ -306,19 +306,24 @@ def test_the_fip_card_has_the_value_and_a_trend_ending_on_it(tmp_path):
     assert len(card["points"]) == 60 and card["points"][-1] == pytest.approx(card["value"], abs=1e-3)
 
 
-def test_a_pitcher_whose_fip_fell_is_hot_and_one_whose_fip_rose_is_cold(tmp_path):
-    for name, hr_free_first, want in (("hot", False, "hot"), ("cold", True, "cold")):
+def test_a_pitcher_with_a_fip_far_under_the_league_era_is_well_better_and_one_far_over_it_well_worse(tmp_path):
+    """The league's ERA is 6.00 here. All strikeouts is a FIP of about -0.6 (a constant of 5.39 less 6): far better than the
+    league, however he pitched before. Seven runs an inning of home runs is a FIP near 12.4: far worse. The band is 0.8 runs at 100
+    batters faced, 1.13 at 50, and the reference is the league, not his own earlier FIP."""
+    for name, hr_to_k, want, text in (("good", True, "well_better", "Well better than the league"),
+                                      ("bad", False, "well_worse", "Well worse than the league")):
         d = make_league(tmp_path / name)
-        rows, _, _ = innings_rows(4)                                             # 4 outings of 36 batters: 7 an inning with the home runs
-        free = slice(0, 72) if hr_free_first else slice(72, 144)
-        for r in rows[free]:
-            if r["result"] == 9:
-                r["result"] = K_                                                 # the home runs become strikeouts: -2 an inning
+        rows, _, _ = innings_rows(4)
+        for r in rows:
+            if hr_to_k and r["result"] == 9:
+                r["result"] = K_
         seed(d, rows + background(6000, 5))
         seed_pitching_lines(d)
         out = run(d, PITCHER, window=50, stat="fip")
-        assert out["form"] == want, (name, out["current"], out["earlier"], out["band"])
-        assert out["band"] == pytest.approx(0.8 * (100 / 50) ** 0.5)               # 0.8 runs at 100 batters faced, wider for 50
+        assert (out["standing"], out["standing_text"]) == (want, text), (name, out["current"], out["league"], out["band"])
+        assert out["league"] == pytest.approx(6.0) and out["band"] == pytest.approx(0.8 * (100 / 50) ** 0.5)
+        assert "earlier" not in out and "form" not in out
+
 
 
 # --- FIP over thin windows, and a literal end-to-end number (review round 1)
@@ -347,8 +352,8 @@ def test_a_window_with_too_few_outs_has_no_fip_no_card_value_and_says_why(tmp_pa
     seed_pitching_lines(d)
     out = run(d, PITCHER, window=25, stat="fip")
     assert out["n"] == 60 and out["enough"]
-    assert out["current"] is None and out["form"] is None and out["band"] is None and out["earlier"] is None
-    assert out["form_text"] == "Too few outs in this window to work out FIP"
+    assert out["current"] is None and out["standing"] is None and out["band"] is None
+    assert out["standing_text"] == "Too few outs in this window to work out FIP"
     assert out["season_value"] is not None                                     # the whole season has the outs
     assert out["points"][-1]["pa"] == 60 and out["points"][-1]["v"] is None    # a gap at the end of the line
     assert out["points"][0]["v"] is not None and out["points"][0]["v"] == pytest.approx(-6.0 + C_FIP, abs=1e-4)      # 25 strikeouts: -2 x 25 / (25 / 3)
@@ -363,7 +368,7 @@ def test_a_normal_window_has_a_fip_and_a_verdict_text_of_its_own(tmp_path):
     seed(d, sim_rows([K_] * 60) + background(6000, 5))
     seed_pitching_lines(d)
     out = run(d, PITCHER, window=25, stat="fip")
-    assert out["current"] == pytest.approx(-6.0 + C_FIP) and out["form_text"] != "Too few outs in this window to work out FIP"
+    assert out["current"] == pytest.approx(-6.0 + C_FIP) and out["standing_text"] != "Too few outs in this window to work out FIP"
 
 
 def test_fip_end_to_end_against_a_number_worked_out_by_hand(tmp_path):
@@ -400,9 +405,10 @@ def test_a_pitchers_margins_are_his_own_and_narrow_with_the_square_root_of_the_w
 def test_the_payload_carries_the_margin_of_the_side_and_the_note_says_it_is_a_rule_of_thumb(tmp_path):
     d, _ = starter(tmp_path)
     out = run(d, PITCHER, window=100, stat="k_pct")
-    assert out["form"] is not None and out["band"] == pytest.approx(3.5)
-    assert "only a rule of thumb" in out["form_note"] and "statistical" not in out["form_note"] and "batters faced" in out["form_note"]
-    assert "plate appearances" not in out["form_note"]
+    assert out["standing"] is not None and out["band"] == pytest.approx(3.5)
+    assert "only a rule of thumb" in out["standing_note"] and "statistical" not in out["standing_note"]
+    assert "league average, not with his own season" in out["standing_note"] and "batters faced" in out["standing_note"]
+    assert "plate appearances" not in out["standing_note"]
 
 
 def test_a_pitchers_descriptions_say_batters_faced_and_which_way_is_better(tmp_path):

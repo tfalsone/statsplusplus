@@ -23,11 +23,12 @@ from statsplusplus import rolling_stats as rs
 from statsplusplus.data import pitcher_outs
 from statsplusplus.data import plate_appearance_reader as reader
 
-# "Is he hot or cold": the recent window against the rest of his season, in the stat's own units (a rate in percentage
-# points). A rule of thumb, not a test of luck against skill: the margin he must clear is set once for 100 plate
-# appearances (about the usual swing of that many plate appearances in a stat) and narrows with the square root of the
-# window, because a longer window moves around less. Inside it he is steady. A window shorter than MIN_VERDICT_WINDOW
-# is too few plate appearances to call, and so is an earlier season shorter than MIN_EARLIER_PA to compare it with.
+# Where he stands: the recent window against the LEAGUE average of the same stat (not against his own season), in the stat's
+# own units (a rate in percentage points). A rule of thumb, unvalidated: the "about the same as the league" margin is set once
+# for 100 plate appearances (about the usual swing of that many plate appearances in a stat) and narrows with the square root
+# of the window, because a longer window moves around less. Beyond the margin he is above or below the league (better or
+# worse, by the stat's direction), beyond twice the margin well above or below. A window shorter than MIN_VERDICT_WINDOW is
+# too few plate appearances to call, and a league with no average to compare with gets no verdict and no colour.
 STEADY_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
 # A pitcher's margins at 100 batters faced: each is about 0.6 of how far that stat typically moves between 100-batter windows,
 # its spread across pitchers with 300 or more batters faced, measured on one league (wOBA against .035 of .056, xwOBA against
@@ -35,10 +36,20 @@ STEADY_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, 
 # unvalidated (not fitted, not tested on other leagues); like the hitter's it narrows with the square root of the window.
 PITCHER_BAND_AT_100 = {"woba": 0.035, "xwoba": 0.025, "fip": 0.8, "k_minus_bb": 4.5, "k_pct": 3.5, "bb_pct": 2.0}
 MIN_VERDICT_WINDOW = 50
-MIN_EARLIER_PA = 50
-FORM_NOTE = ("Hot and cold are only a rule of thumb: his recent numbers have to be clearly better "
-             "or worse than the rest of his season, by a margin that gets smaller the more plate appearances are counted.")
-FORM_NOTE_PITCHER = FORM_NOTE.replace("plate appearances", "batters faced")
+# The sentence for each tier, from well worse to well better than the league (tier + 2 indexes it). A stat where higher is
+# better reads above and below the league; one where lower is better (a pitcher's wOBA against, a batter's K%) reads better
+# and worse, so the words always say which side the player is on.
+STANDING_KEYS = ("well_worse", "worse", "about", "better", "well_better")
+STANDING_TEXT = {
+    True: ("Well below the league", "Below the league", "About the league average", "Above the league", "Well above the league"),
+    False: ("Well worse than the league", "Worse than the league", "About the league average", "Better than the league",
+            "Well better than the league"),
+}
+NOT_ENOUGH_TEXT = "Too few to compare with the league"
+STANDING_NOTE = ("Colour compares the recent numbers with the league average, not with his own season: red is better than "
+                 "the league, blue is worse and grey is about the same. \"About the same\" is only a rule of thumb, a margin "
+                 "that gets smaller the more plate appearances are counted.")
+STANDING_NOTE_PITCHER = STANDING_NOTE.replace("plate appearances", "batters faced")
 NO_FIP_TEXT = "Too few outs in this window to work out FIP"
 MIN_LEAGUE_PA = 2000                # below this a league average is not shown (a fixed floor, not tuned)
 DEFAULT_STAT = "woba"
@@ -97,27 +108,26 @@ class BadRequest(ValueError):
 
 
 def band(stat: str, window: int, side: str = "batter") -> float:
-    """How far the recent value must be from the earlier season to be called hot or cold: the side's margin at 100 plate
-    appearances or batters faced (STEADY_BAND_AT_100, PITCHER_BAND_AT_100), scaled by the square root of 100 over the window."""
+    """How far the recent value must be from the league average to be called above or below it: the side's margin at 100
+    plate appearances or batters faced (STEADY_BAND_AT_100, PITCHER_BAND_AT_100), scaled by the square root of 100 over the window."""
     table = PITCHER_BAND_AT_100 if side == "pitcher" else STEADY_BAND_AT_100
     return table[stat] * math.sqrt(100 / window)
 
 
-def _form(stat: str, window: int, current: Optional[float], before: Optional[float], higher_is_better: bool,
-          before_n: int = MIN_EARLIER_PA, side: str = "batter") -> tuple[Optional[str], Optional[str]]:
-    """``(hot|cold|steady|None, sentence)`` for the recent window against the rest of his season. Hot means better for
-    the player, so a pitcher is hot when the numbers against him improve (``higher_is_better`` carries the direction)."""
-    if current is None:
+def _standing(stat: str, window: int, current: Optional[float], league: Optional[float], higher_is_better: bool,
+              side: str = "batter") -> tuple[Optional[str], Optional[str]]:
+    """``(tier key, sentence)`` for the recent window against the league average: one of STANDING_KEYS, or None with no
+    verdict. Better means better for the player (a pitcher is better when the numbers against him are lower:
+    ``higher_is_better`` carries the direction). No value or no league average: nothing to say and no colour; a window under
+    MIN_VERDICT_WINDOW: a plain "too few" line and no colour."""
+    if current is None or league is None:
         return None, None
     if window < MIN_VERDICT_WINDOW:
-        return None, "Too few to call hot or cold"
-    if before is None or before_n < MIN_EARLIER_PA:
-        return None, "Too few earlier to compare with"
-    diff = current - before
-    if abs(diff) < band(stat, window, side):
-        return "steady", "Steady compared with the rest of his season"
-    form = "hot" if (diff > 0) == higher_is_better else "cold"
-    return form, f"Running {form} compared with the rest of his season"
+        return None, NOT_ENOUGH_TEXT
+    ahead = (current - league) if higher_is_better else (league - current)      # positive: better than the league
+    margin = band(stat, window, side)
+    tier = 2 if ahead >= 2 * margin else 1 if ahead >= margin else -2 if ahead <= -2 * margin else -1 if ahead <= -margin else 0
+    return STANDING_KEYS[tier + 2], STANDING_TEXT[higher_is_better][tier + 2]
 
 
 def _describe(stat: str, side: str) -> str:
@@ -310,9 +320,10 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         batted = (model.total_expected(), model.total_actual()) if (stat == "xwoba" and model is not None) else None
         league = fip.lg_era if (stat == "fip" and fip is not None) else rs.league_stat(mix, stat, weights=weights, batted=batted)
     current, season_value = _scale(stat, res.current), _scale(stat, res.season)
-    form, form_text = _form(stat, window, current, _scale(stat, res.before), res.higher_is_better, res.before_n, side)
+    reference = _scale(stat, league)
+    standing, standing_text = _standing(stat, window, current, reference, res.higher_is_better, side)
     if stat == "fip" and res.enough and current is None:         # a window with fewer than rolling_stats.MIN_FIP_OUTS outs
-        form_text = NO_FIP_TEXT
+        standing_text = NO_FIP_TEXT
     return {
         "available": True,
         "role": side,
@@ -334,14 +345,13 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "format": _format(stat),
         "current": current,
         "season_value": season_value,
-        "form": form,
-        "form_text": form_text,
-        "form_note": FORM_NOTE_PITCHER if side == "pitcher" else FORM_NOTE,
-        # What the verdict compared the recent value with and how far apart counts as a real move, so the chart can paint
-        # the line by the same rule. Both are None where there is no verdict (a window under 50, too little earlier season).
-        "earlier": _scale(stat, res.before) if form is not None else None,
-        "band": band(stat, window, side) if form is not None else None,
-        "league": _scale(stat, league),
+        "standing": standing,
+        "standing_text": standing_text,
+        "standing_note": STANDING_NOTE_PITCHER if side == "pitcher" else STANDING_NOTE,
+        # The one reference the sentence, the value's colour and the line's colours all use is ``league`` below; ``band`` is
+        # how far from it counts as above or below. It is None where there is no verdict (a window under 50, no league average).
+        "band": band(stat, window, side) if standing is not None else None,
+        "league": reference,
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_FIP if stat == "fip" else _BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
         "higher_is_better": res.higher_is_better,

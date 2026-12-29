@@ -33,6 +33,7 @@ SHORTY = 200                       # 12 plate appearances: fewer than the smalle
 ONE_SHORT, JUST_ENOUGH = 301, 302  # pitchers with 54 and 55 batters faced: the 25 window opens at 25 + 30
 SAVED = "statspp.recentForm"
 ROUTE = "**/api/player/*/recent-form*"
+PHRASES = ("Well above the league", "Above the league", "About the league average", "Below the league", "Well below the league")
 
 
 @pytest.fixture(scope="module")
@@ -458,7 +459,7 @@ def test_fewer_plate_appearances_than_the_smallest_window_says_how_many_and_draw
     assert title(page) == "25 PAs Rolling wOBA"                               # the smallest window: nothing smaller to fall back to
 
 
-def test_the_summary_line_judges_him_against_his_own_season_and_colours_only_a_real_move(page, base_url):
+def test_the_summary_line_judges_him_against_the_league_and_colours_only_a_real_difference(page, base_url):
     open_panel(page, base_url)
     seen = {}
     for w in (25, 50, 100, 200):
@@ -467,19 +468,20 @@ def test_the_summary_line_judges_him_against_his_own_season_and_colours_only_a_r
         settled(page)
         seen[w] = (page.inner_text("#recent-form .rf-verdict"), page.get_attribute("#recent-form .rf-verdict", "class"),
                    page.get_attribute("#recent-form .rf-verdict", "title"))
-    assert seen[25][0] == "Too few to call hot or cold" and seen[25][1].split() == ["rf-verdict"]      # never coloured under 50
+    assert seen[25][0] == "Too few to compare with the league" and seen[25][1].split() == ["rf-verdict"]      # never coloured under 50
     for w in (50, 100, 200):
         text, cls, tip = seen[w]
-        assert text in ("Running hot", "Running cold", "Steady")
-        assert "compared with the rest of his season" in tip and "league" not in tip
-        want = {"Running hot": "rf-hot", "Running cold": "rf-cold", "Steady": ""}[text]
+        assert text in PHRASES
+        assert "league average, not with his own season" in tip and "only a rule of thumb" in tip
+        want = {"Well above the league": "rf-hot", "Above the league": "rf-hot", "About the league average": "",
+                "Below the league": "rf-cold", "Well below the league": "rf-cold"}[text]
         assert cls.split() == (["rf-verdict"] + ([want] if want else []))
 
 
 def test_the_summary_line_carries_the_numbers_and_the_chart_has_a_text_alternative(page, base_url):
     open_panel(page, base_url)
     line = " ".join(page.inner_text("#recent-form .rf-sum").split())
-    assert re.match(r"^\.\d{3} now · \.\d{3} season · (Running hot|Running cold|Steady)$", line), line
+    assert re.match(r"^\.\d{3} now · \.\d{3} season · (Well above the league|Above the league|About the league average|Below the league|Well below the league)$", line), line
     chart = page.locator("#recent-form [data-rf=chart]")
     label = chart.get_attribute("aria-label")
     assert chart.get_attribute("role") == "img" and chart.get_attribute("tabindex") is None
@@ -659,8 +661,8 @@ def _payload(*, stat="woba", label="wOBA", fmt="rate", hib=True, earlier=0.320, 
             "windows": windows or [{"n": n, "available": True, "points": len(values), "reason": None} for n in (25, 50, 100, 200)],
             "stats": [{"key": stat, "label": label, "group": "Results", "desc": "A stat. Higher is better.", "tip": "A stat."}],
             "cards": [{"key": stat, "value": values[-1], "format": fmt, "points": []}], "format": fmt, "current": values[-1],
-            "season_value": earlier, "form": form, "form_text": text, "form_note": "A rule of thumb.", "league": league,
-            "league_label": "League average", "league_basis": "x", "higher_is_better": hib, "earlier": earlier if form else None,
+            "season_value": earlier, "standing": form, "standing_text": text, "standing_note": "A rule of thumb.", "league": league,
+            "league_label": "League average", "league_basis": "x", "higher_is_better": hib,
             "band": band if form else None, "points": pts}
 
 
@@ -677,7 +679,7 @@ def _line_colours(page, base_url, payload):
                 hot: colour('', 'var(--rf-hot-line)'), cold: colour('', 'var(--rf-cold-line)'), grey: colour('', 'var(--text-dim)'),
                 hot_text: colour('rf-hot'), cold_text: colour('rf-cold'),
                 now: getComputedStyle(document.querySelector('#recent-form .rf-sum b')).color,
-                verdict: document.querySelector('#recent-form .rf-verdict').className};
+                verdict: (document.querySelector('#recent-form .rf-verdict') || {className: ''}).className};
     }""")
 
 
@@ -697,66 +699,108 @@ def _near(a, b):
 
 
 def _spread(centre, band):
-    """Twelve values from 3 bands below the earlier season to 3 above it: the line passes every colour."""
+    """Twelve values from 3 bands below the league to 3 above it: the line passes every colour."""
     return [round(centre - 3 * band + i * (6 * band) / 11, 4) for i in range(12)]
 
 
-def test_a_hitter_running_hot_has_a_red_top_a_blue_bottom_and_a_grey_middle_in_the_verdicts_own_hues(page, base_url):
+def test_a_hitter_better_than_the_league_has_a_red_top_a_blue_bottom_and_a_grey_centre_on_the_league_line(page, base_url):
     values = _spread(0.320, 0.030)                                              # ends at its highest: better, for a hitter
-    got = _line_colours(page, base_url, _payload(values=values, form="hot", text="Running hot compared with the rest of his season"))
+    got = _line_colours(page, base_url, _payload(values=values, form="better", text="Above the league"))
     assert _near(got["stops"][0], got["hot"]) and _near(got["stops"][-1], got["cold"]), got      # exactly the hot and cold line tokens
-    assert _near(got["stops"][6], got["grey"]), got                                              # at his own season: grey
+    assert _near(got["stops"][6], got["grey"]), got                                              # at the league value: grey
     assert got["verdict"].split() == ["rf-verdict", "rf-hot"]                                   # and the verdict agrees with the line's end
     assert _same_hue(got["stops"][0], got["hot_text"]) and _same_hue(got["stops"][-1], got["cold_text"]), got  # the same hues in the sentence
-    assert _near(got["now"], got["hot_text"]), got                                               # the recent value is the hot red
+    assert _near(got["now"], got["hot_text"]), got                                               # the recent value is the red
 
 
-def test_a_pitcher_running_cold_ends_toward_blue_and_the_verdict_is_blue_too(page, base_url):
-    values = _spread(0.250, 0.030)                                              # ends at its highest: worse, for a pitcher
-    got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="cold",
-                                                 text="Running cold compared with the rest of his season", league=0.320))
+def test_a_pitcher_worse_than_the_league_ends_toward_blue_and_the_verdict_is_blue_too(page, base_url):
+    values = _spread(0.320, 0.030)                                              # ends at its highest: worse, for a pitcher
+    got = _line_colours(page, base_url, _payload(values=values, hib=False, unit="BF", form="worse", text="Worse than the league"))
     assert _near(got["stops"][0], got["cold"]), got                              # the high end (his last value, worse for a pitcher) is blue
     assert _near(got["stops"][-1], got["hot"]), got                            # the low end is red, the better end: lower is better for him
-    assert _near(got["now"], got["cold_text"]), got                             # and the recent value in the summary line is the cold blue
+    assert _near(got["now"], got["cold_text"]), got                             # and the recent value in the summary line is the blue
     assert got["verdict"].split() == ["rf-verdict", "rf-cold"]
 
 
-def test_a_pitcher_running_hot_ends_red_with_a_red_verdict(page, base_url):
-    values = list(reversed(_spread(0.250, 0.030)))                              # ends at its lowest: better, for a pitcher
-    got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="hot",
-                                                 text="Running hot compared with the rest of his season"))
+def test_a_pitcher_better_than_the_league_ends_red_with_a_red_verdict(page, base_url):
+    values = list(reversed(_spread(0.320, 0.030)))                              # ends at its lowest: better, for a pitcher
+    got = _line_colours(page, base_url, _payload(values=values, hib=False, unit="BF", form="better", text="Better than the league"))
     assert _near(got["stops"][-1], got["hot"]) and _near(got["stops"][0], got["cold"]), got
     assert got["verdict"].split() == ["rf-verdict", "rf-hot"]
 
 
 def test_a_batters_strikeout_rate_flips_the_direction_a_lower_rate_is_red(page, base_url):
     values = list(reversed(_spread(22.0, 4.0)))                                 # K%: falls to its lowest, which is better
-    got = _line_colours(page, base_url, _payload(stat="k_pct", label="K%", fmt="pct", hib=False, earlier=22.0, band=4.0,
-                                                 values=values, form="hot", text="Running hot compared with the rest of his season",
-                                                 league=22.0))
+    got = _line_colours(page, base_url, _payload(stat="k_pct", label="K%", fmt="pct", hib=False, band=4.0, values=values,
+                                                 form="better", text="Better than the league", league=22.0))
     assert _near(got["stops"][-1], got["hot"]) and _near(got["stops"][0], got["cold"]), got
     assert got["verdict"].split() == ["rf-verdict", "rf-hot"]
 
 
-def test_a_steady_stretch_stays_grey_the_whole_way(page, base_url):
-    values = _spread(0.320, 0.005)                                              # never more than half a band from his season
-    got = _line_colours(page, base_url, _payload(values=values, form="steady", text="Steady compared with the rest of his season"))
+def test_about_the_league_stays_grey_the_whole_way(page, base_url):
+    values = _spread(0.320, 0.005)                                              # never more than half a band from the league
+    got = _line_colours(page, base_url, _payload(values=values, form="about", text="About the league average"))
     assert all(_near(s, got["grey"]) for s in got["stops"]), got
     assert got["verdict"].split() == ["rf-verdict"]
 
 
 def test_with_no_verdict_the_line_makes_no_claim_and_is_grey(page, base_url):
     values = _spread(0.320, 0.030)
-    got = _line_colours(page, base_url, _payload(values=values, form=None, text="Too few to call hot or cold"))
+    got = _line_colours(page, base_url, _payload(values=values, form=None, text="Too few to compare with the league"))
     assert all(_near(s, got["grey"]) for s in got["stops"]), got
 
 
-def test_the_league_is_only_a_dashed_reference_and_never_colours_the_line(page, base_url):
+def test_with_no_league_average_there_is_no_colour_and_no_sentence_just_the_numbers(page, base_url):
     values = _spread(0.320, 0.030)
-    low = _line_colours(page, base_url, _payload(values=values, form="hot", text="Running hot", league=0.300))
+    reply = _payload(values=values, form=None, text=None, league=None)
+    reply["league_label"] = reply["league_basis"] = None
+    got = _line_colours(page, base_url, reply)
+    assert all(_near(s, got["grey"]) for s in got["stops"]), got
+    assert page.locator("#recent-form .rf-verdict").count() == 0 and page.locator("#recent-form .rf-league-line").count() == 0
+    assert page.locator("#recent-form .rf-sum .rf-hot, #recent-form .rf-sum .rf-cold").count() == 0
+
+
+def _stop_ys(page):
+    """For each gradient stop, its height in the chart, and the height of the league line: the line's colour at a height."""
+    return page.evaluate("""() => {
+        const g = document.querySelector('#rf-grad'), y1 = +g.getAttribute('y1'), y2 = +g.getAttribute('y2');
+        const ys = [...g.querySelectorAll('stop')].map(s => y1 + (y2 - y1) * +s.getAttribute('offset'));
+        return {ys, league: +document.querySelector('#recent-form .rf-league-line').getAttribute('y1')};
+    }""")
+
+
+def _blueish(css):
+    r, g, b = _rgb(css)
+    return b - r > 0.16            # the grey is about 0.06 bluer than red; the blue token is 0.56
+
+
+def test_a_player_above_the_league_all_season_never_shows_blue_on_his_line_even_when_he_is_below_his_own_season(page, base_url):
+    """The owner's case: a very good hitter whose line sags from .520 to .380 against a league of .320. The old rule compared
+    each stretch with his own season (.460) and painted the sag blue; against the league it is red the whole way."""
+    values = [round(0.520 - i * (0.140 / 11), 4) for i in range(12)]            # .520 down to .380, every point above .320 + .03
+    reply = _payload(values=values, form="better", text="Above the league", earlier=0.460)         # his season value, which is not the reference
+    got = _line_colours(page, base_url, reply)
+    geo = _stop_ys(page)
+    above = [s for s, y in zip(got["stops"], geo["ys"]) if y <= geo["league"] + 0.5]                 # every height at or above the league line
+    below = [s for s, y in zip(got["stops"], geo["ys"]) if y > geo["league"] + 0.5]
+    assert above and not any(_blueish(s) for s in above), (above, geo)
+    assert below                                                                  # (the scale below the league is where his line never goes)
+    assert got["verdict"].split() == ["rf-verdict", "rf-hot"]
+
+
+def test_the_seasons_value_never_colours_anything_and_the_league_alone_moves_the_line(page, base_url):
+    values = _spread(0.320, 0.030)
+    one = _line_colours(page, base_url, _payload(values=values, form="better", text="Above the league", earlier=0.250))
+    season_cls = page.evaluate("[...document.querySelectorAll('#recent-form .rf-sum span.rf-num')].map(e => e.className)")
     page.unroute(ROUTE)
-    high = _line_colours(page, base_url, _payload(values=values, form="hot", text="Running hot", league=0.340))   # both inside the line's own range
-    assert [_rgb(a) for a in low["stops"]] == [_rgb(b) for b in high["stops"]]      # the same line whatever the league is
+    two = _line_colours(page, base_url, _payload(values=values, form="better", text="Above the league", earlier=0.400))
+    assert [_rgb(a) for a in one["stops"]] == [_rgb(b) for b in two["stops"]]       # the season value is not a reference
+    assert all("rf-hot" not in c and "rf-cold" not in c for c in season_cls), season_cls
+    page.unroute(ROUTE)
+    low = _line_colours(page, base_url, _payload(values=values, form="better", text="Above the league", league=0.300))
+    page.unroute(ROUTE)
+    high = _line_colours(page, base_url, _payload(values=values, form="better", text="Above the league", league=0.340))
+    assert [_rgb(a) for a in low["stops"]] != [_rgb(b) for b in high["stops"]]      # the league is the centre of the colour scale
     assert page.locator("#recent-form .rf-league-line").count() == 1
 
 
@@ -863,7 +907,7 @@ def test_the_small_text_is_readable_on_every_background_it_sits_on(page, base_ur
 
 
 def test_hot_is_red_and_cold_is_blue_as_in_the_percentile_rankings(page, base_url):
-    got = _line_colours(page, base_url, _payload(values=_spread(0.320, 0.030), form="hot", text="Running hot"))
+    got = _line_colours(page, base_url, _payload(values=_spread(0.320, 0.030), form="better", text="Above the league"))
     assert _hue(got["hot"]) < 10 or _hue(got["hot"]) > 350, got                      # red: hue 0, the percentile bars' 100th
     assert 230 < _hue(got["cold"]) < 250, got                                        # blue: hue 240, their 0th percentile
     assert _hue(got["hot_text"]) < 10 and 230 < _hue(got["cold_text"]) < 250, got
@@ -1030,7 +1074,7 @@ def _with_dates(payload):
 
 @pytest.mark.parametrize("k, marks", [(39, 39), (40, 0)])
 def test_markers_are_drawn_for_39_game_days_and_not_for_40(page, base_url, k, marks):
-    payload = _with_dates(_payload(values=_days(k), form="steady", text="Steady"))
+    payload = _with_dates(_payload(values=_days(k), form="about", text="About the league average"))
     _stub(page, base_url, payload)
     assert page.locator("#recent-form .rf-mark").count() == marks
     assert page.locator("#recent-form [data-rf=chart] circle.rf-dot").count() == 1
@@ -1039,7 +1083,7 @@ def test_markers_are_drawn_for_39_game_days_and_not_for_40(page, base_url, k, ma
 def test_the_strip_shows_a_window_with_29_game_days_disabled_and_30_enabled(page, base_url):
     windows = [{"n": 25, "available": True, "points": 30, "reason": None}, {"n": 50, "available": False, "points": 29, "reason": "needs about 1 more PA"},
                {"n": 100, "available": True, "points": 40, "reason": None}, {"n": 200, "available": False, "points": 0, "reason": "150 PA so far"}]
-    _stub(page, base_url, _with_dates(_payload(values=_days(45), form="steady", text="Steady", windows=windows)))
+    _stub(page, base_url, _with_dates(_payload(values=_days(45), form="about", text="About the league average", windows=windows)))
     page.click("#recent-form [data-rf=win-btn]")                                      # the real windows shape opens a real menu
     flags = page.eval_on_selector_all("#recent-form [data-rf=menu] [data-window]", "els => els.map(e => [e.dataset.window, e.getAttribute('aria-disabled')])")
     assert flags == [["25", None], ["50", "true"], ["100", None], ["200", "true"]]
@@ -1047,9 +1091,9 @@ def test_the_strip_shows_a_window_with_29_game_days_disabled_and_30_enabled(page
 
 
 def test_a_remembered_window_with_a_single_game_day_falls_back_and_stays_remembered(page, base_url):
-    one = _with_dates(_payload(values=[0.31], form=None, text="Too few to call hot or cold", default_window=25))
+    one = _with_dates(_payload(values=[0.31], form=None, text="Too few to compare with the league", default_window=25))
     one["window"] = 100
-    good = _with_dates(_payload(values=_days(45), form="steady", text="Steady", default_window=25))
+    good = _with_dates(_payload(values=_days(45), form="about", text="About the league average", default_window=25))
     good["window"] = 25
     asked = []
     page.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
