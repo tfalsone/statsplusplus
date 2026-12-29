@@ -1,0 +1,236 @@
+"""The data behind the player page's batted-ball card (#145). Read-only: nothing is written anywhere.
+
+``profile(conn, league_dir, player_id, side, season)`` gives one JSON-ready dict for one player and season: what kind of contact he
+makes (the share of ground balls, line drives, fly balls and popups, against the league's), how good it is (his expected wOBA
+value on contact against the league's), and whether it is luck (what his contact produced against what it should have). For a pitcher
+it is the balls he allowed, and the directions flip: a lower value is better.
+
+It reads ``batted_ball_season`` and ``batted_ball_league_season`` (built by ``batted_ball_aggregate``), his own balls (one indexed
+lookup, to tell how good each kind of his contact is) and the league's cached contact model (``plate_appearance_reader``), so a
+request after the first reads almost nothing. Figures that need the contact model (barrels, expected wOBA, the luck gauge, the
+quality of each kind) are left out of a season whose gate failed. Below ``MIN_BATTED_BALLS`` there are no figures, only the count.
+"""
+
+from __future__ import annotations
+
+import math
+import sqlite3
+from pathlib import Path
+from typing import Any, Optional
+
+from statsplusplus import contact_quality as cq
+from statsplusplus.data import batted_ball_aggregate as bba
+from statsplusplus.data import plate_appearance_reader as reader
+
+MIN_BATTED_BALLS = 50          # below this a rate is not shown (a fixed constant, like the Advanced tab's slider default)
+
+# The words. One table, so the card never says anything that is not here. The bands below are rules of thumb, unvalidated (not
+# fitted, not tested across leagues), like the Recent form panel's hot and cold margins.
+PHRASES = {
+    "type": {"batter": {"gb": "Ground-ball hitter", "ld": "Line-drive hitter", "fb": "Fly-ball hitter", "even": "Balanced hitter"},
+             "pitcher": {"gb": "Ground-ball pitcher", "fb": "Fly-ball pitcher", "even": "Balanced pitcher"}},
+    "quality": {"batter": {"good": "Strong contact", "even": "Average contact", "bad": "Weak contact"},
+                "pitcher": {"good": "Limits hard contact", "even": "Average contact allowed", "bad": "Gives up hard contact"}},
+    "luck": {"lucky": "Running lucky", "unlucky": "Running unlucky", "even": "About even"},
+}
+TYPE_BAND = 5.0                # points over the league's share of a kind of ball, to be called a hitter of that kind
+TYPE_KINDS = {"batter": ("gb", "ld", "fb"), "pitcher": ("gb", "fb")}      # a line-drive pitcher is just a worse one: not a type
+QUALITY_BAND = 0.030           # his expected wOBA value on contact against the league's, either way
+# One batted ball's wOBA value spreads about 0.58 around its mean (measured on one league's season), so the mean of n of them moves
+# around by about 0.58 / sqrt(n): a gap between what his contact produced and what it should have has to clear that to be called luck.
+LUCK_SD_PER_BALL = 0.58
+TINT_SPAN = 0.12               # the value gap per ball at which a kind of contact is fully red or fully blue
+MIN_CLASS_BALLS = 5            # a kind of his contact is tinted only from this many balls
+HIST_BINS, HIST_SPAN = 24, 0.08    # the league's luck, drawn as this many bars from -HIST_SPAN to +HIST_SPAN
+_PITCHER_ROLES = (11, 12, 13)
+_CLASS_NAMES = (("gb", "Ground"), ("ld", "Line"), ("fb", "Fly"), ("pu", "Pop"))
+
+
+def side_of(conn: sqlite3.Connection, pid: int) -> str:
+    row = conn.execute("SELECT role FROM players WHERE player_id = ?", (pid,)).fetchone()
+    return "pitcher" if row is not None and row[0] in _PITCHER_ROLES else "batter"
+
+
+def seasons_of(conn: sqlite3.Connection, pid: int, side: str) -> list[int]:
+    """The seasons in which the player has aggregate rows on this side, newest first; none when the league has no aggregates."""
+    try:
+        return [r[0] for r in conn.execute("SELECT year FROM batted_ball_season WHERE player_id = ? AND side = ? ORDER BY year DESC", (pid, side))]
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return []
+        raise                                    # a locked or damaged database is a fault, not "nothing to show"
+
+
+# ---------------------------------------------------------------- the rules
+def type_key(mix: dict[str, float], league: dict[str, float], side: str) -> str:
+    """The kind of ball he hits most beyond the league's share (by at least TYPE_BAND points), or 'even'."""
+    best, over = "even", TYPE_BAND
+    for k in TYPE_KINDS[side]:
+        if mix[k] - league[k] >= over:
+            best, over = k, mix[k] - league[k]
+    return best
+
+
+def quality_key(expected: float, league_expected: float, side: str) -> str:
+    """'good', 'bad' or 'even': his expected value on contact against the league's (a pitcher wants it lower)."""
+    d = expected - league_expected
+    d = -d if side == "pitcher" else d
+    return "good" if d >= QUALITY_BAND else ("bad" if d <= -QUALITY_BAND else "even")
+
+
+def luck_band(bip: int) -> float:
+    return LUCK_SD_PER_BALL / math.sqrt(bip)
+
+
+def luck_key(gap: float, bip: int, side: str) -> Optional[str]:
+    """'lucky', 'unlucky' or 'even' from the gap (produced minus expected wOBA value on contact); None below the minimum count."""
+    if bip < MIN_BATTED_BALLS:
+        return None
+    score = -gap if side == "pitcher" else gap
+    return "lucky" if score >= luck_band(bip) else ("unlucky" if score <= -luck_band(bip) else "even")
+
+
+# ---------------------------------------------------------------- the figures
+def figures(t: dict[str, Any]) -> dict[str, Optional[float]]:
+    """Every figure of one player's season totals; None where the denominator is missing (a failed gate has no model figures)."""
+    bip = t["bip"]
+    xw = t["sum_xwoba"] / t["xwoba_bip"] if t["sum_xwoba"] is not None and t["xwoba_bip"] else None
+    woba = t["sum_woba"] / t["woba_bip"] if t["sum_woba"] is not None and t["woba_bip"] and xw is not None else None
+    return {"ev": t["sum_ev"] / bip, "hard": 100 * t["hard_n"] / bip, "sweet": 100 * t["sweet_n"] / bip, "xw": xw, "woba": woba,
+            "barrel": 100 * t["barrel_n"] / t["barrel_bip"] if t["barrel_n"] is not None and t["barrel_bip"] else None,
+            "gb": 100 * t["gb_n"] / bip, "ld": 100 * t["ld_n"] / bip, "fb": 100 * t["fb_n"] / bip, "pu": 100 * t["pu_n"] / bip,
+            "sprint": t["sprint_sum"] / t["sprint_n"] if t["sprint_n"] else None}
+
+
+def _league_values(lg: dict[str, Any]) -> dict[str, Optional[float]]:
+    pct = lambda v: None if v is None else 100 * v                     # noqa: E731
+    return {"ev": lg["lg_ev"], "sweet": pct(lg["lg_sweet"]), "barrel": pct(lg["lg_barrel"]), "xw": lg["lg_xwoba_con"], "woba": lg["lg_woba_con"],
+            "gb": pct(lg["lg_gb"]), "ld": pct(lg["lg_ld"]), "fb": pct(lg["lg_fb"]), "pu": pct(lg["lg_pu"]), "sprint": lg["lg_sprint"]}
+
+
+def _his_class_values(conn: sqlite3.Connection, pid: int, side: str, season: int, model: cq.ContactModel) -> dict[str, tuple[int, float]]:
+    """(balls, summed model value) of his batted balls by launch-angle class: one indexed lookup of his own rows."""
+    col = "batter_id" if side == "batter" else "pitcher_id"                # a fixed column name, never the caller's input
+    acc: dict[str, tuple[int, float]] = {k: (0, 0.0) for k, _ in _CLASS_NAMES}
+    for r in conn.execute(f"SELECT exit_velo, launch_angle, result, sac FROM plate_appearances WHERE {col} = ? AND year = ? AND game_type = ?",
+                          (pid, season, reader.REGULAR_SEASON)):
+        row = {"exit_velo": r[0], "launch_angle": r[1], "result": r[2], "sac": r[3]}
+        if cq.is_batted(row):
+            k = bba.launch_class(r[1])
+            n, total = acc[k]
+            acc[k] = (n + 1, total + model.predict(r[0], r[1]))
+    return acc
+
+
+def _tints(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, season: int) -> dict[str, Optional[float]]:
+    """0 (blue, worse) to 1 (red, better) for each kind of his contact: his value per ball against the league's, flipped for a pitcher."""
+    none: dict[str, Optional[float]] = {k: None for k, _ in _CLASS_NAMES}
+    woba = reader.load_league_woba(league_dir)
+    lc = reader.league_contact_model(conn, woba, season) if woba is not None else None
+    if lc is None or lc.model is None or lc.class_values is None:
+        return none
+    out = dict(none)
+    for k, (n, total) in _his_class_values(conn, pid, side, season, lc.model).items():
+        if n >= MIN_CLASS_BALLS:
+            d = total / n - lc.class_values[k]
+            d = -d if side == "pitcher" else d
+            out[k] = round(0.5 + max(-1.0, min(1.0, d / TINT_SPAN)) * 0.5, 3)
+    return out
+
+
+def _luck_histogram(conn: sqlite3.Connection, side: str, season: int) -> tuple[list[int], list[float]]:
+    """The league's players' luck scores (produced minus expected, flipped for a pitcher so that high is lucky), as bars and as a list."""
+    scores = []
+    for t in bba.season_totals_by_player(conn, side, [season], MIN_BATTED_BALLS).values():
+        f = figures(t)
+        if f["xw"] is not None and f["woba"] is not None:
+            g = f["woba"] - f["xw"]
+            scores.append(-g if side == "pitcher" else g)
+    bars = [0] * HIST_BINS
+    for s in scores:
+        bars[int((max(-HIST_SPAN, min(HIST_SPAN - 1e-9, s)) + HIST_SPAN) / (2 * HIST_SPAN) * HIST_BINS)] += 1
+    return bars, sorted(scores)
+
+
+def _fmt(v: float, dec: int) -> str:
+    return f"{v:.{dec}f}"
+
+
+def _numbers(side: str, f: dict[str, Optional[float]], lgv: dict[str, Optional[float]], cut: float, gate: bool) -> list[dict[str, str]]:
+    """The exact figures for the 'Show the numbers' disclosure, in plain labels (the standard name is the tooltip)."""
+    pit = side == "pitcher"
+    he = "they" if pit else "he"
+    out = [{"label": f"How hard {he} hit{'' if pit else 's'} it", "value": f"{_fmt(f['ev'], 1)} mph", "league": f"{_fmt(lgv['ev'], 1)} mph", "tip": "Average exit velocity"},
+           {"label": "Balls in the league's hardest quarter", "value": f"{_fmt(f['hard'], 0)}%", "league": f"{cut:.0f}+ mph", "tip": "Hard-hit rate"},
+           {"label": "Balls at the best angle", "value": f"{_fmt(f['sweet'], 0)}%", "league": f"{_fmt(lgv['sweet'], 0)}%", "tip": "Sweet-spot rate (8 to 32 degrees)"}]
+    if gate and f["barrel"] is not None:
+        out.append({"label": "Barrels", "value": f"{_fmt(f['barrel'], 1)}%", "league": f"{_fmt(lgv['barrel'], 1)}%", "tip": "Barrel rate"})
+    for k, name in (("gb", "Ground balls"), ("ld", "Line drives"), ("fb", "Fly balls"), ("pu", "Pop-ups")):
+        out.append({"label": name, "value": f"{_fmt(f[k], 0)}%", "league": f"{_fmt(lgv[k], 0)}%", "tip": "Share of batted balls"})
+    if gate and f["xw"] is not None and f["woba"] is not None:
+        out.append({"label": f"What the contact {'allowed ' if pit else ''}should have produced", "value": _fmt(f["xw"], 3),
+                    "league": _fmt(lgv["xw"], 3), "tip": "xwOBA on contact"})
+        out.append({"label": f"What it {'allowed' if pit else 'produced'}", "value": _fmt(f["woba"], 3), "league": _fmt(lgv["woba"], 3), "tip": "wOBA on contact"})
+    if not pit and f["sprint"] is not None:
+        out.append({"label": "Sprint speed", "value": _fmt(f["sprint"], 1), "league": _fmt(lgv["sprint"], 1), "tip": "Sprint speed"})
+    return out
+
+
+def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, season: Optional[int] = None) -> dict[str, Any]:
+    """The card's data; ``{"show": False}`` when the league has no aggregates, he has no rows, or the season is not one of his."""
+    seasons = seasons_of(conn, pid, side)
+    if not seasons or (season is not None and season not in seasons):
+        return {"show": False}
+    season = season if season is not None else seasons[0]
+    pit = side == "pitcher"
+    title = "Batted balls allowed" if pit else "Batted balls"
+    lg_row = conn.execute("SELECT * FROM batted_ball_league_season WHERE year = ?", (season,))
+    cols = [d[0] for d in lg_row.description]
+    lg_vals = lg_row.fetchone()
+    t = bba.season_totals(conn, pid, side, [season])
+    if lg_vals is None or not t["bip"]:
+        return {"show": False}
+    lg = dict(zip(cols, lg_vals))
+    gate = bool(lg["gate_passed"])
+    base = {"show": True, "side": side, "season": season, "seasons": seasons, "bip": t["bip"], "min": MIN_BATTED_BALLS, "title": title, "gate": gate}
+    if t["bip"] < MIN_BATTED_BALLS:
+        return {**base, "state": "sofar"}
+    f = figures(t)
+    lgv = _league_values(lg)
+    mix = {k: f[k] for k, _ in _CLASS_NAMES}
+    lmix = {k: lgv[k] for k, _ in _CLASS_NAMES}
+    tkey = type_key(mix, lmix, side)
+    qkey = quality_key(f["xw"], lgv["xw"], side) if gate and f["xw"] is not None and lgv["xw"] is not None else None
+    tone = None
+    if qkey is not None:
+        d = f["xw"] - lgv["xw"]
+        tone = round(50 + max(-1.0, min(1.0, (-d if pit else d) / (2 * QUALITY_BAND))) * 50)
+    who = "the balls he allowed" if pit else "his batted balls"
+    tints = _tints(conn, league_dir, pid, side, season) if gate else {k: None for k, _ in _CLASS_NAMES}
+    tips = {k: f"{name} balls: {mix[k]:.0f}% of {who} (league {lmix[k]:.0f}%)." for k, name in _CLASS_NAMES}
+    barrel = {"value": round(f["barrel"], 1), "league": round(lgv["barrel"], 1),
+              "tip": f"Barrels: {f['barrel']:.1f}% of {who} (league {lgv['barrel']:.1f}%). The best contact there is: hard and in the air."} \
+        if gate and f["barrel"] is not None and lgv["barrel"] is not None else None
+    luck = None
+    if gate and f["xw"] is not None and f["woba"] is not None:
+        gap = f["woba"] - f["xw"]
+        key = luck_key(gap, t["bip"], side)
+        bars, scores = _luck_histogram(conn, side, season)
+        score = -gap if pit else gap
+        ahead = 100 * sum(1 for s in scores if s < score) / len(scores) if scores else None
+        sentence = (f"{'He allowed' if pit else 'He produced'} {f['woba']:.3f} on contact; {'the contact he allowed' if pit else 'his contact'} "
+                    f"should have {'allowed' if pit else 'produced'} {f['xw']:.3f}.")
+        luck = {"kind": key, "word": PHRASES["luck"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),
+                "score": round(score, 4), "span": HIST_SPAN, "band": round(luck_band(t["bip"]), 4), "hist": bars,
+                "tip": sentence + (f" Luckier than {ahead:.0f}% of the league's {'pitchers' if pit else 'hitters'}." if ahead is not None else "")}
+    headline = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
+    summary = f"{headline['type']}{', ' + headline['quality'].lower() if headline['quality'] else ''}. {t['bip']} batted balls{' allowed' if pit else ''} in {season}."
+    summary += " " + ", ".join(f"{name.lower()} {mix[k]:.0f}% (league {lmix[k]:.0f}%)" for k, name in _CLASS_NAMES) + "."
+    if barrel:
+        summary += f" Barrels {barrel['value']:.1f}% (league {barrel['league']:.1f}%)."
+    if luck:
+        summary += f" {luck['tip']} {luck['word']}."
+    return {**base, "state": "ok", "headline": headline,
+            "mix": {"shares": {k: round(v, 1) for k, v in mix.items()}, "league": {k: round(v, 1) for k, v in lmix.items()}, "tint": tints,
+                    "names": {k: n for k, n in _CLASS_NAMES}, "tips": tips, "barrel": barrel},
+            "luck": luck, "numbers": _numbers(side, f, lgv, lg["hard_ev_cut"], gate), "summary": summary}
