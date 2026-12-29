@@ -10,7 +10,7 @@ import sys
 import threading
 from pathlib import Path
 
-from flask import Blueprint, g, jsonify, request, session
+from flask import Blueprint, g, jsonify, render_template, request, session
 
 from statsplusplus.config.league_context import (
     get_app_config_path,
@@ -382,6 +382,34 @@ def api_player_card(pid):
 def api_waiver_wire():
     from queries import get_waiver_wire
     return jsonify({"players": get_waiver_wire()})
+
+
+@api_bp.route("/api/league/rankings")
+def api_league_rankings():
+    """Return rendered Positional Rankings HTML partial and group count (cached)."""
+    import queries
+    from statsplusplus.web.cache import get_league_cache
+
+    def _build() -> tuple[str, int]:
+        pos_rankings = queries.get_positional_rankings()
+        html = render_template(
+            "_league_rankings.html",
+            pos_rankings=pos_rankings,
+            my_abbr=queries.get_my_team_abbr(),
+        )
+        return (html, len(pos_rankings))
+
+    cache = get_league_cache()
+    league_dir = getattr(g, "league_dir", None)
+    if cache is not None and league_dir is not None:
+        slug = getattr(g, "league_slug", "") or Path(league_dir).name
+        sig = cache.league_signature(slug, Path(league_dir))
+        html, group_count = cache.get_or_set_league(
+            slug, sig, "league_rankings", _build, copy_value=False
+        )
+    else:
+        html, group_count = _build()
+    return jsonify({"html": html, "group_count": group_count})
 
 
 @api_bp.route("/api/org-players/<int:team_id>")
