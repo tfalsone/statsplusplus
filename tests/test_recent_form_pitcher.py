@@ -83,18 +83,28 @@ def test_the_tooltip_date_is_that_of_the_last_batter_in_the_window(tmp_path):
         assert p["d"] == (date(2034, 4, 1) + timedelta(days=5 * outing)).isoformat()
 
 
-def test_a_window_is_offered_from_exactly_the_window_plus_30_batters_faced(tmp_path):
-    d = make_league(tmp_path)
-    rows, _ = appearances([20, 20, 14])                                                # 54 = 25 + 29: not yet
+@pytest.mark.parametrize("w", [25, 50, 100, 200])
+def test_every_window_is_offered_from_exactly_the_window_plus_30_batters_faced(tmp_path, w):
+    d = make_league(tmp_path / "short")
+    rows, _ = appearances([w + 29])                                                    # one batter short of w + 30
     seed(d, rows + background(6000, 5))
-    w = {x["n"]: x for x in run(d, PITCHER, window=25)["windows"]}[25]
-    assert not w["available"] and w["reason"] == "needs 1 more BF"
-    d2 = make_league(tmp_path / "b")
-    rows, _ = appearances([20, 20, 15])                                                # 55 = 25 + 30: offered
+    out = run(d, PITCHER, window=w)
+    one = {x["n"]: x for x in out["windows"]}[w]
+    assert not one["available"] and one["reason"] == "needs 1 more BF" and one["points"] == 30
+    d2 = make_league(tmp_path / "enough")
+    rows, _ = appearances([w + 30])
     seed(d2, rows + background(6000, 5))
-    out = run(d2, PITCHER, window=25)
-    w = {x["n"]: x for x in out["windows"]}[25]
-    assert w["available"] and w["reason"] is None and w["points"] == 31 == len(out["points"])
+    out = run(d2, PITCHER, window=w)
+    one = {x["n"]: x for x in out["windows"]}[w]
+    assert one["available"] and one["reason"] is None and one["points"] == 31 == len(out["points"])
+
+
+def test_points_in_windows_counts_the_window_ends_and_the_chart_draws_at_most_140_of_them(tmp_path):
+    """``windows[].points`` is how many window ends the series has (before thinning), the number the availability rule counts;
+    the chart's own ``points`` are thinned to MAX_POINTS."""
+    d, _ = starter(tmp_path)
+    out = run(d, PITCHER, window=25)
+    assert {w["n"]: w["points"] for w in out["windows"]}[25] == 647 and len(out["points"]) == rf.MAX_POINTS == 140
 
 
 def test_the_reasons_are_in_batters_faced(tmp_path):
@@ -164,7 +174,7 @@ def test_a_hitter_keeps_the_date_axis_and_the_game_day_rule(tmp_path):
 
 def test_a_pitchers_hint_for_a_greyed_window_says_batters_faced(tmp_path):
     d, _ = starter(tmp_path)
-    assert run(d, PITCHER)["window_hint"] == "Greyed out: needs 30 more batters faced than its size."
+    assert run(d, PITCHER)["window_hint"] == "Greyed out: a window opens 30 batters after its size."
 
 
 # --- the pitcher's menu: FIP and K-BB% (PR 2); the league's pitching lines give FIP its constant
@@ -200,7 +210,7 @@ def innings_rows(games, innings=9, *, pitcher=PITCHER, first=date(2034, 4, 1)):
     return rows, results, made
 
 
-def seed_pitching_lines(league_dir, *, outs=270, er=60, hra=10, bb=30, hp=5, k=90):
+def seed_pitching_lines(league_dir, *, outs=4050, er=900, hra=150, bb=450, hp=75, k=1350):
     conn = get_connection(league_dir)
     conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, outs, er, hra, bb, hp, k) VALUES (?,?,?,?,?,?,?,?,?,?)",
                  (900, 2034, 1, 1, outs, er, hra, bb, hp, k))
@@ -209,7 +219,7 @@ def seed_pitching_lines(league_dir, *, outs=270, er=60, hra=10, bb=30, hp=5, k=9
 
 
 LG_ERA = 6.0
-C_FIP = 6.0 - (13 * 10 + 3 * 35 - 2 * 90) / 90.0      # 90 innings: raw FIP (130 + 105 - 180) / 90
+C_FIP = 6.0 - (13 * 150 + 3 * 525 - 2 * 1350) / 1350.0      # 1,350 innings, ERA 9 x 900 / 1,350 = 6.00: raw FIP 825 / 1,350
 
 
 def hand_fip(results, made, const):
@@ -309,3 +319,68 @@ def test_a_pitcher_whose_fip_fell_is_hot_and_one_whose_fip_rose_is_cold(tmp_path
         out = run(d, PITCHER, window=50, stat="fip")
         assert out["form"] == want, (name, out["current"], out["earlier"], out["band"])
         assert out["band"] == pytest.approx(0.8 * (100 / 50) ** 0.5)               # 0.8 runs at 100 batters faced, wider for 50
+
+
+# --- FIP over thin windows, and a literal end-to-end number (review round 1)
+
+
+def sim_rows(results, *, pitcher=PITCHER, game=3000, first_id=1, day_="2034-05-01"):
+    """One game's batters faced in order, with the inning and the outs before each as a scorer would write them: a strikeout or an
+    out in play is an out, anything else is not, and three outs end the inning."""
+    rows, inning, outs = [], 1, 0
+    for i, res in enumerate(results):
+        r = api_row(first_id + i, day_, res, pitcher=pitcher, game=game)
+        r.update(inning=inning, outs=outs, team_id=10)
+        rows.append(r)
+        if res in (K_, GO, 5):
+            outs += 1
+            if outs == 3:
+                inning, outs = inning + 1, 0
+    return rows
+
+
+def test_a_window_with_too_few_outs_has_no_fip_no_card_value_and_says_why(tmp_path):
+    d = make_league(tmp_path)
+    good = [K_] * 35                                                           # 35 batters, 35 outs
+    bad = [BB] * 16 + [K_] * 8 + [HR]                                          # the last 25: 8 outs and a home run, the game ends on it
+    seed(d, sim_rows(good + bad) + background(6000, 5))
+    seed_pitching_lines(d)
+    out = run(d, PITCHER, window=25, stat="fip")
+    assert out["n"] == 60 and out["enough"]
+    assert out["current"] is None and out["form"] is None and out["band"] is None and out["earlier"] is None
+    assert out["form_text"] == "Too few outs in this window to work out FIP"
+    assert out["season_value"] is not None                                     # the whole season has the outs
+    assert out["points"][-1]["pa"] == 60 and out["points"][-1]["v"] is None    # a gap at the end of the line
+    assert out["points"][0]["v"] is not None and out["points"][0]["v"] == pytest.approx(-6.0 + C_FIP, abs=1e-4)      # 25 strikeouts: -2 x 25 / (25 / 3)
+    card = {c["key"]: c for c in out["cards"]}["fip"]
+    assert card["value"] is None and card["points"] == []
+    others = run(d, PITCHER, window=25, stat="k_pct")                          # every other stat still has its value for the same window
+    assert others["current"] == pytest.approx(100.0 * 8 / 25)
+
+
+def test_a_normal_window_has_a_fip_and_a_verdict_text_of_its_own(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, sim_rows([K_] * 60) + background(6000, 5))
+    seed_pitching_lines(d)
+    out = run(d, PITCHER, window=25, stat="fip")
+    assert out["current"] == pytest.approx(-6.0 + C_FIP) and out["form_text"] != "Too few outs in this window to work out FIP"
+
+
+def test_fip_end_to_end_against_a_number_worked_out_by_hand(tmp_path):
+    """Six innings of strikeout, home run, strikeout, strikeout (24 batters, 18 outs) and a walk, then the game ends: 25 batters,
+    6 home runs, 1 walk, 18 strikeouts, 18 outs = 6 innings. Raw FIP = (13 x 6 + 3 x 1 - 2 x 18) / 6 = 7.5. The league's lines:
+    1,500 innings (4,500 outs), 750 earned runs (ERA 4.50), 150 home runs, 500 walks, 100 hit batters, 1,500 strikeouts: raw
+    (1,950 + 1,800 - 3,000) / 1,500 = 0.50, so the constant is 4.00. FIP = 7.5 + 4.0 = 11.5. No formula from the code is used."""
+    d = make_league(tmp_path)
+    seed(d, sim_rows([K_, HR, K_, K_] * 6 + [BB]) + background(6000, 5))
+    seed_pitching_lines(d, outs=4500, er=750, hra=150, bb=500, hp=100, k=1500)
+    out = run(d, PITCHER, window=25, stat="fip")
+    assert out["n"] == 25 and out["current"] == pytest.approx(11.5) and out["season_value"] == pytest.approx(11.5)
+    assert out["league"] == pytest.approx(4.5) and out["format"] == "era"
+
+
+def test_a_league_with_too_little_pitching_does_not_offer_fip(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, sim_rows([K_] * 60) + background(6000, 5))
+    seed_pitching_lines(d, outs=2999)
+    assert "fip" not in [s["key"] for s in run(d, PITCHER)["stats"]]

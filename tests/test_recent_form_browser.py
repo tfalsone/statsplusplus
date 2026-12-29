@@ -30,6 +30,7 @@ pytestmark = pytest.mark.real_web
 SLUG = "_rf_browser"
 RELIEVER = 102
 SHORTY = 200                       # 12 plate appearances: fewer than the smallest window
+ONE_SHORT, JUST_ENOUGH = 301, 302  # pitchers with 54 and 55 batters faced: the 25 window opens at 25 + 30
 SAVED = "statspp.recentForm"
 ROUTE = "**/api/player/*/recent-form*"
 
@@ -42,8 +43,17 @@ def base_url():
     league = build_fixture(SLUG, with_ovr=True)
     (league / "config" / "tool_weights.json").write_text(json.dumps(
         {"run_space": {"woba_scale": 1.25, "lg_woba": 0.331, "woba_weights": W}}))
+    from statsplusplus.data.db import get_connection
+    conn = get_connection(league)
+    for pid in (ONE_SHORT, JUST_ENOUGH):
+        conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (?,?,?,?,?,?,?)",
+                     (pid, f"P{pid}", 27, 1, "1", 1, 11))
+    conn.commit()
+    conn.close()
     seed(league, player_rows(220) + player_rows(60, start_id=2000, batter=HITTER, pitcher=RELIEVER)
          + player_rows(12, start_id=3000, batter=SHORTY, pitcher=RELIEVER)
+         + player_rows(54, start_id=4000, batter=HITTER, pitcher=ONE_SHORT)
+         + player_rows(55, start_id=5000, batter=HITTER, pitcher=JUST_ENOUGH)
          + background(6000, 31))
     prev = os.environ.get("STATSPP_LEAGUE")
     os.environ["STATSPP_LEAGUE"] = SLUG
@@ -891,11 +901,11 @@ def test_a_window_that_gives_too_few_points_is_shown_disabled_with_its_reason(pa
     assert page.get_attribute(off, "title") == "needs 10 more BF"                      # 220 batters faced: 200 needs 230
     assert page.get_attribute(off, "aria-describedby") is None and page.get_attribute("#rf-why", "aria-hidden") == "true"   # said once
     assert "needs 10 more BF" in page.get_attribute(off, "aria-label")
-    assert page.inner_text("#rf-why") == "Greyed out: needs 30 more batters faced than its size."
+    assert page.inner_text("#rf-why") == "Greyed out: a window opens 30 batters after its size."
     page.hover(off, force=True)                                                       # the pointer or focus shows that window's reason
     assert page.inner_text("#rf-why") == "200: needs 10 more BF"
     page.hover("#recent-form [data-window='100']")
-    assert page.inner_text("#rf-why") == "Greyed out: needs 30 more batters faced than its size."
+    assert page.inner_text("#rf-why") == "Greyed out: a window opens 30 batters after its size."
     for w in (25, 50, 100):
         assert page.get_attribute(f"#recent-form [data-rf=menu] [data-window='{w}']", "aria-disabled") is None
     page.click(off, force=True)                                                       # it cannot be chosen

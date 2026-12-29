@@ -18,8 +18,17 @@ the stored outs in total, 2.0 outs per pitcher on average (0.7 of an inning over
 0.9999 with them; counting only the batter's own outs (a strikeout or an out in play) was 2.6% low and 7.1 outs per pitcher
 off. A window of 100 batters faced is about 70 outs, so the error in a window's innings is well under 1%.
 
+Two attributions the data cannot settle, both counted on the last play of a group of plate appearances at the same outs:
+a dropped third strike (the batter reaches, the result is still a strikeout) leaves the group's one out on its last
+out-type play, not on the strikeout; and an out made on the bases (caught stealing, a pickoff) after a pitching change goes
+to the group's last plate appearance, whoever was pitching. The half-inning's total is always right; which pitcher is
+credited can be off by one out in these cases.
+
 ``league_fip_constant`` is FIP's constant from the league's own stored pitching lines (earned runs, innings, home runs,
-walks, hit batters, strikeouts), so the league's FIP equals its earned run average. No external table is used.
+walks, hit batters, strikeouts), so the league's FIP over its STORED innings equals its earned run average. A pitcher's
+innings are derived (see above, about 0.55% low), so a league-average pitcher's FIP is close to the league ERA and not exactly
+it. The constant is not offered, and FIP is hidden, until the league has MIN_LEAGUE_OUTS stored outs (1,000 innings, about
+the first week of a season). No external table is used.
 """
 
 from __future__ import annotations
@@ -36,6 +45,7 @@ from statsplusplus.data import plate_appearance_reader as reader
 OUT_RESULTS = (1, 4, 5)          # strikeout, ground-ball out, air out: the results that are an out on the batter
 _CHUNK = 400                     # game ids per query (SQLite's limit on bound parameters is far above this)
 FIP_NUMERATOR = (13, 3, -2)      # FIP's weights: home runs, walks plus hit batters, strikeouts
+MIN_LEAGUE_OUTS = 3000           # a league constant needs at least this many stored outs (1,000 innings); a fixed floor, not tuned
 
 
 def outs_by_pa(rows: Iterable[Mapping[str, Any]]) -> dict[int, int]:
@@ -104,8 +114,8 @@ def clear_cache() -> None:
 
 def league_fip_constant(conn: sqlite3.Connection, season: int) -> Optional[FipConstant]:
     """The league's FIP constant for a season: its ERA minus its raw FIP, both over the league's stored pitching lines
-    (``mlb_pitching_stats``, overall split). None when the league has no such lines (or no outs), and FIP is then not
-    offered. Kept in memory for a minute per database file, as the league reference is."""
+    (``mlb_pitching_stats``, overall split). None when the league has no such lines or fewer than MIN_LEAGUE_OUTS outs,
+    and FIP is then not offered. Kept in memory for a minute per database file, as the league reference is."""
     path = reader._db_file(conn)
     key = (path or "", season)
     if path is not None:
@@ -122,7 +132,7 @@ def league_fip_constant(conn: sqlite3.Connection, season: int) -> Optional[FipCo
         else:
             raise
     value: Optional[FipConstant] = None
-    if row is not None and row[1] and row[0] is not None:
+    if row is not None and (row[1] or 0) >= MIN_LEAGUE_OUTS and row[0] is not None:
         er, outs, hr, bb, hp, k = (float(x or 0) for x in row)
         innings = outs / 3.0
         raw = (FIP_NUMERATOR[0] * hr + FIP_NUMERATOR[1] * (bb + hp) + FIP_NUMERATOR[2] * k) / innings
