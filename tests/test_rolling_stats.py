@@ -357,7 +357,8 @@ def test_the_side_comes_from_the_series_and_a_conflict_is_refused():
 def test_direction_flag_follows_the_side():
     rows = make_rows(CODES_220)
     hitter = {s: rs.rolling_stat(rows, 50, s, weights=LEAGUE).higher_is_better for s in rs.STATS}
-    assert hitter == {"woba": True, "ops": True, "avg": True, "obp": True, "slg": True, "bb_pct": True, "k_pct": False}
+    assert hitter == {"woba": True, "ops": True, "avg": True, "obp": True, "slg": True, "bb_pct": True, "k_pct": False,
+                      "k_minus_bb": False}
     pitcher = {s: rs.rolling_stat(rows, 50, s, weights=LEAGUE, side="pitcher").higher_is_better for s in rs.STATS}
     assert pitcher == {s: not v for s, v in hitter.items()}
 

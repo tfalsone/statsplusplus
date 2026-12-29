@@ -78,6 +78,7 @@
   function fmtValue(format, value) {
     if (value === null || value === undefined) { return '\u2013'; }
     if (format === 'pct') { return value.toFixed(1) + '%'; }
+    if (format === 'era') { return value.toFixed(2); }          /* runs per 9 innings (FIP): two decimals, like an earned run average */
     return value < 1 ? value.toFixed(3).replace(/^0\./, '.') : value.toFixed(3);
   }
 
@@ -134,11 +135,12 @@
   }
 
   function markTitle(data, choice) {
-    var s = statOf(data, choice.stat);
+    var key = choice.stat || data.stat;                          /* a choice with no stat yet shows the one on screen */
+    var s = statOf(data, key);
     ctl.win.textContent = String(choice.window);
     ctl.win.setAttribute('aria-label', choice.window + ' ' + data.unit_name + '. Change the window');
-    ctl.stat.textContent = s ? s.label : choice.stat;
-    ctl.stat.setAttribute('aria-label', (s ? s.label : choice.stat) + '. Change the statistic');
+    ctl.stat.textContent = s ? s.label : key;
+    ctl.stat.setAttribute('aria-label', (s ? s.label : key) + '. Change the statistic');
     ctl.stat.title = s ? s.tip : '';
   }
 
@@ -378,7 +380,8 @@
     var pts = data.points, name = statOf(data, data.stat).label;
     var W = Math.max(260, Math.floor(box.clientWidth || ui.body.clientWidth || 320)), narrow = W < 460, H = narrow ? 170 : 210;
     var L = narrow ? 50 : 58, R = narrow ? 50 : 54, T = 8, B = 8, pw = W - L - R, ph = H - T - B;
-    var vals = pts.map(function (p) { return p.v; });
+    /* a point can have no value (a FIP window with too few outs): the line has a gap there and nothing is drawn or hovered */
+    var vals = pts.map(function (p) { return p.v; }).filter(function (v) { return v !== null; });
     if (data.league !== null) { vals.push(data.league); }
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.1 || 0.01;
     lo -= pad; hi += pad;
@@ -412,13 +415,18 @@
       svg.appendChild(a);
       svg.appendChild(b);
     }
-    svg.appendChild(svgEl('path', { 'class': 'rf-trend', stroke: 'url(#rf-grad)',
-      d: pts.map(function (p, i) { return (i ? 'L' : 'M') + x(p).toFixed(1) + ' ' + y(p.v).toFixed(1); }).join('') }));
+    var line = '', pen = 'M';                                    /* a new stretch starts after every point with no value */
+    pts.forEach(function (p) {
+      if (p.v === null) { pen = 'M'; return; }
+      line += pen + x(p).toFixed(1) + ' ' + y(p.v).toFixed(1);
+      pen = 'L';
+    });
+    svg.appendChild(svgEl('path', { 'class': 'rf-trend', stroke: 'url(#rf-grad)', d: line }));
     if (pts.length < MARKERS_BELOW) {                           /* a short series is drawn point by point, so no one reads it as more */
-      pts.forEach(function (p) { svg.appendChild(svgEl('circle', { cx: x(p), cy: y(p.v), r: 2.6, 'class': 'rf-mark' })); });
+      pts.forEach(function (p) { if (p.v !== null) { svg.appendChild(svgEl('circle', { cx: x(p), cy: y(p.v), r: 2.6, 'class': 'rf-mark' })); } });
     }
     var lp = pts[pts.length - 1];
-    svg.appendChild(svgEl('circle', { cx: x(lp), cy: y(lp.v), r: 3.5, 'class': 'rf-dot' }));
+    if (lp.v !== null) { svg.appendChild(svgEl('circle', { cx: x(lp), cy: y(lp.v), r: 3.5, 'class': 'rf-dot' })); }
     var guide = svgEl('line', { 'class': 'rf-guide', y1: T, y2: T + ph, visibility: 'hidden' });
     var dot = svgEl('circle', { 'class': 'rf-hdot', r: 4.5, visibility: 'hidden' });
     svg.appendChild(guide);
@@ -450,7 +458,8 @@
     box.addEventListener('pointermove', function (event) {
       if (event.pointerType === 'touch') { return; }          /* hover only: a touch neither shows nor pins anything */
       var r = svg.getBoundingClientRect(), px = (event.clientX - r.left) * (W / r.width), best = 0, bd = Infinity;
-      pts.forEach(function (p, i) { var d = Math.abs(x(p) - px); if (d <= bd) { bd = d; best = i; } });   /* a tie goes to the later point */
+      pts.forEach(function (p, i) { var d = Math.abs(x(p) - px); if (p.v !== null && d <= bd) { bd = d; best = i; } });   /* a tie goes to the later point */
+      if (bd === Infinity) { return; }
       show(best);
     });
     box.addEventListener('pointerleave', hide);
@@ -493,7 +502,7 @@
     var box = null;
     if (!data.enough) {
       frag.appendChild(make('p', 'rf-state', data.label + ' so far. Trend needs ' + data.window + '.'));
-    } else if (data.points.length) {
+    } else if (data.points.some(function (p) { return p.v !== null; })) {
       box = chart(data);
       frag.appendChild(box);
     }
@@ -536,11 +545,14 @@
   function load(want, allowReset, refocus, remember) {
     var seq = ++state.seq;
     if (!root.hidden) { root.setAttribute('aria-busy', 'true'); }
-    var url = endpoint + '?' + (want.window === null ? '' : 'window=' + encodeURIComponent(want.window) + '&') + 'stat=' + encodeURIComponent(want.stat);
+    var query = [];                                             /* no stat means the server's own default for this player */
+    if (want.window !== null) { query.push('window=' + encodeURIComponent(want.window)); }
+    if (want.stat) { query.push('stat=' + encodeURIComponent(want.stat)); }
+    var url = endpoint + '?' + query.join('&');
     window.fetch(url, { headers: { Accept: 'application/json' } }).then(function (resp) {
       if (seq !== state.seq) { return null; }
       if (resp.status === 400 && allowReset) {                  /* a remembered stat this league no longer offers */
-        state.sel = { window: want.window, stat: DEFAULTS.stat };   /* keep the window; the memory is not touched (remember is false) */
+        state.sel = { window: want.window, stat: null };          /* keep the window and ask for no stat: the server picks its own default; the memory is not touched (remember is false) */
         return load(state.sel, false, refocus, false);
       }
       if (!resp.ok) { throw new Error('status ' + resp.status); }

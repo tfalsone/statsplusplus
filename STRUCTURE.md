@@ -16,7 +16,7 @@ statsplusplus/
 │   ├── version.py                  # Single version source (reads pyproject/metadata) + semver compare
 │   ├── presentation.py             # Display thresholds and labels (bust flag, bust/risk colours, draft profile-pill cut-offs); Jinja global `pres` + CLI
 │   ├── contact_quality.py          # League-internal contact quality: expected wOBA of a batted ball from exit velocity and launch angle, plus its validation gate; pure, display only (#145)
-│   ├── rolling_stats.py            # Rolling-window PA stats (wOBA, OPS, AVG/OBP/SLG, K%, BB%) for a batter or a pitcher's BF; pure, display only (#145)
+│   ├── rolling_stats.py            # Rolling-window PA stats (wOBA, OPS, AVG/OBP/SLG, K%, BB%, K-BB%, a pitcher's FIP) for a batter or a pitcher's BF; pure, display only (#145)
 │   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections
 │   ├── updates.py                  # GitHub update check (cached) + "What's New" highlights gating
 │   ├── models/                     # Typed dataclasses (contracts between layers)
@@ -60,6 +60,7 @@ statsplusplus/
 │   │   ├── evaluation_engine.py        # Batch player evaluation (composite/ceiling)
 │   │   ├── refresh.py                  # API → DB pipeline
 │   │   ├── plate_appearance_reader.py  # Read-only loaders for rolling_stats: a player's season of plate_appearances, the league's wOBA calibration
+│   │   ├── pitcher_outs.py             # Outs made per plate appearance (derived from the outs before each) and the league's FIP constant, for a pitcher's FIP (display only, #145)
 │   │   ├── recent_form.py              # One player's Recent form panel data (current/season/league values, trend, offered chips) for /api/player/<pid>/recent-form (#145)
 │   │   ├── atbats_ingest.py            # /atbats plate appearances → plate_appearances (display only; runs as a detached background step after a refresh, with its own lock)
 │   │   ├── batted_ball_aggregate.py    # Per-season batted-ball aggregate from plate_appearances → batted_ball_season + batted_ball_league_season (counts and sums, league-relative thresholds; built after the ingest)

@@ -248,7 +248,7 @@ def test_every_card_equals_the_same_stat_asked_for_on_its_own(tmp_path):
                 main = [p["v"] for p in alone["points"]]
                 assert card["points"][0] == main[0] and card["points"][-1] == main[-1]       # same ends
                 assert set(card["points"]) <= set(main)                                      # every card point is a chart point
-    assert {c["key"] for c in run(d, PITCHER, window=50)["cards"]} == {"woba", "xwoba", "ops", "k_pct", "bb_pct"}
+    assert {c["key"] for c in run(d, PITCHER, window=50)["cards"]} == {"woba", "xwoba", "k_minus_bb", "k_pct", "bb_pct"}    # no OPS, and no FIP without the league's pitching lines
 
 
 def test_the_xwoba_card_is_the_hand_computed_value_of_his_last_window(tmp_path):
@@ -301,7 +301,7 @@ def test_the_cards_follow_the_gate_and_the_side(tmp_path):
     d = make_league(tmp_path)
     seed(d, player_rows(130) + background(6000, 8, signal=False))
     assert [c["key"] for c in run(d)["cards"]] == ["woba", "k_pct", "bb_pct", "ops"]
-    assert [c["key"] for c in run(d, PITCHER)["cards"]] == ["woba", "k_pct", "bb_pct", "ops"]
+    assert [c["key"] for c in run(d, PITCHER)["cards"]] == ["woba", "k_minus_bb", "k_pct", "bb_pct"]
 
 
 def test_a_rate_in_percent_is_formatted_as_a_percent(tmp_path):
@@ -702,7 +702,8 @@ def test_a_batter_striking_out_more_than_before_is_cold_and_the_band_holds_small
 
 
 def test_the_steady_band_is_a_fixed_rule_of_thumb_that_narrows_as_the_window_grows():
-    assert rf.STEADY_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
+    assert rf.STEADY_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0,
+                                     "k_minus_bb": 4.5, "fip": 0.8}
     assert rf.MIN_VERDICT_WINDOW == 50 and rf.MIN_EARLIER_PA == 50
     assert rf.band("woba", 100) == pytest.approx(0.035)
     assert rf.band("woba", 50) == pytest.approx(0.035 * 2 ** 0.5)                # 0.0495
