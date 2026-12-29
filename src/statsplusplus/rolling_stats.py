@@ -100,8 +100,11 @@ class RollingResult:
     current: Optional[float]   # the stat over the last `window` PAs
     season: Optional[float]    # the stat over the whole series
     league: Optional[float]    # the calibration's league wOBA (last full season) for "woba" only, else None; see LEAGUE_REFERENCE_LABEL
-    higher_is_better: bool     # for the player: false for a batter's K% and for every opposing stat a pitcher allows
+    higher_is_better: bool     # whether a higher value is better for the player: true for a batter's wOBA, OPS, AVG,
+                               # OBP, SLG and BB% and for a pitcher's K%; false for a batter's K% and for the rest a pitcher allows
     points: tuple[TrendPoint, ...]
+    before: Optional[float] = None   # the stat over the PAs before the window (None when the window is the whole series)
+    before_n: int = 0                # how many PAs that is
 
     @property
     def label(self) -> str:
@@ -257,4 +260,6 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
         return RollingResult(stat, window, unit, n, False, None, season, league, better, ())
     points = tuple(TrendPoint(hi, rows[hi - 1].get("date"), _value(stat, counts(hi - window, hi), weights))
                    for hi in range(window, n + 1))
-    return RollingResult(stat, window, unit, n, True, points[-1].value, season, league, better, points)
+    earlier = n - window
+    before = _value(stat, counts(0, earlier), weights) if earlier else None
+    return RollingResult(stat, window, unit, n, True, points[-1].value, season, league, better, points, before, earlier)

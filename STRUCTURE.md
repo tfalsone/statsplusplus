@@ -154,8 +154,8 @@ statsplusplus/
 │   ├── percentiles.py              # Percentile rankings
 │   ├── trade_queries.py            # Trade tab queries
 │   ├── offseason_queries.py        # Offseason page: arb, FA board, extensions, phase gating
-│   ├── templates/                  # Jinja2 templates (shared partials: _dev_feedback.html, _prospect_macros.html, _structure_editor.html)
-│   └── static/                     # CSS, JS, favicon assets (style.css, dev_feedback.css, dev_feedback.js, money.js, sort.js)
+│   ├── templates/                  # Jinja2 templates (shared partials: _dev_feedback.html, _prospect_macros.html, _recent_form.html, _structure_editor.html)
+│   └── static/                     # CSS, JS, favicon assets (style.css, dev_feedback.css, dev_feedback.js, money.js, recent_form.css, recent_form.js, sort.js)
 │
 ├── tests/                      # Test suite (~975 tests)
 │   ├── models/                     # Model + utility tests
