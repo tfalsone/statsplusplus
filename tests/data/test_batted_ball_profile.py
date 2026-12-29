@@ -236,3 +236,16 @@ def test_the_season_asked_for_is_used_and_an_unknown_one_is_empty(built):
 def test_the_payload_is_small(built):
     conn, league = built
     assert len(json.dumps(bbp.profile(conn, league, HITTER, "batter"))) < 4000
+
+
+def test_the_hard_hit_figure_carries_the_cut_as_a_note_and_no_league_figure(built):
+    conn, league = built
+    item = next(n for n in bbp.profile(conn, league, HITTER, "batter")["numbers"] if n["label"] == "Balls in the league's hardest quarter")
+    assert item["note"].endswith("+ mph") and "league" not in item
+
+
+def test_where_his_luck_sits_is_said_in_one_plain_sentence_either_way():
+    scores = [-0.05, 0.0, 0.05]
+    assert bbp.standing(0.05, scores, False) == " Luckier than 67% of the league's hitters."
+    assert bbp.standing(-0.05, scores, True) == " Unluckier than 67% of the league's pitchers."
+    assert bbp.standing(0.0, [], False) == ""

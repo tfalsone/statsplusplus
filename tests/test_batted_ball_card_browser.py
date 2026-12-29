@@ -1,0 +1,233 @@
+"""tests/test_batted_ball_card_browser.py: what the player page's batted-ball card does in a real browser (#145, card 2 of 3).
+
+Drives the real app (an on-disk fixture league with three seasons of aggregates, a loopback server on a free port) with Playwright. Playwright is
+not a project dependency: the module is skipped where it, or its Chromium, is not installed (CI's test jobs). Player 100 is a hitter and 101 a
+pitcher with plenty of batted balls, 200 has fewer than 50, 102 has no aggregate rows (so no card).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT / "src"))
+sys.path.insert(0, str(_ROOT / "web"))
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+from statsplusplus.data import batted_ball_profile as bbp  # noqa: E402
+from test_advanced_batted_ball import W, rows_for, seed_earlier_stats, seed_pa  # noqa: E402
+
+pytestmark = pytest.mark.real_web
+
+SLUG = "_bbc_browser"
+ROUTE = "**/api/player/*/batted-balls*"
+
+
+@pytest.fixture(scope="module")
+def base_url():
+    from werkzeug.serving import make_server
+
+    from _fixture_league import build_fixture, remove_fixture
+    from statsplusplus.data import batted_ball_aggregate as bba
+    from statsplusplus.data.db import get_connection
+    league = build_fixture(SLUG, with_ovr=True)
+    (league / "config" / "tool_weights.json").write_text(json.dumps({"run_space": {"woba_scale": 1.25, "lg_woba": 0.331, "woba_weights": W}}))
+    for year, n, seed in ((2033, 4000, 1), (2032, 4000, 2), (2031, 400, 3)):
+        seed_pa(league, rows_for(year, n, seed))
+    conn = get_connection(league)
+    bba.refresh(conn, league)
+    conn.close()
+    seed_earlier_stats(league)
+    db = sqlite3.connect(league / "league.db")
+    db.execute("UPDATE batted_ball_season SET bip = 30 WHERE player_id = 200 AND side = 'batter'")      # under the minimum
+    db.execute("DELETE FROM batted_ball_season WHERE player_id = 102")                                    # no rows: no card
+    db.execute("UPDATE pitching_stats SET w = 0, l = 0, sv = 0, hld = 0, bs = 0, qs = 0")                 # the shared fixture's pitching lines
+    db.commit()
+    db.close()
+    prev = os.environ.get("STATSPP_LEAGUE")
+    os.environ["STATSPP_LEAGUE"] = SLUG
+    from statsplusplus.web.app import create_app
+    app = create_app()
+    app.config["TESTING"] = True
+    server = make_server("127.0.0.1", 0, app, threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        thread.join(5)
+        if prev is None:
+            os.environ.pop("STATSPP_LEAGUE", None)
+        else:
+            os.environ["STATSPP_LEAGUE"] = prev
+        remove_fixture(SLUG)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_api.sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except Exception as exc:                                  # the browser binary is not installed
+            pytest.skip(f"Chromium is not available: {exc}")
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def ctx(browser):
+    c = browser.new_context(viewport={"width": 1300, "height": 1000})
+    yield c
+    c.close()
+
+
+def open_page(ctx, base_url, pid):
+    pg = ctx.new_page()
+    pg.errors = []
+    # the draft tab's own script (renderMyPicks) fails on a fixture league with no draft pool, with or without this card
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)) if "renderMyPicks" not in str(getattr(e, "stack", "")) else None)
+    pg.goto(f"{base_url}/player/{pid}", wait_until="domcontentloaded")
+    return pg
+
+
+def card(pg):
+    pg.wait_for_selector("#batted-balls:not([hidden]) .bbc-head")
+    return pg.locator("#batted-balls")
+
+
+def test_a_hitters_card_has_the_headline_the_ribbon_and_the_gauge_and_no_numbers_up_front(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    assert c.locator("#bbc-title").text_content() == "Batted balls"
+    head = c.locator(".bbc-head").inner_text()
+    assert any(p in head for p in bbp.PHRASES["type"]["batter"].values())
+    figures = c.locator("figure[role=img]")
+    assert figures.count() == 2 and all(figures.nth(i).get_attribute("aria-label") for i in range(2))
+    assert "Ground-ball hitter" in figures.nth(0).get_attribute("aria-label") or "hitter" in figures.nth(0).get_attribute("aria-label")
+    assert c.locator("details.bbc-nums").get_attribute("open") is None and not c.locator(".bbc-dl").is_visible()
+    assert pg.errors == []
+
+
+def test_show_the_numbers_opens_from_the_keyboard_and_holds_the_exact_figures_in_plain_labels(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    c.locator("summary").focus()
+    pg.keyboard.press("Enter")
+    assert c.locator("details.bbc-nums").get_attribute("open") is not None
+    text = c.locator(".bbc-dl").inner_text()
+    assert "How hard he hits it" in text and "mph" in text and "Sprint speed" in text and "should have produced" in text
+    assert c.locator(".bbc-dl dt").first.get_attribute("title")                    # the standard name is the tooltip
+    pg.keyboard.press("Enter")
+    assert c.locator("details.bbc-nums").get_attribute("open") is None
+
+
+def test_the_season_menu_changes_the_card_in_place_and_keeps_the_disclosure_open(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    sel = c.locator("select.bbc-season")
+    assert sel.is_visible() and sel.get_attribute("aria-label") == "Season" and sel.locator("option").all_inner_texts() == ["2033", "2032", "2031"]
+    c.locator("summary").click()
+    sel.focus()
+    pg.keyboard.press("ArrowDown")                                                # a keyboard choice fires change
+    pg.wait_for_function("() => document.querySelector('.bbc-season').value === '2032' && !document.getElementById('batted-balls').hasAttribute('aria-busy')")
+    assert c.locator("figure[role=img]").count() == 2
+    assert c.locator("details.bbc-nums").get_attribute("open") is not None
+    assert pg.evaluate("document.activeElement.className").startswith("pctile-year-select")
+    assert pg.errors == []
+
+
+def test_a_season_whose_contact_model_failed_has_no_gauge_and_no_quality_phrase(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    c.locator("select.bbc-season").select_option("2031")
+    pg.wait_for_function("() => document.querySelectorAll('#batted-balls figure[role=img]').length === 1")
+    assert not any(p in c.locator(".bbc-head").inner_text() for p in bbp.PHRASES["quality"]["batter"].values())
+    c.locator("summary").click()
+    text = c.locator(".bbc-dl").inner_text()
+    assert "Barrels" not in text and "should have" not in text and "How hard he hits it" in text
+
+
+def test_a_pitchers_card_is_the_balls_he_allowed(ctx, base_url):
+    pg = open_page(ctx, base_url, 101)
+    c = card(pg)
+    assert c.locator("#bbc-title").text_content() == "Batted balls allowed" and "allowed" in c.locator(".bbc-n").inner_text()
+    assert any(p in c.locator(".bbc-head").inner_text() for p in bbp.PHRASES["type"]["pitcher"].values())
+    c.locator("summary").click()
+    assert "Sprint speed" not in c.locator(".bbc-dl").inner_text()
+
+
+def test_under_fifty_batted_balls_shows_only_the_count(ctx, base_url):
+    pg = open_page(ctx, base_url, 200)
+    pg.wait_for_selector("#batted-balls:not([hidden]) .bbc-sofar")
+    c = pg.locator("#batted-balls")
+    assert c.locator(".bbc-sofar").inner_text() == "30 batted balls so far. Figures show from 50."
+    assert c.locator("figure").count() == 0 and c.locator("details").count() == 0 and c.locator(".bbc-head").count() == 0
+
+
+def test_a_player_with_no_rows_has_no_card_and_no_error(ctx, base_url):
+    pg = open_page(ctx, base_url, 102)
+    pg.wait_for_timeout(500)
+    assert pg.locator("#batted-balls").count() == 0 and pg.errors == []
+
+
+def test_hovering_a_figure_shows_a_tooltip_with_the_numbers_and_leaving_hides_it(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    seg = c.locator("svg rect.bbc-seg").first
+    seg.scroll_into_view_if_needed()
+    box = seg.bounding_box()
+    pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    tip = c.locator(".bbc-tip")
+    assert tip.is_visible() and "of his batted balls (league" in tip.inner_text() and tip.get_attribute("aria-hidden") == "true"
+    pg.mouse.move(5, 5)
+    assert not tip.is_visible()
+    marker = c.locator("svg circle.bbc-dot")
+    mb = marker.bounding_box()
+    pg.mouse.move(mb["x"] + mb["width"] / 2, mb["y"] + mb["height"] / 2)
+    assert "should have produced" in tip.inner_text()
+
+
+def test_a_failed_season_change_keeps_the_card_says_so_and_try_again_works(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    pg.route(ROUTE, lambda route: route.fulfill(status=500, body="{}"))
+    c.locator("select.bbc-season").select_option("2032")
+    pg.wait_for_selector("#batted-balls .bbc-retry")
+    assert "Could not load 2032" in c.locator(".bbc-status").inner_text() and c.locator("select.bbc-season").input_value() == "2033"
+    assert c.locator(".bbc-head").count() == 1
+    assert pg.evaluate("document.activeElement.className") == "bbc-retry"
+    pg.unroute(ROUTE)
+    pg.keyboard.press("Enter")
+    pg.wait_for_function("() => document.querySelector('.bbc-season').value === '2032' && document.querySelector('#batted-balls .bbc-status').hidden")
+    pg.errors.clear()                                                              # the failed request logs one console line, not a page error
+
+
+def test_a_first_load_that_fails_leaves_the_card_hidden_without_an_error_message(ctx, base_url):
+    pg = ctx.new_page()
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)) if "renderMyPicks" not in str(getattr(e, "stack", "")) else None)
+    pg.route(ROUTE, lambda route: route.fulfill(status=500, body="{}"))
+    pg.goto(f"{base_url}/player/100", wait_until="load")
+    pg.wait_for_timeout(500)
+    assert pg.locator("#batted-balls").is_hidden() and pg.locator("#batted-balls .bbc-status").is_hidden() and pg.errors == []
+
+
+def test_the_card_reads_at_least_10_px_and_does_not_overflow_its_panel(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    r = pg.evaluate("""() => { const root = document.getElementById('batted-balls'), svgs = [...root.querySelectorAll('svg')];
+      const sizes = svgs.flatMap(s => { const k = s.getBoundingClientRect().width / s.viewBox.baseVal.width;
+        return [...s.querySelectorAll('text')].map(t => parseFloat(getComputedStyle(t).fontSize) * k); });
+      const px = [...root.querySelectorAll('.bbc-head, .bbc-legend, .bbc-nums summary, .bbc-n')].map(e => parseFloat(getComputedStyle(e).fontSize));
+      return {smallest: Math.min(...sizes, ...px), overflow: root.scrollWidth - root.clientWidth}; }""")
+    assert r["smallest"] >= 10 and r["overflow"] <= 1, r

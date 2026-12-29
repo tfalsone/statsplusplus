@@ -95,15 +95,15 @@ def seed_sql(league: Path, table: str, rows: list[dict]) -> None:
 
 # 2031: hitter 100 was traded (two stints), 200 and the minor leaguer 103 have one; pitcher 101 was traded, 201 has one.
 BAT_2031 = [
-    dict(player_id=100, team_id=1, pa=300, ab=270, h=80, d=15, t=1, hr=10, bb=25, k=60, sb=5, war=1.5, hbp=3, sf=2),
-    dict(player_id=100, team_id=2, pa=150, ab=135, h=30, d=6, t=0, hr=4, bb=12, k=30, sb=2, war=0.5, hbp=1, sf=1),
-    dict(player_id=200, team_id=2, pa=380, ab=350, h=91, d=18, t=1, hr=12, bb=25, k=80, sb=3, war=1.2, hbp=2, sf=3),
-    dict(player_id=103, team_id=1, pa=200, ab=180, h=45, d=8, t=1, hr=5, bb=15, k=40, sb=4, war=0.4, hbp=2, sf=1),
+    dict(player_id=100, team_id=1, pa=300, ab=270, h=80, d=15, t=1, hr=10, bb=25, k=60, sb=5, war=1.5, hbp=3, sf=2, cs=0, rbi=0, g=100),
+    dict(player_id=100, team_id=2, pa=150, ab=135, h=30, d=6, t=0, hr=4, bb=12, k=30, sb=2, war=0.5, hbp=1, sf=1, cs=0, rbi=0, g=50),
+    dict(player_id=200, team_id=2, pa=380, ab=350, h=91, d=18, t=1, hr=12, bb=25, k=80, sb=3, war=1.2, hbp=2, sf=3, cs=0, rbi=0, g=100),
+    dict(player_id=103, team_id=1, pa=200, ab=180, h=45, d=8, t=1, hr=5, bb=15, k=40, sb=4, war=0.4, hbp=2, sf=1, cs=0, rbi=0, g=60),
 ]
 PIT_2031 = [
-    dict(player_id=101, team_id=1, ip=100.0, outs=300, g=20, gs=20, er=40, k=100, bb=30, ha=90, hra=10, fb=150, war=2.0, r=45),
-    dict(player_id=101, team_id=2, ip=50.0, outs=150, g=10, gs=10, er=20, k=50, bb=15, ha=45, hra=6, fb=80, war=1.0, r=22),
-    dict(player_id=201, team_id=2, ip=180.0, outs=540, g=30, gs=30, er=70, k=150, bb=50, ha=160, hra=20, fb=250, war=3.0, r=75),
+    dict(player_id=101, team_id=1, ip=100.0, outs=300, g=20, gs=20, er=40, k=100, bb=30, ha=90, hra=10, fb=150, war=2.0, r=45, w=0, l=0, sv=0, hld=0, bs=0, qs=0),
+    dict(player_id=101, team_id=2, ip=50.0, outs=150, g=10, gs=10, er=20, k=50, bb=15, ha=45, hra=6, fb=80, war=1.0, r=22, w=0, l=0, sv=0, hld=0, bs=0, qs=0),
+    dict(player_id=201, team_id=2, ip=180.0, outs=540, g=30, gs=30, er=70, k=150, bb=50, ha=160, hra=20, fb=250, war=3.0, r=75, w=0, l=0, sv=0, hld=0, bs=0, qs=0),
 ]
 
 

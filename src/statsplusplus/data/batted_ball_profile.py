@@ -156,6 +156,16 @@ def _luck_histogram(conn: sqlite3.Connection, side: str, season: int) -> tuple[l
     return bars, sorted(scores)
 
 
+def standing(score: float, scores: list[float], pit: bool) -> str:
+    """One plain sentence on where his luck sits among the league's players ('' with nobody to compare): luckier than most, or unluckier."""
+    if not scores:
+        return ""
+    below = 100 * sum(1 for s in scores if s < score) / len(scores)
+    above = 100 * sum(1 for s in scores if s > score) / len(scores)
+    who = "pitchers" if pit else "hitters"
+    return f" Luckier than {below:.0f}% of the league's {who}." if below >= above else f" Unluckier than {above:.0f}% of the league's {who}."
+
+
 def _fmt(v: float, dec: int) -> str:
     return f"{v:.{dec}f}"
 
@@ -165,7 +175,7 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
     pit = side == "pitcher"
     he = "they" if pit else "he"
     out = [{"label": f"How hard {he} hit{'' if pit else 's'} it", "value": f"{_fmt(f['ev'], 1)} mph", "league": f"{_fmt(lgv['ev'], 1)} mph", "tip": "Average exit velocity"},
-           {"label": "Balls in the league's hardest quarter", "value": f"{_fmt(f['hard'], 0)}%", "league": f"{cut:.0f}+ mph", "tip": "Hard-hit rate"},
+           {"label": "Balls in the league's hardest quarter", "value": f"{_fmt(f['hard'], 0)}%", "note": f"{cut:.0f}+ mph", "tip": "Hard-hit rate"},
            {"label": "Balls at the best angle", "value": f"{_fmt(f['sweet'], 0)}%", "league": f"{_fmt(lgv['sweet'], 0)}%", "tip": "Sweet-spot rate (8 to 32 degrees)"}]
     if gate and f["barrel"] is not None:
         out.append({"label": "Barrels", "value": f"{_fmt(f['barrel'], 1)}%", "league": f"{_fmt(lgv['barrel'], 1)}%", "tip": "Barrel rate"})
@@ -221,12 +231,11 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
         key = luck_key(gap, t["bip"], side)
         bars, scores = _luck_histogram(conn, side, season)
         score = -gap if pit else gap
-        ahead = 100 * sum(1 for s in scores if s < score) / len(scores) if scores else None
         sentence = (f"{'He allowed' if pit else 'He produced'} {f['woba']:.3f} on contact; {'the contact he allowed' if pit else 'his contact'} "
                     f"should have {'allowed' if pit else 'produced'} {f['xw']:.3f}.")
         luck = {"kind": key, "word": PHRASES["luck"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),
                 "score": round(score, 4), "span": HIST_SPAN, "band": round(luck_band(t["bip"]), 4), "hist": bars,
-                "tip": sentence + (f" Luckier than {ahead:.0f}% of the league's {'pitchers' if pit else 'hitters'}." if ahead is not None else "")}
+                "tip": sentence + standing(score, scores, pit)}
     headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     summary = f"{headline['type']}{', ' + headline['quality'].lower() if headline['quality'] else ''}. {t['bip']} batted balls{' allowed' if pit else ''} in {season}."
     summary += " " + ", ".join(f"{name.lower()} {mix[k]:.0f}% (league {lmix[k]:.0f}%)" for k, name in _CLASS_NAMES) + "."

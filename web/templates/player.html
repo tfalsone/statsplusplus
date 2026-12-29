@@ -1110,6 +1110,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
       {{ scouting_panel() }}
       {{ stats_snapshot() }}
       {% if show_recent_form %}{% include "_recent_form.html" %}{% endif %}
+      {% if show_batted_balls %}{% include "_batted_balls.html" %}{% endif %}
       {{ percentile_panel() }}
       {{ fielding_pctile_panel() }}
     </div>
