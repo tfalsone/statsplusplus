@@ -112,6 +112,11 @@ class RollingResult:
         return f"{self.n} {self.unit}"
 
 
+def higher_is_better(stat: str, side: str) -> bool:
+    """Whether a higher value of ``stat`` is better for the player: a pitcher reads the batters' side the other way."""
+    return _BATTER_HIGHER_IS_BETTER[stat] == (side == "batter")
+
+
 def _key(r: Mapping[str, Any]) -> tuple[Any, ...]:
     return (r.get("date") or "", r.get("time") or 0, r.get("game_id") or 0, r.get("inning") or 0,
             r.get("outs") or 0, r.get("pa_id") or 0)
@@ -255,7 +260,7 @@ def rolling_stat(series: Union[PaSeries, Sequence[Mapping[str, Any]]], window: i
     season = _value(stat, counts(0, n), weights) if n else None
     league = weights.lg_woba if (stat == "woba" and weights is not None) else None
     unit = _UNITS[side]
-    better = _BATTER_HIGHER_IS_BETTER[stat] == (side == "batter")
+    better = higher_is_better(stat, side)
     if n < window:
         return RollingResult(stat, window, unit, n, False, None, season, league, better, ())
     points = tuple(TrendPoint(hi, rows[hi - 1].get("date"), _value(stat, counts(hi - window, hi), weights))
