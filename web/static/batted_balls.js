@@ -123,10 +123,11 @@
   function cellTip(d, c, g) {
     var pit = d.side === 'pitcher', F = d.fingerprint;
     var head = (5 * c[0]) + ' to ' + (5 * c[0] + 5) + ' mph, ' + (6 * c[1]) + ' to ' + (6 * c[1] + 6) + ' degrees: ';
-    var mine = c[2] + (c[2] === 1 ? ' ball' : ' balls') + (pit ? ' allowed' : ' of his') + ' (' + (100 * c[2] / d.bip).toFixed(1) + '%)';
+    var mine = pit ? c[2] + (c[2] === 1 ? ' ball allowed' : ' balls allowed') : c[2] + ' of his balls';
+    mine += ' (' + (100 * c[2] / d.bip).toFixed(1) + '%)';
     if (!F.league) { return head + mine; }
     var lg = F.lg_total ? (100 * c[3] / F.lg_total).toFixed(1) + '% of the league\u2019s balls' : '';
-    return head + mine + '. League: ' + lg + (c[3] ? ', worth ' + (c[4] / 1000).toFixed(3) + ' per ball.' : '.');
+    return head + mine + '. League: ' + lg + (c[3] ? ', worth ' + (c[4] / 1000).toFixed(3) + ' wOBA per ball.' : '.');
   }
 
   function fingerprint(d) {

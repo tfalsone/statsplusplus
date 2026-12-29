@@ -188,9 +188,30 @@ def _bin_of(ev: float, la: float) -> Cell:
     return int(min(max(ev, E0 * 5), E1 * 5 - 0.001) // 5), int(min(max(la, J0 * 6), (J1 + 1) * 6 - 0.001) // 6)
 
 
-def _span(cells: set[Cell]) -> str:
-    es, js = [e for e, _ in cells], [j for _, j in cells]
-    return f"{5 * min(es)} to {5 * max(es) + 5} mph, {6 * min(js)} to {6 * max(js) + 6} degrees"
+def _quartile_bins(weights: dict[int, float]) -> tuple[int, int]:
+    """The bins holding the 25th and the 75th percentile of the balls, given the balls in each bin."""
+    total, acc, lo, hi = sum(weights.values()), 0.0, None, None
+    for b in sorted(weights):
+        acc += weights[b]
+        if lo is None and acc >= 0.25 * total:
+            lo = b
+        if hi is None and acc >= 0.75 * total:
+            hi = b
+    return (lo if lo is not None else 0), (hi if hi is not None else 0)
+
+
+def _middle(counts: dict[Cell, float]) -> str:
+    """The middle half of the balls on each axis, from the lower edge of the bin holding the 25th percentile to the upper edge of the 75th:
+    '78 to 93 mph, 2 to 30 degrees'. '' with no balls. (Not the extent of the core outline, which is a bounding box of a ragged shape.)"""
+    if not counts:
+        return ""
+    by_e: dict[int, float] = {}
+    by_j: dict[int, float] = {}
+    for (e, j), n in counts.items():
+        by_e[e] = by_e.get(e, 0.0) + n
+        by_j[j] = by_j.get(j, 0.0) + n
+    (e0, e1), (j0, j1) = _quartile_bins(by_e), _quartile_bins(by_j)
+    return f"{5 * e0} to {5 * e1 + 5} mph, {6 * j0} to {6 * j1 + 6} degrees"
 
 
 def _fingerprint(balls: list[tuple[float, float]], lc: Optional[reader.LeagueContact], barrel_cut: Optional[float], cut: float) -> dict[str, Any]:
@@ -203,9 +224,10 @@ def _fingerprint(balls: list[tuple[float, float]], lc: Optional[reader.LeagueCon
         mine[b] = mine.get(b, 0) + 1
     his_core = sorted([e, j] for e, j in core(smooth(smooth({b: float(n) for b, n in mine.items()}))) if _in_grid(e, j))
     model = lc.model if lc is not None else None
+    out_mid = _middle({b: float(n) for b, n in mine.items() if _in_grid(*b)})
     cells: dict[Cell, list[int]] = {b: [n, 0, 0] for b, n in mine.items()}
     out: dict[str, Any] = {"grid": {"e0": E0, "e1": E1, "j0": J0, "j1": J1}, "cut": cut, "league": model is not None, "his_core": his_core,
-                           "lg_core": [], "barrel": []}
+                           "lg_core": [], "barrel": [], "his_mid": out_mid, "lg_mid": ""}
     if model is not None:
         lg_counts: dict[Cell, float] = {}
         values = []
@@ -218,6 +240,7 @@ def _fingerprint(balls: list[tuple[float, float]], lc: Optional[reader.LeagueCon
                 if barrel_cut is not None and v >= barrel_cut:
                     out["barrel"].append([e, j])
         out["barrel"].sort()
+        out["lg_mid"] = _middle(lg_counts)
         out["lg_core"] = sorted([e, j] for e, j in core(smooth(lg_counts)) if _in_grid(e, j))
         out["v_lo"], out["v_hi"] = round(1000 * min(values)), round(1000 * max(values))
         out["lg_total"] = model.n
@@ -262,10 +285,9 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
            {"label": "Balls at the best angle", "value": f"{_fmt(f['sweet'], 0)}%", "league": f"{_fmt(lgv['sweet'], 0)}%", "tip": "Sweet-spot rate (8 to 32 degrees)"}]
     if gate and f["barrel"] is not None:
         out.append({"label": "Barrels", "value": f"{_fmt(f['barrel'], 1)}%", "league": f"{_fmt(lgv['barrel'], 1)}%", "tip": "Barrel rate"})
-    his, lg_core = {tuple(c) for c in fp["his_core"]}, {tuple(c) for c in fp["lg_core"]}
-    if his:
-        out.append({"label": f"Where half of {'the contact' if pit else 'his contact'} lands", "value": _span(his), "league": _span(lg_core) if lg_core else "",
-                    "tip": "The cells of the exit velocity by launch angle map that hold half of the batted balls"})
+    if fp["his_mid"]:
+        out.append({"label": f"Middle half of {'the balls allowed' if pit else 'his balls'}", "value": fp["his_mid"], "league": fp["lg_mid"],
+                    "tip": "The exit velocity and launch angle range holding the middle half of the batted balls on each axis"})
     for k, name in (("gb", "Ground balls"), ("ld", "Line drives"), ("fb", "Fly balls"), ("pu", "Pop-ups")):
         out.append({"label": name, "value": f"{_fmt(f[k], 0)}%", "league": f"{_fmt(lgv[k], 0)}%", "tip": "Share of batted balls"})
     if gate and f["xw"] is not None and f["woba"] is not None:
@@ -330,9 +352,9 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
     headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     summary = f"{headline['type']}{', ' + headline['quality'].lower() if headline['quality'] else ''}. {t['bip']} batted balls{' allowed' if pit else ''} in {season}."
     summary += " " + ", ".join(f"{name.lower()} {mix[k]:.0f}% (league {lmix[k]:.0f}%)" for k, name in _CLASS_NAMES) + "."
-    if fingerprint["his_core"]:
-        summary += (f" Half of {'the contact he allowed' if pit else 'his contact'} lands at {_span({tuple(c) for c in fingerprint['his_core']})}"
-                    + (f"; the league's half, at {_span({tuple(c) for c in fingerprint['lg_core']})}." if fingerprint["lg_core"] else "."))
+    if fingerprint["his_mid"]:
+        summary += (f" The middle half of {'the balls he allowed' if pit else 'his balls'} are at {fingerprint['his_mid']}"
+                    + (f"; the league's, at {fingerprint['lg_mid']}." if fingerprint["lg_mid"] else "."))
     if barrel:
         summary += f" Barrels {barrel['value']:.1f}% (league {barrel['league']:.1f}%)."
     if luck:

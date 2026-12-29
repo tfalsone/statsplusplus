@@ -333,16 +333,24 @@ def test_under_fifty_balls_has_no_fingerprint(built):
     assert "fingerprint" not in bbp.profile(conn, league, 78, "batter")
 
 
-def test_the_numbers_say_where_half_of_the_contact_lands_for_him_and_for_the_league(built):
+def test_the_numbers_give_the_middle_half_on_each_axis_for_him_and_for_the_league(built):
     conn, league = built
     out = bbp.profile(conn, league, HITTER, "batter")
-    item = next(n for n in out["numbers"] if n["label"] == "Where half of his contact lands")
+    item = next(n for n in out["numbers"] if n["label"] == "Middle half of his balls")
     fp = out["fingerprint"]
-    es, js = [e for e, _ in fp["his_core"]], [j for _, j in fp["his_core"]]
-    assert item["value"] == f"{5 * min(es)} to {5 * max(es) + 5} mph, {6 * min(js)} to {6 * max(js) + 6} degrees"
-    assert "mph" in item["league"] and "degrees" in item["league"]
+    assert item["value"] == fp["his_mid"] and item["league"] == fp["lg_mid"] and "mph" in item["league"]
+    ev = [c for c in fp["cells"] if c[2]]
+    lo, hi = (int(x) for x in item["value"].split(" mph")[0].split(" to "))
+    inside = sum(c[2] for c in ev if lo <= 5 * c[0] and 5 * c[0] + 5 <= hi)
+    assert inside >= 0.5 * sum(c[2] for c in ev)                                  # at least half of his balls are inside the exit velocity range
     p = bbp.profile(conn, league, PITCHER, "pitcher")
-    assert "Where half of the contact lands" in [n["label"] for n in p["numbers"]]
+    assert "Middle half of the balls allowed" in [n["label"] for n in p["numbers"]]
+
+
+def test_the_middle_half_is_the_bin_edges_around_the_quartiles():
+    assert bbp._middle({}) == ""
+    assert bbp._middle({(12, 0): 10.0}) == "60 to 65 mph, 0 to 6 degrees"
+    assert bbp._middle({(10, 0): 1.0, (12, 1): 2.0, (15, 3): 1.0}) == "50 to 65 mph, 0 to 12 degrees"
 
 
 def test_the_payload_with_the_fingerprint_stays_under_nine_kilobytes(built):

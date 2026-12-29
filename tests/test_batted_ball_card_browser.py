@@ -283,9 +283,9 @@ def test_the_whole_card_stays_within_480_px_on_a_desktop_and_stacks_when_narrow(
     assert pg.evaluate("document.querySelector('.bbc-figs').getBoundingClientRect().width") > 0
 
 
-def test_the_disclosure_holds_where_half_the_contact_lands(ctx, base_url):
+def test_the_disclosure_holds_the_middle_half_of_his_balls(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     c.locator("summary").click()
     text = c.locator(".bbc-dl").inner_text()
-    assert "Where half of his contact lands" in text and "mph" in text and "degrees" in text
+    assert "Middle half of his balls" in text and "mph" in text and "degrees" in text
