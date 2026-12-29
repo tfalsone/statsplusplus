@@ -77,6 +77,11 @@
   padding: 6px 16px; min-height: 38px; min-width: 52px; cursor: pointer;
 }
 .rf .rf-seg:last-child { border-right: 0; }
+/* a window that would give too few game days stays in the strip, greyed and struck through, with its reason in the line below */
+.rf .rf-seg[aria-disabled="true"] { color: var(--text-dim); text-decoration: line-through; cursor: not-allowed; }
+.rf .rf-seg[aria-disabled="true"]:hover { background: var(--surface); }
+.rf .rf-menu .rf-sub { margin: 6px 4px 2px; font-size: 11px; color: var(--text-dim); max-width: 260px; }
+.rf .rf-mark { fill: var(--surface); stroke: var(--text-dim); stroke-width: 1.4; }
 .rf .rf-seg[aria-checked="true"] { background: var(--highlight); font-weight: 700; box-shadow: inset 0 -2px 0 var(--green); }
 .rf .rf-menu-stat { width: 360px; }
 .rf .rf-grp { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; padding: 6px 4px 2px; }

@@ -158,7 +158,7 @@ def test_a_hitter_gets_the_last_100_pa_against_his_season_and_the_league(tmp_pat
     d = make_league(tmp_path)
     mine = player_rows(130)
     seed(d, mine + background(6000, 2))
-    out = run(d)
+    out = run(d, window=100)
     codes = [r["result"] for r in mine]
     assert out["available"] is True and out["role"] == "batter" and out["unit"] == "PA" and out["n"] == 130
     assert out["window"] == 100 and out["stat"] == "woba" and out["enough"] is True
@@ -167,8 +167,8 @@ def test_a_hitter_gets_the_last_100_pa_against_his_season_and_the_league(tmp_pat
     bg = [r["result"] for r in background(6000, 2)]
     assert out["league"] == pytest.approx(hand_woba(codes + bg))
     assert out["higher_is_better"] is True and out["format"] == "rate"
-    assert out["windows"] == [25, 50, 100, 200] and out["season"] == 2034
-    assert len(out["points"]) == 31 and out["points"][-1]["v"] == pytest.approx(out["current"], abs=1e-4)
+    assert [w["n"] for w in out["windows"]] == [25, 50, 100, 200] and out["season"] == 2034
+    assert len(out["points"]) == days_of(130, 100) == 16 and out["points"][-1]["v"] == pytest.approx(out["current"], abs=1e-4)
     assert out["points"][0]["pa"] == 100 and out["points"][-1]["pa"] == 130
 
 
@@ -292,7 +292,7 @@ def test_a_card_for_a_short_series_shows_the_season_and_no_trend(tmp_path):
     d = make_league(tmp_path)
     mine = player_rows(60)
     seed(d, mine + background(6000, 3))
-    out = run(d)
+    out = run(d, window=100)
     card = {c["key"]: c for c in out["cards"]}["woba"]
     assert card["points"] == [] and card["value"] == pytest.approx(hand_woba([r["result"] for r in mine]))
 
@@ -337,7 +337,7 @@ def test_a_window_or_stat_that_is_not_offered_is_refused(tmp_path):
 def test_a_short_series_shows_the_count_and_no_trend(tmp_path):
     d = make_league(tmp_path)
     seed(d, player_rows(60) + background(6000, 7))
-    out = run(d)
+    out = run(d, window=100)
     assert out["available"] is True and out["enough"] is False
     assert out["label"] == "60 PA" and out["n"] == 60
     assert out["current"] is None and out["points"] == []
@@ -420,7 +420,7 @@ def test_every_window_of_a_220_pa_season_has_its_own_hand_computed_value(tmp_pat
         out = run(d, window=w)
         assert out["enough"] is True and out["window"] == w
         assert out["current"] == pytest.approx(hand_woba(codes[-w:])), w
-        assert out["points"][-1]["v"] == pytest.approx(out["current"], abs=1e-4) and len(out["points"]) == min(220 - w + 1, rf.MAX_POINTS)
+        assert out["points"][-1]["v"] == pytest.approx(out["current"], abs=1e-4) and len(out["points"]) == min(days_of(220, w), rf.MAX_POINTS)
         assert out["season_value"] == pytest.approx(hand_woba(codes))
         seen[w] = out["current"]
     assert len({round(v, 9) for v in seen.values()}) == 4             # four different numbers, one per window
@@ -550,13 +550,13 @@ def test_the_route_returns_the_panel_data_with_the_default_window_and_stat(route
     r = route_client.get(f"/api/player/{HITTER}/recent-form")
     assert r.status_code == 200 and r.is_json
     j = r.get_json()
-    assert j["available"] is True and j["window"] == 100 and j["stat"] == "woba" and j["unit"] == "PA"
+    assert j["available"] is True and j["window"] == j["default_window"] == 50 and j["stat"] == "woba" and j["unit"] == "PA"
 
 
 @pytest.mark.real_web
 def test_the_route_takes_a_window_and_a_stat(route_client):
     j = route_client.get(f"/api/player/{HITTER}/recent-form?window=25&stat=k_pct").get_json()
-    assert j["window"] == 25 and j["stat"] == "k_pct" and len(j["points"]) == 106
+    assert j["window"] == 25 and j["stat"] == "k_pct" and len(j["points"]) == days_of(130, 25) == 53
 
 
 @pytest.mark.real_web
@@ -611,6 +611,11 @@ def test_the_route_says_nothing_to_show_for_a_player_with_no_plate_appearances(r
 # --- is he hot or cold: the recent window against the rest of his season
 
 
+def days_of(n, w, per_day=2):
+    """How many game days of trend a w window gives a series of n plate appearances at per_day a day (the test fixture's pace)."""
+    return len({day(i, per_day) for i in range(w - 1, n)})
+
+
 def rows_of(codes, start_id=1, batter=HITTER, pitcher=PITCHER):
     """One PA per code on consecutive days (no velocity, so a hit is a hit)."""
     return [api_row(start_id + i, day(i), c, batter=batter, pitcher=pitcher)
@@ -662,7 +667,7 @@ def test_a_window_under_50_is_never_called_hot_or_cold(tmp_path):
 def test_a_series_shorter_than_the_window_has_no_verdict(tmp_path):
     d = make_league(tmp_path)
     seed(d, player_rows(60) + background(6000, 19))
-    out = run(d)
+    out = run(d, window=100)
     assert out["enough"] is False and out["form"] is None and out["form_text"] is None
 
 
@@ -720,3 +725,117 @@ def test_the_note_on_hot_and_cold_says_it_is_a_rule_of_thumb(tmp_path):
     note = run(d, window=50)["form_note"]
     assert "rule of thumb" in note and "not a statistical test" in note
     assert run(d, window=25)["form_note"] == note                                # said whatever the window
+
+
+# --- one point per game day, and windows that are offered only when they give a trend (#145 owner decision)
+
+
+def dated(dates, codes=None, start_id=1, batter=HITTER, pitcher=PITCHER):
+    """One plate appearance per entry of ``dates`` (the same date repeated for several in a day); a single when not told."""
+    codes = codes or [S] * len(dates)
+    return [api_row(start_id + i, dt, c, batter=batter, pitcher=pitcher) for i, (dt, c) in enumerate(zip(dates, codes))]
+
+
+def test_a_game_day_is_one_point_the_value_after_the_days_last_plate_appearance(tmp_path):
+    d = make_league(tmp_path)
+    # 12 days of 4 plate appearances: day i is K, S, BB, HR repeated, so each day (four in a row) is worth the same
+    dates = [f"2034-04-{1 + i // 4:02d}" for i in range(48)]
+    codes = [[K_, S, BB, HR][i % 4] for i in range(48)]
+    rows = dated(dates, codes)
+    seed(d, rows + background(6000, 5))
+    out = run(d, window=25)
+    pts = out["points"]
+    # window 25 ends on plate appearances 25..48; the last of each date is 28, 32, 36, 40, 44, 48 (and 25..27 share the 7th date)
+    assert [p["pa"] for p in pts] == [28, 32, 36, 40, 44, 48]
+    assert [p["d"] for p in pts] == [f"2034-04-{7 + i:02d}" for i in range(6)]
+    for p in pts:                                                              # each value is the hand-computed wOBA of the 25 ending there
+        assert p["v"] == pytest.approx(hand_woba(codes[p["pa"] - 25:p["pa"]]), abs=1e-4)
+    assert pts[-1]["v"] == pytest.approx(out["current"], abs=1e-4) and pts[-1]["pa"] == out["n"]    # the last day is NOW
+    assert pts[0]["pa"] == 28                                                  # the first day that has a full window (its last value)
+
+
+def test_the_last_point_is_now_even_when_the_last_day_is_only_one_plate_appearance(tmp_path):
+    d = make_league(tmp_path)
+    dates = [f"2034-04-{1 + i // 4:02d}" for i in range(50)]                   # the last day has two plate appearances
+    seed(d, dated(dates, [[K_, S, BB, HR][i % 4] for i in range(50)]) + background(6000, 5))
+    out = run(d, window=25)
+    assert out["points"][-1]["pa"] == 50 and out["points"][-1]["v"] == pytest.approx(out["current"], abs=1e-4)
+
+
+def test_the_cards_are_collapsed_to_game_days_too(tmp_path):
+    d = make_league(tmp_path)
+    dates = [f"2034-04-{1 + i // 4:02d}" for i in range(48)]
+    seed(d, dated(dates, [[K_, S, BB, HR][i % 4] for i in range(48)]) + background(6000, 5))
+    out = run(d, window=25)
+    assert len({c["key"] for c in out["cards"]}) == 5
+    for c in out["cards"]:
+        assert len(c["points"]) == 6 and c["points"][-1] == pytest.approx(c["value"], abs=1e-3), c["key"]
+
+
+def test_a_long_run_of_days_is_thinned_to_the_limit_keeping_both_ends(tmp_path):
+    d = make_league(tmp_path)
+    n = 700                                                                    # 700 plate appearances, one a day for 700 days is out of a season;
+    dates = [(date(2034, 3, 1) + timedelta(days=i // 4)).isoformat() for i in range(n)]    # so four a day: 175 game days
+    seed(d, dated(dates, [[K_, S, BB, HR][i % 4] for i in range(n)]) + background(6000, 5))
+    out = run(d, window=25)
+    assert len(out["points"]) == rf.MAX_POINTS == 140 and out["points"][-1]["pa"] == n
+    assert out["points"][0]["pa"] == 28                                       # the first full-window day's last plate appearance
+    assert len(json.dumps(out)) < 14_000                                       # still small
+
+
+def test_each_window_says_how_many_game_days_it_gives_and_why_not(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(124) + background(6000, 5))                            # two plate appearances a day: 62 game days
+    out = run(d)
+    by = {w["n"]: w for w in out["windows"]}
+    assert [by[w]["available"] for w in (25, 50, 100, 200)] == [True, True, False, False]
+    assert by[25]["points"] == days_of(124, 25) and by[50]["points"] == days_of(124, 50) == 38
+    assert by[100]["points"] == days_of(124, 100) == 13 and by[100]["reason"] == "needs about 34 more PA"     # (30 - 13) days at 2 a day
+    assert by[200]["points"] == 0 and by[200]["reason"] == "124 PA so far"
+    assert by[25]["reason"] is None and by[50]["reason"] is None
+
+
+def test_a_pitchers_reasons_say_batters_faced(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(124) + background(6000, 5))
+    by = {w["n"]: w for w in run(d, PITCHER)["windows"]}
+    assert by[200]["reason"] == "124 BF so far" and by[100]["reason"].endswith("more BF")
+
+
+def test_the_default_window_is_the_longest_that_gives_thirty_game_days(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(124) + background(6000, 5))
+    short = run(d)
+    assert short["default_window"] == 50 and short["window"] == 50              # a 124 PA hitter
+    d2 = make_league(tmp_path / "long")
+    four_a_day = [(date(2034, 3, 1) + timedelta(days=i // 4)).isoformat() for i in range(600)]       # 150 game days, a real pace
+    seed(d2, dated(four_a_day, [[K_, S, BB, HR][i % 4] for i in range(600)]) + background(6000, 5))
+    big = run(d2)
+    assert big["default_window"] == 200 and big["window"] == 200                # a 600 PA hitter: 200 gives 101 game days
+    assert all(w["available"] for w in big["windows"])
+
+
+def test_a_hitter_with_too_few_days_for_any_window_defaults_to_the_smallest(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(40) + background(6000, 5))                              # 40 PA: window 25 gives 8 days
+    out = run(d)
+    assert out["default_window"] == 25 and out["window"] == 25 and out["enough"] is True
+    assert not out["windows"][0]["available"] and out["windows"][0]["reason"].startswith("needs about")
+    tiny = run(d, window=100)
+    assert tiny["enough"] is False and tiny["label"] == "40 PA"                 # asked for a bigger window: the count, no trend
+
+
+def test_the_windows_come_from_one_pass_and_the_payload_stays_small(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(400) + background(6000, 5))
+    out = run(d, window=25)
+    assert len(json.dumps(out)) < 12_000
+    assert len(json.dumps(out["windows"])) < 600
+
+
+@pytest.mark.real_web
+def test_the_route_without_a_window_uses_the_players_default(route_client):
+    j = route_client.get(f"/api/player/{HITTER}/recent-form").get_json()
+    assert j["window"] == j["default_window"] and [w["n"] for w in j["windows"]] == [25, 50, 100, 200]
+    asked = route_client.get(f"/api/player/{HITTER}/recent-form?window=200").get_json()
+    assert asked["window"] == 200 and asked["enough"] is False and asked["default_window"] == j["default_window"]
