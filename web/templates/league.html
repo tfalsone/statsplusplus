@@ -1372,7 +1372,7 @@ function fvBadgeClass(fv) {
   return 'fv-badge-gray';
 }
 
-async function selectOrg(side, tid) {
+async function selectOrg(side, tid, extSignal) {
   tid = parseInt(tid, 10);
   const s = sides[side];
   if (s.players.length && s.teamId && s.teamId !== tid) {
@@ -1385,24 +1385,19 @@ async function selectOrg(side, tid) {
     document.getElementById('total-' + side).innerHTML = '';
   }
   if (tradeAborts[side]) { tradeAborts[side].abort(); tradeAborts[side] = null; }
-  const rosterEl = document.getElementById('roster-' + side);
-  const ctrlEl = document.getElementById('controls-' + side);
+  const rosterEl = document.getElementById('roster-' + side), ctrlEl = document.getElementById('controls-' + side);
+  if (extSignal && extSignal.aborted) return;
+  s.roster = [];
   if (!tid) {
-    s.teamId = null; s.roster = [];
-    if (ctrlEl) ctrlEl.style.display = 'none';
+    s.teamId = null; if (ctrlEl) ctrlEl.style.display = 'none';
     if (rosterEl) { rosterEl.setAttribute('aria-busy', 'false'); rosterEl.innerHTML = ''; }
-    rebuildOrgDropdowns(); renderBalance();
-    return;
+    rebuildOrgDropdowns(); renderBalance(); return;
   }
-  s.teamId = tid;
-  rebuildOrgDropdowns();
-  const ctrl = new AbortController();
-  tradeAborts[side] = ctrl;
+  s.teamId = tid; rebuildOrgDropdowns(); renderBalance();
+  const ctrl = new AbortController(); tradeAborts[side] = ctrl;
+  if (extSignal) extSignal.addEventListener('abort', () => ctrl.abort(), { once: true });
   if (ctrlEl) ctrlEl.style.display = 'none';
-  if (rosterEl) {
-    rosterEl.setAttribute('aria-busy', 'true');
-    rosterEl.innerHTML = LeagueTabs.renderSkeleton({ rows: 5, toolbar: false });
-  }
+  if (rosterEl) { rosterEl.setAttribute('aria-busy', 'true'); rosterEl.innerHTML = LeagueTabs.renderSkeleton({ rows: 5, toolbar: false }); }
   LeagueTabs.announce('Loading organization roster…');
   try {
     const resp = await fetch('/api/org-players/' + tid, { signal: ctrl.signal });
@@ -1415,11 +1410,11 @@ async function selectOrg(side, tid) {
     buildLevelTabs(side); filterRoster(side); renderBalance();
     LeagueTabs.announce('Organization roster loaded.');
   } catch (err) {
-    if (ctrl.signal.aborted || tradeAborts[side] !== ctrl || (err && err.name === 'AbortError')) return;
-    if (rosterEl) {
-      rosterEl.setAttribute('aria-busy', 'false');
-      LeagueTabs.renderError(rosterEl, { label: 'organization roster', panel: rosterEl, onRetry: () => selectOrg(side, tid) });
+    if (ctrl.signal.aborted || tradeAborts[side] !== ctrl || (err && err.name === 'AbortError')) {
+      if (rosterEl && tradeAborts[side] === ctrl) rosterEl.setAttribute('aria-busy', 'false');
+      return;
     }
+    if (rosterEl) { rosterEl.setAttribute('aria-busy', 'false'); LeagueTabs.renderError(rosterEl, { label: 'organization roster', panel: rosterEl, onRetry: () => selectOrg(side, tid) }); }
     LeagueTabs.announce('Failed to load organization roster.');
   }
 }
@@ -2948,51 +2943,39 @@ renderDraftBoard('all');
 </script>
 <script>
 LeagueTabs.register('waivers', {
-  label: 'Waivers',
-  url: '/api/waiver-wire',
-  container: '#waiver-wire-content',
-  skeleton: { rows: 6, toolbar: false },
+  label: 'Waivers', container: '#waiver-wire-content', skeleton: { rows: 6, toolbar: false },
+  load(ctx) {
+    const c = document.getElementById('waiver-count'); if (c) c.textContent = '(Loading…)';
+    return fetch('/api/waiver-wire', { signal: ctx.signal }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .catch(err => { if (c) c.textContent = ''; throw err; });
+  },
   render(data, ctx) {
-    const esc = LeagueTabs.escapeHtml, players = (data && data.players) || [];
-    const countEl = document.getElementById('waiver-count');
+    const esc = LeagueTabs.escapeHtml, players = (data && data.players) || [], countEl = document.getElementById('waiver-count');
     if (countEl) countEl.textContent = `(${players.length} players)`;
-    if (!players.length) {
-      ctx.container.innerHTML = '<div class="lt-empty"><p>No players currently on waivers.</p></div>';
-      return;
-    }
+    if (!players.length) { ctx.container.innerHTML = '<div class="lt-empty"><p>No players currently on waivers.</p></div>'; return; }
     const rows = players.map(p => {
-      let statsStr = '-';
-      if (p.bat_stats) statsStr = `${p.bat_stats.year}: ${p.bat_stats.pa} PA, ${p.bat_stats.war} WAR`;
-      else if (p.pit_stats) statsStr = `${p.pit_stats.year}: ${p.pit_stats.ip} IP, ${p.pit_stats.era} ERA`;
+      const statsStr = p.bat_stats ? `${p.bat_stats.year}: ${p.bat_stats.pa} PA, ${p.bat_stats.war} WAR`
+        : (p.pit_stats ? `${p.pit_stats.year}: ${p.pit_stats.ip} IP, ${p.pit_stats.era} ERA` : '-');
       const salStr = p.salary ? spFmtMoney(p.salary) : '-', notes = [];
-      if (p.was_dfa) notes.push('DFA');
-      if (p.injured) notes.push('🏥');
-      if (p.bust_pct != null) notes.push(Math.round(p.bust_pct) + '% bust');
+      if (p.was_dfa) notes.push('DFA'); if (p.injured) notes.push('IL'); if (p.bust_pct != null) notes.push(Math.round(p.bust_pct) + '% bust');
       return `<tr><td class="left"><a href="/player/${encodeURIComponent(p.player_id)}">${esc(p.name)}</a></td>` +
-        `<td>${esc(p.pos)}</td><td>${esc(p.age)}</td><td>${esc(p.team_abbr)}</td>` +
+        `<td class="left">${esc(p.pos)}</td><td>${esc(p.age)}</td><td class="left">${esc(p.team_abbr)}</td>` +
         `<td>${esc(p.composite || '-')}</td><td>${esc(p.ceiling || '-')}</td><td>${esc(p.fv || '-')}</td>` +
-        `<td style="font-size:11px">${esc(statsStr)}</td>` +
-        `<td data-sort-value="${Number(p.salary) || 0}">${esc(salStr)}</td>` +
-        `<td>${esc(p.service || '-')}</td><td>${esc(p.days_left ?? '?')}</td>` +
-        `<td style="font-size:11px">${esc(notes.join(' '))}</td></tr>`;
+        `<td class="left" style="font-size:11px">${esc(statsStr)}</td><td class="lt-num" data-sort-value="${Number(p.salary) || 0}">${esc(salStr)}</td>` +
+        `<td>${esc(p.service || '-')}</td><td>${esc(p.days_left ?? '?')}</td><td class="left" style="font-size:11px">${esc(notes.join(' · '))}</td></tr>`;
     }).join('');
     ctx.container.innerHTML = '<table class="sortable"><thead><tr>' +
-      '<th class="left" data-sort="text">Name</th><th data-sort="text">Pos</th><th data-sort="num">Age</th><th data-sort="text">Team</th>' +
-      '<th data-sort="num">Comp</th><th data-sort="num">Ceil</th><th data-sort="num">FV</th>' +
-      '<th data-sort="text">Stats</th><th data-sort="num">Salary</th><th data-sort="num">Svc</th><th data-sort="num">Days Left</th><th data-sort="text">Note</th>' +
+      '<th class="left" data-sort="text">Name</th><th class="left" data-sort="text">Pos</th><th data-sort="num">Age</th><th class="left" data-sort="text">Team</th>' +
+      '<th data-sort="num">Comp</th><th data-sort="num">Ceil</th><th data-sort="num">FV</th><th class="left" data-sort="text">Stats</th>' +
+      '<th data-sort="num">Salary</th><th data-sort="num">Svc</th><th data-sort="num">Days Left</th><th class="left" data-sort="text">Note</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table>';
     if (typeof initSort === 'function') initSort(ctx.container.querySelector('table'));
   },
 });
 
 LeagueTabs.register('trade', {
-  label: 'Trade',
-  skeleton: false,
-  load() {
-    rebuildOrgDropdowns();
-    if (MY_TEAM_ID && !sides.a.teamId) selectOrg('a', MY_TEAM_ID);
-    return Promise.resolve(true);
-  },
+  label: 'Trade', skeleton: false,
+  load(ctx) { rebuildOrgDropdowns(); return MY_TEAM_ID && (!sides.a.teamId || !sides.a.roster.length) ? selectOrg('a', MY_TEAM_ID, ctx.signal) : Promise.resolve(true); },
 });
 
 // Auto-fetch picks when draft tab is opened (if draft is uploaded or active;
@@ -3009,7 +2992,8 @@ document.querySelector('[data-tab="draft"]').addEventListener('click', () => {
 {% endif %}
 
 /* ── Tabs ── */
-LeagueTabs.init(document);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => LeagueTabs.init(document));
+else LeagueTabs.init(document);
 
 function showPosGroup(key, btn) {
   document.querySelectorAll('.pos-group').forEach(g => g.classList.remove('active'));
