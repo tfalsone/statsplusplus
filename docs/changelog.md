@@ -4,6 +4,18 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 150 — Batted-ball card, data and route (`#145`, card 1 of 3)
+
+The first of three pieces of the player page's batted-ball card (the owner chose the merged card: a headline, a contact ribbon, a luck gauge and, last, a contact fingerprint). This piece is the data: no page changes, no stored value changes, nothing feeds FV, composite or surplus.
+
+- **`src/statsplusplus/data/batted_ball_profile.py` (new).** `profile(conn, league_dir, pid, side, season)` gives the card's payload for a hitter (his batted balls) or a pitcher (the balls he allowed, directions flipped): the headline phrases, the ribbon (the share of ground balls, line drives, fly balls and popups against the league's, a quality tint for each kind, the barrel share), the luck gauge (what his contact produced against what it should have, the league's players as a histogram, a verdict) and the exact figures in plain labels for a "Show the numbers" disclosure, plus a text summary. It reads `batted_ball_season` and `batted_ball_league_season`, his own balls (one indexed lookup) and the league's cached contact model. The league has no aggregates, or he has no rows for the season: `{"show": false}` and nothing logged above debug. Under 50 batted balls: only the count (`state: "sofar"`). A season whose contact model failed its gate has no expected-wOBA figures, barrels, tints or luck gauge.
+- **The words, one table (`PHRASES`) with league-relative bands, rules of thumb and unvalidated.** The type is the kind of ball he hits at least 5 points above the league's share (ground-ball, line-drive or fly-ball hitter; a pitcher is ground-ball or fly-ball, never line-drive; otherwise balanced). The quality is his expected wOBA value on contact against the league's: 0.030 or more above is strong contact (for a pitcher 0.030 or more below limits hard contact), 0.030 below is weak (gives up hard contact), between is average. Luck is the gap between what his contact produced and what it should have, against a band that narrows with the batted balls: one per-ball spread (0.58, measured on one league's season) over the square root of the count, so 100 balls need a gap of 0.058 and 400 balls 0.029; nothing is said below the 50-ball minimum. For a pitcher a gap below zero is lucky.
+- **`GET /api/player/<pid>/batted-balls?season=<year>`** (`web/api_routes.py`, next to the Recent form route): the payload for the player's side (a pitcher by role), default his newest season in the aggregate; a non-number is a 400.
+- **`src/statsplusplus/data/plate_appearance_reader.py`.** `LeagueContact` gains `class_values`, the league's mean model value of its batted balls in each launch-angle class, worked out in the same build as the model (one pass, each bin's value looked up once), `None` when the gate failed. The ribbon's tint is his value per ball in a kind against that, so no column is added to the league table.
+- Tests: `tests/data/test_batted_ball_profile.py` (the words and bands, the class values against a hand recomputation, the payload against his raw balls, the states, a pitcher's flip, the size), `tests/test_batted_ball_route.py` (the route on the real app: hitter, pitcher, season, no rows, a failed model, under 50, no aggregates and no warning), and the pinned route inventory in `tests/test_web_smoke.py` (61 routes).
+
+---
+
 ## Session 149 — Recent form for pitchers: names, descriptions and margins (`#145`, pitcher panel 3 of 3)
 
 The words and the hot and cold rule of the pitcher panel. With the previous two changes a pitcher has the owner's menu; this one makes it read as a pitcher's.
