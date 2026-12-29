@@ -1,8 +1,10 @@
 /* Recent form panel on the player page (#145). Fills #recent-form from /api/player/<pid>/recent-form.
  *
- * Updates in place: a click on a chip marks it at once, fetches the numbers for the whole choice and patches this panel
- * only, so the rest of the page, the scroll position and every open panel stay as they are. The window and stat are
- * remembered in localStorage. The panel stays hidden until the first reply has something to show.
+ * The title is the control: "<N> PAs Rolling <stat>", where clicking the number or the stat name opens a small menu
+ * (a strip of windows; cards that preview each stat). A choice marks the title at once, fetches the numbers for the
+ * whole choice and patches this panel only, so the rest of the page, the scroll position and every open panel stay as
+ * they are. The window and stat are remembered in localStorage. The panel stays hidden until the first reply has
+ * something to show. The chart answers the pointer only: hovering gives a guide, a dot on the nearest point and a tooltip.
  * No server value is interpolated into this file; the endpoint comes from the panel's data-endpoint attribute.
  */
 (function () {
@@ -12,21 +14,21 @@
   var DEFAULTS = { window: 100, stat: 'woba' };
   var WINDOWS = [25, 50, 100, 200];
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   var root = document.getElementById('recent-form');
   if (!root) { return; }
   var endpoint = root.getAttribute('data-endpoint');
   var ui = {
-    win: root.querySelector('[data-rf="window"]'),
+    title: root.querySelector('#rf-title'),
     info: root.querySelector('[data-rf="info"]'),
-    windows: root.querySelector('[data-rf="windows"]'),
-    stats: root.querySelector('[data-rf="stats"]'),
     body: root.querySelector('[data-rf="body"]'),
     note: root.querySelector('[data-rf="note"]')
   };
-  /* sel: what the chips show (the choice, as soon as it is clicked). confirmed: the last choice a reply came back for.
-     data: the reply on screen, or null when the body shows an error. */
-  var state = { sel: null, confirmed: null, failed: null, data: null, seq: 0, noteOpen: false, statKeys: '', refocus: false };
+  var ctl = { win: null, unit: null, stat: null };           /* the title's parts, built on the first reply */
+  /* sel: what the title shows (the choice, as soon as it is made). confirmed: the last choice a reply came back for.
+     data: the last good reply (the menus read it, also while the body shows an error). menu: the open menu, if any. */
+  var state = { sel: null, confirmed: null, failed: null, data: null, seq: 0, noteOpen: false, menu: null };
 
   function readSaved() {
     try {
@@ -51,10 +53,33 @@
     return node;
   }
 
-  function fmt(data, value) {
+  function svgEl(name, attrs) {
+    var node = document.createElementNS(SVG_NS, name);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    return node;
+  }
+
+  function fmtValue(format, value) {
     if (value === null || value === undefined) { return '\u2013'; }
-    if (data.format === 'pct') { return value.toFixed(1) + '%'; }
-    return value.toFixed(3).replace(/^0\./, '.');
+    if (format === 'pct') { return value.toFixed(1) + '%'; }
+    return value < 1 ? value.toFixed(3).replace(/^0\./, '.') : value.toFixed(3);
+  }
+
+  function fmt(data, value) { return fmtValue(data.format, value); }
+
+  function ordinal(n) {
+    var tens = n % 100;
+    if (tens >= 11 && tens <= 13) { return n + 'th'; }
+    return n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  }
+
+  function dateText(iso) {                                   /* "Sep 15th"; the date is read as written, in no time zone */
+    var p = iso.split('-').map(Number);
+    return MONTHS[p[1] - 1] + ' ' + ordinal(p[2]);
+  }
+
+  function statOf(data, key) {
+    return data.stats.filter(function (x) { return x.key === key; })[0];
   }
 
   /* hot and cold are judged by the server against his own season; the class only paints what it said */
@@ -62,128 +87,360 @@
     return data.form === 'hot' ? 'rf-good' : data.form === 'cold' ? 'rf-bad' : '';
   }
 
-  function svgEl(name, attrs) {
-    var node = document.createElementNS(SVG_NS, name);
-    Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
-    return node;
+  function verdictWord(data) {
+    return data.form === 'hot' ? 'Running hot' : data.form === 'cold' ? 'Running cold' : data.form === 'steady' ? 'Steady' : data.form_text;
   }
 
-  function sparkline(data, cls) {
-    var pts = data.points;
-    var w = Math.max(220, ui.body.clientWidth || 320), h = 56, top = 6, bottom = 6, side = 4;   /* drawn at its own size, so the end dot stays round */
-    var values = pts.map(function (p) { return p.v; });
-    [data.league, data.season_value].forEach(function (v) { if (v !== null) { values.push(v); } });
-    var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values);
-    var pad = (hi - lo) * 0.12 || 0.01;
-    lo -= pad; hi += pad;
-    function x(i) { return side + (w - 2 * side) * i / Math.max(1, pts.length - 1); }
-    function y(v) { return top + (h - top - bottom) * (1 - (v - lo) / (hi - lo)); }
-    var svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, width: String(w), height: String(h), role: 'img', 'class': 'rf-spark' });
-    var first = pts[0], last = pts[pts.length - 1];
-    svg.setAttribute('aria-label', 'Trend over the season: from ' + fmt(data, first.v) + ' to ' + fmt(data, last.v) +
-                     (data.league !== null ? '. The dashed line is the league average.' : ''));
-    if (data.league !== null) {
-      svg.appendChild(svgEl('line', { x1: side, x2: w - side, y1: y(data.league), y2: y(data.league), 'class': 'rf-league-line' }));
-    }
-    var path = pts.map(function (p, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1); }).join('');
-    svg.appendChild(svgEl('path', { d: path, 'class': 'rf-line' }));
-    svg.appendChild(svgEl('circle', { cx: x(pts.length - 1), cy: y(last.v), r: 3.5, 'class': 'rf-dot ' + cls }));
-    return svg;
-  }
+  /* ---------- the title: "<N> PAs Rolling <stat>" ---------- */
 
-  function cell(label, value, extra, title) {
-    var c = make('div', 'rf-cell' + (extra && extra.cell ? ' ' + extra.cell : ''));
-    if (title) { c.title = title; }
-    c.appendChild(make('div', 'rf-k', label));
-    c.appendChild(make('div', 'rf-v rf-num' + (extra && extra.value ? ' ' + extra.value : ''), value));
-    return c;
-  }
-
-  function chip(label, attr, value, title) {
-    var b = make('button', 'rf-chip', label);
+  function makeControl(kind) {
+    var b = make('button', 'rf-val' + (kind === 'window' ? ' rf-n' : ''));
     b.type = 'button';
-    b.setAttribute(attr, String(value));
-    if (title) { b.title = title; }
+    b.setAttribute('data-rf', kind === 'window' ? 'win-btn' : 'stat-btn');
+    b.setAttribute('aria-haspopup', 'menu');
+    b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', function () { toggleMenu(kind, b); });
+    b.addEventListener('keydown', function (event) {
+      if (event.key === 'ArrowDown' && !state.menu) { event.preventDefault(); toggleMenu(kind, b); }
+    });
     return b;
   }
 
-  function buildWindowChips(data) {
-    ui.windows.textContent = '';
+  function buildTitle(data) {
+    ui.title.textContent = '';
+    ctl.win = makeControl('window');
+    ctl.unit = make('span', 'rf-fixed', (data.unit === 'PA' ? 'PAs' : 'BF') + ' Rolling');
+    ctl.unit.title = (data.unit === 'PA' ? 'PAs' : 'BF') + ' = ' + data.unit_name;
+    ctl.stat = makeControl('stat');
+    ui.title.appendChild(ctl.win);
+    ui.title.appendChild(ctl.unit);
+    ui.title.appendChild(ctl.stat);
+  }
+
+  function markTitle(data, choice) {
+    var s = statOf(data, choice.stat);
+    ctl.win.textContent = String(choice.window);
+    ctl.win.setAttribute('aria-label', choice.window + ' ' + data.unit_name + '. Change the window');
+    ctl.stat.textContent = s ? s.label : choice.stat;
+    ctl.stat.setAttribute('aria-label', (s ? s.label : choice.stat) + '. Change the statistic');
+    ctl.stat.title = s ? s.tip : '';
+  }
+
+  /* ---------- the menus: a strip of windows, cards for the stats ---------- */
+
+  function closeMenu(refocus) {
+    var m = state.menu;
+    if (!m) { return; }
+    state.menu = null;
+    m.el.remove();
+    m.opener.setAttribute('aria-expanded', 'false');
+    if (refocus) { m.opener.focus(); }
+  }
+
+  function toggleMenu(kind, opener) {
+    var open = state.menu;
+    if (open && open.opener === opener) { closeMenu(true); return; }
+    closeMenu(false);
+    if (!state.data) { return; }
+    var el = kind === 'window' ? windowMenu(state.data) : statMenu(state.data);
+    root.appendChild(el);
+    state.menu = { el: el, opener: opener, kind: kind };
+    opener.setAttribute('aria-expanded', 'true');
+    var pr = root.getBoundingClientRect(), br = opener.getBoundingClientRect();
+    el.style.left = Math.max(8, Math.min(br.left - pr.left, pr.width - el.offsetWidth - 8)) + 'px';
+    el.style.top = (br.bottom - pr.top + 4) + 'px';
+    var first = el.querySelector('[aria-checked="true"]') || el.querySelector('[role="menuitemradio"]');
+    if (first) { first.focus(); }
+  }
+
+  function item(cls, attr, value, checked, onPick) {
+    var b = make('button', cls);
+    b.type = 'button';
+    b.setAttribute('role', 'menuitemradio');
+    b.setAttribute('aria-checked', String(checked));
+    b.tabIndex = checked ? 0 : -1;
+    b.setAttribute(attr, String(value));
+    b.addEventListener('click', onPick);
+    return b;
+  }
+
+  function windowMenu(data) {
+    var el = make('div', 'rf-menu rf-menu-window');
+    el.setAttribute('data-rf', 'menu');
+    el.setAttribute('role', 'menu');
+    el.setAttribute('aria-label', 'Window, in ' + data.unit_name);
+    var strip = make('div', 'rf-strip');
     data.windows.forEach(function (w) {
-      var b = chip(String(w), 'data-window', w);
-      b.setAttribute('aria-label', 'Last ' + w + ' ' + data.unit);
-      ui.windows.appendChild(b);
+      var b = item('rf-seg', 'data-window', w, w === state.sel.window, function () { pick({ window: w }); });
+      b.textContent = String(w);
+      b.setAttribute('aria-label', w + ' ' + data.unit_name);
+      strip.appendChild(b);
     });
+    el.appendChild(strip);
+    return wire(el);
   }
 
-  function buildStatChips(data) {
-    ui.stats.textContent = '';
-    data.stats.forEach(function (s) { ui.stats.appendChild(chip(s.label, 'data-stat', s.key, s.tip)); });
-    state.statKeys = data.stats.map(function (s) { return s.key; }).join(',');
+  function spark(points) {
+    var w = 84, h = 24, svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, width: String(w), height: String(h), 'aria-hidden': 'true', 'class': 'rf-cardspark' });
+    if (points.length < 2) { return svg; }
+    var lo = Math.min.apply(null, points), hi = Math.max.apply(null, points), span = (hi - lo) || 1;
+    var d = points.map(function (v, i) {
+      return (i ? 'L' : 'M') + (2 + (w - 4) * i / (points.length - 1)).toFixed(1) + ' ' + (3 + (h - 6) * (1 - (v - lo) / span)).toFixed(1);
+    }).join('');
+    svg.appendChild(svgEl('path', { d: d, 'class': 'rf-line' }));
+    svg.appendChild(svgEl('circle', { cx: w - 2, cy: 3 + (h - 6) * (1 - (points[points.length - 1] - lo) / span), r: 2.2, 'class': 'rf-dot' }));
+    return svg;
   }
 
-  function markChips(choice) {
-    Array.prototype.forEach.call(ui.windows.children, function (b) {
-      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-window')) === choice.window));
+  function statMenu(data) {
+    var el = make('div', 'rf-menu rf-menu-stat');
+    el.setAttribute('data-rf', 'menu');
+    el.setAttribute('role', 'menu');
+    el.setAttribute('aria-label', 'Statistic');
+    var groups = [];
+    data.stats.forEach(function (s) { if (groups.indexOf(s.group) === -1) { groups.push(s.group); } });
+    groups.forEach(function (name, gi) {
+      var g = make('div', 'rf-group');
+      g.setAttribute('role', 'group');
+      var head = make('div', 'rf-grp', name);
+      head.id = 'rf-g' + gi;
+      g.setAttribute('aria-labelledby', head.id);
+      g.appendChild(head);
+      data.stats.filter(function (s) { return s.group === name; }).forEach(function (s) {
+        var card = data.cards.filter(function (c) { return c.key === s.key; })[0];
+        var b = item('rf-card', 'data-stat', s.key, s.key === state.sel.stat, function () { pick({ stat: s.key }); });
+        var value = card ? fmtValue(card.format, card.value) : '\u2013';
+        b.setAttribute('aria-label', s.label + ', ' + value + '. ' + s.desc);
+        b.title = s.tip;
+        b.appendChild(make('span', 'rf-c-name', s.label));
+        b.appendChild(make('span', 'rf-c-desc', s.desc));
+        var right = make('span', 'rf-c-right');
+        right.appendChild(make('span', 'rf-c-val rf-num', value));
+        right.appendChild(spark(card ? card.points : []));
+        b.appendChild(right);
+        g.appendChild(b);
+      });
+      el.appendChild(g);
     });
-    Array.prototype.forEach.call(ui.stats.children, function (b) {
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-stat') === choice.stat));
+    return wire(el);
+  }
+
+  /* arrows move between the choices, Enter or Space picks (the button's own click), Esc closes and gives focus back */
+  function wire(el) {
+    el.addEventListener('keydown', function (event) {
+      var items = Array.prototype.slice.call(el.querySelectorAll('[role="menuitemradio"]'));
+      var i = items.indexOf(document.activeElement);
+      function go(n) {
+        event.preventDefault();
+        items.forEach(function (x) { x.tabIndex = -1; });
+        items[n].tabIndex = 0;
+        items[n].focus();
+      }
+      var k = event.key;
+      if (k === 'ArrowDown' || k === 'ArrowRight') { go((i + 1) % items.length); }
+      else if (k === 'ArrowUp' || k === 'ArrowLeft') { go((i - 1 + items.length) % items.length); }
+      else if (k === 'Home') { go(0); }
+      else if (k === 'End') { go(items.length - 1); }
+      else if (k === 'Escape') { event.preventDefault(); closeMenu(true); }
+      else if (k === 'Tab') { closeMenu(false); }
     });
+    return el;
+  }
+
+  document.addEventListener('pointerdown', function (event) {
+    var m = state.menu;
+    if (m && !m.el.contains(event.target) && !m.opener.contains(event.target)) { closeMenu(false); }
+  });
+
+  /* ---------- the chart: y axis, dashed gridlines, league line, colour by value, hover ---------- */
+
+  function niceTicks(lo, hi) {
+    var raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var step = [1, 2, 5, 10].map(function (m) { return m * mag; }).filter(function (x) { return x >= raw - 1e-12; })[0];
+    var ticks = [];
+    for (var v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) { ticks.push(+v.toFixed(6)); }
+    return { ticks: ticks, step: step };
+  }
+
+  function tickText(data, v, step) {
+    if (data.format === 'pct') { return step >= 1 ? v.toFixed(0) + '%' : v.toFixed(1) + '%'; }
+    return fmt(data, v);
+  }
+
+  /* the line is warm where the value is better than the league's for this player and fades to grey toward and past it;
+     the direction follows the stat. Colour never carries a number: the tooltip and the summary line do. */
+  function gradient(data, lo, hi, top, bottom) {
+    var ref = data.league !== null ? data.league : data.season_value, dir = data.higher_is_better ? 1 : -1;
+    var g = svgEl('linearGradient', { id: 'rf-grad', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: top, y2: bottom });
+    for (var k = 0; k <= 12; k += 1) {
+      var v = hi - (hi - lo) * k / 12;
+      var warm = Math.max(0, Math.min(1, dir * (v - ref) / ((hi - lo) * 0.45)));
+      var stop = svgEl('stop', { offset: String(k / 12), 'stop-color': 'currentColor' });
+      stop.style.stopColor = 'color-mix(in srgb, var(--red) ' + Math.round(warm * 100) + '%, var(--text-dim))';
+      g.appendChild(stop);
+    }
+    return g;
+  }
+
+  function chartLabel(data) {
+    var s = statOf(data, data.stat), pts = data.points, first = pts[0], last = pts[pts.length - 1];
+    var text = s.label + ' over the last ' + data.window + ' ' + data.unit_name + ', from ' + fmt(data, first.v) + ' to ' + fmt(data, last.v) +
+      '. Now ' + fmt(data, data.current) + ', season ' + fmt(data, data.season_value);
+    if (data.league !== null) { text += ', league average ' + fmt(data, data.league); }
+    return text + '.' + (data.form_text ? ' ' + data.form_text + '.' : '');
+  }
+
+  function chart(data) {
+    var box = make('div', 'rf-chart');
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', chartLabel(data));
+    box.setAttribute('data-rf', 'chart');
+    return box;
+  }
+
+  function drawChart(box, data) {
+    var pts = data.points, name = statOf(data, data.stat).label;
+    var W = Math.max(260, Math.floor(box.clientWidth || ui.body.clientWidth || 320)), narrow = W < 460, H = narrow ? 170 : 210;
+    var L = narrow ? 50 : 58, R = narrow ? 50 : 54, T = 8, B = 8, pw = W - L - R, ph = H - T - B;
+    var vals = pts.map(function (p) { return p.v; });
+    if (data.league !== null) { vals.push(data.league); }
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.1 || 0.01;
+    lo -= pad; hi += pad;
+    var nt = niceTicks(lo, hi);
+    function y(v) { return T + ph * (1 - (v - lo) / (hi - lo)); }
+    var t0 = Date.parse(pts[0].d), t1 = Date.parse(pts[pts.length - 1].d), span = Math.max(1, t1 - t0);
+    function x(p) { return L + pw * (Date.parse(p.d) - t0) / span; }
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, width: String(W), height: String(H), 'aria-hidden': 'true' });
+    var defs = svgEl('defs');
+    defs.appendChild(gradient(data, lo, hi, T, T + ph));
+    svg.appendChild(defs);
+    nt.ticks.forEach(function (v) {
+      svg.appendChild(svgEl('line', { 'class': 'rf-grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+      var t = svgEl('text', { x: L - 9, y: y(v) + 3.5, 'text-anchor': 'end' });
+      t.textContent = tickText(data, v, nt.step);
+      svg.appendChild(t);
+    });
+    svg.appendChild(svgEl('path', { 'class': 'rf-axis', d: 'M' + (L - 4) + ' ' + T + ' H' + L + ' V' + (T + ph) + ' H' + (L - 4) }));
+    var title = svgEl('text', { 'class': 'rf-axtitle', transform: 'translate(8 ' + (T + ph / 2) + ') rotate(-90)', 'text-anchor': 'middle' });
+    title.textContent = name;
+    svg.appendChild(title);
+    if (data.league !== null) {
+      var ly = y(data.league);
+      svg.appendChild(svgEl('line', { 'class': 'rf-league-line', x1: L, x2: W - R + 4, y1: ly, y2: ly }));
+      var a = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: ly - 1 }), b = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: ly + 10 });
+      a.textContent = 'Lg avg';
+      b.textContent = fmt(data, data.league);
+      svg.appendChild(a);
+      svg.appendChild(b);
+    }
+    svg.appendChild(svgEl('path', { 'class': 'rf-trend', stroke: 'url(#rf-grad)',
+      d: pts.map(function (p, i) { return (i ? 'L' : 'M') + x(p).toFixed(1) + ' ' + y(p.v).toFixed(1); }).join('') }));
+    var lp = pts[pts.length - 1];
+    svg.appendChild(svgEl('circle', { cx: x(lp), cy: y(lp.v), r: 3.5, 'class': 'rf-dot' }));
+    var guide = svgEl('line', { 'class': 'rf-guide', y1: T, y2: T + ph, visibility: 'hidden' });
+    var dot = svgEl('circle', { 'class': 'rf-hdot', r: 4.5, visibility: 'hidden' });
+    svg.appendChild(guide);
+    svg.appendChild(dot);
+    var tip = make('div', 'rf-tip');
+    tip.hidden = true;
+    tip.setAttribute('aria-hidden', 'true');
+    box.textContent = '';
+    box.appendChild(svg);
+    box.appendChild(tip);
+
+    function show(i) {
+      var p = pts[i], px = x(p);
+      guide.setAttribute('x1', px); guide.setAttribute('x2', px); guide.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', px); dot.setAttribute('cy', y(p.v)); dot.setAttribute('visibility', 'visible');
+      tip.textContent = '';
+      tip.hidden = false;
+      tip.appendChild(make('div', 'rf-t-m', name + ': ' + fmt(data, p.v)));
+      tip.appendChild(make('div', 'rf-t-m', 'Last ' + data.unit + ': ' + dateText(p.d)));
+      tip.appendChild(make('div', 'rf-t-d', data.unit + ' ' + Math.max(1, p.pa - data.window + 1) + '\u2013' + p.pa));
+      var tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px';
+    }
+    function hide() {
+      guide.setAttribute('visibility', 'hidden');
+      dot.setAttribute('visibility', 'hidden');
+      tip.hidden = true;
+    }
+    box.addEventListener('pointermove', function (event) {
+      if (event.pointerType === 'touch') { return; }          /* hover only: a touch neither shows nor pins anything */
+      var r = svg.getBoundingClientRect(), px = (event.clientX - r.left) * (W / r.width), best = 0, bd = Infinity;
+      pts.forEach(function (p, i) { var d = Math.abs(x(p) - px); if (d < bd) { bd = d; best = i; } });
+      show(best);
+    });
+    box.addEventListener('pointerleave', hide);
+  }
+
+  /* ---------- the body: one quiet summary line, the chart ---------- */
+
+  function dim(text) { return make('span', 'rf-dim', text); }
+
+  function summary(data) {
+    var p = make('p', 'rf-sum');
+    if (!data.enough) {
+      p.appendChild(make('b', 'rf-num', fmt(data, data.season_value)));
+      p.appendChild(dim('season'));
+      if (data.league !== null) {
+        p.appendChild(dim('\u00b7'));
+        p.appendChild(dim('Lg avg'));
+        p.appendChild(make('span', 'rf-num', fmt(data, data.league)));
+      }
+      return p;
+    }
+    var cls = formClass(data);
+    p.appendChild(make('b', 'rf-num ' + cls, fmt(data, data.current)));
+    p.appendChild(dim('now'));
+    p.appendChild(dim('\u00b7'));
+    p.appendChild(make('span', 'rf-num', fmt(data, data.season_value)));
+    p.appendChild(dim('season'));
+    if (verdictWord(data)) {
+      p.appendChild(dim('\u00b7'));
+      var v = make('span', 'rf-verdict ' + cls, verdictWord(data));
+      v.title = data.form_text + ' ' + data.form_note;
+      p.appendChild(v);
+    }
+    return p;
   }
 
   function renderBody(data) {
     var frag = document.createDocumentFragment();
-    var score = make('div', 'rf-score');
-    var league = data.league !== null ? cell('League', fmt(data, data.league), { cell: 'rf-league', value: 'rf-dim' }, data.league_label) : null;
+    frag.appendChild(summary(data));
+    var box = null;
     if (!data.enough) {
       frag.appendChild(make('p', 'rf-state', data.label + ' so far. Trend needs ' + data.window + '.'));
-      score.appendChild(cell('Season', fmt(data, data.season_value)));
-      if (league) { score.appendChild(league); }
-      frag.appendChild(score);
-    } else {
-      var cls = formClass(data);
-      score.appendChild(cell('Recent', fmt(data, data.current), { value: cls + ' rf-now' }));
-      score.appendChild(cell('Season', fmt(data, data.season_value)));
-      if (league) { score.appendChild(league); }
-      frag.appendChild(score);
-      if (data.form_text) {
-        var verdict = make('p', 'rf-verdict' + (cls ? ' ' + cls : ''), data.form_text);
-        verdict.title = data.form_note;
-        frag.appendChild(verdict);
-      }
-      if (data.points.length) { frag.appendChild(sparkline(data, cls)); }
+    } else if (data.points.length) {
+      box = chart(data);
+      frag.appendChild(box);
     }
     ui.body.textContent = '';
     ui.body.appendChild(frag);
+    if (box) { drawChart(box, data); }
   }
 
   function renderNote(data) {
-    var s = data.stats.filter(function (x) { return x.key === data.stat; })[0];
+    var s = statOf(data, data.stat);
     ui.note.textContent = (s ? s.tip : '') + ' ' + data.form_note;
     ui.note.hidden = !state.noteOpen;
     ui.info.setAttribute('aria-expanded', String(state.noteOpen));
   }
 
-  function render(data) {
+  function render(data, refocus) {
+    var first = !ctl.win;
     state.data = data;
-    ui.win.textContent = 'last ' + data.window + ' ' + data.unit;
-    ui.win.title = data.unit + ' = ' + data.unit_name;
-    var keys = data.stats.map(function (s) { return s.key; }).join(',');
-    if (!ui.windows.children.length) { buildWindowChips(data); }
-    if (keys !== state.statKeys) { buildStatChips(data); }
-    markChips(state.sel);
+    if (first) { buildTitle(data); }
+    markTitle(data, state.sel);
     renderBody(data);
     renderNote(data);
     ui.info.hidden = false;
-    if (state.refocus) {                                        /* the Try again button is gone: put focus on the choice */
-      state.refocus = false;
-      var chosen = ui.windows.querySelector('[aria-pressed="true"]');
-      if (chosen) { chosen.focus(); }
-    }
+    if (state.menu) { closeMenu(false); }
+    if (refocus) { ctl.win.focus(); }                         /* the Try again button is gone: put focus on the title */
   }
 
   function showError() {
-    state.data = null;
+    closeMenu(false);
     ui.body.textContent = '';
     var p = make('p', 'rf-state', 'Recent form could not be loaded. ');
     var retry = make('button', 'rf-retry', 'Try again');
@@ -192,9 +449,10 @@
     ui.body.appendChild(p);
   }
 
-  /* Ask for a whole choice (window and stat). Only the newest request may draw. A failure rolls the chips back to the
-     last choice that worked and keeps the failed one for Try again. */
-  function load(want, allowReset) {
+  /* Ask for a whole choice (window and stat). Only the newest request may draw. A failure rolls the title back to the
+     last choice that worked and keeps the failed one for Try again. `refocus` belongs to this one request: it is the
+     Try again click's, and goes when the request does, whether it answers or fails. */
+  function load(want, allowReset, refocus) {
     var seq = ++state.seq;
     if (!root.hidden) { root.setAttribute('aria-busy', 'true'); }
     var url = endpoint + '?window=' + encodeURIComponent(want.window) + '&stat=' + encodeURIComponent(want.stat);
@@ -202,7 +460,7 @@
       if (seq !== state.seq) { return null; }
       if (resp.status === 400 && allowReset) {                  /* a remembered stat this league no longer offers */
         state.sel = { window: DEFAULTS.window, stat: DEFAULTS.stat };
-        return load(state.sel, false);
+        return load(state.sel, false, refocus);
       }
       if (!resp.ok) { throw new Error('status ' + resp.status); }
       return resp.json().then(function (data) {
@@ -213,26 +471,27 @@
         state.sel = state.confirmed;
         state.failed = null;
         save(state.confirmed);
-        render(data);
-        root.hidden = false;
+        root.hidden = false;                                    /* shown first, so the chart is drawn at the panel's width */
+        render(data, refocus);
       });
     }).catch(function () {
       if (seq !== state.seq) { return; }
       root.removeAttribute('aria-busy');
       state.failed = want;                                      /* a failure is shown, with Try again, even on the first load */
-      if (state.confirmed) {
+      if (state.confirmed && state.data) {                        /* the title goes back to what is still on screen */
         state.sel = state.confirmed;
-        markChips(state.sel);
+        markTitle(state.data, state.sel);
       }
       root.hidden = false;
       showError();
     });
   }
 
-  function choose(change) {
+  function pick(change) {
     state.sel = { window: change.window || state.sel.window, stat: change.stat || state.sel.stat };
-    markChips(state.sel);
-    load(state.sel, false);
+    if (state.data) { markTitle(state.data, state.sel); }
+    closeMenu(true);
+    load(state.sel, false, false);
   }
 
   root.addEventListener('click', function (event) {
@@ -241,27 +500,23 @@
     if (target === ui.info) {
       state.noteOpen = !state.noteOpen;
       if (state.data) { renderNote(state.data); }
-      return;
-    }
-    if (target.classList.contains('rf-retry')) {
+    } else if (target.classList.contains('rf-retry')) {
       var again = state.failed || state.sel;
       state.sel = again;
-      markChips(again);
-      state.refocus = true;
-      load(again, false);
-    } else if (target.hasAttribute('data-window')) {
-      choose({ window: Number(target.getAttribute('data-window')) });
-    } else if (target.hasAttribute('data-stat')) {
-      choose({ stat: target.getAttribute('data-stat') });
+      if (state.data) { markTitle(state.data, again); }
+      load(again, false, true);
     }
   });
 
   var resizeTimer = null;
-  window.addEventListener('resize', function () {                /* redraw the trend line at the new width */
+  window.addEventListener('resize', function () {                /* redraw the chart at the new width */
     window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(function () { if (state.data && state.data.points.length) { renderBody(state.data); } }, 150);
+    resizeTimer = window.setTimeout(function () {
+      var box = ui.body.querySelector('[data-rf="chart"]');
+      if (state.data && box) { drawChart(box, state.data); }
+    }, 150);
   });
 
   state.sel = readSaved();
-  load(state.sel, true);
+  load(state.sel, true, false);
 })();

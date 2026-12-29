@@ -2,12 +2,12 @@
 
 ``recent_form(conn, league_dir, player_id, window=, stat=)`` gives one JSON-ready dict: the player's current value over
 the last ``window`` plate appearances (batters faced for a pitcher), his season value, the league's value and a trend
-line over the season, the stats the league can offer and a small card (value and trend) for each of them. It is built from ``rolling_stats`` over the player's stored
-series (``data/plate_appearance_reader.py``).
+line over the season, the stats the league can offer and a small card (value and trend) for each of them. It is built
+from ``rolling_stats`` over the player's stored series (``data/plate_appearance_reader.py``).
 
 Two things keep a page view cheap. The league reference is one grouped read of the season and the contact-quality model
 is built once, both kept in memory per process for ``plate_appearance_reader.CONTACT_TTL`` seconds, so a request inside
-that time reads only the player's own rows. And the contact-quality chip exists only when the league's own gate passed.
+that time reads only the player's own rows. And xwOBA is offered only when the league's own gate passed.
 """
 
 from __future__ import annotations
