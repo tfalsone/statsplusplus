@@ -6,6 +6,7 @@ league_settings.json and state.json.
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
 from pathlib import Path
 from typing import Any, Optional
@@ -19,10 +20,12 @@ class LeagueConfig:
 
     EXPERIMENTAL_DEVELOPMENT_KEYS = EXPERIMENTAL_DEVELOPMENT_KEYS    # the settings form lists these
 
-    def __init__(self, base_dir: Optional[Path] = None):
+    def __init__(self, base_dir: Optional[Path] = None, *,
+                 preloaded_settings: Optional[dict[str, Any]] = None,
+                 preloaded_state: Optional[dict[str, Any]] = None) -> None:
         self._base_dir = base_dir
-        self._settings: Optional[dict[str, Any]] = None
-        self._state: Optional[dict[str, Any]] = None
+        self._settings: Optional[dict[str, Any]] = preloaded_settings
+        self._state: Optional[dict[str, Any]] = preloaded_state
         self._mlb_tids: Optional[set[int]] = None
 
     def _resolve_paths(self) -> tuple[Path, Path]:
@@ -30,10 +33,12 @@ class LeagueConfig:
         return d / "config" / "league_settings.json", d / "config" / "state.json"
 
     def _load(self) -> None:
-        if self._settings is None:
+        if self._settings is None or self._state is None:
             settings_path, state_path = self._resolve_paths()
-            self._settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
-            self._state = json.loads(state_path.read_text()) if state_path.exists() else {}
+            if self._settings is None:
+                self._settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+            if self._state is None:
+                self._state = json.loads(state_path.read_text()) if state_path.exists() else {}
 
     @property
     def _s(self) -> dict[str, Any]:
@@ -126,8 +131,8 @@ class LeagueConfig:
         abbr = {int(k): v for k, v in self._s.get("team_abbr", {}).items()}
         if not abbr:
             from statsplusplus.data.db import get_connection
-            conn = get_connection(self._base_dir)
-            rows = conn.execute("SELECT team_id, name FROM teams").fetchall()
+            with closing(get_connection(self._base_dir)) as conn:
+                rows = conn.execute("SELECT team_id, name FROM teams").fetchall()
             abbr = {r[0]: r[1][:3].upper() for r in rows}
         return abbr
 
@@ -136,8 +141,8 @@ class LeagueConfig:
         names = {int(k): v for k, v in self._s.get("team_names", {}).items()}
         if not names:
             from statsplusplus.data.db import get_connection
-            conn = get_connection(self._base_dir)
-            rows = conn.execute("SELECT team_id, name FROM teams").fetchall()
+            with closing(get_connection(self._base_dir)) as conn:
+                rows = conn.execute("SELECT team_id, name FROM teams").fetchall()
             names = {r[0]: r[1] for r in rows}
         return names
 
@@ -150,8 +155,8 @@ class LeagueConfig:
         if self._mlb_tids is None:
             configured = set(self.team_names_map.keys())
             from statsplusplus.data.db import get_connection
-            conn = get_connection(self._base_dir)
-            rows = conn.execute("SELECT DISTINCT team_id FROM players WHERE level='1'").fetchall()
+            with closing(get_connection(self._base_dir)) as conn:
+                rows = conn.execute("SELECT DISTINCT team_id FROM players WHERE level='1'").fetchall()
             db_tids = {r[0] for r in rows}
             self._mlb_tids = db_tids & configured if configured else db_tids
         return self._mlb_tids
@@ -207,11 +212,11 @@ class LeagueConfig:
     def has_extended_ratings(self) -> bool:
         if not hasattr(self, "_has_extended"):
             from statsplusplus.data.db import get_connection
-            conn = get_connection(self.league_dir)
-            cols = {row[1] for row in conn.execute("PRAGMA table_info(ratings)").fetchall()}
-            self._has_extended = "babip" in cols and conn.execute(
-                "SELECT 1 FROM ratings WHERE babip IS NOT NULL LIMIT 1"
-            ).fetchone() is not None
+            with closing(get_connection(self.league_dir)) as conn:
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(ratings)").fetchall()}
+                self._has_extended = "babip" in cols and conn.execute(
+                    "SELECT 1 FROM ratings WHERE babip IS NOT NULL LIMIT 1"
+                ).fetchone() is not None
         return self._has_extended
 
 
