@@ -1,0 +1,18 @@
+{# Season stepper for the league Advanced tab (#145). Sits above the chart. Hidden unless the stepper has two or more seasons (the
+   batted-ball aggregate's seasons, plus the newest stat season when the aggregate lags it). web/static/advanced_season.js fetches a
+   season from the JSON route and hands it to the chart (window.AdvChart). Needs `scatter` (queries.get_scatter_data). #}
+{% set bb = scatter.bb %}
+<link rel="stylesheet" href="{{ url_for('static', filename='advanced_season.css') }}">
+<div class="advs" id="adv-season-bar" data-endpoint="{{ url_for('api.api_league_advanced') }}"{% if not bb or bb.seasons|length < 2 %} hidden{% endif %}>
+  <div class="advs-step" role="group" aria-label="Season">
+    <button type="button" class="advs-btn" id="advs-prev" aria-label="Earlier season">&#9664;</button>
+    <b class="advs-year" id="advs-year">{% if bb %}{{ bb.season }}{% endif %}</b>
+    <button type="button" class="advs-btn" id="advs-next" aria-label="Later season">&#9654;</button>
+  </div>
+  <p class="advs-note" id="advs-note" hidden>Ratings, Comp and Surplus are as of now.</p>
+  <p class="advs-info" id="advs-info" hidden></p>
+  <p class="advs-status" id="advs-status" role="status" hidden></p>
+  <p class="advs-sr" id="advs-live" role="status" aria-live="polite"></p>
+</div>
+{% if bb %}<script type="application/json" id="advs-seasons">{{ {"seasons": bb.seasons, "season": bb.season}|tojson }}</script>{% endif %}
+<script src="{{ url_for('static', filename='advanced_season.js') }}" defer></script>
