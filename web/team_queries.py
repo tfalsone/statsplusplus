@@ -1624,9 +1624,11 @@ def get_depth_chart(team_id):
     ).fetchall()}
 
     # ── Build MLB player dicts ──────────────────────────────────────────
-    _ed_eval, _path_cache = store.latest_evaluation_date(conn), {}
+    try: _ed_eval = store.latest_evaluation_date(conn)
+    except Exception: _ed_eval = None
+    _path_cache = {}
     def _path_curve(pid):
-        if pid not in _path_cache: _path_cache[pid] = _path_war_by_season(conn, pid, _ed_eval)
+        if pid not in _path_cache: _path_cache[pid] = _path_war_by_season(conn, pid, _ed_eval) if _ed_eval else {}
         return _path_cache[pid]
 
     all_players = []

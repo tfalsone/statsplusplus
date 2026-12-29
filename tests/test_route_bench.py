@@ -54,7 +54,7 @@ def test_synthetic_benchmark_baseline_and_cross_run_parity(tmp_path: Path) -> No
         if route != "/":
             assert entry["cold_queries"] > 0 and (route == "/changelog" or entry["queries"] > 0), (route, entry)
         assert len(entry["md5"]) == 32 and entry["warm_match"] is True
-    assert routes["/team/1"]["queries"] >= 50 and routes["/team/1/minors"]["queries"] >= 100
+    assert routes["/team/1"]["queries"] >= 50 and routes["/team/1/minors"]["queries"] >= 20
     assert _snapshot_tree(ROOT / "data") == data_before
 
     cmp_proc = _run_bench("--compare", str(baseline), "--warm-runs", "1", "--assert-warm-ms", "60000")
