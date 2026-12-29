@@ -243,15 +243,15 @@ def test_a_first_visit_asks_for_the_last_100_pa_of_results(page, base_url):
     assert page.inner_text("#recent-form [data-rf=window]") == "last 100 PA"
 
 
-def test_no_standard_names_show_until_the_question_mark_is_opened(page, base_url):
+def test_the_walk_caveat_and_the_longer_tips_show_only_in_the_note_and_the_tooltips(page, base_url):
     open_panel(page, base_url)
     text = page.inner_text("#recent-form")
-    assert not re.search(r"wOBA|xwOBA|intentional", text)
+    assert not re.search(r"intentional|How much each trip", text)             # the plain description is not panel text
     assert page.is_hidden("#rf-note")
     page.click("#recent-form [data-rf=info]")
-    assert page.is_visible("#rf-note") and "wOBA" in page.inner_text("#rf-note")
+    assert page.is_visible("#rf-note") and "How much each trip to the plate was worth" in page.inner_text("#rf-note")
     assert page.get_attribute("#recent-form [data-rf=info]", "aria-expanded") == "true"
-    assert "xwOBA" in page.get_attribute("#recent-form [data-stat=xwoba]", "title")
+    assert page.get_attribute("#recent-form [data-stat=xwoba]", "title").startswith("The same, but each ball in play")
 
 
 def test_a_short_series_says_how_many_and_when_the_trend_starts(page, base_url):
