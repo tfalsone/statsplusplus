@@ -247,6 +247,27 @@
     return el;
   }
 
+  /* a reply that lands while a menu is open rebuilds its cards from the new data in place: the menu stays where it is
+     and focus stays on the same choice (it never drops to the page) */
+  function refreshMenu() {
+    var m = state.menu;
+    if (!m) { return; }
+    var had = m.el.contains(document.activeElement), keep = null;
+    if (had) { keep = document.activeElement.getAttribute('data-window') || document.activeElement.getAttribute('data-stat'); }
+    var el = m.kind === 'window' ? windowMenu(state.data) : statMenu(state.data);
+    el.style.left = m.el.style.left;
+    el.style.top = m.el.style.top;
+    m.el.replaceWith(el);
+    m.el = el;
+    if (!had) { return; }
+    var items = Array.prototype.slice.call(el.querySelectorAll('[role="menuitemradio"]'));
+    var same = items.filter(function (x) {
+      return (x.getAttribute('data-window') || x.getAttribute('data-stat')) === keep;
+    })[0];
+    (same || items[0]).tabIndex = 0;
+    (same || items[0]).focus();
+  }
+
   document.addEventListener('pointerdown', function (event) {
     var m = state.menu;
     if (m && !m.el.contains(event.target) && !m.opener.contains(event.target)) { closeMenu(false); }
@@ -267,16 +288,19 @@
     return fmt(data, v);
   }
 
-  /* the line is warm where the value is better than the league's for this player and fades to grey toward and past it;
-     the direction follows the stat. Colour never carries a number: the tooltip and the summary line do. */
+  /* the line is green (the same token as "Running hot", .rf-good) where the value is better than the league's for this
+     player and fades to grey toward and past it; worse than the league stays grey, so red keeps one meaning ("cold" and
+     a bad number) and is never used for the line. The direction follows the stat and the side: for a pitcher, and for a
+     lower-is-better stat, below the league is the good end. Colour never carries a number: the tooltip and the summary
+     line do. */
   function gradient(data, lo, hi, top, bottom) {
     var ref = data.league !== null ? data.league : data.season_value, dir = data.higher_is_better ? 1 : -1;
     var g = svgEl('linearGradient', { id: 'rf-grad', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: top, y2: bottom });
     for (var k = 0; k <= 12; k += 1) {
       var v = hi - (hi - lo) * k / 12;
-      var warm = Math.max(0, Math.min(1, dir * (v - ref) / ((hi - lo) * 0.45)));
+      var good = Math.max(0, Math.min(1, dir * (v - ref) / ((hi - lo) * 0.45)));
       var stop = svgEl('stop', { offset: String(k / 12), 'stop-color': 'currentColor' });
-      stop.style.stopColor = 'color-mix(in srgb, var(--red) ' + Math.round(warm * 100) + '%, var(--text-dim))';
+      stop.style.stopColor = 'color-mix(in srgb, var(--green) ' + Math.round(good * 100) + '%, var(--text-dim))';
       g.appendChild(stop);
     }
     return g;
@@ -368,7 +392,7 @@
     box.addEventListener('pointermove', function (event) {
       if (event.pointerType === 'touch') { return; }          /* hover only: a touch neither shows nor pins anything */
       var r = svg.getBoundingClientRect(), px = (event.clientX - r.left) * (W / r.width), best = 0, bd = Infinity;
-      pts.forEach(function (p, i) { var d = Math.abs(x(p) - px); if (d < bd) { bd = d; best = i; } });
+      pts.forEach(function (p, i) { var d = Math.abs(x(p) - px); if (d <= bd) { bd = d; best = i; } });   /* a tie goes to the later point */
       show(best);
     });
     box.addEventListener('pointerleave', hide);
@@ -435,12 +459,11 @@
     renderBody(data);
     renderNote(data);
     ui.info.hidden = false;
-    if (state.menu) { closeMenu(false); }
+    refreshMenu();
     if (refocus) { ctl.win.focus(); }                         /* the Try again button is gone: put focus on the title */
   }
 
   function showError() {
-    closeMenu(false);
     ui.body.textContent = '';
     var p = make('p', 'rf-state', 'Recent form could not be loaded. ');
     var retry = make('button', 'rf-retry', 'Try again');

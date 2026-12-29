@@ -154,3 +154,13 @@ def test_the_styles_are_scoped_and_use_the_design_tokens():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", css_no_comments)    # no raw colours
     selectors = [s.strip() for block in re.findall(r"([^{}]+)\{", css_no_comments) for s in block.split(",")]
     assert selectors and all(s.startswith(".rf") for s in selectors), [s for s in selectors if not s.startswith(".rf")]
+
+
+def test_the_line_and_the_hot_verdict_share_one_green_token_and_red_is_not_used_for_the_line():
+    js = (STATIC / "recent_form.js").read_text()
+    css = (STATIC / "recent_form.css").read_text()
+    good = re.search(r"\.rf \.rf-good \{ color: (var\(--[a-z-]+\)); \}", css)
+    assert good, "the hot verdict's colour rule"
+    grad = js[js.index("function gradient("):js.index("function chartLabel(")]
+    assert good.group(1) in grad                                    # the line's good end is the verdict's token
+    assert "var(--red)" not in grad                                 # red keeps its one meaning (cold, bad)

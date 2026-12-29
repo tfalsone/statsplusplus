@@ -590,3 +590,140 @@ def test_the_unit_in_the_title_explains_itself_in_a_tooltip(page, base_url):
     assert page.get_attribute("#recent-form .rf-fixed", "title") == "PAs = plate appearances"
     open_panel(page, base_url, PITCHER)
     assert page.get_attribute("#recent-form .rf-fixed", "title") == "BF = batters faced"
+
+
+# --- review round 1: colour meaning, a reply under an open menu, shared dates, narrow menus, small-text contrast
+
+def _greenness(css):
+    r, g, _ = _rgb(css)
+    return g - r
+
+
+def test_the_good_end_of_the_line_is_the_same_green_as_a_hot_verdict_and_never_red(page, base_url):
+    open_panel(page, base_url)
+    got = page.evaluate("""() => {
+        const probe = document.createElement('span'); probe.className = 'rf-good';
+        document.querySelector('#recent-form').appendChild(probe);
+        const good = getComputedStyle(probe).color; probe.remove();
+        const bad = document.createElement('span'); bad.className = 'rf-bad';
+        document.querySelector('#recent-form').appendChild(bad);
+        const cold = getComputedStyle(bad).color; bad.remove();
+        const stops = [...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor);
+        return {good, cold, stops};
+    }""")
+    greenest = max(got["stops"], key=_greenness)
+    assert _rgb(greenest) == pytest.approx(_rgb(got["good"]), abs=0.02), got        # the same token as .rf-good
+    for stop in got["stops"]:
+        r, g, _ = _rgb(stop)
+        assert r <= g + 0.02, (stop, got)                                          # nothing on the line reads as red
+        assert _rgb(stop) != pytest.approx(_rgb(got["cold"]), abs=0.05)
+
+
+def test_for_a_pitcher_the_low_end_is_the_good_end_and_for_a_hitter_the_high_end(page, base_url):
+    for pid, low_is_good in ((HITTER, False), (PITCHER, True)):
+        open_panel(page, base_url, pid)
+        stops = page.evaluate("[...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor)")
+        top, bottom = _greenness(stops[0]), _greenness(stops[-1])                   # stops run from the top of the chart down
+        assert (bottom >= top) if low_is_good else (top >= bottom), (pid, stops)
+        assert top != bottom, (pid, stops)                                         # and the line does tell good from not
+
+
+def test_a_reply_that_lands_while_a_menu_is_open_keeps_the_menu_and_the_focus(page, base_url):
+    open_panel(page, base_url)
+    held = hold(page)
+    pick_window(page, 50)                                                         # the request is in flight; the menu closed
+    page.click("#recent-form [data-rf=stat-btn]")
+    page.focus("#recent-form [data-rf=menu] [data-stat='k_pct']")
+    before = page.inner_text("#recent-form [data-rf=menu] [data-stat='woba'] .rf-c-val")
+    held[0][1].continue_()
+    settled(page)
+    assert page.locator("#recent-form [data-rf=menu]").count() == 1               # still open
+    assert page.evaluate("document.activeElement.getAttribute('data-stat')") == "k_pct"   # on the same card, not the page
+    assert page.evaluate("document.activeElement !== document.body")
+    after = page.inner_text("#recent-form [data-rf=menu] [data-stat='woba'] .rf-c-val")
+    assert after != before                                                        # the cards now show the 50-PA values
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.getAttribute('data-stat')") == "bb_pct"   # and it still works from there
+
+
+def test_an_error_that_lands_while_a_menu_is_open_leaves_it_open(page, base_url):
+    open_panel(page, base_url)
+    held = hold(page)
+    pick_window(page, 50)
+    page.click("#recent-form [data-rf=stat-btn]")
+    page.focus("#recent-form [data-rf=menu] [data-stat='ops']")
+    held[0][1].fulfill(status=500, body="boom")
+    page.wait_for_selector("#recent-form .rf-retry")
+    assert page.locator("#recent-form [data-rf=menu]").count() == 1
+    assert page.evaluate("document.activeElement.getAttribute('data-stat')") == "ops"
+
+
+def test_points_that_share_a_date_still_let_the_last_one_be_reached(page, base_url):
+    open_panel(page, base_url)
+    dates = page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=100&stat=woba')"
+                          ".then(r => r.json()).then(j => j.points.map(p => p.d))")
+    assert len(set(dates)) < len(dates), "the fixture has two plate appearances a day, so dates repeat"
+    n = page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint).then(r => r.json()).then(j => j.n)")
+    box = page.locator("#recent-form [data-rf=chart] svg").bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] / 2)      # at the far end, past the last point
+    lo, hi = map(int, re.search(r"PA (\d+)–(\d+)", tip_text(page)).groups())
+    assert hi == n and lo == n - 99                                                # the last point, not the one before it
+
+
+def _fits(inner, outer):
+    return inner["x"] >= outer["x"] - 0.5 and inner["x"] + inner["width"] <= outer["x"] + outer["width"] + 0.5
+
+
+def test_both_menus_and_the_title_fit_inside_the_panel_at_390_and_in_a_358_column(browser, base_url):
+    for squeeze in (None, 358):
+        ctx = browser.new_context(viewport={"width": 390, "height": 900})
+        pg = ctx.new_page()
+        pg.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
+        pg.wait_for_selector("#recent-form:not([hidden]) [data-rf=chart]")
+        if squeeze:
+            pg.add_style_tag(content=f"#recent-form {{ width: {squeeze}px; box-sizing: border-box; }}")
+            pg.wait_for_timeout(300)
+        for btn in ("win-btn", "stat-btn"):
+            pg.click(f"#recent-form [data-rf={btn}]")
+            panel, menu = pg.locator("#recent-form").bounding_box(), pg.locator("#recent-form [data-rf=menu]").bounding_box()
+            assert _fits(menu, panel), (squeeze, btn, menu, panel)                 # the menu does not run off the panel (read together: the click scrolls)
+            pg.keyboard.press("Escape")
+        fit = pg.evaluate("""() => { const h = document.querySelector('#recent-form h2'), t = document.querySelector('#rf-title');
+            return {h: h.getBoundingClientRect().width, hs: h.scrollWidth, tw: t.getBoundingClientRect().width, ts: t.scrollWidth,
+                    text: t.innerText.split(/\\s+/).join(' ')}; }""")
+        assert fit["hs"] <= fit["h"] + 1 and fit["ts"] <= fit["tw"] + 1, (squeeze, fit)      # the title is not clipped
+        assert fit["text"] == "100 PAs Rolling wOBA"
+        ctx.close()
+
+
+def test_the_small_text_is_readable_on_every_background_it_sits_on(page, base_url):
+    open_panel(page, base_url)
+    hover_chart(page, 0.5)
+    colours = page.evaluate("""() => {
+        const out = {};
+        const css = (el) => getComputedStyle(el);
+        const bg = (el) => { while (el) { const c = css(el).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; el = el.parentElement; } };
+        const pair = (name, el) => { out[name] = [css(el).color, bg(el), css(el).fontSize]; };
+        pair('tooltip-small', document.querySelector('#recent-form .rf-tip .rf-t-d'));
+        pair('summary', document.querySelector('#recent-form .rf-sum .rf-dim'));
+        pair('axis-tick', document.querySelector('#recent-form [data-rf=chart] svg text'));
+        return out;
+    }""")
+    page.mouse.move(2, 2)
+    page.click("#recent-form [data-rf=stat-btn]")
+    more = page.evaluate("""() => {
+        const out = {};
+        const css = (el) => getComputedStyle(el);
+        const bg = (el) => { while (el) { const c = css(el).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; el = el.parentElement; } };
+        const pair = (name, el) => { out[name] = [css(el).color, bg(el), css(el).fontSize]; };
+        pair('card-desc', document.querySelector('#recent-form [data-stat=ops] .rf-c-desc'));
+        pair('card-desc-chosen', document.querySelector('#recent-form [data-stat=woba] .rf-c-desc'));
+        pair('card-name-chosen', document.querySelector('#recent-form [data-stat=woba] .rf-c-name'));
+        pair('group-heading', document.querySelector('#recent-form .rf-grp'));
+        return out;
+    }""")
+    colours.update(more)
+    assert len(colours) == 7
+    for name, (fg, back, size) in colours.items():
+        want = 4.5 if float(size.replace("px", "")) < 18.66 else 3.0
+        assert _contrast(fg, back) >= want, (name, fg, back, size, _contrast(fg, back))

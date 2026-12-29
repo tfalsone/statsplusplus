@@ -84,6 +84,8 @@
 .rf .rf-card[aria-checked="true"] { background: var(--highlight); border-color: var(--green); }
 .rf .rf-c-name { font-weight: 600; }
 .rf .rf-c-desc { grid-column: 1; font-size: 11px; color: var(--text-dim); }
+/* --text-dim on --highlight is 3.7:1, short of 4.5:1 for 11px text: the chosen card reads in the text colour */
+.rf .rf-card[aria-checked="true"] .rf-c-desc { color: var(--text); }
 .rf .rf-c-right { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: flex-end; }
 .rf .rf-c-val { font-weight: 600; font-variant-numeric: tabular-nums; }
 .rf .rf-cardspark { display: block; }
