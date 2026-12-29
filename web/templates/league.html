@@ -283,7 +283,7 @@
 </div>
 
 {# ══════ Rankings Tab ══════ #}
-<div class="tab-content lt-panel" id="tab-rankings" role="tabpanel" aria-labelledby="t-rankings" tabindex="-1">
+<div class="tab-content lt-panel" id="tab-rankings" data-lazy-tab="rankings" role="tabpanel" aria-labelledby="t-rankings" tabindex="-1">
   <div id="rankings-content" data-lt-body></div>
 </div>
 
@@ -2940,31 +2940,7 @@ document.querySelector('[data-tab="draft"]').addEventListener('click', () => {
 });
 {% endif %}
 
-LeagueTabs.register('rankings', {
-  label: 'Positional Rankings', url: '/api/league/rankings', container: '#rankings-content',
-  skeleton: { rows: 8, toolbar: true },
-  render(data, ctx) {
-    if (!data || !data.group_count || !data.html) {
-      ctx.container.innerHTML = '<div class="lt-empty"><p>No positional rankings available.</p></div>';
-      return;
-    }
-    ctx.container.innerHTML = data.html;
-    const btns = Array.from(ctx.container.querySelectorAll('.pos-subtab'));
-    const groups = Array.from(ctx.container.querySelectorAll('.pos-group'));
-    btns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const targetId = 'pos-' + btn.dataset.posKey;
-        groups.forEach(g => g.classList.toggle('active', g.id === targetId));
-        btns.forEach(b => {
-          const on = b === btn;
-          b.classList.toggle('active', on);
-          b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        });
-      });
-    });
-    if (typeof initSort === 'function') ctx.container.querySelectorAll('table.sortable').forEach(t => initSort(t));
-  },
-});
+LeagueTabs.register('rankings', { label: 'Positional Rankings', url: '/api/league/rankings', container: '#rankings-content', skeleton: { rows: 8, toolbar: true }, render: LeagueTabs.mountRankings });
 </script>
 
 {% endblock %}
