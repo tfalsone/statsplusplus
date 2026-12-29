@@ -1,6 +1,6 @@
 # Frontend Design & Maintainability Guide
 
-> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 142 (`recent_form.js`, `recent_form.css`: one point per game day, disabled windows, markers under 40 points, `#145`); Session 141 (`recent_form.css`, `recent_form.js`: hot is red and cold is blue, `#145`); Session 140 (`_recent_form.html`, `recent_form.js`, `recent_form.css`: title as the control, card menus, hover-only chart, `#145` v2); Session 137 (`_recent_form.html`, `recent_form.js`, `recent_form.css`, `#145`); Session 128
+> **Status:** Guide · **Writing standard:** prose · **Last verified against code:** Session 142 (`recent_form.js`, `recent_form.css`: one point per game day, blue verdict text 73%, disabled windows, markers under 40 points, `#145`); Session 141 (`recent_form.css`, `recent_form.js`: hot is red and cold is blue, `#145`); Session 140 (`_recent_form.html`, `recent_form.js`, `recent_form.css`: title as the control, card menus, hover-only chart, `#145` v2); Session 137 (`_recent_form.html`, `recent_form.js`, `recent_form.css`, `#145`); Session 128
 > Design tokens, shared templates/macros, modular UI architecture rules, and browser verification workflow. Verify when UI tokens, shared primitives, or frontend standards change.
 
 ## 1. Stack & Layout Shell
