@@ -204,7 +204,7 @@
     });
     el.appendChild(strip);
     if (off.length) {                                           /* one short line, and the reason of the greyed window under the pointer or focus */
-      var generic = 'Greyed out: under ' + MIN_DAYS + ' game days.';
+      var generic = data.window_hint || 'Greyed out: under ' + MIN_DAYS + ' game days.';
       var why = make('div', 'rf-sub', generic);
       why.id = 'rf-why';
       why.setAttribute('aria-hidden', 'true');                  /* each greyed window already says why in its own label */
@@ -384,8 +384,11 @@
     lo -= pad; hi += pad;
     var nt = niceTicks(lo, hi);
     function y(v) { return T + ph * (1 - (v - lo) / (hi - lo)); }
-    var t0 = Date.parse(pts[0].d), t1 = Date.parse(pts[pts.length - 1].d), span = Math.max(1, t1 - t0);
-    function x(p) { return L + pw * (Date.parse(p.d) - t0) / span; }
+    /* A hitter's points are one per game day, placed by date. A pitcher's are one per batter faced, placed by the count of
+       batters faced: a starter's 20-plus batters share one date, which a date axis would draw as a vertical stalk. */
+    var byCount = data.x === 'bf', pos = function (p) { return byCount ? p.pa : Date.parse(p.d); };
+    var t0 = pos(pts[0]), t1 = pos(pts[pts.length - 1]), span = Math.max(1, t1 - t0);
+    function x(p) { return L + pw * (pos(p) - t0) / span; }
     var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, width: String(W), height: String(H), 'aria-hidden': 'true' });
     var defs = svgEl('defs');
     defs.appendChild(gradient(data, lo, hi, T, T + ph));
@@ -537,7 +540,7 @@
     window.fetch(url, { headers: { Accept: 'application/json' } }).then(function (resp) {
       if (seq !== state.seq) { return null; }
       if (resp.status === 400 && allowReset) {                  /* a remembered stat this league no longer offers */
-        state.sel = { window: null, stat: DEFAULTS.stat };
+        state.sel = { window: want.window, stat: DEFAULTS.stat };   /* keep the window; the memory is not touched (remember is false) */
         return load(state.sel, false, refocus, false);
       }
       if (!resp.ok) { throw new Error('status ' + resp.status); }
