@@ -156,17 +156,36 @@ def test_the_styles_are_scoped_and_use_the_design_tokens():
     assert selectors and all(s.startswith(".rf") for s in selectors), [s for s in selectors if not s.startswith(".rf")]
 
 
-def test_the_line_uses_the_verdicts_own_tokens_and_nothing_else_for_colour():
+def _hsl(css_value):
+    m = re.fullmatch(r"hsl\((\d+), (\d+)%, (\d+)%\)", css_value.strip())
+    assert m, css_value
+    return tuple(int(x) for x in m.groups())
+
+
+def test_hot_and_cold_use_the_percentile_rankings_hues_and_saturation():
+    style = (STATIC / "style.css").read_text()
+    css = (STATIC / "recent_form.css").read_text()
+    pct = re.search(r"^\.pctile-fill \{[^}]*background: hsl\(calc\((\d+) - var\(--pctile\) \* ([\d.]+)\), (\d+)%, (\d+)%\)", style, re.S | re.M)
+    assert pct, "the percentile bars' colour rule"
+    base, per, sat = int(pct.group(1)), float(pct.group(2)), int(pct.group(3))
+    hot_hue, cold_hue = round(base - 100 * per), round(base - 0 * per)              # the 100th and the 0th percentile
+    tokens = dict(re.findall(r"--(rf-(?:hot|cold)-(?:line|text)): (hsl\([^)]*\))", css))
+    assert set(tokens) == {"rf-hot-line", "rf-cold-line", "rf-hot-text", "rf-cold-text"}, tokens
+    for name, (hue, _) in {"rf-hot-line": (hot_hue, 0), "rf-hot-text": (hot_hue, 0), "rf-cold-line": (cold_hue, 0), "rf-cold-text": (cold_hue, 0)}.items():
+        h, s, _ = _hsl(tokens[name])
+        assert (h, s) == (hue, sat), (name, tokens[name], hue, sat)                  # the same hue and saturation as the app's bars
+    assert (hot_hue, cold_hue) == (0, 240)                                          # better is red, worse is blue
+
+
+def test_the_line_and_the_sentence_use_those_tokens_and_nothing_else_for_colour():
     js = (STATIC / "recent_form.js").read_text()
     css = (STATIC / "recent_form.css").read_text()
-    good = re.search(r"\.rf \.rf-good \{ color: (var\(--[a-z-]+\)); \}", css)
-    bad = re.findall(r"\.rf \.rf-bad \{ color: var\(--red\); color: (color-mix\([^;]+\)); \}", css)
-    assert good and bad, "the verdict's colour rules"
-    grad = js[js.index("var GOOD ="):js.index("function chartLabel(")]
-    assert f"var GOOD = '{good.group(1)}'" in grad                     # the line's good end is .rf-good's token
-    assert f"var BAD = '{bad[0]}'" in grad                            # and its bad end is .rf-bad's expression
-    assert "var(--red)" not in grad.replace(bad[0], "")               # no other red anywhere in the line's colours
-    assert "data.league" not in grad                                  # the league never colours the line
+    grad = js[js.index("var HOT ="):js.index("function chartLabel(")]
+    assert "var HOT = 'var(--rf-hot-line)'" in grad and "var COLD = 'var(--rf-cold-line)'" in grad
+    assert "var(--red)" not in grad and "var(--green)" not in grad and "data.league" not in grad   # the league never colours it
+    assert re.search(r"\.rf \.rf-hot \{ color: var\(--rf-hot-text\); \}", css)
+    assert re.search(r"\.rf \.rf-cold \{ color: var\(--rf-cold-text\); \}", css)
+    assert "rf-good" not in css and "rf-bad" not in css and "rf-good" not in js and "rf-bad" not in js
 
 
 def test_every_narrow_screenshot_is_exactly_a_390_px_phone_wide():
