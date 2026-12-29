@@ -440,7 +440,7 @@ def test_the_summary_line_judges_him_against_his_own_season_and_colours_only_a_r
         text, cls, tip = seen[w]
         assert text in ("Running hot", "Running cold", "Steady")
         assert "compared with the rest of his season" in tip and "league" not in tip
-        want = {"Running hot": "rf-good", "Running cold": "rf-bad", "Steady": ""}[text]
+        want = {"Running hot": "rf-hot", "Running cold": "rf-cold", "Steady": ""}[text]
         assert cls.split() == (["rf-verdict"] + ([want] if want else []))
 
 
@@ -572,14 +572,19 @@ def test_the_controls_are_big_enough_labelled_and_readable(page, base_url):
     assert all(b["width"] >= 44 and b["height"] >= 36 for b in segs), segs
     colours = page.evaluate("""() => {
         const panel = getComputedStyle(document.querySelector('#recent-form')).backgroundColor;
-        const v = document.querySelector('#recent-form .rf-verdict'); v.className = 'rf-verdict rf-bad';
+        const probe = (cls, style) => { const s = document.createElement('span'); if (cls) s.className = cls; if (style) s.style.color = style;
+            document.querySelector('#recent-form').appendChild(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+        const hotText = probe('rf-hot'), coldText = probe('rf-cold'), hotLine = probe('', 'var(--rf-hot-line)'), coldLine = probe('', 'var(--rf-cold-line)');
         const seg = getComputedStyle(document.querySelector('#recent-form [data-window="25"]'));
         const info = getComputedStyle(document.querySelector('#recent-form [data-rf=info]'));
         const dim = getComputedStyle(document.querySelector('#recent-form .rf-sum .rf-dim'));
-        return {panel, red: getComputedStyle(v).color, infoBorder: info.borderTopColor, dim: dim.color,
+        return {panel, hotText, coldText, hotLine, coldLine, infoBorder: info.borderTopColor, dim: dim.color,
                 segText: seg.color, segBg: seg.backgroundColor};
     }""")
-    assert _contrast(colours["red"], colours["panel"]) >= 4.5, colours                 # the small red verdict
+    assert _contrast(colours["hotText"], colours["panel"]) >= 4.5, colours             # the small verdict, red (hot)
+    assert _contrast(colours["coldText"], colours["panel"]) >= 4.5, colours            # and blue (cold)
+    assert _contrast(colours["hotLine"], colours["panel"]) >= 3.0, colours             # the line's two ends (WCAG 1.4.11)
+    assert _contrast(colours["coldLine"], colours["panel"]) >= 3.0, colours
     assert _contrast(colours["infoBorder"], colours["panel"]) >= 3.0, colours          # a control's edge (WCAG 1.4.11)
     assert _contrast(colours["dim"], colours["panel"]) >= 4.5, colours                 # the quiet summary text
     assert _contrast(colours["segText"], colours["segBg"]) >= 4.5, colours
@@ -610,11 +615,6 @@ def test_the_unit_in_the_title_explains_itself_in_a_tooltip(page, base_url):
 
 # --- review round 1: colour meaning, a reply under an open menu, shared dates, narrow menus, small-text contrast
 
-def _greenness(css):
-    r, g, _ = _rgb(css)
-    return g - r
-
-
 def _payload(*, stat="woba", label="wOBA", fmt="rate", hib=True, earlier=0.320, band=0.030, values, form, text,
              unit="PA", league=0.320):
     """A hand-made reply for the route, so the line's colours are checked against known numbers and not a fixture's luck."""
@@ -640,9 +640,21 @@ def _line_colours(page, base_url, payload):
         const colour = (cls, style) => { const s = document.createElement('span'); if (cls) s.className = cls; if (style) s.style.color = style;
             root.appendChild(s); const c = getComputedStyle(s).color; s.remove(); return c; };
         return {stops: [...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor),
-                good: colour('rf-good'), bad: colour('rf-bad'), grey: colour('', 'var(--text-dim)'),
+                hot: colour('', 'var(--rf-hot-line)'), cold: colour('', 'var(--rf-cold-line)'), grey: colour('', 'var(--text-dim)'),
+                hot_text: colour('rf-hot'), cold_text: colour('rf-cold'),
                 verdict: document.querySelector('#recent-form .rf-verdict').className};
     }""")
+
+
+def _hue(css):
+    import colorsys
+    r, g, b = _rgb(css)
+    return colorsys.rgb_to_hls(r, g, b)[0] * 360
+
+
+def _same_hue(a, b):
+    d = abs(_hue(a) - _hue(b)) % 360
+    return min(d, 360 - d) < 8
 
 
 def _near(a, b):
@@ -654,38 +666,39 @@ def _spread(centre, band):
     return [round(centre - 3 * band + i * (6 * band) / 11, 4) for i in range(12)]
 
 
-def test_a_hitter_running_hot_has_a_green_top_a_red_bottom_and_a_grey_middle_in_the_verdicts_own_tokens(page, base_url):
+def test_a_hitter_running_hot_has_a_red_top_a_blue_bottom_and_a_grey_middle_in_the_verdicts_own_hues(page, base_url):
     values = _spread(0.320, 0.030)                                              # ends at its highest: better, for a hitter
     got = _line_colours(page, base_url, _payload(values=values, form="hot", text="Running hot compared with the rest of his season"))
-    assert _near(got["stops"][0], got["good"]) and _near(got["stops"][-1], got["bad"]), got      # exactly .rf-good and .rf-bad
+    assert _near(got["stops"][0], got["hot"]) and _near(got["stops"][-1], got["cold"]), got      # exactly the hot and cold line tokens
     assert _near(got["stops"][6], got["grey"]), got                                              # at his own season: grey
-    assert got["verdict"].split() == ["rf-verdict", "rf-good"]                                   # and the verdict agrees with the line's end
+    assert got["verdict"].split() == ["rf-verdict", "rf-hot"]                                   # and the verdict agrees with the line's end
+    assert _same_hue(got["stops"][0], got["hot_text"]) and _same_hue(got["stops"][-1], got["cold_text"]), got  # the same hues in the sentence
 
 
-def test_a_pitcher_running_cold_ends_toward_red_and_the_verdict_is_red_too(page, base_url):
+def test_a_pitcher_running_cold_ends_toward_blue_and_the_verdict_is_blue_too(page, base_url):
     values = _spread(0.250, 0.030)                                              # ends at its highest: worse, for a pitcher
     got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="cold",
                                                  text="Running cold compared with the rest of his season", league=0.320))
-    assert _near(got["stops"][0], got["bad"]), got                              # the high end (his last value) is red
-    assert _near(got["stops"][-1], got["good"]), got                            # the low end is green: lower is better for him
-    assert got["verdict"].split() == ["rf-verdict", "rf-bad"]
+    assert _near(got["stops"][0], got["cold"]), got                              # the high end (his last value) is red
+    assert _near(got["stops"][-1], got["hot"]), got                            # the low end is red, the better end: lower is better for him
+    assert got["verdict"].split() == ["rf-verdict", "rf-cold"]
 
 
-def test_a_pitcher_running_hot_ends_green_with_a_green_verdict(page, base_url):
+def test_a_pitcher_running_hot_ends_red_with_a_red_verdict(page, base_url):
     values = list(reversed(_spread(0.250, 0.030)))                              # ends at its lowest: better, for a pitcher
     got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="hot",
                                                  text="Running hot compared with the rest of his season"))
-    assert _near(got["stops"][-1], got["good"]) and _near(got["stops"][0], got["bad"]), got
-    assert got["verdict"].split() == ["rf-verdict", "rf-good"]
+    assert _near(got["stops"][-1], got["hot"]) and _near(got["stops"][0], got["cold"]), got
+    assert got["verdict"].split() == ["rf-verdict", "rf-hot"]
 
 
-def test_a_batters_strikeout_rate_flips_the_direction_a_lower_rate_is_green(page, base_url):
+def test_a_batters_strikeout_rate_flips_the_direction_a_lower_rate_is_red(page, base_url):
     values = list(reversed(_spread(22.0, 4.0)))                                 # K%: falls to its lowest, which is better
     got = _line_colours(page, base_url, _payload(stat="k_pct", label="K%", fmt="pct", hib=False, earlier=22.0, band=4.0,
                                                  values=values, form="hot", text="Running hot compared with the rest of his season",
                                                  league=22.0))
-    assert _near(got["stops"][-1], got["good"]) and _near(got["stops"][0], got["bad"]), got
-    assert got["verdict"].split() == ["rf-verdict", "rf-good"]
+    assert _near(got["stops"][-1], got["hot"]) and _near(got["stops"][0], got["cold"]), got
+    assert got["verdict"].split() == ["rf-verdict", "rf-hot"]
 
 
 def test_a_steady_stretch_stays_grey_the_whole_way(page, base_url):
@@ -809,3 +822,10 @@ def test_the_small_text_is_readable_on_every_background_it_sits_on(page, base_ur
     for name, (fg, back, size) in colours.items():
         want = 4.5 if float(size.replace("px", "")) < 18.66 else 3.0
         assert _contrast(fg, back) >= want, (name, fg, back, size, _contrast(fg, back))
+
+
+def test_hot_is_red_and_cold_is_blue_as_in_the_percentile_rankings(page, base_url):
+    got = _line_colours(page, base_url, _payload(values=_spread(0.320, 0.030), form="hot", text="Running hot"))
+    assert _hue(got["hot"]) < 10 or _hue(got["hot"]) > 350, got                      # red: hue 0, the percentile bars' 100th
+    assert 230 < _hue(got["cold"]) < 250, got                                        # blue: hue 240, their 0th percentile
+    assert _hue(got["hot_text"]) < 10 and 230 < _hue(got["cold_text"]) < 250, got

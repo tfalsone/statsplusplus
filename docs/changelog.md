@@ -4,6 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 141 — Recent form: hot is red, cold is blue, like the percentile rankings (`#145`)
+
+The owner's review of the Recent form panel: the line and the verdict now use the colours of the percentile rankings, where better is red and worse is blue.
+
+- **What a GM sees.** "Running hot" and the recent value are red, "Running cold" is blue, and the line follows the same rule as before: grey inside the steady band around his own earlier season, moving toward red where a stretch is better than that and toward blue where it is worse (the direction still flips for a lower-is-better stat and for a pitcher, so better is always red). Colour is never the only signal: the verdict word, the numbers and the tooltip say the same thing. This reverses the green and red of the first version on purpose.
+- **Which colours.** The same two hues and the same saturation as the percentile bars (`style.css` `.pctile-*`: hue 240 - 2.4 x percentile at 70% saturation, so the 100th percentile is hue 0, red, and the 0th is hue 240, blue). Their fills and numbers use 50% and 60% lightness, which on this panel is 1.8:1 to 4.2:1 against the panel colour, so the panel keeps the hues and takes the lightness WCAG needs: 65% for the line (red 4.9:1, blue 3.5:1, against 3:1 for a graphic) and 70% for the verdict text (red 5.8:1, blue 4.5:1, against 4.5:1). They are four `--rf-*` tokens scoped to the panel (`recent_form.css`); the classes are now `rf-hot` and `rf-cold`.
+- **Tests.** `tests/test_recent_form_page.py` ties the tokens to the percentile rule's hue and saturation (read from `style.css`), and checks the line and the sentence use those tokens and nothing else; `tests/test_recent_form_browser.py` checks hot is red and cold is blue, the line's two ends against the sentence's hues for a hitter, a pitcher and a batter's K%, and the contrast of both ends against the panel.
+- **Stored values.** None change. No schema change. The evaluation is untouched.
+
+---
+
 ## Session 140 — Recent form v2: the title is the control (`#145`, closes `#166`)
 
 The player page's Recent form panel is reworked after the owner's review of the first version. It now follows the Baseball Savant rolling chart. It reads the data fields added in Session 138.

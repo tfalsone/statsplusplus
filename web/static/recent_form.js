@@ -84,7 +84,7 @@
 
   /* hot and cold are judged by the server against his own season; the class only paints what it said */
   function formClass(data) {
-    return data.form === 'hot' ? 'rf-good' : data.form === 'cold' ? 'rf-bad' : '';
+    return data.form === 'hot' ? 'rf-hot' : data.form === 'cold' ? 'rf-cold' : '';
   }
 
   function verdictWord(data) {
@@ -290,13 +290,13 @@
 
   /* The line is coloured by the same rule as the verdict: each stretch against HIS OWN earlier season (data.earlier, the
      reference "Running hot" and "Running cold" use), with the same steady band (data.band, scaled by the window) and the
-     same direction (data.higher_is_better, so a lower K% for a batter, and a lower wOBA against a pitcher, is the good
-     end). Within the band it stays grey; past it, it moves toward .rf-good's green when better and .rf-bad's red when
-     worse: visible as soon as it passes the band, full colour at twice the band. With no verdict (a window under 50, too little earlier season) the whole line is
-     grey: no claim is made. The league is only the dashed reference line. Colour never carries a number: the tooltip and
-     the summary line do. */
-  var GOOD = 'var(--green)';
-  var BAD = 'color-mix(in srgb, var(--red) 65%, var(--text))';
+     same direction (data.higher_is_better, so a lower K% for a batter, and a lower wOBA against a pitcher, is the better
+     end). Within the band it stays grey; past it, it moves toward red (.rf-hot's hue, the percentile rankings' hot end) when
+     better and blue (.rf-cold's, their cold end) when worse: visible as soon as it passes the band, full colour at twice the
+     band. With no verdict (a window under 50, too little earlier season) the whole line is grey: no claim is made. The
+     league is only the dashed reference line. Colour never carries a number: the tooltip and the summary line do. */
+  var HOT = 'var(--rf-hot-line)';
+  var COLD = 'var(--rf-cold-line)';
 
   /* nothing inside the band; the moment a stretch passes it the colour is already visible (40%), full at twice the band */
   function ramp(signed, band) {
@@ -309,7 +309,7 @@
     for (var k = 0; k <= 12; k += 1) {
       var v = hi - (hi - lo) * k / 12, signed = judged ? dir * (v - data.earlier) : 0;
       var better = judged ? ramp(signed, data.band) : 0, worse = judged ? ramp(-signed, data.band) : 0;
-      var tone = better > 0 ? GOOD : BAD, amount = better > 0 ? better : worse;
+      var tone = better > 0 ? HOT : COLD, amount = better > 0 ? better : worse;
       var stop = svgEl('stop', { offset: String(k / 12), 'stop-color': 'currentColor' });
       stop.style.stopColor = 'color-mix(in srgb, ' + tone + ' ' + Math.round(amount * 100) + '%, var(--text-dim))';
       g.appendChild(stop);
