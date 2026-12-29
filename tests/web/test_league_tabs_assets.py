@@ -25,13 +25,15 @@ def _run_node(code: str) -> None:
 
 def test_league_tabs_css_tokens_scoping_and_a11y() -> None:
     clean = re.sub(r"/\*.*?\*/", "", _CSS.read_text(encoding="utf-8"), flags=re.S)
-    assert re.search(r"@layer\s+league-tabs\s*\{", clean)
+    assert not re.search(r"@layer\b", clean), "Unlayered * in style.css overrides @layer rules"
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(", clean, re.I)
-    allowed = set(re.findall(r"--[a-z0-9-]+(?=\s*:)", "\n".join(_STYLE_CSS.read_text(encoding="utf-8").splitlines()[:15])))
+    root_block = re.search(r":root\s*\{([^}]*)\}", _STYLE_CSS.read_text(encoding="utf-8"), flags=re.S)
+    assert root_block is not None
+    allowed = set(re.findall(r"--[a-z0-9-]+(?=\s*:)", root_block.group(1)))
     used = set(re.findall(r"var\((--[a-z0-9-]+)\)", clean))
     assert used and used.issubset(allowed), f"Undefined tokens: {used - allowed}"
     no_kf = re.sub(r"@keyframes\s+[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", clean, flags=re.S)
-    for m in re.finditer(r"([^{}]+)\{", re.sub(r"@(?:layer|media)[^{]+\{", "", no_kf)):
+    for m in re.finditer(r"([^{}]+)\{", re.sub(r"@media[^{]+\{", "", no_kf)):
         for sel in (s.strip() for s in m.group(1).split(",") if s.strip()):
             assert sel.startswith(".lt-"), f"Unprefixed CSS selector: {sel!r}"
     assert re.search(r"prefers-reduced-motion\s*:\s*reduce[^{]*\{[^}]*animation\s*:\s*none", clean, re.S)
@@ -45,16 +47,13 @@ def test_league_tabs_css_tokens_scoping_and_a11y() -> None:
 def test_league_tab_states_macros() -> None:
     src = re.sub(r"\{#.*?#\}", "", _TPL.read_text(encoding="utf-8"), flags=re.S)
     assert not re.search(r"<script\b|#[0-9a-fA-F]{3,8}\b", src, re.I)
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(_ROOT / "web/templates")), undefined=jinja2.StrictUndefined, autoescape=True)
-    mod = env.get_template("_league_tab_states.html").module
-    live = str(mod.live_region())
+    mod = jinja2.Environment(loader=jinja2.FileSystemLoader(str(_ROOT / "web/templates")), undefined=jinja2.StrictUndefined, autoescape=True).get_template("_league_tab_states.html").module
+    live, skel = str(mod.live_region()), str(mod.skeleton(rows=4, toolbar=True))
     assert 'id="lt-live-status"' in live and 'role="status"' in live and 'aria-live="polite"' in live
-    skel = str(mod.skeleton(rows=4, toolbar=True))
     assert 'class="lt-skel"' in skel and 'aria-hidden="true"' in skel and skel.count('lt-skel-row"') == 4
     assert "lt-skel-toolbar" in skel and "lt-skel-toolbar" not in str(mod.skeleton(rows=2, toolbar=False))
-    empty = str(mod.empty_state("No pool.", "Upload Pool", "btn-up"))
+    empty, err = str(mod.empty_state("No pool.", "Upload Pool", "btn-up")), str(mod.error_state("Prospects"))
     assert "lt-empty" in empty and 'id="btn-up"' in empty and "Upload Pool" in empty
-    err = str(mod.error_state("Prospects"))
     assert 'role="alert"' in err and "lt-retry" in err and "Could not load Prospects." in err
 
 
@@ -115,11 +114,12 @@ function mkEnv(hash, slug='emlb', fetchFn) {{
       getAttribute: k => a[k] ?? null, setAttribute: (k, v) => {{ a[k] = String(v); }}, hasAttribute: k => k in a,
       focus() {{ doc.activeElement = n; }}, addEventListener: (e, f) => (evs[e] = evs[e] || []).push(f),
       emit: (e, evt={{}}) => {{ evt.preventDefault = () => {{}}; (evs[e] || []).forEach(f => f(evt)); }},
-      querySelector: s => s === '.lt-retry' ? n._retry : s === '[data-lt-body]' ? n._body : null, querySelectorAll: s => s.includes('role="tab"') ? tabs : [] }};
+      querySelector: s => s === '.lt-retry' ? n._retry : s === '[data-lt-body]' ? n._body : null, querySelectorAll: s => s.includes('role="tab"') ? rawTabs : [] }};
     if (id) byId[id] = n; return n;
   }};
   const tablist = el('bar', {{ role: 'tablist' }}), live = el('lt-live-status', {{ role: 'status', 'aria-live': 'polite' }});
   const tabs = keys.map((k, i) => Object.assign(el('t-' + k, {{ role: 'tab', 'aria-controls': 'tab-' + k, 'aria-selected': i ? 'false' : 'true', tabindex: i ? '-1' : '0' }}, k[0].toUpperCase() + k.slice(1)), {{ dataset: {{ tab: k }} }}));
+  const rawTabs = [el('t-keyless', {{ role: 'tab' }}), ...tabs];
   const panels = keys.map(k => Object.assign(el('tab-' + k, {{ role: 'tabpanel', tabindex: '0' }}), {{ _body: el('b-' + k) }}));
   const boot = el('league-bootstrap', {{ type: 'application/json' }}, JSON.stringify({{ active_league_slug: slug }}));
   const win = {{ document: doc, location: {{ hash }}, history: {{ replaceState: (_s, _t, u) => {{ win.location.hash = u; }} }},
@@ -130,27 +130,32 @@ function mkEnv(hash, slug='emlb', fetchFn) {{
 }}
 (async () => {{
   const tick = () => new Promise(r => setTimeout(r, 0));
-  let wFail = true, calls = {{ p: 0, r: 0, w: 0, d: 0 }}, dAborted = false, rRes, dRes;
+  let wFail = true, pThrow = true, calls = {{ p: 0, r: 0, w: 0, d: 0 }}, dRej = [], rRes;
   const env = mkEnv('#bogus', 'emlb', async () => {{ calls.w++; return wFail ? {{ ok: false, status: 500 }} : {{ ok: true, json: async () => ({{ v: 'W' }}) }}; }});
   const LT = env.win.LeagueTabs;
   ok(LT.escapeHtml('<a href="x">&\\'</a>') === '&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;', 'escapeHtml');
-  LT.register('prospects', {{ label: 'Prospects', load: async () => ({{ n: ++calls.p }}), render: (d, c) => {{ c.container.innerHTML = 'P:' + d.n; }} }});
+  LT.register('prospects', {{ label: 'Prospects', load: async () => ({{ n: ++calls.p }}), render: (d, c) => {{ if (pThrow) {{ pThrow = false; throw new Error('render'); }} c.container.innerHTML = 'P:' + d.n; }} }});
   LT.register('rankings', {{ label: 'Rankings', load: () => {{ calls.r++; return new Promise(r => {{ rRes = r; }}); }}, render: (d, c) => {{ c.container.innerHTML = 'R:' + d.ok; }} }});
-  LT.register('draft', {{ label: 'Draft', load: ({{ signal }}) => {{ calls.d++; signal.addEventListener('abort', () => {{ dAborted = true; }}); return new Promise(r => {{ dRes = r; }}); }}, render: (_, c) => {{ c.container.innerHTML = 'D'; }} }});
+  LT.register('draft', {{ label: 'Draft', load: ({{ signal }}) => {{ calls.d++; return new Promise((_r, rej) => {{ dRej.push({{ signal, rej }}); }}); }}, render: (_, c) => {{ c.container.innerHTML = 'D'; }} }});
   LT.register('waivers', {{ label: 'Waivers', url: '/api/waiver-wire', render: (d, c) => {{ c.container.innerHTML = d.v; }} }});
-  LT.init(); ok(env.tabs[0].getAttribute('aria-selected') === 'true', 'invalid hash fallback');
-  env.tabs[0].emit('keydown', {{ key: 'ArrowLeft' }}); ok(env.doc.activeElement === env.tabs[5] && calls.d === 0, 'ArrowLeft manual');
+  ok(LT.init() === true && LT.init() === false, 'repeat init guard');
+  ok(env.tabs[0].getAttribute('aria-selected') === 'true' && env.win.location.hash === '#overview', 'invalid hash normalized');
+  env.tabs[0].emit('keydown', {{ key: 'ArrowLeft' }}); ok(env.doc.activeElement === env.tabs[5] && calls.d === 0, 'ArrowLeft manual + keyless idx');
   env.tabs[5].emit('keydown', {{ key: 'Home' }}); env.tabs[0].emit('keydown', {{ key: 'End' }}); ok(env.doc.activeElement === env.tabs[5] && calls.d === 0, 'Home/End manual');
   env.tabs[0].emit('keydown', {{ key: 'ArrowRight' }}); env.tabs[1].emit('keydown', {{ key: 'ArrowRight' }}); ok(env.doc.activeElement === env.tabs[2] && calls.p === 0, 'ArrowRight manual');
-  env.tabs[2].emit('keydown', {{ key: ' ' }});
-  ok(env.panels[2].getAttribute('aria-busy') === 'true' && env.panels[2]._body.innerHTML.includes('lt-skel') && env.live.textContent === 'Loading Prospects…' && env.win.location.hash === '#prospects', 'loading');
-  await tick(); ok(env.panels[2].getAttribute('aria-busy') === 'false' && env.panels[2]._body.innerHTML === 'P:1' && env.live.textContent === 'Prospects loaded.', 'loaded');
-  LT.activate('overview'); LT.activate('prospects'); await tick(); ok(calls.p === 1, 'cache hit');
-  env.boot.textContent = JSON.stringify({{ active_league_slug: 'other' }}); LT.activate('prospects'); await tick(); ok(calls.p === 2, 'per-league cache');
+  env.tabs[2].emit('keydown', {{ key: ' ' }}); await tick();
+  ok(env.panels[2].getAttribute('aria-busy') === 'false' && env.panels[2]._body.innerHTML.includes('lt-error'), 'render throw shows error + skips cache');
+  env.tabs[2].emit('keydown', {{ key: 'Enter' }});
+  ok(env.panels[2].getAttribute('aria-busy') === 'true' && env.panels[2]._body.innerHTML.includes('lt-skel') && env.live.textContent === 'Loading Prospects…' && env.win.location.hash === '#prospects', 'Enter loading');
+  await tick(); ok(env.panels[2].getAttribute('aria-busy') === 'false' && env.panels[2]._body.innerHTML === 'P:2' && env.live.textContent === 'Prospects loaded.', 'Enter loaded');
+  LT.activate('overview'); LT.activate('prospects'); await tick(); ok(calls.p === 2, 'cache hit');
+  env.boot.textContent = JSON.stringify({{ active_league_slug: 'other' }}); LT.activate('prospects'); await tick(); ok(calls.p === 3, 'per-league cache');
   LT.activate('rankings'); LT.activate('rankings'); ok(calls.r === 1, 'in-flight dedup');
   rRes({{ ok: 1 }}); await tick(); ok(env.panels[3]._body.innerHTML === 'R:1', 'rankings');
-  LT.activate('draft'); LT.activate('standings'); ok(dAborted, 'abort race guard');
-  dRes({{}}); await tick(); ok(env.panels[5]._body.innerHTML !== 'D', 'aborted no paint');
+  LT.activate('draft'); LT.activate('standings'); LT.activate('draft');
+  ok(dRej[0].signal.aborted && calls.d === 2 && env.panels[5].getAttribute('aria-busy') === 'true', 'A->B->A starts new flight');
+  dRej[0].rej(new Error('late abort')); await tick();
+  ok(env.panels[5].getAttribute('aria-busy') === 'true' && !env.panels[5]._body.innerHTML.includes('lt-error'), 'aborted flight preserves new aria-busy');
   LT.activate('waivers'); await tick(); ok(env.panels[4]._body.innerHTML.includes('role="alert"') && env.live.textContent === 'Failed to load Waivers.', 'error UI');
   wFail = false; env.panels[4]._body._retry.emit('click'); ok(env.doc.activeElement === env.panels[4], 'retry focus recovery');
   await tick(); ok(env.panels[4]._body.innerHTML === 'W' && calls.w === 2, 'retry recover');

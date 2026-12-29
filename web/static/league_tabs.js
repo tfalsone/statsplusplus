@@ -68,19 +68,20 @@
     let req;
     try { req = Promise.resolve(typeof spec.load === 'function' ? spec.load(ctx) : defaultLoad(spec, ctx)); }
     catch (syncErr) { req = Promise.reject(syncErr); }
-    const clearFlight = () => { if (inFlight.get(cKey) && inFlight.get(cKey).controller === controller) inFlight.delete(cKey); };
+    const isCurrent = () => { const cur = inFlight.get(cKey); return !!(cur && cur.controller === controller); };
     const promise = req.then(data => {
-      clearFlight();
-      if (controller.signal.aborted) return undefined;
-      if (spec.cache !== false) cache.set(cKey, data);
+      if (controller.signal.aborted || !isCurrent()) return undefined;
       if (typeof spec.render === 'function') spec.render(data, ctx);
+      inFlight.delete(cKey);
+      if (spec.cache !== false) cache.set(cKey, data);
       if (panel) panel.setAttribute('aria-busy', 'false');
       if (activeKey === key) { announce(label + ' loaded.'); if (opts && opts.fromRetry) focusPanel(panel); }
       return data;
-    }, err => {
-      clearFlight();
+    }).catch(err => {
+      if (controller.signal.aborted || !isCurrent()) return undefined;
+      inFlight.delete(cKey);
       if (panel) panel.setAttribute('aria-busy', 'false');
-      if (controller.signal.aborted || (err && err.name === 'AbortError')) return undefined;
+      if (err && err.name === 'AbortError') return undefined;
       renderError(container, { label, message: spec.errorMessage || DEFAULT_ERR, panel, onRetry: () => reload(key, true) });
       if (activeKey === key) announce('Failed to load ' + label + '.');
       return undefined;
@@ -108,31 +109,31 @@
   }
   const reload = (key, fromRetry) => ensureLoaded(key || activeKey, { force: true, fromRetry: !!fromRetry });
   const moveFocus = idx => { tabEntries.forEach((e, i) => { e.tab.tabIndex = i === idx ? 0 : -1; }); if (tabEntries[idx]) tabEntries[idx].tab.focus(); };
-  const keyFromHash = () => { const r = (root.location && root.location.hash ? root.location.hash.slice(1) : '').toLowerCase(); return tabByKey.has(r) ? r : fallbackKey(); };
+  const rawHash = () => (root.location && root.location.hash ? root.location.hash.slice(1) : '').toLowerCase();
+  const activateFromHash = () => { const r = rawHash(); activate(tabByKey.has(r) ? r : fallbackKey(), { syncHash: Boolean(r && !tabByKey.has(r)) }); };
   function init(container) {
     const list = (container || document).querySelector('[role="tablist"]');
-    if (!list) return false;
+    if (!list || (list.dataset && list.dataset.ltBound)) return false;
+    if (list.dataset) list.dataset.ltBound = '1';
     tabEntries = []; tabByKey = new Map();
-    Array.from(list.querySelectorAll('[role="tab"]')).forEach((tab, idx) => {
+    Array.from(list.querySelectorAll('[role="tab"]')).forEach(tab => {
       const key = (tab.dataset.tab || tab.dataset.key || '').toLowerCase();
       if (!key) return;
+      const i = tabEntries.length;
       const entry = { key, tab, panel: document.getElementById(tab.getAttribute('aria-controls') || ('tab-' + key)) };
       tabEntries.push(entry); tabByKey.set(key, entry);
       tab.addEventListener('click', () => activate(key, { syncHash: true }));
       tab.addEventListener('keydown', ev => {
         const len = tabEntries.length;
-        const next = ev.key === 'ArrowRight' ? (idx + 1) % len : ev.key === 'ArrowLeft' ? (idx - 1 + len) % len
+        const next = ev.key === 'ArrowRight' ? (i + 1) % len : ev.key === 'ArrowLeft' ? (i - 1 + len) % len
           : ev.key === 'Home' ? 0 : ev.key === 'End' ? len - 1 : null;
         if (next !== null) { ev.preventDefault(); moveFocus(next); }
         else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); activate(key, { syncHash: true }); }
       });
     });
-    if (!hashBound && typeof root.addEventListener === 'function') {
-      hashBound = true;
-      root.addEventListener('hashchange', () => activate(keyFromHash(), { syncHash: false }));
-    }
+    if (!hashBound && typeof root.addEventListener === 'function') { hashBound = true; root.addEventListener('hashchange', activateFromHash); }
     initialized = true;
-    activate(keyFromHash(), { syncHash: false });
+    activateFromHash();
     return true;
   }
   function register(key, handlers) {
