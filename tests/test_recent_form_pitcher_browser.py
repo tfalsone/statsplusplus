@@ -74,7 +74,7 @@ def test_a_remembered_stat_the_pitcher_is_not_offered_falls_back_and_keeps_both_
              if "stat=" + gone in route.request.url else route.continue_())
     open_panel(pg, base_url, PITCHER)
     assert [re.search(r"window=(\d+)&stat=(\w+)", u).groups() for u in asked] == [("50", gone), ("50", "woba")]
-    assert title(pg) == "50 BF Rolling wOBA"
+    assert title(pg) == "50 BF Rolling wOBA against"
     assert json.loads(pg.evaluate("localStorage.getItem('statspp.recentForm')")) == {"window": 50, "stat": gone}
     ctx.close()
 
@@ -104,3 +104,44 @@ def test_fip_reads_like_an_earned_run_average_with_two_decimals_everywhere(page,
     assert page.inner_text("#recent-form [data-rf=menu] .rf-c-val") == "4.20"
     hover_chart(page, 0.5)
     assert re.fullmatch(r"FIP: \d\.\d{2} \| Last BF: .* \| BF \d+–\d+", tip_text(page))
+
+
+def test_a_pitchers_panel_names_the_stat_against_him_and_its_menu_has_the_six_cards(page, base_url):
+    open_panel(page, base_url, PITCHER)
+    assert title(page) == "100 BF Rolling wOBA against"
+    assert page.text_content("#recent-form .rf-axtitle") == "wOBA against"
+    hover_chart(page, 0.5)
+    assert tip_text(page).startswith("wOBA against: ")
+    page.click("#recent-form [data-rf=stat-btn]")
+    cards = page.eval_on_selector_all("#recent-form [data-rf=menu] .rf-card .rf-c-name", "els => els.map(e => e.textContent)")
+    assert cards == ["wOBA against", "xwOBA against", "K-BB%", "K%", "BB%"]           # no FIP: this league has no pitching lines
+    groups = page.eval_on_selector_all("#recent-form [data-rf=menu] .rf-grp", "els => els.map(e => e.textContent)")
+    assert groups == ["Results", "Expected", "Strikeouts and walks"]
+    assert "Lower is better." in page.inner_text("#recent-form [data-rf=menu] .rf-card .rf-c-desc")
+    assert "ops" not in page.inner_html("#recent-form [data-rf=menu]").lower()
+
+
+def test_the_unit_is_spelled_out_in_the_tooltips_of_a_pitchers_title(page, base_url):
+    open_panel(page, base_url, PITCHER)
+    assert page.get_attribute("#recent-form .rf-fixed", "title") == "BF = batters faced"
+    assert "batters faced" in page.get_attribute("#recent-form [data-rf=win-btn]", "aria-label")
+
+
+def test_a_pitchers_longest_title_and_its_menus_fit_a_phone_exactly_390_px_wide(browser, base_url):
+    ctx = browser.new_context(viewport={"width": 390, "height": 900})
+    ctx.add_init_script("localStorage.setItem('statspp.recentForm', JSON.stringify({window: 200, stat: 'xwoba'}))")
+    pg = ctx.new_page()
+    open_panel(pg, base_url, PITCHER)
+    assert title(pg) == "200 BF Rolling xwOBA against"
+    fit = pg.evaluate("""() => { const h = document.querySelector('#recent-form h2'), t = document.querySelector('#rf-title');
+        return {h: h.getBoundingClientRect().width, hs: h.scrollWidth, tw: t.getBoundingClientRect().width, ts: t.scrollWidth}; }""")
+    assert fit["hs"] <= fit["h"] + 1 and fit["ts"] <= fit["tw"] + 1, fit                   # the title wraps, it is not clipped
+    for btn in ("win-btn", "stat-btn"):
+        pg.click(f"#recent-form [data-rf={btn}]")
+        panel = pg.locator("#recent-form").bounding_box()
+        menu = pg.locator("#recent-form [data-rf=menu]").bounding_box()
+        assert menu["x"] >= panel["x"] - 0.5 and menu["x"] + menu["width"] <= panel["x"] + panel["width"] + 0.5, (btn, menu, panel)
+        pg.keyboard.press("Escape")
+    png = pg.screenshot(clip={"x": 0, "y": 0, "width": 390, "height": 300})
+    assert int.from_bytes(png[16:20], "big") == 390                                      # the capture is exactly the phone's width
+    ctx.close()

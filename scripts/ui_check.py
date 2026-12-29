@@ -181,8 +181,9 @@ def _server_env(data_dir: str) -> dict[str, str]:
 
 
 def build_fixture(data_dir: str) -> None:
-    code = ("from _fixture_league import build_fixture; "
-            f"build_fixture({SLUG!r}, True)")
+    # The fixture also gets plate appearances, so the player page's Recent form panel is on the page the sweep looks at.
+    code = ("from _fixture_league import build_fixture, seed_plate_appearances; "
+            f"build_fixture({SLUG!r}, True); seed_plate_appearances({SLUG!r})")
     res = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
                          env=_server_env(data_dir), capture_output=True, text=True)
     if res.returncode != 0:

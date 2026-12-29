@@ -289,3 +289,24 @@ def test_ci_workflow_adds_ui_job_without_touching_required_names():
     # Playwright must stay out of the dependency files (owner decision).
     pyproject = (_ROOT / "pyproject.toml").read_text(encoding="utf-8").lower()
     assert "playwright" not in pyproject
+
+
+def test_the_sweep_fixture_has_plate_appearances_so_the_recent_form_panel_is_on_the_page():
+    import _fixture_league as fx
+    from statsplusplus.data import recent_form as rf
+    from statsplusplus.data.db import get_connection
+    slug = "_ui_seed_pa"
+    league = fx.build_fixture(slug, True)
+    try:
+        fx.seed_plate_appearances(slug)
+        conn = get_connection(league)
+        try:
+            hitter = rf.recent_form(conn, league, fx.MLB_HITTER_ID)
+            starter = rf.recent_form(conn, league, fx.MLB_SP_ID)
+        finally:
+            conn.close()
+        assert hitter["available"] and hitter["n"] == 260 and hitter["unit"] == "PA"
+        assert starter["available"] and starter["n"] == 220 and starter["unit"] == "BF"
+        assert "ui_seed_pa" not in "".join(ui.SMOKE_ROUTES)
+    finally:
+        fx.remove_fixture(slug)

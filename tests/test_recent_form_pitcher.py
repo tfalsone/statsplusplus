@@ -229,7 +229,7 @@ def test_a_pitchers_menu_is_woba_xwoba_fip_k_minus_bb_k_and_bb_and_has_no_ops(tm
     d, _, _ = fip_league(tmp_path)
     out = run(d, PITCHER)
     assert [(s["key"], s["label"], s["group"]) for s in out["stats"]] == [
-        ("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"), ("fip", "FIP", "Expected"),
+        ("woba", "wOBA against", "Results"), ("xwoba", "xwOBA against", "Expected"), ("fip", "FIP", "Expected"),
         ("k_minus_bb", "K-BB%", "Strikeouts and walks"), ("k_pct", "K%", "Strikeouts and walks"),
         ("bb_pct", "BB%", "Strikeouts and walks")]
     assert [c["key"] for c in out["cards"]] == [s["key"] for s in out["stats"]]
@@ -309,3 +309,33 @@ def test_a_pitcher_whose_fip_fell_is_hot_and_one_whose_fip_rose_is_cold(tmp_path
         out = run(d, PITCHER, window=50, stat="fip")
         assert out["form"] == want, (name, out["current"], out["earlier"], out["band"])
         assert out["band"] == pytest.approx(0.8 * (100 / 50) ** 0.5)               # 0.8 runs at 100 batters faced, wider for 50
+
+
+# --- the pitcher's own hot and cold margins (PR 3)
+
+
+def test_a_pitchers_margins_are_his_own_and_narrow_with_the_square_root_of_the_window():
+    for stat, at_100 in ("woba", 0.035), ("xwoba", 0.025), ("fip", 0.8), ("k_minus_bb", 4.5), ("k_pct", 3.5), ("bb_pct", 2.0):
+        assert rf.band(stat, 100, "pitcher") == pytest.approx(at_100)
+        assert rf.band(stat, 25, "pitcher") == pytest.approx(2 * at_100) and rf.band(stat, 200, "pitcher") == pytest.approx(at_100 / 2 ** 0.5)
+    assert rf.band("k_pct", 100) == 4.0 and rf.band("k_pct", 100, "pitcher") == 3.5     # a hitter's K% margin is unchanged
+    assert rf.band("xwoba", 100) == 0.035 and rf.band("xwoba", 100, "pitcher") == 0.025
+
+
+def test_the_payload_carries_the_margin_of_the_side_and_the_note_says_it_is_a_rule_of_thumb(tmp_path):
+    d, _ = starter(tmp_path)
+    out = run(d, PITCHER, window=100, stat="k_pct")
+    assert out["form"] is not None and out["band"] == pytest.approx(3.5)
+    assert "rule of thumb, not a statistical test" in out["form_note"] and "batters faced" in out["form_note"]
+    assert "plate appearances" not in out["form_note"]
+
+
+def test_a_pitchers_descriptions_say_batters_faced_and_which_way_is_better(tmp_path):
+    d, _ = starter(tmp_path)
+    by = {s["key"]: s for s in run(d, PITCHER)["stats"]}
+    assert by["woba"]["desc"] == "How much each batter he faced was worth to his team. Lower is better."
+    assert by["xwoba"]["desc"] == "The same, but each ball in play is valued by how hard and at what angle it was hit. Lower is better."
+    assert by["k_minus_bb"]["desc"] == "Share of batters faced that strike out, minus the share that walk. Higher is better."
+    assert by["k_pct"]["desc"] == "Share of batters faced that strike out. Higher is better."
+    assert by["bb_pct"]["desc"] == "Share of batters faced that walk. Lower is better."
+    assert all(s["tip"].startswith(s["desc"]) for s in by.values())

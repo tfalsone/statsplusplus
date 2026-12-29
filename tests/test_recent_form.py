@@ -193,7 +193,8 @@ def test_a_pitchers_descriptions_read_the_other_way_and_say_batters_faced(tmp_pa
     seed(d, player_rows(130) + background(6000, 3))
     by = {s["key"]: s for s in run(d, PITCHER)["stats"]}
     assert by["k_pct"]["desc"] == "Share of batters faced that strike out. Higher is better."
-    assert by["woba"]["desc"] == "How much each trip to the plate against him was worth. Lower is better."
+    assert by["woba"]["desc"] == "How much each batter he faced was worth to his team. Lower is better."
+    assert by["woba"]["label"] == "wOBA against" and by["xwoba"]["label"] == "xwOBA against"
 
 
 def test_the_cards_give_every_stats_value_and_a_small_trend_for_the_chosen_window(tmp_path):
@@ -702,8 +703,8 @@ def test_a_batter_striking_out_more_than_before_is_cold_and_the_band_holds_small
 
 
 def test_the_steady_band_is_a_fixed_rule_of_thumb_that_narrows_as_the_window_grows():
-    assert rf.STEADY_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0,
-                                     "k_minus_bb": 4.5, "fip": 0.8}
+    assert rf.STEADY_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
+    assert rf.PITCHER_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.025, "fip": 0.8, "k_minus_bb": 4.5, "k_pct": 3.5, "bb_pct": 2.0}
     assert rf.MIN_VERDICT_WINDOW == 50 and rf.MIN_EARLIER_PA == 50
     assert rf.band("woba", 100) == pytest.approx(0.035)
     assert rf.band("woba", 50) == pytest.approx(0.035 * 2 ** 0.5)                # 0.0495

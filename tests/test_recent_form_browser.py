@@ -618,7 +618,7 @@ def test_a_player_with_no_plate_appearances_has_no_panel_at_all(page, base_url):
 
 def test_a_pitcher_reads_batters_faced(page, base_url):
     open_panel(page, base_url, PITCHER)
-    assert title(page) == "100 BF Rolling wOBA"
+    assert title(page) == "100 BF Rolling wOBA against"
     page.click("#recent-form [data-rf=win-btn]")
     assert page.get_attribute("#recent-form [data-window='50']", "aria-label") == "50 batters faced"
     assert not page.errors
@@ -877,7 +877,7 @@ def test_a_first_visit_asks_for_no_window_and_gets_the_players_own_default_witho
     assert title(fresh_page) == "200 PAs Rolling wOBA"                               # a 280 PA hitter: 200 gives 40 game days
     assert _saved(fresh_page) is None                                                # a default is not a choice
     open_panel(fresh_page, base_url, PITCHER)
-    assert title(fresh_page) == "100 BF Rolling wOBA"                                # 200 BF would give 11 game days: 100 is the longest that gives 30
+    assert title(fresh_page) == "100 BF Rolling wOBA against"                                # 200 BF would give 11 game days: 100 is the longest that gives 30
     assert _saved(fresh_page) is None
 
 
@@ -902,7 +902,7 @@ def test_a_window_that_gives_too_few_points_is_shown_disabled_with_its_reason(pa
     page.focus(off)
     page.keyboard.press("Enter")
     page.keyboard.press("Space")
-    assert page.locator("#recent-form [data-rf=menu]").count() == 1 and title(page) == "100 BF Rolling wOBA"
+    assert page.locator("#recent-form [data-rf=menu]").count() == 1 and title(page) == "100 BF Rolling wOBA against"
     assert asked == []                                                                # and nothing was asked for
 
 
@@ -910,7 +910,7 @@ def test_a_remembered_window_that_is_disabled_but_still_gives_a_series_is_shown_
     ctx = _remembered(browser, 200)
     pg = ctx.new_page()
     open_panel(pg, base_url, PITCHER)
-    assert title(pg) == "200 BF Rolling wOBA"                                         # 220 BF: 200 gives a series, of 21 points
+    assert title(pg) == "200 BF Rolling wOBA against"                                         # 220 BF: 200 gives a series, of 21 points
     assert pg.locator("#recent-form .rf-mark").count() == 21                         # drawn point by point
     assert _saved(pg) == {"window": 200, "stat": "woba"}
     pg.click("#recent-form [data-rf=win-btn]")
@@ -926,7 +926,7 @@ def test_a_remembered_window_he_has_too_few_plate_appearances_for_falls_back_wit
     pg.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
     open_panel(pg, base_url, RELIEVER)                                                # 72 batters faced: a 100 window gives no series
     assert [re.search(r"window=(\d+)", u).group(1) for u in asked] == ["100", "25"]  # asked for his, then his own default
-    assert title(pg) == "25 BF Rolling wOBA"
+    assert title(pg) == "25 BF Rolling wOBA against"
     assert _saved(pg) == {"window": 100, "stat": "woba"}                              # the remembered 100 is still remembered
     ctx.close()
 
@@ -978,7 +978,7 @@ def test_picking_a_stat_after_a_fallback_keeps_the_remembered_window(browser, ba
     ctx = _remembered(browser, 100)
     pg = ctx.new_page()
     open_panel(pg, base_url, RELIEVER)                                                # 72 BF: his 100 falls back to 25 for this visit
-    assert title(pg) == "25 BF Rolling wOBA"
+    assert title(pg) == "25 BF Rolling wOBA against"
     pick_stat(pg, "bb_pct")
     wait_title(pg, "25 BF Rolling BB%")
     settled(pg)
