@@ -296,8 +296,8 @@
         <span id="adv-bat" class="adv-side active" onclick="advSide('bat', this)" style="padding:5px 12px; cursor:pointer">Hitters</span>
         <span id="adv-pit" class="adv-side" onclick="advSide('pit', this)" style="padding:5px 12px; cursor:pointer">Pitchers</span>
       </span>
-      <span>Stat: <select id="adv-x"></select></span>
-      <span id="adv-ywrap" style="display:none">vs <select id="adv-y"></select></span>
+      <span class="adv-selwrap">Stat: <select id="adv-x"></select></span>
+      <span id="adv-ywrap" class="adv-selwrap" style="display:none">vs <select id="adv-y"></select></span>
       <button class="btn btn-sm" id="adv-add">+ add metric</button>
       <button class="btn btn-sm" id="adv-rm" style="display:none">× remove</button>
       <span style="display:inline-flex; align-items:center; gap:6px">
@@ -319,18 +319,23 @@
       <span style="color:var(--text-dim)">Show:</span>
       <span id="adv-toggle-chips" style="display:inline-flex; gap:5px; flex-wrap:wrap"></span>
     </div>
+    {% include '_advanced_season.html' %}
     <div id="adv-wrap" style="position:relative; width:100%; max-width:1100px">
       <svg id="adv-chart" width="100%" style="display:block; height:auto"></svg>
       <div id="adv-tip" style="position:absolute; pointer-events:none; background:#000; border:1px solid var(--border); border-radius:5px; padding:6px 9px; font-size:12px; display:none; z-index:20; white-space:nowrap"></div>
     </div>
     <div id="adv-corr" style="font-size:12px; color:var(--text-dim); margin-top:6px; min-height:16px"></div>
     <div id="adv-note" style="font-size:12px; color:var(--text-dim); margin-top:2px"></div>
+    <div id="adv-desc" style="font-size:12px; color:var(--text-dim); margin-top:2px"></div>
   </div>
 </div>
 <style>.adv-side{color:var(--text-dim)} .adv-side.active{background:var(--surface); color:var(--text)}
 .adv-poschip{padding:3px 9px; border:1px solid var(--border); border-radius:12px; cursor:pointer; color:var(--text-dim); user-select:none}
 .adv-poschip.on{background:var(--surface); color:var(--text); border-color:#5aa9e6}
-.advdot{cursor:pointer}</style>
+.advdot{cursor:pointer}
+/* the long batted-ball names must not push the panel wider than it is: the menu shrinks to its row */
+.adv-selwrap{max-width:100%; min-width:0}
+.adv-selwrap select{max-width:100%; min-width:0; text-overflow:ellipsis}</style>
 <script>
 (function(){
   const SC = {{ scatter|tojson }};
@@ -338,11 +343,11 @@
         xs=document.getElementById('adv-x'), ys=document.getElementById('adv-y'),
         yw=document.getElementById('adv-ywrap'), addb=document.getElementById('adv-add'),
         rmb=document.getElementById('adv-rm'), note=document.getElementById('adv-note'),
-        corr=document.getElementById('adv-corr'),
+        corr=document.getElementById('adv-corr'), descEl=document.getElementById('adv-desc'),
         thr=document.getElementById('adv-thresh'), thrlab=document.getElementById('adv-thlabel'),
         poschips=document.getElementById('adv-poschips'),
         togchips=document.getElementById('adv-toggle-chips');
-  let side='bat', mode2d=false, thresh=0, posOn=new Set();
+  let side='bat', mode2d=false, thresh=0, threshBB=50, posOn=new Set();
   // Chart indicators the user can toggle. Defaults keep the view clean (line +
   // mean + good-zone on; heavier analytical overlays off). Persisted per browser.
   const TOGGLES=[
@@ -374,14 +379,24 @@
     });
   }
   // Larger logical canvas; the SVG scales to the panel width via viewBox.
-  const W=1000, PAD_L=70, PAD_R=24;
+  let W=1000; const PAD_L=70, PAD_R=24;
+  const wrap=document.getElementById('adv-wrap');
+  // The chart is drawn at its own size: as wide as its box (700 to 1000), so type stays at its drawn size. Narrower than 700, it keeps 700
+  // and scrolls sideways inside its box (a 14px tick would otherwise print at 5px).
+  function fitWidth(){ const avail=wrap.clientWidth||1000; const narrow=avail<700;
+    W = narrow ? 700 : Math.min(1000, avail); svg.style.width = narrow ? W+'px' : '100%'; wrap.style.overflowX = narrow ? 'auto' : ''; }
   function pool(){ return side==='bat'?SC.hitters:SC.pitchers; }
   function stats(){ return side==='bat'?SC.hitter_stats:SC.pitcher_stats; }
   function ratings(){ return side==='bat'?SC.hitter_ratings:SC.pitcher_ratings; }
   function dir(k){ return (SC.direction&&SC.direction[k])||'neutral'; }  // 'high'|'low'|'neutral'
   function lgAvg(k){ return (SC.lgavg && k in SC.lgavg) ? SC.lgavg[k] : null; }
   function posList(){ return side==='bat'?SC.hitter_pos:SC.pitcher_pos; }
-  function shown(){ return pool().filter(d=>(d.pt||0)>=thresh && posOn.has(d.pos)); }
+  // Batted-ball metrics (the "Batted ball" group) count batted balls: the slider then reads "min N batted balls".
+  function isBB(k){ return !!(SC.bb && SC.bb.keys && SC.bb.keys.includes(k)); }
+  function usesBB(){ return isBB(xs.value) || (mode2d && isBB(ys.value)); }
+  function ptOf(d){ return (usesBB() ? d.bip : d.pt) || 0; }
+  function cutoff(){ return usesBB() ? threshBB : thresh; }
+  function shown(){ return pool().filter(d=>ptOf(d)>=cutoff() && posOn.has(d.pos)); }
   function buildChips(){
     posOn=new Set(posList());  // all on by default
     poschips.innerHTML='';
@@ -398,21 +413,38 @@
   function setupSlider(){
     // span the server floor → ~1.5× the qualified mark; default at qualified.
     const qual = side==='bat'?SC.pa_qual:SC.ip_qual;
+    thresh=qual; threshBB=(SC.bb&&SC.bb.bip_default)||50;
+    syncSlider();
+  }
+  // The slider follows the metric: PA or IP for the stats, batted balls (default 50) for the batted-ball metrics.
+  function syncSlider(){
+    if(usesBB()){ thr.min=SC.bb.bip_floor; thr.max=SC.bb.bip_max; thr.step=SC.bb.bip_step; thr.value=threshBB; return; }
+    const qual = side==='bat'?SC.pa_qual:SC.ip_qual;
     const floor = side==='bat'?SC.pa_floor:SC.ip_floor;
     const maxv = Math.round(qual*1.5);
     thr.min=floor; thr.max=maxv; thr.step=Math.max(1,Math.round((maxv-floor)/60));
-    thr.value=qual; thresh=qual;
+    thresh=Math.max(floor, Math.min(maxv, thresh)); thr.value=thresh;
   }
-  function fillSel(){
+  function fillSel(keep){
+    const keepX=keep&&xs.value, keepY=keep&&ys.value;
     xs.innerHTML=''; ys.innerHTML='';
     // Grouped: a "Stats" optgroup then a "Ratings" optgroup (current tools,
     // normalized 20-80). The 2D regression over a rating × stat pair shows how
     // well a tool tracks production league-wide.
+    const noStats = !!SC.bb && !SC.stats_season;    // a season with no stat line: stats and ratings would only give an empty chart
     function build(sel){
-      const gS=document.createElement('optgroup'); gS.label='Stats';
-      stats().forEach(s=>gS.appendChild(new Option(s,s)));
-      sel.appendChild(gS);
-      const rr=ratings();
+      if(!noStats){
+        const gS=document.createElement('optgroup'); gS.label='Stats';
+        stats().forEach(s=>gS.appendChild(new Option(s,s)));
+        sel.appendChild(gS);
+      }
+      const bbl=side==='bat'?SC.hitter_bb:SC.pitcher_bb;
+      if(bbl && bbl.length){
+        const gB=document.createElement('optgroup'); gB.label='Batted ball';
+        bbl.forEach(s=>gB.appendChild(new Option(s,s)));
+        sel.appendChild(gB);
+      }
+      const rr=noStats?null:ratings();
       if(rr && rr.length){
         const gR=document.createElement('optgroup'); gR.label='Ratings';
         rr.forEach(s=>gR.appendChild(new Option(s,s)));
@@ -420,11 +452,16 @@
       }
     }
     build(xs); build(ys);
-    xs.value=stats()[0]; ys.value=stats()[Math.min(1,stats().length-1)];
+    xs.selectedIndex=0; ys.selectedIndex=Math.min(1, xs.options.length-1);
+    const has=(sel,v)=>[...sel.options].some(o=>o.value===v);
+    if(keepX && has(xs,keepX)) xs.value=keepX;        // a new season keeps the metrics the user picked
+    if(keepY && has(ys,keepY)) ys.value=keepY;
   }
   function range(k){ const v=shown().map(d=>d[k]).filter(x=>x!=null);
     if(!v.length) return [0,1];
-    let lo=Math.min(...v), hi=Math.max(...v); const p=(hi-lo)*0.06||1;
+    let lo=Math.min(...v), hi=Math.max(...v);
+    if(SC.zero_axes && SC.zero_axes.includes(k)){ lo=Math.min(lo,0); hi=Math.max(hi,0); }   // a gap reads from 0
+    const p=(hi-lo)*0.06||1;
     let loPad=lo-p; const hiPad=hi+p;
     // Don't pad below a natural floor of 0 when all values are non-negative
     // (e.g. HR, ERA, rate stats can't go negative — avoid an axis minimum of -2.3).
@@ -433,13 +470,30 @@
   function mean(k){ const v=shown().map(d=>d[k]).filter(x=>x!=null);
     return v.length? v.reduce((a,b)=>a+b,0)/v.length : null; }
   function fmt(v){ return +(+v).toFixed(3); }
+  // Round ticks (1, 2 or 5 times a power of ten, whole numbers for integer axes) so a scale reads 0.00, 0.05, 0.10 and a range that
+  // spans 0 has a tick at 0. Percentages and mph keep at least one decimal; xwOBA and the gap show what the step needs.
+  function niceTicks(k, lo, hi){
+    const span=hi-lo; if(!(span>0)) return {ticks:[lo], step:1};
+    const raw=span/8, mag=Math.pow(10,Math.floor(Math.log10(raw))), f=raw/mag;
+    let step=(f<=1?1:f<=2?2:f<=5?5:10)*mag;
+    if(isIntAxis(k) && step<1) step=1;
+    const ticks=[]; for(let v=Math.ceil(lo/step-1e-9)*step; v<=hi+step*1e-9; v+=step) ticks.push(Math.abs(v)<step*1e-9?0:+v.toFixed(10));
+    return {ticks, step};
+  }
+  function fmtTick(k, v, step){
+    if(isIntAxis(k)) return String(Math.round(v));
+    const need=Math.max(0, -Math.floor(Math.log10(step)+1e-9)), dd=SC.decimals&&SC.decimals[k];
+    return (+v).toFixed(Math.max(need, (dd!=null&&dd<=1)?dd:0));
+  }
   // Whole-number axis ticks for integer-valued axes (ratings on the 20-80 scale,
   // HR, SB, Comp, IP) — fractional tick labels like "41.167" are meaningless for
   // these. Rate stats (ERA, AVG, OPS, K/9) keep decimals. Detected from the data:
   // an axis whose every shown value is an integer is an integer axis.
   function isIntAxis(k){ const v=shown().map(d=>d[k]).filter(x=>x!=null);
     return v.length>0 && v.every(x=>Number.isInteger(x)); }
-  function fmtAxis(k, v){ return isIntAxis(k) ? Math.round(v) : fmt(v); }
+  // Percentages and mph read in one decimal (SC.decimals), integer-valued stats stay whole, the rest keep their precision.
+  function fmtAxis(k, v){ const dd=SC.decimals&&SC.decimals[k]; if(dd!=null) return (+v).toFixed(dd);
+    return isIntAxis(k) ? Math.round(v) : fmt(v); }
   // Good-zone gradient: a very subtle green wash toward the "better" end (1D) or
   // corner (2D), so the desirable region reads at a glance WITHOUT inverting any
   // axis (the numbers stay honest). Driven by the per-stat direction map. Neutral
@@ -484,13 +538,16 @@
     return {m,b,r,r2:r*r};
   }
   function draw(){
+    fitWidth();
     const P=pool(), xk=xs.value;
     // shown items carry their index in the full pool (for tooltip lookup)
-    const data=P.map((d,i)=>({d,i})).filter(o=>(o.d.pt||0)>=thresh && posOn.has(o.d.pos));
-    const unit = side==='bat'?'PA':'IP';
-    thrlab.textContent = 'min '+thresh+' '+unit;
+    const cut=cutoff();
+    const data=P.map((d,i)=>({d,i})).filter(o=>ptOf(o.d)>=cut && posOn.has(o.d.pos));
+    const unit = usesBB()?'batted balls':(side==='bat'?'PA':'IP');
+    thrlab.textContent = 'min '+cut+' '+unit;
     corr.textContent='';
-    note.textContent = data.length+' '+(side==='bat'?'hitters':'pitchers')+' shown (≥'+thresh+' '+unit+')'+
+    descEl.textContent = [xs.value].concat(mode2d?[ys.value]:[]).map(k=>(SC.descriptions&&SC.descriptions[k])?k+': '+SC.descriptions[k]:'').filter(Boolean).join(' ');
+    note.textContent = data.length+' '+(side==='bat'?'hitters':'pitchers')+' shown (≥'+cut+' '+unit+')'+
       (mode2d?' · each dot a player, hover for detail':' · vertical thickness = how many players share that value');
     let s='';
     if(!mode2d){
@@ -500,9 +557,10 @@
       const px=v=>PAD_L+(v-x0)/(x1-x0)*(W-PAD_L-PAD_R);
       const midY=T+(Hh-T-B)/2;
       if(on('zone')) s+=goodZone1d(xk, PAD_L, T, W-PAD_L-PAD_R, (Hh-B)-T);
-      for(let i=0;i<=6;i++){ const gx=x0+(x1-x0)*i/6;
+      const xt=niceTicks(xk,x0,x1);
+      for(const gx of xt.ticks){
         s+=`<line x1="${px(gx)}" y1="${T}" x2="${px(gx)}" y2="${Hh-B}" stroke="#262626"/>`;
-        s+=`<text x="${px(gx)}" y="${Hh-B+18}" fill="#999" font-size="14" text-anchor="middle">${fmtAxis(xk,gx)}</text>`; }
+        s+=`<text x="${px(gx)}" y="${Hh-B+18}" fill="#999" font-size="14" text-anchor="middle">${fmtTick(xk,gx,xt.step)}</text>`; }
       s+=`<line x1="${PAD_L}" y1="${midY}" x2="${W-PAD_R}" y2="${midY}" stroke="#333"/>`;
       s+=`<text x="${(PAD_L+W-PAD_R)/2}" y="${Hh-6}" fill="#ccc" font-size="16" text-anchor="middle">${xk}</text>`;
       // mean line (vertical) across the shown pool
@@ -534,11 +592,13 @@
       const yk=ys.value, T=20,B=54,[x0,x1]=range(xk),[y0,y1]=range(yk);
       const px=v=>PAD_L+(v-x0)/(x1-x0)*(W-PAD_L-PAD_R), py=v=>Hh-B-(v-y0)/(y1-y0)*(Hh-T-B);
       if(on('zone')) s+=goodZone2d(xk, yk, PAD_L, T, W-PAD_L-PAD_R, (Hh-B)-T);
-      for(let i=0;i<=6;i++){ const gx=x0+(x1-x0)*i/6, gy=y0+(y1-y0)*i/6;
+      const xt=niceTicks(xk,x0,x1), yt=niceTicks(yk,y0,y1);
+      for(const gx of xt.ticks){
         s+=`<line x1="${px(gx)}" y1="${T}" x2="${px(gx)}" y2="${Hh-B}" stroke="#262626"/>`;
+        s+=`<text x="${px(gx)}" y="${Hh-B+18}" fill="#999" font-size="14" text-anchor="middle">${fmtTick(xk,gx,xt.step)}</text>`; }
+      for(const gy of yt.ticks){
         s+=`<line x1="${PAD_L}" y1="${py(gy)}" x2="${W-PAD_R}" y2="${py(gy)}" stroke="#262626"/>`;
-        s+=`<text x="${px(gx)}" y="${Hh-B+18}" fill="#999" font-size="14" text-anchor="middle">${fmtAxis(xk,gx)}</text>`;
-        s+=`<text x="${PAD_L-8}" y="${py(gy)+4}" fill="#999" font-size="14" text-anchor="end">${fmtAxis(yk,gy)}</text>`; }
+        s+=`<text x="${PAD_L-8}" y="${py(gy)+4}" fill="#999" font-size="14" text-anchor="end">${fmtTick(yk,gy,yt.step)}</text>`; }
       s+=`<text x="${(PAD_L+W-PAD_R)/2}" y="${Hh-8}" fill="#ccc" font-size="16" text-anchor="middle">${xk}</text>`;
       s+=`<text x="18" y="${(T+Hh-B)/2}" fill="#ccc" font-size="16" text-anchor="middle" transform="rotate(-90 18 ${(T+Hh-B)/2})">${yk}</text>`;
       // Quadrant labels — name the four regions split at the two means, so each
@@ -630,7 +690,8 @@
         const sign=res>=0?'+':'';
         txt+=`<br><span style="color:#e9c46a; font-size:11px">${sign}${(+res).toFixed(2)} vs expected ${ys.value}</span>`;
       }
-      txt+='<br><span style="color:#888">'+(side==='bat'?d.pt+' PA':d.pt+' IP')+'</span>';
+      const nn=[]; if(d.pt!=null) nn.push(d.pt+(side==='bat'?' PA':' IP')); if(d.bip!=null) nn.push(d.bip+' batted balls');
+      txt+='<br><span style="color:#888">'+nn.join(' · ')+'</span>';
       txt+='<br><span style="color:#5aa9e6; font-size:11px">click → player page</span>';
       tip.innerHTML=txt; tip.style.display='block';
       const w=document.getElementById('adv-wrap').getBoundingClientRect();
@@ -644,12 +705,20 @@
       if(d && d.pid) window.location.href='/player/'+d.pid;
     }});
   window.advSide=function(sd,el){ side=sd; document.querySelectorAll('.adv-side').forEach(x=>x.classList.remove('active')); el.classList.add('active'); fillSel(); setupSlider(); buildChips(); draw(); };
-  addb.onclick=()=>{ mode2d=true; yw.style.display=''; addb.style.display='none'; rmb.style.display=''; draw(); };
-  rmb.onclick=()=>{ mode2d=false; yw.style.display='none'; addb.style.display=''; rmb.style.display='none'; draw(); };
-  thr.oninput=()=>{ thresh=+thr.value; draw(); };
-  xs.onchange=draw; ys.onchange=draw;
+  addb.onclick=()=>{ mode2d=true; yw.style.display=''; addb.style.display='none'; rmb.style.display=''; syncSlider(); draw(); };
+  rmb.onclick=()=>{ mode2d=false; yw.style.display='none'; addb.style.display=''; rmb.style.display='none'; syncSlider(); draw(); };
+  thr.oninput=()=>{ if(usesBB()) threshBB=+thr.value; else thresh=+thr.value; draw(); };
+  xs.onchange=()=>{ syncSlider(); draw(); }; ys.onchange=xs.onchange;
   // init when the Advanced tab is first shown (data is small, so just init now)
+  let lastBoxW=0;
+  if(window.ResizeObserver) new ResizeObserver(()=>{ if(wrap.clientWidth!==lastBoxW){ lastBoxW=wrap.clientWidth; draw(); } }).observe(wrap);
   fillSel(); setupSlider(); buildChips(); buildToggleChips(); draw();
+  // The season stepper (advanced_season.js) hands over a new season's points; the chart updates in place.
+  window.AdvChart = { data: SC, apply: function(next){
+    Object.keys(SC).forEach(k=>delete SC[k]); Object.assign(SC, next);
+    fillSel(true);
+    syncSlider(); draw();
+  }};
 })();
 </script>
 
