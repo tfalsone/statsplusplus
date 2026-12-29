@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 148 — Recent form for pitchers: names, descriptions and margins (`#145`, pitcher panel 3 of 3)
+## Session 149 — Recent form for pitchers: names, descriptions and margins (`#145`, pitcher panel 3 of 3)
 
 The words and the hot and cold rule of the pitcher panel. With the previous two changes a pitcher has the owner's menu; this one makes it read as a pitcher's.
 
@@ -16,6 +16,14 @@ The words and the hot and cold rule of the pitcher panel. With the previous two 
 - **Review round 2.** A window in which no point has a value (a FIP window with too few outs everywhere) says "Too few outs for FIP in this window" in one plain line and draws no chart, and a remembered window like that falls back to his own default as one with no line does. A card whose stat has no value somewhere in its series shows its value and no sparkline (documented in `_card`, tested with a thin window in the middle: the chart keeps the values around the gap). `pitcher_outs` imports FIP's weights from `rolling_stats` (one definition). A pitcher in a league with no calibration opens on K-BB% (or on FIP when the league has pitching lines): tested. The pitcher's tooltip date line is "Through Aug 13" (`dateShort` in `recent_form.js`; the frontend guide's marker said the script was unchanged and now says what changed). The test of the longest title now says what it checks: the panel inside a 390 px window.
 - **Stored values.** None. Display only.
 - Tests: `tests/test_recent_form_pitcher.py` (each stat's margin and its narrowing, the hitter's unchanged, the payload's margin and note, the descriptions), `tests/test_recent_form_pitcher_browser.py` (the title, axis and tooltip name, the cards and groups, the unit spelled out, the longest title and both menus inside the panel at a 390 px window (the page itself still overflows there, known issue #141, not changed here) with a capture exactly 390 px wide), and the pitcher titles in `tests/test_recent_form_browser.py`.
+
+---
+
+## Session 148 — Explicit cache invalidation & `/api/game-date` short TTL cache (`#142`, slice 2c)
+
+- **`web/api_routes.py`.** Added per-app `LeagueCache` TTL caching to `/api/game-date` (`60.0s` success / `15.0s` failure wrapped in a 1-tuple so cached `None` is distinguished from a miss; skips remote fetch when `statsplus_slug` or token is missing), keyed by `("game_date", league_slug, statsplus_slug, token_sha256_prefix)` (never storing raw tokens) with `client.configure()` + API calls serialized under `cache.game_date_lock` across `/api/game-date`, `/api/draft-picks`, and `/api/test-connection`; captured `app` before spawning `_run_refresh` to guard-invalidate the league in `finally`, and wired explicit `invalidate_league` (plus `invalidate_global` on `/api/wipe-league`) across all league-config/state write endpoints.
+- **`web/settings_routes.py` & `web/feedback_routes.py`.** Wired `invalidate_league` across `/settings` POST writes, `/onboard/start-refresh`, `/onboard/step3` POST, and guarded captured-`app` `finally` blocks in `_run_onboard_refresh` and `_trigger_scale_recalculation`; serialized `client.configure()` in `/onboard/step1` and `/onboard/step3` under `game_date_lock`; wired synchronous `invalidate_global` in `/onboard/step1`, `/onboard/start-refresh`, and `/api/dev-mode` (leaving session-only `/switch-league/<slug>` uninvalidated).
+- Tests: `tests/web/test_cache_invalidation.py`.
 
 ---
 
@@ -31,8 +39,6 @@ The data half of the pitcher menu the owner chose: wOBA, xwOBA, FIP, K-BB%, K% a
 - **`web/static/recent_form.js`.** The `era` format (two decimals) in the summary line, axis, tooltip and cards; a point with no value is a gap in the line (nothing drawn or hovered there); a remembered stat the player's menu does not have falls back to no stat, so the server picks its default (a league with no calibration no longer ends on its error line).
 - **Stored values.** None. Display only.
 - Tests: `tests/test_pitcher_outs.py` (a clean half-inning, a double play, a runner caught stealing, a fielder's choice, a dropped third strike, an out on the bases after a pitching change, an inning closed on a walk, a walk-off, the top and bottom of the last inning, the known last-inning miss, two games apart, the constant worked out by hand, no lines, no outs, the minimum outs, the table reader and its regular-season filter), `tests/test_rolling_pitcher.py` (K-BB% and FIP by hand, the innings from the outs made, no outs, the constant required, the league value), `tests/test_recent_form_pitcher.py` (the two menus, FIP of a 216-batter season against a hand-computed value at several points, the league value, hidden without pitching lines, K-BB% in points, the tooltip, the card, hot and cold with the direction flipped), `tests/test_recent_form_pitcher_browser.py` (two decimals everywhere), and, from review round 1: `tests/test_rolling_pitcher.py` (a window under 12 outs has no FIP: 8, 11 and 12 outs, the gap in a rolling line, a normal window, the missing constant as a `ValueError`), `tests/test_recent_form_pitcher.py` (every window offered at exactly its size plus 30 and not at plus 29, `windows[].points` against the 140 drawn, a thin window with no FIP, no card value and its sentence, a literal end-to-end FIP of 11.5, no FIP for a league under 3,000 outs), `tests/test_pitcher_outs.py` (a dropped third strike, an out on the bases after a pitching change, the top and bottom of the last inning, the regular-season filter of `load_outs`, the constant at 2,999 and 3,000 outs, the derived-innings gap), and `tests/test_recent_form_pitcher_browser.py` (the windows and menu do not move when the hint changes, a pitcher at 54 and at 55 batters faced, a gap in the line, the no-stat fallback).
-
----
 
 ## Session 146 — Advanced tab: batted-ball metrics and a season stepper (`#145`, slice 7, part B)
 
