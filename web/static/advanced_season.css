@@ -1,0 +1,20 @@
+/* Season stepper on the league Advanced tab (#145). Every class is prefixed advs-; colours are the :root tokens in style.css. */
+.advs[hidden], .advs [hidden] { display: none; }
+.advs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; max-width: 1100px; margin: 0 0 4px; font-size: 13px; }
+.advs .advs-note { margin: 0; font-size: 12px; color: var(--text-dim); flex: 1 1 260px; }
+.advs .advs-step { display: inline-flex; align-items: center; gap: 4px; }
+.advs .advs-year { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; }
+/* a control's edge needs 3:1 against the panel (WCAG 1.4.11): --text-dim does, --border does not */
+.advs .advs-btn {
+  font: inherit; font-size: 12px; min-width: 32px; min-height: 28px; padding: 3px 8px; cursor: pointer;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
+}
+.advs .advs-btn:hover:not(:disabled) { background: var(--highlight); }
+.advs .advs-btn:disabled { opacity: .45; cursor: default; }
+.advs .advs-btn:focus-visible, .advs .advs-retry:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.advs .advs-status { flex: 1 0 100%; margin: 0; font-size: 12px; color: var(--text-dim); }
+.advs .advs-retry {
+  font: inherit; font-size: 12px; min-height: 26px; padding: 3px 10px; margin-left: 8px; cursor: pointer;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
+}
+.advs[aria-busy="true"] .advs-year { opacity: .6; }

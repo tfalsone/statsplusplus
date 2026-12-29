@@ -694,6 +694,25 @@ def api_player_recent_form(pid):
     return jsonify(out)
 
 
+# ── League Advanced tab: one season (#145) ──
+
+
+@api_bp.route("/api/league/advanced")
+def api_league_advanced():
+    """The Advanced tab's points for one season in the batted-ball aggregate: ?season=2033 (default: the newest)."""
+    import queries
+    raw = request.args.get("season")
+    try:
+        season = None if raw is None else int(raw)
+    except ValueError:
+        return jsonify({"error": "season must be a number"}), 400
+    import batted_ball_queries
+    from web_league_context import get_db
+    if season is not None and season not in batted_ball_queries.seasons(get_db()):
+        return jsonify({"error": "no batted-ball data for that season"}), 404
+    return jsonify(queries.get_scatter_data(season=season))
+
+
 # ── Draft picks ──
 
 
