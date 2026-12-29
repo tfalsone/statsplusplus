@@ -32,4 +32,4 @@
 .lt-error { background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--red); border-radius: 4px; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .lt-error strong { display: block; color: var(--text); margin-bottom: 2px; }
 .lt-error span { color: var(--text-dim); font-size: 12px; }
-.lt-panel td.lt-num { text-align: right; font-variant-numeric: tabular-nums; }
+.lt-panel td.lt-num { text-align: right; } .lt-scroll table { font-variant-numeric: tabular-nums; }

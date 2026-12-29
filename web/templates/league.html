@@ -3,14 +3,7 @@
 {% import "_league_tab_states.html" as lt %}
 {% block content %}
 <link rel="stylesheet" href="/static/league_tabs.css">
-<script type="application/json" id="league-bootstrap">{{ {
-  "active_league_slug": active_league_slug, "my_team_id": my_team_id, "my_abbr": my_abbr, "year": summary.year, "num_teams": num_teams,
-  "pres": {"BUST_FLAG_PCT": pres.BUST_FLAG_PCT, "BUST_FLAG_MIN_FV": pres.BUST_FLAG_MIN_FV, "PROFILE_PROVEN_REALIZATION": pres.PROFILE_PROVEN_REALIZATION,
-    "PROFILE_STAR_PCT": pres.PROFILE_STAR_PCT, "PROFILE_UPSIDE_STAR_PCT": pres.PROFILE_UPSIDE_STAR_PCT, "PROFILE_REGULAR_PCT": pres.PROFILE_REGULAR_PCT,
-    "PROFILE_BOOM_BUST_PCT": pres.PROFILE_BOOM_BUST_PCT, "PROFILE_LOTTERY_PCT": pres.PROFILE_LOTTERY_PCT,
-    "PROFILE_LEGACY_CONTRIBUTOR_PCT": pres.PROFILE_LEGACY_CONTRIBUTOR_PCT, "PROFILE_LEGACY_LOTTERY_PCT": pres.PROFILE_LEGACY_LOTTERY_PCT,
-    "PROFILE_LEGACY_STEADY_PCT": pres.PROFILE_LEGACY_STEADY_PCT, "PROFILE_LEGACY_UPSIDE_STAR_PCT": pres.PROFILE_LEGACY_UPSIDE_STAR_PCT}
-}|tojson }}</script>
+<script type="application/json" id="league-bootstrap">{{ {"active_league_slug": active_league_slug, "my_team_id": my_team_id, "my_abbr": my_abbr, "year": summary.year, "num_teams": num_teams, "pres": {"BUST_FLAG_PCT": pres.BUST_FLAG_PCT, "BUST_FLAG_MIN_FV": pres.BUST_FLAG_MIN_FV, "PROFILE_PROVEN_REALIZATION": pres.PROFILE_PROVEN_REALIZATION, "PROFILE_STAR_PCT": pres.PROFILE_STAR_PCT, "PROFILE_UPSIDE_STAR_PCT": pres.PROFILE_UPSIDE_STAR_PCT, "PROFILE_REGULAR_PCT": pres.PROFILE_REGULAR_PCT, "PROFILE_BOOM_BUST_PCT": pres.PROFILE_BOOM_BUST_PCT, "PROFILE_LOTTERY_PCT": pres.PROFILE_LOTTERY_PCT, "PROFILE_LEGACY_CONTRIBUTOR_PCT": pres.PROFILE_LEGACY_CONTRIBUTOR_PCT, "PROFILE_LEGACY_LOTTERY_PCT": pres.PROFILE_LEGACY_LOTTERY_PCT, "PROFILE_LEGACY_STEADY_PCT": pres.PROFILE_LEGACY_STEADY_PCT, "PROFILE_LEGACY_UPSIDE_STAR_PCT": pres.PROFILE_LEGACY_UPSIDE_STAR_PCT}}|tojson }}</script>
 <script src="/static/league_tabs.js"></script>
 
 {# ── Summary Bar ── #}
@@ -1345,7 +1338,7 @@ const sides = {
   a: { teamId: null, players: [], roster: [], cash: 0 },
   b: { teamId: null, players: [], roster: [], cash: 0 }
 };
-const tradeAborts = { a: null, b: null };
+const tradeAborts = { a: null, b: null }; let tradeInitialized = false;
 
 function rebuildOrgDropdowns() {
   ['a', 'b'].forEach(side => {
@@ -1386,7 +1379,7 @@ async function selectOrg(side, tid, extSignal) {
   }
   if (tradeAborts[side]) { tradeAborts[side].abort(); tradeAborts[side] = null; }
   const rosterEl = document.getElementById('roster-' + side), ctrlEl = document.getElementById('controls-' + side);
-  if (extSignal && extSignal.aborted) return;
+  if (extSignal && extSignal.aborted) { if (side === 'a') tradeInitialized = false; return; }
   s.roster = [];
   if (!tid) {
     s.teamId = null; if (ctrlEl) ctrlEl.style.display = 'none';
@@ -1412,6 +1405,7 @@ async function selectOrg(side, tid, extSignal) {
   } catch (err) {
     if (ctrl.signal.aborted || tradeAborts[side] !== ctrl || (err && err.name === 'AbortError')) {
       if (rosterEl && tradeAborts[side] === ctrl) rosterEl.setAttribute('aria-busy', 'false');
+      if (extSignal && extSignal.aborted && side === 'a') tradeInitialized = false;
       return;
     }
     if (rosterEl) { rosterEl.setAttribute('aria-busy', 'false'); LeagueTabs.renderError(rosterEl, { label: 'organization roster', panel: rosterEl, onRetry: () => selectOrg(side, tid) }); }
@@ -2974,8 +2968,11 @@ LeagueTabs.register('waivers', {
 });
 
 LeagueTabs.register('trade', {
-  label: 'Trade', skeleton: false,
-  load(ctx) { rebuildOrgDropdowns(); return MY_TEAM_ID && (!sides.a.teamId || !sides.a.roster.length) ? selectOrg('a', MY_TEAM_ID, ctx.signal) : Promise.resolve(true); },
+  label: 'Trade', cache: false, skeleton: false, announce: false,
+  load(ctx) {
+    if (!tradeInitialized) { tradeInitialized = true; rebuildOrgDropdowns(); if (MY_TEAM_ID) return selectOrg('a', MY_TEAM_ID, ctx.signal); }
+    return Promise.resolve();
+  },
 });
 
 // Auto-fetch picks when draft tab is opened (if draft is uploaded or active;
@@ -2990,10 +2987,6 @@ document.querySelector('[data-tab="draft"]').addEventListener('click', () => {
   if (btn) updateDraftPicks(btn);
 });
 {% endif %}
-
-/* ── Tabs ── */
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => LeagueTabs.init(document));
-else LeagueTabs.init(document);
 
 function showPosGroup(key, btn) {
   document.querySelectorAll('.pos-group').forEach(g => g.classList.remove('active'));
