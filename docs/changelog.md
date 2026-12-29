@@ -19,6 +19,19 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 138 — Recent form data v2: standard names, descriptions and a card per stat (`#145`)
+
+The data half of the Recent form rework the owner asked for after reviewing the first panel. The panel itself (title as the control, card menus, hover chart) follows in the next change; nothing on a page reads the new fields yet.
+
+- **`src/statsplusplus/data/recent_form.py`.** The labels are now the standard names: `woba` is "wOBA" (was "Results") and `xwoba` is "xwOBA" (was "Contact quality"); K%, BB% and OPS are unchanged, and the API keys are unchanged. Each entry in `stats` also carries `group` ("Results" for wOBA and OPS, "Expected" for xwOBA, "Discipline" for K% and BB%) and `desc`, one plain line on what the stat is and which way is better for this player (a pitcher's view reads batters faced and the other direction). `tip` starts with `desc`, and the "(standard name: ...)" text is gone because the label is the standard name; the xwOBA league-figure sentence and the intentional-walk note stay in the tooltip.
+- **`cards`.** A new list with one entry per offered stat, for the chosen window: `value` (the stat's value in the window, or the season's when the series is shorter than the window), `format` and at most 60 `points` of its own trend (empty for a short series), rounded. It is built from the same series and cached model as the chart in the same request, so there is no extra request, no extra season aggregation and the payload stays small (the test bounds it under 12 kB). A league whose xwOBA gate failed has no xwOBA card.
+- **`src/statsplusplus/rolling_stats.py`.** `higher_is_better(stat, side)` is public (it was a private lookup inside `rolling_stat`).
+- **`#166` item 3.** The test fixtures build real dates (two plate appearances a day from 1 April; 400 rows end in October) instead of months that reached 18.
+- **Stored values.** None change. No schema change. The evaluation is untouched.
+- Tests: `tests/test_recent_form.py` (names, groups and descriptions for a batter and a pitcher, a card per stat against hand-computed values, thinning, a short series, the gate).
+
+---
+
 ## Session 137 — Recent form panel on the player page (`#145`, slice 5, page half)
 
 A "Recent form" panel on the Overview tab of the player page, below the stats snapshot, for any player the league has stored plate appearances for (hitters, and pitchers read as batters faced).

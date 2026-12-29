@@ -2,12 +2,12 @@
 
 ``recent_form(conn, league_dir, player_id, window=, stat=)`` gives one JSON-ready dict: the player's current value over
 the last ``window`` plate appearances (batters faced for a pitcher), his season value, the league's value and a trend
-line over the season, plus the chips the league can offer. It is built from ``rolling_stats`` over the player's stored
-series (``data/plate_appearance_reader.py``).
+line over the season, the stats the league can offer and a small card (value and trend) for each of them. It is built
+from ``rolling_stats`` over the player's stored series (``data/plate_appearance_reader.py``).
 
 Two things keep a page view cheap. The league reference is one grouped read of the season and the contact-quality model
 is built once, both kept in memory per process for ``plate_appearance_reader.CONTACT_TTL`` seconds, so a request inside
-that time reads only the player's own rows. And the contact-quality chip exists only when the league's own gate passed.
+that time reads only the player's own rows. And xwOBA is offered only when the league's own gate passed.
 """
 
 from __future__ import annotations
@@ -38,20 +38,25 @@ MAX_POINTS = 140                    # a trend line needs no more points than thi
 _PITCHER_ROLES = (11, 12, 13)
 _PERCENT = ("k_pct", "bb_pct")
 
-# Chip order and plain names. The standard name appears only in the tooltip (the text after the plain description).
-_CHIPS: tuple[tuple[str, str], ...] = (("woba", "Results"), ("xwoba", "Contact quality"), ("k_pct", "K%"),
-                                       ("bb_pct", "BB%"), ("ops", "OPS"))
-_KNOWN_STATS = frozenset(k for k, _ in _CHIPS)
+# Menu order, name and group. The labels are the standard names; the group headings and the one-line description under
+# each stat carry the plain meaning. "Results" is what happened, "Expected" what the contact says should have.
+_STATS: tuple[tuple[str, str, str], ...] = (("woba", "wOBA", "Results"), ("xwoba", "xwOBA", "Expected"),
+                                             ("k_pct", "K%", "Discipline"), ("bb_pct", "BB%", "Discipline"),
+                                             ("ops", "OPS", "Results"))
+_KNOWN_STATS = frozenset(k for k, _, _ in _STATS)
 _UNIT_NAMES = {"PA": "plate appearances", "BF": "batters faced"}
-_TIPS = {
-    "woba": "How much each trip to the plate was worth, counting what actually happened (standard name: wOBA).",
-    "xwoba": ("The same, but each ball in play counts at what its speed off the bat and its angle usually bring in "
-              "this league, so luck on where it landed is left out (standard name: xwOBA). The league figure is counted "
-              "the same way over all of this season's plate appearances."),
-    "k_pct": "Share of {pas} that ended in a strikeout (K%).",
-    "bb_pct": "Share of {pas} that ended in a walk (BB%).",
-    "ops": "On-base plus slugging (OPS).",
+MAX_CARD_POINTS = 60                # a card's sparkline needs no more points than this
+# One plain sentence per stat, worded for the batter and for the pitcher whose batters faced are counted (see _describe).
+_DESC = {
+    "woba": {"batter": "How much each trip to the plate was worth.",
+             "pitcher": "How much each trip to the plate against him was worth."},
+    "xwoba": {"batter": "The same, but each ball in play is valued by how hard and at what angle it was hit.",
+              "pitcher": "The same, but each ball in play against him is valued by how hard and at what angle it was hit."},
+    "ops": {"batter": "Getting on base plus power.", "pitcher": "Getting on base plus power, against him."},
+    "k_pct": {"batter": "Share of plate appearances that end in a strikeout.", "pitcher": "Share of batters faced that strike out."},
+    "bb_pct": {"batter": "Share of plate appearances that end in a walk.", "pitcher": "Share of batters faced that walk."},
 }
+_TIP_EXTRA = {"xwoba": "The league figure is counted the same way over all of this season's plate appearances."}
 
 
 _BASIS = "Every plate appearance in the league this season so far, counted the way his are."
@@ -85,10 +90,14 @@ def _form(stat: str, window: int, current: Optional[float], before: Optional[flo
     return form, f"Running {form} compared with the rest of his season"
 
 
+def _describe(stat: str, side: str) -> str:
+    """The one-line description under a stat in the menu: what it is, and which way is better for this player."""
+    return f"{_DESC[stat][side]} {'Higher' if rs.higher_is_better(stat, side) else 'Lower'} is better."
+
+
 def _tip(stat: str, side: str) -> str:
-    text = _TIPS[stat].format(pas="plate appearances" if side == "batter" else "batters faced")
-    note = rs.NOTES.get(stat)
-    return f"{text} {note}" if note else text
+    """The tooltip: the description, then what else the reader needs to know about how the stat is counted."""
+    return " ".join(x for x in (_describe(stat, side), _TIP_EXTRA.get(stat), rs.NOTES.get(stat)) if x)
 
 
 def _side(conn: sqlite3.Connection, player_id: int) -> Optional[str]:
@@ -112,12 +121,22 @@ def _scale(stat: str, value: Optional[float]) -> Optional[float]:
     return None if value is None else (100.0 * value if stat in _PERCENT else value)
 
 
-def _thin(points: tuple[rs.TrendPoint, ...], stat: str) -> list[dict[str, Any]]:
+def _thin(points: tuple[rs.TrendPoint, ...], limit: int = MAX_POINTS) -> list[rs.TrendPoint]:
+    """At most ``limit`` evenly spaced points, always keeping the first and the last."""
     keep = list(points)
-    if len(keep) > MAX_POINTS:
-        step = (len(keep) - 1) / (MAX_POINTS - 1)
-        keep = [keep[round(i * step)] for i in range(MAX_POINTS)]
-    return [{"pa": p.pa, "d": p.date, "v": _scale(stat, p.value)} for p in keep]
+    if len(keep) > limit:
+        step = (len(keep) - 1) / (limit - 1)
+        keep = [keep[round(i * step)] for i in range(limit)]
+    return keep
+
+
+def _card(key: str, label: str, res: rs.RollingResult) -> dict[str, Any]:
+    """One stat's card for the menu: its value in this window (the season's when there is no full window yet) and a
+    small trend of its own. Values are rounded; a card is a preview, the chart carries the exact series."""
+    value = _scale(key, res.current if res.enough else res.season)
+    pts = [_scale(key, p.value) for p in _thin(res.points, MAX_CARD_POINTS)]
+    return {"key": key, "value": value, "format": "pct" if key in _PERCENT else "rate",
+            "points": [round(v, 4) for v in pts if v is not None] if res.enough else []}
 
 
 def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, window: int = DEFAULT_WINDOW,
@@ -143,18 +162,23 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     weights = reader.load_league_woba(league_dir)
     contact = reader.league_contact_model(conn, weights, series.year) if weights is not None else None
     model = contact.model if contact is not None else None
-    offered = [(k, label) for k, label in _CHIPS
+    offered = [(k, label, group) for k, label, group in _STATS
                if (k not in ("woba", "xwoba") or weights is not None) and (k != "xwoba" or model is not None)]
-    keys = [k for k, _ in offered]
+    keys = [k for k, _, _ in offered]
     if stat is None:
         stat = DEFAULT_STAT if DEFAULT_STAT in keys else "ops"
     if stat not in keys:
         raise BadRequest(f"stat must be one of {keys}")
 
-    res = rs.rolling_stat(series, window, stat, weights=weights,
-                          expected=_expected_from(model) if stat == "xwoba" else None)
+    expected = _expected_from(model)
+
+    def rolled(key: str) -> rs.RollingResult:
+        return rs.rolling_stat(series, window, key, weights=weights, expected=expected if key == "xwoba" else None)
+
+    res = rolled(stat)
+    cards = [_card(k, label, res if k == stat else rolled(k)) for k, label, _ in offered]
     # The result mix and the model are separate in-memory caches, each good for CONTACT_TTL seconds from its own read, so
-    # for up to that long the two can describe slightly different data. Both feed one number only for Contact quality.
+    # for up to that long the two can describe slightly different data. Both feed one number only for xwOBA.
     mix = reader.league_result_mix(conn, series.year)
     if sum(n for _, _, n in mix) < MIN_LEAGUE_PA:                 # too few plate appearances to call an average
         league = None
@@ -175,7 +199,9 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "window": window,
         "windows": list(rs.WINDOWS),
         "stat": stat,
-        "stats": [{"key": k, "label": label, "tip": _tip(k, side)} for k, label in offered],
+        "stats": [{"key": k, "label": label, "group": group, "desc": _describe(k, side), "tip": _tip(k, side)}
+                  for k, label, group in offered],
+        "cards": cards,
         "format": "pct" if stat in _PERCENT else "rate",
         "current": current,
         "season_value": season_value,
@@ -186,5 +212,5 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
         "higher_is_better": res.higher_is_better,
-        "points": _thin(res.points, stat),
+        "points": [{"pa": p.pa, "d": p.date, "v": _scale(stat, p.value)} for p in _thin(res.points)],
     }
