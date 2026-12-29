@@ -601,8 +601,8 @@ def test_the_controls_are_big_enough_labelled_and_readable(page, base_url):
         return {panel, hotText, coldText, hotLine, coldLine, infoBorder: info.borderTopColor, dim: dim.color,
                 segText: seg.color, segBg: seg.backgroundColor};
     }""")
-    assert _contrast(colours["hotText"], colours["panel"]) >= 4.5, colours             # the small verdict, red (hot)
-    assert _contrast(colours["coldText"], colours["panel"]) >= 4.5, colours            # and blue (cold)
+    assert _contrast(colours["hotText"], colours["panel"]) >= 5.0, colours             # the small verdict, red (hot): 4.5 needed, with a margin
+    assert _contrast(colours["coldText"], colours["panel"]) >= 5.0, colours            # and blue (cold): 5.2 at 73% lightness, was 4.52 at 70%
     assert _contrast(colours["hotLine"], colours["panel"]) >= 3.0, colours             # the line's two ends (WCAG 1.4.11)
     assert _contrast(colours["coldLine"], colours["panel"]) >= 3.0, colours
     assert _contrast(colours["infoBorder"], colours["panel"]) >= 3.0, colours          # a control's edge (WCAG 1.4.11)
@@ -662,6 +662,7 @@ def _line_colours(page, base_url, payload):
         return {stops: [...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor),
                 hot: colour('', 'var(--rf-hot-line)'), cold: colour('', 'var(--rf-cold-line)'), grey: colour('', 'var(--text-dim)'),
                 hot_text: colour('rf-hot'), cold_text: colour('rf-cold'),
+                now: getComputedStyle(document.querySelector('#recent-form .rf-sum b')).color,
                 verdict: document.querySelector('#recent-form .rf-verdict').className};
     }""")
 
@@ -693,14 +694,16 @@ def test_a_hitter_running_hot_has_a_red_top_a_blue_bottom_and_a_grey_middle_in_t
     assert _near(got["stops"][6], got["grey"]), got                                              # at his own season: grey
     assert got["verdict"].split() == ["rf-verdict", "rf-hot"]                                   # and the verdict agrees with the line's end
     assert _same_hue(got["stops"][0], got["hot_text"]) and _same_hue(got["stops"][-1], got["cold_text"]), got  # the same hues in the sentence
+    assert _near(got["now"], got["hot_text"]), got                                               # the recent value is the hot red
 
 
 def test_a_pitcher_running_cold_ends_toward_blue_and_the_verdict_is_blue_too(page, base_url):
     values = _spread(0.250, 0.030)                                              # ends at its highest: worse, for a pitcher
     got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="cold",
                                                  text="Running cold compared with the rest of his season", league=0.320))
-    assert _near(got["stops"][0], got["cold"]), got                              # the high end (his last value) is red
+    assert _near(got["stops"][0], got["cold"]), got                              # the high end (his last value, worse for a pitcher) is blue
     assert _near(got["stops"][-1], got["hot"]), got                            # the low end is red, the better end: lower is better for him
+    assert _near(got["now"], got["cold_text"]), got                             # and the recent value in the summary line is the cold blue
     assert got["verdict"].split() == ["rf-verdict", "rf-cold"]
 
 

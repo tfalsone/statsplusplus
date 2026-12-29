@@ -6,9 +6,12 @@
 /* Hot is red and cold is blue, as in the percentile rankings (style.css .pctile-*: hue 240 - 2.4 x percentile at 70%
    saturation, so a percentile of 100 is hue 0 and 0 is hue 240). The percentile bars use 50% lightness for fills and 60% for
    numbers; on this panel that is 1.8:1 to 4.2:1, so the same two hues keep their saturation and take the lightness that
-   clears WCAG: 65% for the line (3:1 for a graphic, 4.9:1 red and 3.5:1 blue on the panel) and 70% for the verdict text
-   (4.5:1 for small text, 5.8:1 red and 4.5:1 blue). Better is always red, worse is always blue; the word beside it says which. */
-.rf { --rf-hot-line: hsl(0, 70%, 65%); --rf-cold-line: hsl(240, 70%, 65%); --rf-hot-text: hsl(0, 70%, 70%); --rf-cold-text: hsl(240, 70%, 70%); }
+   clears WCAG: 65% for the line (3:1 for a graphic, 4.9:1 red and 3.5:1 blue on the panel) and for the verdict text 70% red
+   and 73% blue (4.5:1 for small text, with a margin: 5.8:1 red and 5.2:1 blue; blue needs more lightness for the same
+   contrast). The text colours are for the panel's own surface, where the summary line sits: on --highlight they would be
+   4.6:1 and 4.1:1, so do not put .rf-hot or .rf-cold text on a highlighted background. Better is always red, worse is always
+   blue; the word beside it says which. */
+.rf { --rf-hot-line: hsl(0, 70%, 65%); --rf-cold-line: hsl(240, 70%, 65%); --rf-hot-text: hsl(0, 70%, 70%); --rf-cold-text: hsl(240, 70%, 73%); }
 /* .panel scrolls sideways, which would clip the menus that hang below the title: the chart fits the panel, so let them show */
 .rf.panel { overflow: visible; }
 /* the title is the control: "<N> PAs Rolling <stat>", centred, with the two values underlined as clickable */
@@ -39,9 +42,8 @@
 .rf .rf-info:hover, .rf .rf-info[aria-expanded="true"] { color: var(--text); border-color: var(--text); }
 /* the one summary line: quiet, with the recent value in the verdict's colour */
 .rf .rf-sum { margin: 0 0 4px; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .6em; font-size: 12px; color: var(--text-dim); }
-.rf .rf-sum b { font-weight: 600; color: var(--text); }
-.rf .rf-sum b.rf-hot { color: var(--rf-hot-text); }
-.rf .rf-sum b.rf-cold { color: var(--rf-cold-text); }
+.rf .rf-sum b { font-weight: 600; }
+.rf .rf-sum b:not(.rf-hot):not(.rf-cold) { color: var(--text); }          /* a hot or cold value takes the .rf-hot / .rf-cold colour below */
 .rf .rf-num { font-variant-numeric: tabular-nums; }
 .rf .rf-hot { color: var(--rf-hot-text); }
 .rf .rf-cold { color: var(--rf-cold-text); }
