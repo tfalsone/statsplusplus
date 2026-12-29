@@ -839,3 +839,61 @@ def test_the_route_without_a_window_uses_the_players_default(route_client):
     assert j["window"] == j["default_window"] and [w["n"] for w in j["windows"]] == [25, 50, 100, 200]
     asked = route_client.get(f"/api/player/{HITTER}/recent-form?window=200").get_json()
     assert asked["window"] == 200 and asked["enough"] is False and asked["default_window"] == j["default_window"]
+
+
+# --- review round 1: the thresholds exactly, and a doubleheader
+
+def one_a_day(n, codes=None):
+    """n plate appearances, one on each of n consecutive days from 1 April."""
+    return dated([(date(2034, 4, 1) + timedelta(days=i)).isoformat() for i in range(n)], codes)
+
+
+@pytest.mark.parametrize("k, offered", [(29, False), (30, True), (39, True), (40, True)])
+def test_a_window_is_offered_from_exactly_thirty_game_days(tmp_path, k, offered):
+    d = make_league(tmp_path)
+    seed(d, one_a_day(24 + k) + background(6000, 5))                          # window 25 ends on k different days
+    out = run(d, window=25)
+    w = {x["n"]: x for x in out["windows"]}[25]
+    assert w["points"] == k == len(out["points"])                              # and the chart has exactly k points
+    assert w["available"] is offered
+    assert w["reason"] is None if offered else w["reason"] == f"needs about {30 - k} more PA"
+    assert out["default_window"] == 25                                         # the smallest is the default either way
+
+
+def test_a_doubleheader_is_one_point_and_it_is_the_value_after_the_later_game(tmp_path):
+    d = make_league(tmp_path)
+    before = one_a_day(24, [S] * 24)
+    # the later game (time 1900) has the LOWER game id, and one date has two games: still one point, ending on the later game's last plate appearance
+    early = [api_row(500 + i, "2034-04-25", c, game=100) for i, c in enumerate([K_, K_])]
+    late = [api_row(600 + i, "2034-04-25", c, game=99) for i, c in enumerate([HR, HR])]
+    for r in early:
+        r["time"] = 1300
+    for r in late:
+        r["time"] = 1900
+    seed(d, before + early + late + background(6000, 5))
+    out = run(d, window=25)
+    codes = [S] * 24 + [K_, K_, HR, HR]
+    assert [p["pa"] for p in out["points"]] == [28]                           # four plate appearances, two games, one date: one point
+    assert out["points"][0]["v"] == pytest.approx(hand_woba(codes[-25:]), abs=1e-4)
+    assert out["current"] == pytest.approx(hand_woba(codes[-25:]))
+
+
+def test_a_doubleheader_with_no_game_times_falls_back_to_the_game_id(tmp_path):
+    d = make_league(tmp_path)
+    before = one_a_day(24, [S] * 24)
+    first = [api_row(500 + i, "2034-04-25", c, game=10) for i, c in enumerate([HR, HR])]
+    second = [api_row(600 + i, "2034-04-25", c, game=11) for i, c in enumerate([K_, K_])]
+    for r in first + second:
+        r["time"] = None
+    seed(d, before + first + second + background(6000, 5))
+    out = run(d, window=25)
+    codes = [S] * 24 + [HR, HR, K_, K_]
+    assert [p["pa"] for p in out["points"]] == [28]
+    assert out["points"][0]["v"] == pytest.approx(hand_woba(codes[-25:]), abs=1e-4)      # after the higher game id, the K K game
+
+
+def test_two_dates_in_a_row_are_two_points_even_when_the_second_is_a_continuation(tmp_path):
+    d = make_league(tmp_path)
+    rows = one_a_day(24, [S] * 24) + [api_row(900, "2034-04-25", HR), api_row(901, "2034-04-26", K_)]
+    seed(d, rows + background(6000, 5))
+    assert [p["pa"] for p in run(d, window=25)["points"]] == [25, 26]          # the rule is one point per calendar date

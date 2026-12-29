@@ -636,13 +636,14 @@ def test_the_unit_in_the_title_explains_itself_in_a_tooltip(page, base_url):
 # --- review round 1: colour meaning, a reply under an open menu, shared dates, narrow menus, small-text contrast
 
 def _payload(*, stat="woba", label="wOBA", fmt="rate", hib=True, earlier=0.320, band=0.030, values, form, text,
-             unit="PA", league=0.320):
+             unit="PA", league=0.320, windows=None, default_window=100):
     """A hand-made reply for the route, so the line's colours are checked against known numbers and not a fixture's luck."""
     window = 100
     pts = [{"pa": window + i, "d": f"2034-05-{1 + i // 2:02d}", "v": v} for i, v in enumerate(values)]
     return {"available": True, "role": "batter" if unit == "PA" else "pitcher", "unit": unit,
             "unit_name": "plate appearances" if unit == "PA" else "batters faced", "season": 2034, "n": 300, "label": "300 PA",
-            "enough": True, "window": window, "windows": [25, 50, 100, 200], "stat": stat,
+            "enough": True, "window": window, "default_window": default_window, "stat": stat,
+            "windows": windows or [{"n": n, "available": True, "points": len(values), "reason": None} for n in (25, 50, 100, 200)],
             "stats": [{"key": stat, "label": label, "group": "Results", "desc": "A stat. Higher is better.", "tip": "A stat."}],
             "cards": [{"key": stat, "value": values[-1], "format": fmt, "points": []}], "format": fmt, "current": values[-1],
             "season_value": earlier, "form": form, "form_text": text, "form_note": "A rule of thumb.", "league": league,
@@ -888,8 +889,13 @@ def test_a_window_that_gives_too_few_game_days_is_shown_disabled_with_its_reason
     off = "#recent-form [data-rf=menu] [data-window='200']"
     assert page.get_attribute(off, "aria-disabled") == "true"
     assert page.get_attribute(off, "title") == "needs about 38 more BF"
-    assert "200: needs about 38 more BF" in page.inner_text("#rf-why") and page.get_attribute(off, "aria-describedby") == "rf-why"
-    assert "not available" in page.get_attribute(off, "aria-label")
+    assert page.get_attribute(off, "aria-describedby") is None and page.get_attribute("#rf-why", "aria-hidden") == "true"   # said once
+    assert "needs about 38 more BF" in page.get_attribute(off, "aria-label")
+    assert page.inner_text("#rf-why") == "Greyed out: under 30 game days."
+    page.hover(off, force=True)                                                       # the pointer or focus shows that window's reason
+    assert page.inner_text("#rf-why") == "200: needs about 38 more BF"
+    page.hover("#recent-form [data-window='100']")
+    assert page.inner_text("#rf-why") == "Greyed out: under 30 game days."
     for w in (25, 50, 100):
         assert page.get_attribute(f"#recent-form [data-rf=menu] [data-window='{w}']", "aria-disabled") is None
     page.click(off, force=True)                                                       # it cannot be chosen
@@ -931,7 +937,7 @@ def test_a_choice_the_reader_makes_is_remembered_and_a_default_is_not(fresh_page
     pick_window(fresh_page, 50)
     wait_title(fresh_page, "50 PAs Rolling wOBA")
     settled(fresh_page)
-    assert _saved(fresh_page) == {"window": 50, "stat": "woba"}
+    assert _saved(fresh_page) == {"window": 50, "stat": None}                         # the window only: the stat was not chosen
     fresh_page.reload(wait_until="domcontentloaded")
     fresh_page.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
     assert title(fresh_page) == "50 PAs Rolling wOBA"
@@ -947,3 +953,102 @@ def test_markers_show_below_forty_points_and_not_above(page, base_url):
     assert 2 <= n < 40 and n == page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=25&stat=woba')"
                                               ".then(r => r.json()).then(j => j.points.length)")
     assert page.locator("#recent-form [data-rf=chart] circle.rf-dot").count() == 1   # and the exact NOW dot is still the one filled dot
+
+
+# --- review round 1 (#177): what is remembered, thresholds, a short remembered window, the strip in the flow
+
+def test_picking_a_stat_after_a_default_window_remembers_only_the_stat(fresh_page, base_url):
+    open_panel(fresh_page, base_url)
+    assert title(fresh_page) == "200 PAs Rolling wOBA"                                # the default, not a choice
+    pick_stat(fresh_page, "k_pct")
+    wait_title(fresh_page, "200 PAs Rolling K%")
+    settled(fresh_page)
+    assert _saved(fresh_page) == {"window": None, "stat": "k_pct"}                    # 200 was never chosen
+    fresh_page.reload(wait_until="domcontentloaded")
+    fresh_page.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
+    assert title(fresh_page) == "200 PAs Rolling K%"                                  # the default window still applies, with the stat chosen
+
+
+def test_picking_a_stat_after_a_fallback_keeps_the_remembered_window(browser, base_url):
+    ctx = _remembered(browser, 100)
+    pg = ctx.new_page()
+    open_panel(pg, base_url, RELIEVER)                                                # 72 BF: his 100 falls back to 25 for this visit
+    assert title(pg) == "25 BF Rolling wOBA"
+    pick_stat(pg, "bb_pct")
+    wait_title(pg, "25 BF Rolling BB%")
+    settled(pg)
+    assert _saved(pg) == {"window": 100, "stat": "bb_pct"}                            # the 100 is still his, only the stat changed
+    ctx.close()
+
+
+def test_picking_a_window_after_a_default_stat_remembers_only_the_window(fresh_page, base_url):
+    open_panel(fresh_page, base_url)
+    pick_window(fresh_page, 100)
+    wait_title(fresh_page, "100 PAs Rolling wOBA")
+    settled(fresh_page)
+    assert _saved(fresh_page) == {"window": 100, "stat": None}                        # wOBA was a default, not a choice
+
+
+def _stub(page, base_url, payload, then=None):
+    """Answer the panel's route with a made-up reply (and a second one for a request with window=25, when given)."""
+    def handle(route):
+        body = then if (then is not None and "window=25" in route.request.url) else payload
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    page.route(ROUTE, handle)
+    page.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
+    page.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
+
+
+def _days(n):
+    """A stub series of n game days, one point a day."""
+    return [round(0.30 + 0.002 * (i % 7), 4) for i in range(n)]
+
+
+def _with_dates(payload):
+    for i, pt in enumerate(payload["points"]):
+        pt["d"] = f"2034-{5 + i // 28:02d}-{1 + i % 28:02d}"
+    return payload
+
+
+@pytest.mark.parametrize("k, marks", [(39, 39), (40, 0)])
+def test_markers_are_drawn_for_39_game_days_and_not_for_40(page, base_url, k, marks):
+    payload = _with_dates(_payload(values=_days(k), form="steady", text="Steady"))
+    _stub(page, base_url, payload)
+    assert page.locator("#recent-form .rf-mark").count() == marks
+    assert page.locator("#recent-form [data-rf=chart] circle.rf-dot").count() == 1
+
+
+def test_the_strip_shows_a_window_with_29_game_days_disabled_and_30_enabled(page, base_url):
+    windows = [{"n": 25, "available": True, "points": 30, "reason": None}, {"n": 50, "available": False, "points": 29, "reason": "needs about 1 more PA"},
+               {"n": 100, "available": True, "points": 40, "reason": None}, {"n": 200, "available": False, "points": 0, "reason": "150 PA so far"}]
+    _stub(page, base_url, _with_dates(_payload(values=_days(45), form="steady", text="Steady", windows=windows)))
+    page.click("#recent-form [data-rf=win-btn]")                                      # the real windows shape opens a real menu
+    flags = page.eval_on_selector_all("#recent-form [data-rf=menu] [data-window]", "els => els.map(e => [e.dataset.window, e.getAttribute('aria-disabled')])")
+    assert flags == [["25", None], ["50", "true"], ["100", None], ["200", "true"]]
+    assert page.get_attribute("#recent-form [data-window='50']", "title") == "needs about 1 more PA"
+
+
+def test_a_remembered_window_with_a_single_game_day_falls_back_and_stays_remembered(page, base_url):
+    one = _with_dates(_payload(values=[0.31], form=None, text="Too few to call hot or cold", default_window=25))
+    one["window"] = 100
+    good = _with_dates(_payload(values=_days(45), form="steady", text="Steady", default_window=25))
+    good["window"] = 25
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
+    _stub(page, base_url, one, then=good)
+    assert [re.search(r"window=(\d+)", u).group(1) for u in asked] == ["100", "25"]   # one game day draws no line: his default instead
+    assert title(page) == "25 PAs Rolling wOBA" and page.locator("#recent-form [data-rf=chart]").count() == 1
+    assert _saved(page) == {"window": 100, "stat": "woba"}
+
+
+def test_the_window_strip_opens_in_the_flow_and_hides_neither_the_summary_nor_the_chart(browser, base_url):
+    ctx = _remembered(browser, 50)
+    pg = ctx.new_page()
+    open_panel(pg, base_url, RELIEVER)                                                # every window greyed: the tallest strip there is
+    pg.click("#recent-form [data-rf=win-btn]")
+    menu, summary, chart = (pg.locator(s).bounding_box() for s in ("#recent-form [data-rf=menu]", "#recent-form .rf-sum", "#recent-form [data-rf=chart]"))
+    assert menu["y"] + menu["height"] <= summary["y"] + 0.5 and menu["y"] + menu["height"] <= chart["y"] + 0.5     # nothing is underneath it
+    strip = pg.locator("#recent-form [data-rf=menu] .rf-strip").bounding_box()
+    segs = pg.eval_on_selector_all("#recent-form [data-rf=menu] .rf-seg", "els => els.map(e => e.getBoundingClientRect().right)")
+    assert abs(segs[-1] - (strip["x"] + strip["width"])) < 2                          # the four windows fill the strip: no empty cell
+    ctx.close()
