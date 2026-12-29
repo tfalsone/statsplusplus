@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 import io, json, threading, time
 from pathlib import Path
 from typing import Any
@@ -11,25 +10,16 @@ import pytest
 
 from statsplusplus.client import statsplus as sp_client
 from statsplusplus.config.league_config import LeagueConfig
-from statsplusplus.data import db as _db
 from statsplusplus.web.app import create_app
+from tests.web.test_cache import _make_league as _base_league
 
 
 def _make_league(root: Path, slug: str, name: str, tid: int, tname: str, token: str) -> Path:
-    ld, cfg = root / slug, root / slug / "config"
-    cfg.mkdir(parents=True, exist_ok=True)
-    (cfg / "league_settings.json").write_text(json.dumps({
-        "league": name, "statsplus_slug": f"sp_{slug}", "minimum_salary": 825000, "ratings_scale": "20-80",
-        "divisions": {"East": [tid]}, "team_names": {str(tid): tname}, "team_abbr": {str(tid): tname[:3].upper()},
-        "pos_map": {"1": "P", "6": "SS"}, "role_map": {"11": "SP"}, "level_map": {"1": "MLB"},
-    }))
-    (cfg / "state.json").write_text(json.dumps({"game_date": "2034-06-01", "year": 2034, "my_team_id": tid, "offseason_mode": False, "statsplus_token": token}))
-    (cfg / "league_averages.json").write_text(json.dumps({"year": 2034, "dollar_per_war": 8_000_000}))
-    _db.init_schema(ld)
-    with closing(_db.get_connection(ld)) as conn:
-        conn.execute("INSERT INTO teams (team_id, name, level) VALUES (?, ?, '1')", (tid, tname))
-        conn.execute("INSERT INTO players (player_id, name, age, team_id, parent_team_id, level, pos, role) VALUES (?, 'P', 25, ?, ?, '1', 6, 0)", (tid * 10, tid, tid))
-        conn.commit()
+    ld = _base_league(root, slug, name, tid, tname, False, 825000, 8_000_000)
+    sp = ld / "config" / "league_settings.json"
+    sp.write_text(json.dumps({**json.loads(sp.read_text()), "ratings_scale": "20-80"}))
+    st = ld / "config" / "state.json"
+    st.write_text(json.dumps({**json.loads(st.read_text()), "statsplus_token": token}))
     return ld
 
 def _setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -73,6 +63,10 @@ def test_game_date_ttl_isolation_key_privacy_and_lock(tmp_path: Path, monkeypatc
     now[0] += 59.0
     assert client.get("/api/game-date").get_json() == r1 and len(calls) == 1
     assert "secret-tok-alpha-999" not in repr(cache._ttl)
+    # Strict isolation + missing-credential guard (A2-1): unconfigured league skips get_date()
+    _make_league(tmp_path, "notok", "NoTok", 3, "Cubs", "")
+    _switch(client, "notok")
+    assert client.get("/api/game-date").get_json() == {"local": "2034-06-01", "remote": None} and len(calls) == 1
     _switch(client, "beta"); rb = client.get("/api/game-date").get_json()
     assert rb == {"local": "2034-06-01", "remote": "2034-07-10"} and len(calls) == 2
     cache.invalidate_league("alpha")
@@ -119,11 +113,15 @@ def test_api_routes_invalidation_and_refresh_finally(tmp_path: Path, monkeypatch
         cache.set_ttl("alpha", ("k",), ("v",), 60.0); cache.set_ttl("beta", ("k",), ("vb",), 60.0)
         return cache._league_gen.get("alpha", 0), cache._global_gen
 
+    # Same-token /api/save-token forces immediate re-fetch via invalidation (not tok_hash change)
+    assert client.post("/api/save-token", json={"token": "secret-tok-alpha-999"}).status_code == 200
+    assert client.get("/api/game-date").get_json()["remote"] == "2034-06-02"
+    assert client.get("/api/game-date").get_json()["remote"] == "2034-06-02"  # cached
+
     for fn in (
         lambda: client.post("/api/toggle-offseason"),
         lambda: client.post("/api/set-offseason-phase", json={"phase": "spring"}),
         lambda: client.post("/api/save-structure", json={"leagues": [{"short": "AL", "divisions": {"East": [1]}}]}),
-        lambda: client.post("/api/save-token", json={"token": "new-tok-123"}),
         lambda: client.post("/api/draft-pool-upload", data={"file": (io.BytesIO(b"ID\n10\n"), "p.csv")}),
         lambda: client.post("/api/draft-settings", json={"settings": draft_settings.load_settings(ld_a)}),
         lambda: client.post("/api/draft-settings/copy", json={"from_league": "beta"}),
@@ -134,18 +132,15 @@ def test_api_routes_invalidation_and_refresh_finally(tmp_path: Path, monkeypatch
         g0, _ = _seed()
         assert fn().status_code == 200 and cache._league_gen.get("alpha", 0) > g0 and cache.get_ttl("beta", ("k",)) == ("vb",)
 
-    assert client.get("/api/game-date").get_json()["remote"] == "2034-06-02"
-    assert client.get("/api/game-date").get_json()["remote"] == "2034-06-02"  # cached
-
+    assert client.get("/api/game-date").get_json()["remote"] == "2034-06-03"
     # /refresh thread captures app and invalidates league + TTL in finally (even on error)
     done = threading.Event()
     monkeypatch.setattr(api_routes.subprocess, "run", lambda *a, **kw: (done.set(), (_ for _ in ()).throw(RuntimeError("boom"))))
     g0, _ = _seed()
     assert client.post("/refresh", json={"force": False}).status_code == 200 and done.wait(timeout=5.0)
-    _wait(lambda: not api_routes._refresh_status["running"])
-    assert cache._league_gen.get("alpha", 0) > g0 and client.get("/api/game-date").get_json()["remote"] == "2034-06-03"
-    assert api_routes._refresh_lock.acquire(blocking=False)
-    api_routes._run_refresh("alpha", ld_a, "sp_alpha")  # safe without app
+    assert api_routes._refresh_lock.acquire(timeout=5.0)  # waits for full finally cleanup
+    assert cache._league_gen.get("alpha", 0) > g0 and client.get("/api/game-date").get_json()["remote"] == "2034-06-04"
+    api_routes._run_refresh("alpha", ld_a, "sp_alpha")  # safe without app; releases acquired lock
 
     g0, gg0 = _seed()
     assert client.post("/api/wipe-league", json={"slug": "alpha"}).status_code == 200
@@ -165,26 +160,32 @@ def test_settings_onboard_and_feedback_invalidation(tmp_path: Path, monkeypatch:
     assert (cache._league_gen.get("alpha", 0), cache._global_gen) == (ga0, gg0)  # session-only
     _switch(client, "alpha")
 
-    exp_key, recalc_done = LeagueConfig.EXPERIMENTAL_DEVELOPMENT_KEYS[0], threading.Event()
-    monkeypatch.setattr("statsplusplus.evaluation.service.run_batch", lambda ld: recalc_done.set())
+    exp_key, recalc_released = LeagueConfig.EXPERIMENTAL_DEVELOPMENT_KEYS[0], threading.Event()
+    orig_release = settings_routes.release_refresh_lock
+    monkeypatch.setattr("statsplusplus.evaluation.service.run_batch", lambda ld: None)
+    monkeypatch.setattr(settings_routes, "release_refresh_lock", lambda ld: (orig_release(ld), recalc_released.set()))
+    # Same-token save_token clears game-date TTL via invalidation (not tok_hash change)
+    assert client.post("/settings", data={"action": "save_token", "statsplus_token": "secret-tok-alpha-999"}).status_code == 302
+    assert client.get("/api/game-date").get_json()["remote"] == "2034-08-02"
     for form in (
         {"action": "set_team", "team_id": "1"},
         {"action": "save_identity", "league_name": "Alpha2", "ratings_scale": "1-100"},
         {"action": "save_financial", "minimum_salary": "900000", "pyth_exp": "1.83"},
         {"action": "save_experimental_development", exp_key: "1.0"},
-        {"action": "save_token", "statsplus_token": "tok-settings-2"},
         {"action": "save_structure", "leagues_json": json.dumps([{"short": "AL", "divisions": {"East": [1]}}])},
     ):
         ga0 = cache._league_gen.get("alpha", 0)
         assert client.post("/settings", data=form).status_code == 302
         if form["action"] == "save_identity":
-            assert recalc_done.wait(timeout=5.0); _wait(lambda: cache._league_gen.get("alpha", 0) >= ga0 + 2)
+            assert recalc_released.wait(timeout=5.0) and cache._league_gen.get("alpha", 0) >= ga0 + 2
         else:
             assert cache._league_gen.get("alpha", 0) > ga0
 
+    # Warm TTL before 400 validation failure -> neither league_gen nor TTL invalidated
+    assert client.get("/api/game-date").get_json()["remote"] == "2034-08-03"
     ga0 = cache._league_gen.get("alpha", 0)
     assert client.post("/settings", data={"action": "save_experimental_development", exp_key: "bad;drop"}).status_code == 400
-    assert cache._league_gen.get("alpha", 0) == ga0 and client.get("/api/game-date").get_json()["remote"] == "2034-08-02"
+    assert cache._league_gen.get("alpha", 0) == ga0 and client.get("/api/game-date").get_json()["remote"] == "2034-08-03"
 
     gg0 = cache._global_gen
     assert client.post("/api/dev-mode", json={"enabled": True}).status_code == 200 and cache._global_gen > gg0
@@ -199,9 +200,11 @@ def test_settings_onboard_and_feedback_invalidation(tmp_path: Path, monkeypatch:
         def wait(self, timeout: int = 600) -> int: gate.wait(timeout=5.0); return 0
     monkeypatch.setattr(settings_routes.subprocess, "Popen", lambda *a, **kw: _FakeProc())
     gg0, gl0 = cache._global_gen, cache._league_gen.get("gamma", 0)
-    assert client.post("/onboard/start-refresh", json={"slug": "gamma"}).status_code == 200 and cache._global_gen > gg0
+    assert client.post("/onboard/start-refresh", json={"slug": "gamma"}).status_code == 200
+    gl1 = cache._league_gen.get("gamma", 0)
+    assert cache._global_gen > gg0 and gl1 > gl0
     gate.set(); _wait(lambda: not settings_routes._onboard_refresh["running"])
-    assert cache._league_gen.get("gamma", 0) > gl0
+    assert cache._league_gen.get("gamma", 0) > gl1
 
     monkeypatch.setattr(settings_routes.subprocess, "run", lambda *a, **kw: None)
     gl0 = cache._league_gen.get("gamma", 0)

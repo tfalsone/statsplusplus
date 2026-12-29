@@ -4,6 +4,7 @@ Blueprint: settings_bp
 Prefix: none (routes are /, /settings, /onboard/*, /switch-league/<slug>)
 """
 
+from contextlib import nullcontext
 import json
 import os
 import re
@@ -37,17 +38,16 @@ _recalc_lock_guard = threading.Lock()
 
 def _invalidate_league(slug: str | None = None, *, app=None) -> None:
     cache = get_league_cache(app)
-    if cache is None:
-        return
     target = slug if slug is not None else (str(g.league_slug) if has_app_context() and getattr(g, "league_slug", None) else Path(_get_cfg().league_dir).name)
-    if target:
-        cache.invalidate_league(target)
+    if cache is not None and target: cache.invalidate_league(target)
 
 
 def _invalidate_global(*, app=None) -> None:
-    cache = get_league_cache(app)
-    if cache is not None:
-        cache.invalidate_global()
+    if (cache := get_league_cache(app)) is not None: cache.invalidate_global()
+
+
+def _client_lock():
+    return cache.game_date_lock if (cache := get_league_cache()) is not None else nullcontext()
 
 
 def _validate_experimental_development(form, keys) -> tuple[dict[str, str], str | None]:
@@ -96,6 +96,8 @@ def _trigger_scale_recalculation(league_dir: Path, ratings_scale: str, *, slug: 
         finally:
             try:
                 _invalidate_league(target_slug, app=target_app)
+            except Exception:
+                log.warning("cache invalidation failed for %s", target_slug, exc_info=True)
             finally:
                 release_refresh_lock(league_dir)
 
@@ -300,6 +302,7 @@ def onboard_step1():
     app_cfg["statsplus_token"] = token
     app_cfg_path.write_text(json.dumps(app_cfg, indent=2) + "\n")
     _invalidate_global()
+    _invalidate_league(slug)
 
     try:
         from statsplusplus.client import statsplus as client
@@ -310,8 +313,9 @@ def onboard_step1():
         ok, detail = client.tokencheck(slug, token)
         if not ok:
             return _err(f"Token check failed: {detail}")
-        client.configure(slug, token)
-        client.get_date()  # cheap, non-rate-limited connectivity check
+        with _client_lock():
+            client.configure(slug, token)
+            client.get_date()  # cheap, non-rate-limited connectivity check
         ratings_poll_url = ""
     except client.TokenExpiredError:
         return _err("Token expired or invalid — log in on StatsPlus to refresh it.")
@@ -359,6 +363,8 @@ def _run_onboard_refresh(slug, ratings_poll_url="", *, app=None):
     finally:
         try:
             _invalidate_league(slug, app=app)
+        except Exception:
+            _log.warning("cache invalidation failed for %s", slug, exc_info=True)
         finally:
             _onboard_refresh["running"] = False
 
@@ -403,6 +409,7 @@ def onboard_start_refresh():
     if bootstrap_token:
         set_statsplus_token(bootstrap_token, league_dir)
     _invalidate_global()
+    _invalidate_league(slug)
 
     app = current_app._get_current_object()
     _onboard_refresh.update(running=True, stage="Starting...", error="", done=False, slug=slug)
@@ -436,9 +443,11 @@ def onboard_step3():
         # token cached in this process during Step 1.
         sp_slug = s.get("statsplus_slug") or slug
         sp_token = get_statsplus_token(league_dir)
-        if sp_slug and sp_token:
-            client.configure(sp_slug, sp_token)
-        api_teams = {t["ID"]: f"{t['Name']} {t['Nickname']}" for t in client.get_teams()
+        with _client_lock():
+            if sp_slug and sp_token:
+                client.configure(sp_slug, sp_token)
+            raw_teams = client.get_teams()
+        api_teams = {t["ID"]: f"{t['Name']} {t['Nickname']}" for t in raw_teams
                      if t.get("Nickname")}
         from statsplusplus.data import db as _db
         conn = _db.get_connection(league_dir)

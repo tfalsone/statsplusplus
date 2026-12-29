@@ -4,6 +4,7 @@ Blueprint: api_bp
 Prefix: none (routes are /api/*, /refresh, /refresh/status)
 """
 
+from contextlib import nullcontext
 import hashlib
 import os
 import subprocess
@@ -32,18 +33,19 @@ _GAME_DATE_ERR_TTL = 15.0
 
 
 def _active_slug(cfg=None) -> str:
-    if has_app_context() and getattr(g, "league_slug", None):
-        return str(g.league_slug)
-    return Path((cfg or _get_cfg()).league_dir).name
+    return str(g.league_slug) if has_app_context() and getattr(g, "league_slug", None) else Path((cfg or _get_cfg()).league_dir).name
 
 
-def _invalidate_league(slug: str | None = None, *, app=None, include_ttl: bool = False) -> None:
+def _invalidate_league(slug: str | None = None, *, app=None) -> None:
     cache = get_league_cache(app)
     target = slug if slug is not None else (_active_slug() if cache is not None else "")
     if cache is not None and target:
         cache.invalidate_league(target)
-        if include_ttl:
-            cache.invalidate_ttl(target)
+
+
+def _client_lock():
+    cache = get_league_cache()
+    return cache.game_date_lock if cache is not None else nullcontext()
 
 
 def _get_cfg():
@@ -790,10 +792,11 @@ def api_draft_picks():
         cfg = _get_cfg()
         slug = cfg.settings.get("statsplus_slug", "")
         token = get_statsplus_token(cfg.league_dir)
-        if slug and token:
-            client.configure(slug, token)
         include_all = request.args.get("all") in ("1", "true", "yes")
-        raw = client.get_draft(all_picks=include_all)
+        with _client_lock():
+            if slug and token:
+                client.configure(slug, token)
+            raw = client.get_draft(all_picks=include_all)
         picks = [
             {
                 "pid": d["ID"], "name": d["Player Name"], "team": d["Team"],
@@ -1109,7 +1112,9 @@ def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False, *, app
         _refresh_status["message"] = str(e)[:200]
     finally:
         try:
-            _invalidate_league(slug, app=app, include_ttl=True)
+            _invalidate_league(slug, app=app)
+        except Exception:
+            _log.warning("cache invalidation failed for %s", slug, exc_info=True)
         finally:
             _refresh_status["running"] = False
             _refresh_lock.release()
@@ -1163,39 +1168,26 @@ def api_game_date():
     """Return local and remote game dates for staleness check."""
     import queries
     from statsplusplus.client import statsplus as client
-
     local_date = queries.get_state().get("game_date", "")
     cfg = _get_cfg()
-    league_slug = _active_slug(cfg)
-    sp_slug = cfg.settings.get("statsplus_slug", "")
+    league_slug, sp_slug = _active_slug(cfg), cfg.settings.get("statsplus_slug", "")
     token = get_statsplus_token(cfg.league_dir) or ""
-    tok_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16] if token else ""
-    cache_key = ("game_date", league_slug, sp_slug, tok_hash)
+    if not (sp_slug and token):
+        return jsonify({"local": local_date, "remote": None})
+    cache_key = ("game_date", league_slug, sp_slug, hashlib.sha256(token.encode("utf-8")).hexdigest()[:16])
     cache = get_league_cache()
-
-    if cache is not None:
-        cached = cache.get_ttl(league_slug, cache_key, copy_value=False)
-        if cached is not None:
+    if cache is not None and (cached := cache.get_ttl(league_slug, cache_key, copy_value=False)) is not None:
+        return jsonify({"local": local_date, "remote": cached[0]})
+    with _client_lock():
+        if cache is not None and (cached := cache.get_ttl(league_slug, cache_key, copy_value=False)) is not None:
             return jsonify({"local": local_date, "remote": cached[0]})
-
-    def _fetch_remote() -> str | None:
         try:
-            if sp_slug and token:
-                client.configure(sp_slug, token)
-            return client.get_date().strip()
+            client.configure(sp_slug, token)
+            remote_date: str | None = client.get_date().strip()
         except Exception:
-            return None
-
-    if cache is not None:
-        with cache.game_date_lock:
-            cached = cache.get_ttl(league_slug, cache_key, copy_value=False)
-            if cached is not None:
-                return jsonify({"local": local_date, "remote": cached[0]})
-            remote_date = _fetch_remote()
-            ttl = _GAME_DATE_OK_TTL if remote_date else _GAME_DATE_ERR_TTL
-            cache.set_ttl(league_slug, cache_key, (remote_date,), ttl, copy_value=False)
-    else:
-        remote_date = _fetch_remote()
+            remote_date = None
+        if cache is not None:
+            cache.set_ttl(league_slug, cache_key, (remote_date,), _GAME_DATE_OK_TTL if remote_date else _GAME_DATE_ERR_TTL, copy_value=False)
     return jsonify({"local": local_date, "remote": remote_date})
 
 
@@ -1213,7 +1205,7 @@ def api_save_token():
     token = (data.get("token") or "").strip()
     try:
         set_statsplus_token(token, _get_cfg().league_dir)
-        _invalidate_league(include_ttl=True)
+        _invalidate_league()
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
@@ -1242,8 +1234,9 @@ def api_test_connection():
         return jsonify({"ok": False, "error": f"Token check failed: {detail}"})
     # Token is valid; also report the game date for a friendly confirmation.
     try:
-        client.configure(slug, token)
-        date = client.get_date()
+        with _client_lock():
+            client.configure(slug, token)
+            date = client.get_date()
     except Exception:
         date = None
     return jsonify({"ok": True, "method": "token", "team_id": detail, "game_date": date})
