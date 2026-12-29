@@ -29,6 +29,8 @@ pytestmark = pytest.mark.real_web
 
 SLUG = "_rf_browser"
 RELIEVER = 102
+SHORTY = 200                       # 12 plate appearances: fewer than the smallest window
+SAVED = "statspp.recentForm"
 ROUTE = "**/api/player/*/recent-form*"
 
 
@@ -41,6 +43,7 @@ def base_url():
     (league / "config" / "tool_weights.json").write_text(json.dumps(
         {"run_space": {"woba_scale": 1.25, "lg_woba": 0.331, "woba_weights": W}}))
     seed(league, player_rows(220) + player_rows(60, start_id=2000, batter=HITTER, pitcher=RELIEVER)
+         + player_rows(12, start_id=3000, batter=SHORTY, pitcher=RELIEVER)
          + background(6000, 31))
     prev = os.environ.get("STATSPP_LEAGUE")
     os.environ["STATSPP_LEAGUE"] = SLUG
@@ -73,8 +76,24 @@ def browser():
         b.close()
 
 
+# A reader who has chosen 100 and wOBA before: most tests start there. The script runs on every load but only fills an empty slot.
+REMEMBER_100 = "if (!localStorage.getItem('statspp.recentForm')) localStorage.setItem('statspp.recentForm', JSON.stringify({window: 100, stat: 'woba'}))"
+
+
 @pytest.fixture
 def page(browser):
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+    ctx.add_init_script(REMEMBER_100)
+    pg = ctx.new_page()
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+    yield pg
+    ctx.close()
+
+
+@pytest.fixture
+def fresh_page(browser):
+    """A first visit: nothing remembered, so the panel asks for the player's own default window."""
     ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
     pg = ctx.new_page()
     pg.errors = []
@@ -418,12 +437,12 @@ def test_tab_and_a_click_elsewhere_close_a_menu(page, base_url):
     assert page.locator("#recent-form [data-rf=menu]").count() == 1 and page.is_visible("#recent-form [data-stat=ops]")
 
 
-def test_a_short_series_says_how_many_and_when_the_trend_starts(page, base_url):
-    open_panel(page, base_url, RELIEVER)
+def test_fewer_plate_appearances_than_the_smallest_window_says_how_many_and_draws_no_trend(page, base_url):
+    open_panel(page, base_url, SHORTY)
     body = page.inner_text("#recent-form [data-rf=body]")
-    assert "60 BF so far. Trend needs 100." in body
+    assert "12 PA so far. Trend needs 25." in body
     assert page.locator("#recent-form [data-rf=chart]").count() == 0
-    assert title(page) == "100 BF Rolling wOBA"
+    assert title(page) == "25 PAs Rolling wOBA"                               # the smallest window: nothing smaller to fall back to
 
 
 def test_the_summary_line_judges_him_against_his_own_season_and_colours_only_a_real_move(page, base_url):
@@ -517,6 +536,7 @@ def test_there_is_no_hint_line_and_no_month_labels_on_the_chart(page, base_url):
 
 def test_a_touch_neither_shows_nor_pins_a_tooltip(browser, base_url):
     ctx = browser.new_context(viewport={"width": 390, "height": 900}, has_touch=True)
+    ctx.add_init_script(REMEMBER_100)
     pg = ctx.new_page()
     pg.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
     pg.wait_for_selector("#recent-form:not([hidden]) [data-rf=chart]")
@@ -581,8 +601,8 @@ def test_the_controls_are_big_enough_labelled_and_readable(page, base_url):
         return {panel, hotText, coldText, hotLine, coldLine, infoBorder: info.borderTopColor, dim: dim.color,
                 segText: seg.color, segBg: seg.backgroundColor};
     }""")
-    assert _contrast(colours["hotText"], colours["panel"]) >= 4.5, colours             # the small verdict, red (hot)
-    assert _contrast(colours["coldText"], colours["panel"]) >= 4.5, colours            # and blue (cold)
+    assert _contrast(colours["hotText"], colours["panel"]) >= 5.0, colours             # the small verdict, red (hot): 4.5 needed, with a margin
+    assert _contrast(colours["coldText"], colours["panel"]) >= 5.0, colours            # and blue (cold): 5.2 at 73% lightness, was 4.52 at 70%
     assert _contrast(colours["hotLine"], colours["panel"]) >= 3.0, colours             # the line's two ends (WCAG 1.4.11)
     assert _contrast(colours["coldLine"], colours["panel"]) >= 3.0, colours
     assert _contrast(colours["infoBorder"], colours["panel"]) >= 3.0, colours          # a control's edge (WCAG 1.4.11)
@@ -616,13 +636,14 @@ def test_the_unit_in_the_title_explains_itself_in_a_tooltip(page, base_url):
 # --- review round 1: colour meaning, a reply under an open menu, shared dates, narrow menus, small-text contrast
 
 def _payload(*, stat="woba", label="wOBA", fmt="rate", hib=True, earlier=0.320, band=0.030, values, form, text,
-             unit="PA", league=0.320):
+             unit="PA", league=0.320, windows=None, default_window=100):
     """A hand-made reply for the route, so the line's colours are checked against known numbers and not a fixture's luck."""
     window = 100
     pts = [{"pa": window + i, "d": f"2034-05-{1 + i // 2:02d}", "v": v} for i, v in enumerate(values)]
     return {"available": True, "role": "batter" if unit == "PA" else "pitcher", "unit": unit,
             "unit_name": "plate appearances" if unit == "PA" else "batters faced", "season": 2034, "n": 300, "label": "300 PA",
-            "enough": True, "window": window, "windows": [25, 50, 100, 200], "stat": stat,
+            "enough": True, "window": window, "default_window": default_window, "stat": stat,
+            "windows": windows or [{"n": n, "available": True, "points": len(values), "reason": None} for n in (25, 50, 100, 200)],
             "stats": [{"key": stat, "label": label, "group": "Results", "desc": "A stat. Higher is better.", "tip": "A stat."}],
             "cards": [{"key": stat, "value": values[-1], "format": fmt, "points": []}], "format": fmt, "current": values[-1],
             "season_value": earlier, "form": form, "form_text": text, "form_note": "A rule of thumb.", "league": league,
@@ -642,6 +663,7 @@ def _line_colours(page, base_url, payload):
         return {stops: [...document.querySelectorAll('#rf-grad stop')].map(s => getComputedStyle(s).stopColor),
                 hot: colour('', 'var(--rf-hot-line)'), cold: colour('', 'var(--rf-cold-line)'), grey: colour('', 'var(--text-dim)'),
                 hot_text: colour('rf-hot'), cold_text: colour('rf-cold'),
+                now: getComputedStyle(document.querySelector('#recent-form .rf-sum b')).color,
                 verdict: document.querySelector('#recent-form .rf-verdict').className};
     }""")
 
@@ -673,14 +695,16 @@ def test_a_hitter_running_hot_has_a_red_top_a_blue_bottom_and_a_grey_middle_in_t
     assert _near(got["stops"][6], got["grey"]), got                                              # at his own season: grey
     assert got["verdict"].split() == ["rf-verdict", "rf-hot"]                                   # and the verdict agrees with the line's end
     assert _same_hue(got["stops"][0], got["hot_text"]) and _same_hue(got["stops"][-1], got["cold_text"]), got  # the same hues in the sentence
+    assert _near(got["now"], got["hot_text"]), got                                               # the recent value is the hot red
 
 
 def test_a_pitcher_running_cold_ends_toward_blue_and_the_verdict_is_blue_too(page, base_url):
     values = _spread(0.250, 0.030)                                              # ends at its highest: worse, for a pitcher
     got = _line_colours(page, base_url, _payload(values=values, hib=False, earlier=0.250, unit="BF", form="cold",
                                                  text="Running cold compared with the rest of his season", league=0.320))
-    assert _near(got["stops"][0], got["cold"]), got                              # the high end (his last value) is red
+    assert _near(got["stops"][0], got["cold"]), got                              # the high end (his last value, worse for a pitcher) is blue
     assert _near(got["stops"][-1], got["hot"]), got                            # the low end is red, the better end: lower is better for him
+    assert _near(got["now"], got["cold_text"]), got                             # and the recent value in the summary line is the cold blue
     assert got["verdict"].split() == ["rf-verdict", "rf-cold"]
 
 
@@ -753,16 +777,16 @@ def test_an_error_that_lands_while_a_menu_is_open_leaves_it_open(page, base_url)
     assert page.evaluate("document.activeElement.getAttribute('data-stat')") == "ops"
 
 
-def test_points_that_share_a_date_still_let_the_last_one_be_reached(page, base_url):
+def test_the_chart_has_one_point_per_game_day_and_the_last_one_can_be_reached(page, base_url):
     open_panel(page, base_url)
-    dates = page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=100&stat=woba')"
-                          ".then(r => r.json()).then(j => j.points.map(p => p.d))")
-    assert len(set(dates)) < len(dates), "the fixture has two plate appearances a day, so dates repeat"
-    n = page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint).then(r => r.json()).then(j => j.n)")
+    got = page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=100&stat=woba')"
+                        ".then(r => r.json()).then(j => ({d: j.points.map(p => p.d), n: j.n, last: j.points[j.points.length - 1].pa}))")
+    assert len(set(got["d"])) == len(got["d"]), "two points on one date: the stalks are back"
+    assert got["last"] == got["n"]                                                   # the last game day ends on his last plate appearance
     box = page.locator("#recent-form [data-rf=chart] svg").bounding_box()
     page.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] / 2)      # at the far end, past the last point
     lo, hi = map(int, re.search(r"PA (\d+)–(\d+)", tip_text(page)).groups())
-    assert hi == n and lo == n - 99                                                # the last point, not the one before it
+    assert hi == got["n"] and lo == got["n"] - 99                                    # the last day, with its exact range
 
 
 def _fits(inner, outer):
@@ -772,6 +796,7 @@ def _fits(inner, outer):
 def test_both_menus_and_the_title_fit_inside_the_panel_at_390_and_in_a_358_column(browser, base_url):
     for squeeze in (None, 358):
         ctx = browser.new_context(viewport={"width": 390, "height": 900})
+        ctx.add_init_script(REMEMBER_100)
         pg = ctx.new_page()
         pg.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
         pg.wait_for_selector("#recent-form:not([hidden]) [data-rf=chart]")
@@ -829,3 +854,201 @@ def test_hot_is_red_and_cold_is_blue_as_in_the_percentile_rankings(page, base_ur
     assert _hue(got["hot"]) < 10 or _hue(got["hot"]) > 350, got                      # red: hue 0, the percentile bars' 100th
     assert 230 < _hue(got["cold"]) < 250, got                                        # blue: hue 240, their 0th percentile
     assert _hue(got["hot_text"]) < 10 and 230 < _hue(got["cold_text"]) < 250, got
+
+
+# --- adaptive windows and markers (#145: one point per game day, windows offered only when they give a trend)
+
+def _remembered(browser, window):
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+    ctx.add_init_script("if (!localStorage.getItem('statspp.recentForm')) localStorage.setItem('statspp.recentForm', "
+                        f"JSON.stringify({{window: {window}, stat: 'woba'}}))")
+    return ctx
+
+
+def _saved(page):
+    return json.loads(page.evaluate("localStorage.getItem('statspp.recentForm') || 'null'"))
+
+
+def test_a_first_visit_asks_for_no_window_and_gets_the_players_own_default_without_remembering_it(fresh_page, base_url):
+    asked = []
+    fresh_page.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
+    open_panel(fresh_page, base_url)
+    assert asked and "window=" not in asked[0] and "stat=woba" in asked[0]
+    assert title(fresh_page) == "200 PAs Rolling wOBA"                               # a 280 PA hitter: 200 gives 40 game days
+    assert _saved(fresh_page) is None                                                # a default is not a choice
+    open_panel(fresh_page, base_url, PITCHER)
+    assert title(fresh_page) == "100 BF Rolling wOBA"                                # 200 BF would give 11 game days: 100 is the longest that gives 30
+    assert _saved(fresh_page) is None
+
+
+def test_a_window_that_gives_too_few_game_days_is_shown_disabled_with_its_reason(page, base_url):
+    open_panel(page, base_url, PITCHER)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
+    page.click("#recent-form [data-rf=win-btn]")
+    off = "#recent-form [data-rf=menu] [data-window='200']"
+    assert page.get_attribute(off, "aria-disabled") == "true"
+    assert page.get_attribute(off, "title") == "needs about 38 more BF"
+    assert page.get_attribute(off, "aria-describedby") is None and page.get_attribute("#rf-why", "aria-hidden") == "true"   # said once
+    assert "needs about 38 more BF" in page.get_attribute(off, "aria-label")
+    assert page.inner_text("#rf-why") == "Greyed out: under 30 game days."
+    page.hover(off, force=True)                                                       # the pointer or focus shows that window's reason
+    assert page.inner_text("#rf-why") == "200: needs about 38 more BF"
+    page.hover("#recent-form [data-window='100']")
+    assert page.inner_text("#rf-why") == "Greyed out: under 30 game days."
+    for w in (25, 50, 100):
+        assert page.get_attribute(f"#recent-form [data-rf=menu] [data-window='{w}']", "aria-disabled") is None
+    page.click(off, force=True)                                                       # it cannot be chosen
+    page.focus(off)
+    page.keyboard.press("Enter")
+    page.keyboard.press("Space")
+    assert page.locator("#recent-form [data-rf=menu]").count() == 1 and title(page) == "100 BF Rolling wOBA"
+    assert asked == []                                                                # and nothing was asked for
+
+
+def test_a_remembered_window_that_is_disabled_but_still_gives_a_series_is_shown_and_not_overwritten(browser, base_url):
+    ctx = _remembered(browser, 200)
+    pg = ctx.new_page()
+    open_panel(pg, base_url, PITCHER)
+    assert title(pg) == "200 BF Rolling wOBA"                                         # 220 BF: 200 gives a series, of 11 game days
+    assert pg.locator("#recent-form .rf-mark").count() == 11                         # drawn point by point
+    assert _saved(pg) == {"window": 200, "stat": "woba"}
+    pg.click("#recent-form [data-rf=win-btn]")
+    assert pg.get_attribute("#recent-form [data-window='200']", "aria-disabled") == "true"
+    assert pg.get_attribute("#recent-form [data-window='200']", "aria-checked") == "true"   # shown as the current one, still not selectable
+    ctx.close()
+
+
+def test_a_remembered_window_he_has_too_few_plate_appearances_for_falls_back_without_touching_the_memory(browser, base_url):
+    ctx = _remembered(browser, 100)
+    pg = ctx.new_page()
+    asked = []
+    pg.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
+    open_panel(pg, base_url, RELIEVER)                                                # 72 batters faced: a 100 window gives no series
+    assert [re.search(r"window=(\d+)", u).group(1) for u in asked] == ["100", "25"]  # asked for his, then his own default
+    assert title(pg) == "25 BF Rolling wOBA"
+    assert _saved(pg) == {"window": 100, "stat": "woba"}                              # the remembered 100 is still remembered
+    ctx.close()
+
+
+def test_a_choice_the_reader_makes_is_remembered_and_a_default_is_not(fresh_page, base_url):
+    open_panel(fresh_page, base_url)
+    assert _saved(fresh_page) is None
+    pick_window(fresh_page, 50)
+    wait_title(fresh_page, "50 PAs Rolling wOBA")
+    settled(fresh_page)
+    assert _saved(fresh_page) == {"window": 50, "stat": None}                         # the window only: the stat was not chosen
+    fresh_page.reload(wait_until="domcontentloaded")
+    fresh_page.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
+    assert title(fresh_page) == "50 PAs Rolling wOBA"
+
+
+def test_markers_show_below_forty_points_and_not_above(page, base_url):
+    open_panel(page, base_url)                                                        # 100 PA window of a 280 PA hitter: dozens of days
+    points = page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=100&stat=woba')"
+                           ".then(r => r.json()).then(j => j.points.length)")
+    assert points >= 40 and page.locator("#recent-form .rf-mark").count() == 0
+    open_panel(page, base_url, RELIEVER)                                              # a short series
+    n = page.locator("#recent-form .rf-mark").count()
+    assert 2 <= n < 40 and n == page.evaluate("fetch(document.querySelector('#recent-form').dataset.endpoint + '?window=25&stat=woba')"
+                                              ".then(r => r.json()).then(j => j.points.length)")
+    assert page.locator("#recent-form [data-rf=chart] circle.rf-dot").count() == 1   # and the exact NOW dot is still the one filled dot
+
+
+# --- review round 1 (#177): what is remembered, thresholds, a short remembered window, the strip in the flow
+
+def test_picking_a_stat_after_a_default_window_remembers_only_the_stat(fresh_page, base_url):
+    open_panel(fresh_page, base_url)
+    assert title(fresh_page) == "200 PAs Rolling wOBA"                                # the default, not a choice
+    pick_stat(fresh_page, "k_pct")
+    wait_title(fresh_page, "200 PAs Rolling K%")
+    settled(fresh_page)
+    assert _saved(fresh_page) == {"window": None, "stat": "k_pct"}                    # 200 was never chosen
+    fresh_page.reload(wait_until="domcontentloaded")
+    fresh_page.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
+    assert title(fresh_page) == "200 PAs Rolling K%"                                  # the default window still applies, with the stat chosen
+
+
+def test_picking_a_stat_after_a_fallback_keeps_the_remembered_window(browser, base_url):
+    ctx = _remembered(browser, 100)
+    pg = ctx.new_page()
+    open_panel(pg, base_url, RELIEVER)                                                # 72 BF: his 100 falls back to 25 for this visit
+    assert title(pg) == "25 BF Rolling wOBA"
+    pick_stat(pg, "bb_pct")
+    wait_title(pg, "25 BF Rolling BB%")
+    settled(pg)
+    assert _saved(pg) == {"window": 100, "stat": "bb_pct"}                            # the 100 is still his, only the stat changed
+    ctx.close()
+
+
+def test_picking_a_window_after_a_default_stat_remembers_only_the_window(fresh_page, base_url):
+    open_panel(fresh_page, base_url)
+    pick_window(fresh_page, 100)
+    wait_title(fresh_page, "100 PAs Rolling wOBA")
+    settled(fresh_page)
+    assert _saved(fresh_page) == {"window": 100, "stat": None}                        # wOBA was a default, not a choice
+
+
+def _stub(page, base_url, payload, then=None):
+    """Answer the panel's route with a made-up reply (and a second one for a request with window=25, when given)."""
+    def handle(route):
+        body = then if (then is not None and "window=25" in route.request.url) else payload
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    page.route(ROUTE, handle)
+    page.goto(f"{base_url}/player/{HITTER}", wait_until="domcontentloaded")
+    page.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
+
+
+def _days(n):
+    """A stub series of n game days, one point a day."""
+    return [round(0.30 + 0.002 * (i % 7), 4) for i in range(n)]
+
+
+def _with_dates(payload):
+    for i, pt in enumerate(payload["points"]):
+        pt["d"] = f"2034-{5 + i // 28:02d}-{1 + i % 28:02d}"
+    return payload
+
+
+@pytest.mark.parametrize("k, marks", [(39, 39), (40, 0)])
+def test_markers_are_drawn_for_39_game_days_and_not_for_40(page, base_url, k, marks):
+    payload = _with_dates(_payload(values=_days(k), form="steady", text="Steady"))
+    _stub(page, base_url, payload)
+    assert page.locator("#recent-form .rf-mark").count() == marks
+    assert page.locator("#recent-form [data-rf=chart] circle.rf-dot").count() == 1
+
+
+def test_the_strip_shows_a_window_with_29_game_days_disabled_and_30_enabled(page, base_url):
+    windows = [{"n": 25, "available": True, "points": 30, "reason": None}, {"n": 50, "available": False, "points": 29, "reason": "needs about 1 more PA"},
+               {"n": 100, "available": True, "points": 40, "reason": None}, {"n": 200, "available": False, "points": 0, "reason": "150 PA so far"}]
+    _stub(page, base_url, _with_dates(_payload(values=_days(45), form="steady", text="Steady", windows=windows)))
+    page.click("#recent-form [data-rf=win-btn]")                                      # the real windows shape opens a real menu
+    flags = page.eval_on_selector_all("#recent-form [data-rf=menu] [data-window]", "els => els.map(e => [e.dataset.window, e.getAttribute('aria-disabled')])")
+    assert flags == [["25", None], ["50", "true"], ["100", None], ["200", "true"]]
+    assert page.get_attribute("#recent-form [data-window='50']", "title") == "needs about 1 more PA"
+
+
+def test_a_remembered_window_with_a_single_game_day_falls_back_and_stays_remembered(page, base_url):
+    one = _with_dates(_payload(values=[0.31], form=None, text="Too few to call hot or cold", default_window=25))
+    one["window"] = 100
+    good = _with_dates(_payload(values=_days(45), form="steady", text="Steady", default_window=25))
+    good["window"] = 25
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "recent-form" in r.url else None)
+    _stub(page, base_url, one, then=good)
+    assert [re.search(r"window=(\d+)", u).group(1) for u in asked] == ["100", "25"]   # one game day draws no line: his default instead
+    assert title(page) == "25 PAs Rolling wOBA" and page.locator("#recent-form [data-rf=chart]").count() == 1
+    assert _saved(page) == {"window": 100, "stat": "woba"}
+
+
+def test_the_window_strip_opens_in_the_flow_and_hides_neither_the_summary_nor_the_chart(browser, base_url):
+    ctx = _remembered(browser, 50)
+    pg = ctx.new_page()
+    open_panel(pg, base_url, RELIEVER)                                                # every window greyed: the tallest strip there is
+    pg.click("#recent-form [data-rf=win-btn]")
+    menu, summary, chart = (pg.locator(s).bounding_box() for s in ("#recent-form [data-rf=menu]", "#recent-form .rf-sum", "#recent-form [data-rf=chart]"))
+    assert menu["y"] + menu["height"] <= summary["y"] + 0.5 and menu["y"] + menu["height"] <= chart["y"] + 0.5     # nothing is underneath it
+    strip = pg.locator("#recent-form [data-rf=menu] .rf-strip").bounding_box()
+    segs = pg.eval_on_selector_all("#recent-form [data-rf=menu] .rf-seg", "els => els.map(e => e.getBoundingClientRect().right)")
+    assert abs(segs[-1] - (strip["x"] + strip["width"])) < 2                          # the four windows fill the strip: no empty cell
+    ctx.close()

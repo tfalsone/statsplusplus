@@ -11,7 +11,9 @@
   'use strict';
 
   var STORAGE_KEY = 'statspp.recentForm';
-  var DEFAULTS = { window: 100, stat: 'woba' };
+  var DEFAULTS = { stat: 'woba' };                          /* no default window here: the server picks the one that suits this player */
+  var MIN_DAYS = 30;                                         /* a window is offered from this many game days (the server decides; this is only the wording) */
+  var MARKERS_BELOW = 40;                                    /* fewer game-day points than this are drawn with a dot each */
   var WINDOWS = [25, 50, 100, 200];
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -28,21 +30,35 @@
   var ctl = { win: null, unit: null, stat: null };           /* the title's parts, built on the first reply */
   /* sel: what the title shows (the choice, as soon as it is made). confirmed: the last choice a reply came back for.
      data: the last good reply (the menus read it, also while the body shows an error). menu: the open menu, if any. */
-  var state = { sel: null, confirmed: null, failed: null, data: null, seq: 0, noteOpen: false, menu: null };
+  var state = { sel: null, confirmed: null, failed: null, failedRemember: false, pending: {}, data: null, seq: 0, noteOpen: false, menu: null };
 
-  function readSaved() {
+  /* What the reader chose before: a window and a stat, either of which may be absent (a stat picked on a first visit
+     remembers no window, so the player's own default still applies). */
+  function readRaw() {
     try {
       var saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null');
-      if (saved && WINDOWS.indexOf(saved.window) !== -1 && typeof saved.stat === 'string') {
-        return { window: saved.window, stat: saved.stat };
+      if (saved) {
+        return {
+          window: WINDOWS.indexOf(saved.window) !== -1 ? saved.window : null,
+          stat: typeof saved.stat === 'string' ? saved.stat : null
+        };
       }
-    } catch (e) { /* private mode or bad JSON: use the defaults */ }
-    return { window: DEFAULTS.window, stat: DEFAULTS.stat };
+    } catch (e) { /* private mode or bad JSON: nothing remembered */ }
+    return { window: null, stat: null };
   }
 
-  function save(choice) {
+  function readSaved() {
+    var raw = readRaw();
+    return raw.window === null && raw.stat === null ? null : { window: raw.window, stat: raw.stat || DEFAULTS.stat };
+  }
+
+  /* Remember one choice: part is {window: n} or {stat: key}. The other field is left exactly as stored. */
+  function save(part) {
+    var raw = readRaw();
+    if (part.window !== undefined) { raw.window = part.window; }
+    if (part.stat !== undefined) { raw.stat = part.stat; }
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ window: choice.window, stat: choice.stat }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ window: raw.window, stat: raw.stat }));
     } catch (e) { /* storage unavailable: the choice just is not remembered */ }
   }
 
@@ -143,12 +159,16 @@
     closeMenu(false);
     if (!state.data) { return; }
     var el = kind === 'window' ? windowMenu(state.data) : statMenu(state.data);
-    root.appendChild(el);
     state.menu = { el: el, opener: opener, kind: kind };
     opener.setAttribute('aria-expanded', 'true');
-    var pr = root.getBoundingClientRect(), br = opener.getBoundingClientRect();
-    el.style.left = Math.max(8, Math.min(br.left - pr.left, pr.width - el.offsetWidth - 8)) + 'px';
-    el.style.top = (br.bottom - pr.top + 4) + 'px';
+    if (kind === 'window') {                                    /* a few words wide: it takes its own row under the title and pushes the rest down */
+      ui.title.parentNode.after(el);
+    } else {                                                    /* the cards hang over the panel */
+      root.appendChild(el);
+      var pr = root.getBoundingClientRect(), br = opener.getBoundingClientRect();
+      el.style.left = Math.max(8, Math.min(br.left - pr.left, pr.width - el.offsetWidth - 8)) + 'px';
+      el.style.top = (br.bottom - pr.top + 4) + 'px';
+    }
     var first = el.querySelector('[aria-checked="true"]') || el.querySelector('[role="menuitemradio"]');
     if (first) { first.focus(); }
   }
@@ -170,13 +190,34 @@
     el.setAttribute('role', 'menu');
     el.setAttribute('aria-label', 'Window, in ' + data.unit_name);
     var strip = make('div', 'rf-strip');
+    var off = [];
     data.windows.forEach(function (w) {
-      var b = item('rf-seg', 'data-window', w, w === state.sel.window, function () { pick({ window: w }); });
-      b.textContent = String(w);
-      b.setAttribute('aria-label', w + ' ' + data.unit_name);
+      var b = item('rf-seg', 'data-window', w.n, w.n === state.sel.window, function () { if (w.available) { pick({ window: w.n }); } });
+      b.textContent = String(w.n);
+      b.setAttribute('aria-label', w.n + ' ' + data.unit_name + (w.available ? '' : ', not available: ' + w.reason));
+      if (!w.available) {                                       /* offered but not selectable: it would not give a trend */
+        b.setAttribute('aria-disabled', 'true');
+        b.title = w.reason;
+        off.push(w);
+      }
       strip.appendChild(b);
     });
     el.appendChild(strip);
+    if (off.length) {                                           /* one short line, and the reason of the greyed window under the pointer or focus */
+      var generic = 'Greyed out: under ' + MIN_DAYS + ' game days.';
+      var why = make('div', 'rf-sub', generic);
+      why.id = 'rf-why';
+      why.setAttribute('aria-hidden', 'true');                  /* each greyed window already says why in its own label */
+      var show = function (event) {
+        var n = Number(event.target.getAttribute && event.target.getAttribute('data-window'));
+        var w = off.filter(function (x) { return x.n === n; })[0];
+        why.textContent = w ? w.n + ': ' + w.reason : generic;
+      };
+      strip.addEventListener('mouseover', show);
+      strip.addEventListener('focusin', show);
+      strip.addEventListener('mouseleave', function () { why.textContent = generic; });
+      el.appendChild(why);
+    }
     return wire(el);
   }
 
@@ -370,6 +411,9 @@
     }
     svg.appendChild(svgEl('path', { 'class': 'rf-trend', stroke: 'url(#rf-grad)',
       d: pts.map(function (p, i) { return (i ? 'L' : 'M') + x(p).toFixed(1) + ' ' + y(p.v).toFixed(1); }).join('') }));
+    if (pts.length < MARKERS_BELOW) {                           /* a short series is drawn point by point, so no one reads it as more */
+      pts.forEach(function (p) { svg.appendChild(svgEl('circle', { cx: x(p), cy: y(p.v), r: 2.6, 'class': 'rf-mark' })); });
+    }
     var lp = pts[pts.length - 1];
     svg.appendChild(svgEl('circle', { cx: x(lp), cy: y(lp.v), r: 3.5, 'class': 'rf-dot' }));
     var guide = svgEl('line', { 'class': 'rf-guide', y1: T, y2: T + ph, visibility: 'hidden' });
@@ -486,32 +530,43 @@
   /* Ask for a whole choice (window and stat). Only the newest request may draw. A failure rolls the title back to the
      last choice that worked and keeps the failed one for Try again. `refocus` belongs to this one request: it is the
      Try again click's, and goes when the request does, whether it answers or fails. */
-  function load(want, allowReset, refocus) {
+  function load(want, allowReset, refocus, remember) {
     var seq = ++state.seq;
     if (!root.hidden) { root.setAttribute('aria-busy', 'true'); }
-    var url = endpoint + '?window=' + encodeURIComponent(want.window) + '&stat=' + encodeURIComponent(want.stat);
+    var url = endpoint + '?' + (want.window === null ? '' : 'window=' + encodeURIComponent(want.window) + '&') + 'stat=' + encodeURIComponent(want.stat);
     window.fetch(url, { headers: { Accept: 'application/json' } }).then(function (resp) {
       if (seq !== state.seq) { return null; }
       if (resp.status === 400 && allowReset) {                  /* a remembered stat this league no longer offers */
-        state.sel = { window: DEFAULTS.window, stat: DEFAULTS.stat };
-        return load(state.sel, false, refocus);
+        state.sel = { window: null, stat: DEFAULTS.stat };
+        return load(state.sel, false, refocus, false);
       }
       if (!resp.ok) { throw new Error('status ' + resp.status); }
       return resp.json().then(function (data) {
         if (seq !== state.seq) { return; }
         root.removeAttribute('aria-busy');
         if (!data.available) { root.hidden = true; return; }
+        if ((!data.enough || data.points.length < 2) && data.window !== data.default_window) {  /* a remembered window that gives no line (too few plate appearances, or one game day): show his own default, and keep what was remembered */
+          state.sel = { window: data.default_window, stat: data.stat };
+          return load(state.sel, false, refocus, false);
+        }
         state.confirmed = { window: data.window, stat: data.stat };
         state.sel = state.confirmed;
         state.failed = null;
-        save(state.confirmed);
+        if (remember) {                                         /* only what the reader chose is remembered: every field picked since the last reply, as the reply confirmed it */
+          var part = {};
+          if (state.pending.window !== undefined) { part.window = data.window; }
+          if (state.pending.stat !== undefined) { part.stat = data.stat; }
+          save(part);
+          state.pending = {};
+        }
         root.hidden = false;                                    /* shown first, so the chart is drawn at the panel's width */
         render(data, refocus);
       });
     }).catch(function () {
       if (seq !== state.seq) { return; }
       root.removeAttribute('aria-busy');
-      state.failed = want;                                      /* a failure is shown, with Try again, even on the first load */
+      state.failed = want;
+      state.failedRemember = !!remember;                        /* a failure is shown, with Try again, even on the first load */
       if (state.confirmed && state.data) {                        /* the title goes back to what is still on screen */
         state.sel = state.confirmed;
         markTitle(state.data, state.sel);
@@ -525,7 +580,9 @@
     state.sel = { window: change.window || state.sel.window, stat: change.stat || state.sel.stat };
     if (state.data) { markTitle(state.data, state.sel); }
     closeMenu(true);
-    load(state.sel, false, false);
+    if (change.window) { state.pending.window = true; }
+    if (change.stat) { state.pending.stat = true; }
+    load(state.sel, false, false, true);
   }
 
   root.addEventListener('click', function (event) {
@@ -538,7 +595,7 @@
       var again = state.failed || state.sel;
       state.sel = again;
       if (state.data) { markTitle(state.data, again); }
-      load(again, false, true);
+      load(again, false, true, state.failedRemember);
     }
   });
 
@@ -551,6 +608,6 @@
     }, 150);
   });
 
-  state.sel = readSaved();
-  load(state.sel, true, false);
+  state.sel = readSaved() || { window: null, stat: DEFAULTS.stat };
+  load(state.sel, true, false, false);
 })();

@@ -683,7 +683,7 @@ def api_player_recent_form(pid):
     from web_league_context import get_db
     raw = request.args.get("window")
     try:
-        window = recent_form.DEFAULT_WINDOW if raw is None else int(raw)
+        window = None if raw is None else int(raw)         # none: the player's own default window
     except ValueError:
         return jsonify({"error": "window must be a number"}), 400
     try:

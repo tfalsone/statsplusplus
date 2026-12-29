@@ -171,9 +171,12 @@ def test_hot_and_cold_use_the_percentile_rankings_hues_and_saturation():
     hot_hue, cold_hue = round(base - 100 * per), round(base - 0 * per)              # the 100th and the 0th percentile
     tokens = dict(re.findall(r"--(rf-(?:hot|cold)-(?:line|text)): (hsl\([^)]*\))", css))
     assert set(tokens) == {"rf-hot-line", "rf-cold-line", "rf-hot-text", "rf-cold-text"}, tokens
-    for name, (hue, _) in {"rf-hot-line": (hot_hue, 0), "rf-hot-text": (hot_hue, 0), "rf-cold-line": (cold_hue, 0), "rf-cold-text": (cold_hue, 0)}.items():
-        h, s, _ = _hsl(tokens[name])
+    hues = {"rf-hot-line": hot_hue, "rf-hot-text": hot_hue, "rf-cold-line": cold_hue, "rf-cold-text": cold_hue}
+    for name, hue in hues.items():
+        h, s, lightness = _hsl(tokens[name])
         assert (h, s) == (hue, sat), (name, tokens[name], hue, sat)                  # the same hue and saturation as the app's bars
+        assert lightness >= (65 if name.endswith("line") else 70), (name, lightness)  # and the lightness that clears WCAG on the panel
+    assert _hsl(tokens["rf-cold-text"])[2] >= 72                                    # blue needs more for the same contrast: margin over 4.5:1
     assert (hot_hue, cold_hue) == (0, 240)                                          # better is red, worse is blue
 
 

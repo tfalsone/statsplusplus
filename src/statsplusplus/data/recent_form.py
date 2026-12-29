@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
@@ -32,9 +33,9 @@ MIN_EARLIER_PA = 50
 FORM_NOTE = ("Hot and cold are a rule of thumb, not a statistical test: his recent numbers have to be clearly better "
              "or worse than the rest of his season, by a margin that gets smaller the more plate appearances are counted.")
 MIN_LEAGUE_PA = 2000                # below this a league average is not shown (a fixed floor, not tuned)
-DEFAULT_WINDOW = 100
 DEFAULT_STAT = "woba"
 MAX_POINTS = 140                    # a trend line needs no more points than this to read the same
+MIN_DAY_POINTS = 30                 # a window is offered when it gives at least this many game days of trend
 _PITCHER_ROLES = (11, 12, 13)
 _PERCENT = ("k_pct", "bb_pct")
 
@@ -45,6 +46,7 @@ _STATS: tuple[tuple[str, str, str], ...] = (("woba", "wOBA", "Results"), ("xwoba
                                              ("ops", "OPS", "Results"))
 _KNOWN_STATS = frozenset(k for k, _, _ in _STATS)
 _UNIT_NAMES = {"PA": "plate appearances", "BF": "batters faced"}
+_UNIT_OF_SIDE = {"batter": "PA", "pitcher": "BF"}
 MAX_CARD_POINTS = 60                # a card's sparkline needs no more points than this
 # One plain sentence per stat, worded for the batter and for the pitcher whose batters faced are counted (see _describe).
 _DESC = {
@@ -121,7 +123,49 @@ def _scale(stat: str, value: Optional[float]) -> Optional[float]:
     return None if value is None else (100.0 * value if stat in _PERCENT else value)
 
 
-def _thin(points: tuple[rs.TrendPoint, ...], limit: int = MAX_POINTS) -> list[rs.TrendPoint]:
+def _by_day(points: Sequence[rs.TrendPoint]) -> list[rs.TrendPoint]:
+    """One point per game day: the rolling value after that day's last plate appearance (batter faced).
+
+    A hitter has several plate appearances a game, and the rolling value after each is a different point on the same date,
+    which a chart that puts the date on its x axis draws as a vertical stalk. The last value of the day is the number the
+    reader means ("where was he after that game"), and its ``pa`` is that day's last, so the tooltip's range stays exact.
+    The final point is the last plate appearance, so it equals the current value; the first is the first game day with a
+    full window. A point with no date stands alone.
+    """
+    return [p for i, p in enumerate(points) if p.date is None or i == len(points) - 1 or points[i + 1].date != p.date]
+
+
+def _windows(rows: Sequence[Mapping[str, Any]], unit: str) -> tuple[list[dict[str, Any]], int]:
+    """Each preset window with how many game days of trend it would give, in one pass over the player's dates.
+
+    ``points`` is the count the day-collapsed chart would have (the window's ends, one per date). A window is
+    ``available`` from MIN_DAY_POINTS of them. ``reason`` says why not: how many plate appearances he has so far, or how
+    many more at his pace (plate appearances a game day) would give 30 days. Returns the list and the default window: the
+    longest available one, else the smallest preset.
+    """
+    n = len(rows)
+    dates = [r.get("date") for r in rows]
+    days_from = [0] * (n + 1)                       # days_from[i]: game days among the window ends rows[i:], i.e. points of window i + 1
+    for i in range(n - 1, -1, -1):
+        last = dates[i] is None or i == n - 1 or dates[i + 1] != dates[i]
+        days_from[i] = days_from[i + 1] + (1 if last else 0)
+    per_day = n / days_from[0] if days_from[0] else 1.0
+    out: list[dict[str, Any]] = []
+    for w in rs.WINDOWS:
+        points = days_from[w - 1] if n >= w else 0
+        ok = points >= MIN_DAY_POINTS
+        if ok:
+            reason = None
+        elif n < w:
+            reason = f"{n} {unit} so far"
+        else:
+            reason = f"needs about {max(1, math.ceil((MIN_DAY_POINTS - points) * per_day))} more {unit}"
+        out.append({"n": w, "available": ok, "points": points, "reason": reason})
+    best = [x["n"] for x in out if x["available"]]
+    return out, (max(best) if best else rs.WINDOWS[0])
+
+
+def _thin(points: Sequence[rs.TrendPoint], limit: int = MAX_POINTS) -> list[rs.TrendPoint]:
     """At most ``limit`` evenly spaced points, always keeping the first and the last."""
     keep = list(points)
     if len(keep) > limit:
@@ -136,7 +180,7 @@ def _card(key: str, label: str, res: rs.RollingResult) -> dict[str, Any]:
     The trend is left empty when it is not a line: a series shorter than the window, a window that is the whole series
     (one point), or any point the stat cannot compute (for example OPS over a run of walks, with no at-bats)."""
     value = _scale(key, res.current if res.enough else res.season)
-    pts = [_scale(key, p.value) for p in _thin(res.points, MAX_CARD_POINTS)]
+    pts = [_scale(key, p.value) for p in _thin(_by_day(res.points), MAX_CARD_POINTS)]
     trend = [round(v, 4) for v in pts if v is not None] if len(pts) >= 2 and None not in pts else []
     return {"key": key, "value": value, "format": "pct" if key in _PERCENT else "rate", "points": trend}
 
@@ -146,16 +190,18 @@ def _round(value: Optional[float]) -> Optional[float]:
     return None if value is None else round(value, 4)
 
 
-def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, window: int = DEFAULT_WINDOW,
+def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, window: Optional[int] = None,
                 stat: Optional[str] = None) -> dict[str, Any]:
     """The panel data for one player, or ``{"available": False}`` when there is nothing to show.
 
     Nothing to show means: the player is unknown, the league has never ingested at-bats, or he has no regular-season
     plate appearance this season (a veteran early in a season, before his first game). Raises ``BadRequest`` (a ``ValueError``) for a
     window that is not one of ``rolling_stats.WINDOWS`` or a stat the league cannot offer (``stat`` defaults to the
-    league's wOBA, or OPS when it has no calibration).
+    league's wOBA, or OPS when it has no calibration). Without a ``window`` the player's own default is used: the longest
+    window that gives at least MIN_DAY_POINTS game days of trend, else the smallest. The chart's points are one per game
+    day (see ``_by_day``); ``windows`` says which windows are offered and why one is not.
     """
-    if window not in rs.WINDOWS:
+    if window is not None and window not in rs.WINDOWS:
         raise BadRequest(f"window must be one of {rs.WINDOWS}")
     if stat is not None and stat not in _KNOWN_STATS:             # a stat nobody offers is wrong for every player
         raise BadRequest(f"stat must be one of {sorted(_KNOWN_STATS)}")
@@ -166,6 +212,9 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     if not series.rows or series.year is None:
         return {"available": False}
 
+    windows, default_window = _windows(rs.ordered(series.rows), _UNIT_OF_SIDE[side])
+    if window is None:
+        window = default_window
     weights = reader.load_league_woba(league_dir)
     contact = reader.league_contact_model(conn, weights, series.year) if weights is not None else None
     model = contact.model if contact is not None else None
@@ -204,7 +253,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "label": res.label,
         "enough": res.enough,
         "window": window,
-        "windows": list(rs.WINDOWS),
+        "windows": windows,
+        "default_window": default_window,
         "stat": stat,
         "stats": [{"key": k, "label": label, "group": group, "desc": _describe(k, side), "tip": _tip(k, side)}
                   for k, label, group in offered],
@@ -223,5 +273,5 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
         "higher_is_better": res.higher_is_better,
-        "points": [{"pa": p.pa, "d": p.date, "v": _round(_scale(stat, p.value))} for p in _thin(res.points)],
+        "points": [{"pa": p.pa, "d": p.date, "v": _round(_scale(stat, p.value))} for p in _thin(_by_day(res.points))],
     }
