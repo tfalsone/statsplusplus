@@ -39,19 +39,11 @@ def _active_slug(cfg=None) -> str:
 
 def _invalidate_league(slug: str | None = None, *, app=None, include_ttl: bool = False) -> None:
     cache = get_league_cache(app)
-    if cache is None:
-        return
-    target = slug if slug is not None else _active_slug()
-    if target:
+    target = slug if slug is not None else (_active_slug() if cache is not None else "")
+    if cache is not None and target:
         cache.invalidate_league(target)
         if include_ttl:
             cache.invalidate_ttl(target)
-
-
-def _invalidate_global(*, app=None) -> None:
-    cache = get_league_cache(app)
-    if cache is not None:
-        cache.invalidate_global()
 
 
 def _get_cfg():
@@ -164,6 +156,7 @@ def toggle_offseason():
         new_val = not bool(state.get("offseason_mode", False))
         state["offseason_mode"] = new_val
         state_path.write_text(json.dumps(state, indent=2) + "\n")
+        _invalidate_league()
         return jsonify({"ok": True, "offseason_mode": new_val})
     except Exception as e:
         log.error("toggle-offseason failed: %s", e)
@@ -193,6 +186,7 @@ def set_offseason_phase():
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
         state["offseason_phase"] = phase  # "" clears the focus
         state_path.write_text(json.dumps(state, indent=2) + "\n")
+        _invalidate_league()
         return jsonify({"ok": True, "phase": phase})
     except Exception as e:
         log.error("set-offseason-phase failed: %s", e)
@@ -252,6 +246,7 @@ def api_spring_plan_save():
         return jsonify({"ok": False, "error": "team_id and config required"}), 400
     try:
         rec = osq.save_spring_plan(team_id, config, data.get("out_of_options"))
+        _invalidate_league()
         return jsonify({"ok": True, "saved": rec})
     except Exception as e:
         log.error("spring-plan POST failed: %s", e)
@@ -301,6 +296,7 @@ def api_spring_plan_delete():
         return jsonify({"ok": False, "error": "team_id required"}), 400
     try:
         existed = osq.delete_spring_plan(team_id)
+        _invalidate_league()
         return jsonify({"ok": True, "deleted": existed})
     except Exception as e:
         log.error("spring-plan DELETE failed: %s", e)
@@ -361,6 +357,7 @@ def api_finance_settings_post():
         import queries
         from statsplusplus.config import finance_settings as fin
         fin.save_settings(_get_cfg().league_dir, settings)
+        _invalidate_league()
         return jsonify({"ok": True, **finance_payload(queries.get_my_team_id())})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -478,6 +475,7 @@ def api_save_structure():
     settings_path = cfg.league_dir / "config" / "league_settings.json"
     settings_path.write_text(json.dumps(s, indent=2) + "\n")
     cfg.reload()
+    _invalidate_league()
     return jsonify({"ok": True})
 
 
@@ -523,6 +521,10 @@ def api_wipe_league():
     # Clear session if it pointed to a deleted league
     if session.get("active_league") in targets:
         session.pop("active_league", None)
+    if (cache := get_league_cache()) is not None:
+        for s in targets:
+            cache.invalidate_league(s)
+        cache.invalidate_global()
 
     return jsonify({"ok": True, "redirect": redirect_to})
 
@@ -860,6 +862,7 @@ def api_draft_pool_upload():
             return jsonify({"ok": False, "error": "No valid player IDs found in file"}), 400
         pool_path = _get_cfg().league_dir / "config" / "draft_pool.json"
         pool_path.write_text(json.dumps({"player_ids": pids}, indent=2))
+        _invalidate_league()
         return jsonify({"ok": True, "total": len(pids)})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -975,6 +978,7 @@ def api_draft_settings_post():
     try:
         from statsplusplus.config.draft_settings import save_settings
         save_settings(_get_cfg().league_dir, settings)
+        _invalidate_league()
         return jsonify({"ok": True})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -998,6 +1002,7 @@ def api_draft_settings_copy():
             return jsonify({"ok": False, "error": f"League '{from_league}' not found"}), 404
 
         copied = copy_settings(source_dir, _get_cfg().league_dir)
+        _invalidate_league()
         return jsonify({"ok": True, "settings": copied})
     except FileNotFoundError as e:
         return jsonify({"ok": False, "error": str(e)}), 404
@@ -1031,7 +1036,7 @@ def _refresh_error_message(err):
     return last
 
 
-def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False):
+def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False, *, app=None):
     """Run refresh.py in background thread."""
     _log = get_logger("web")
     _log.info("=== dashboard refresh started (league=%s, force=%s) ===", slug, force)
@@ -1103,8 +1108,11 @@ def _run_refresh(slug, league_dir, statsplus_slug, token="", force=False):
         _refresh_status["up_to_date"] = False
         _refresh_status["message"] = str(e)[:200]
     finally:
-        _refresh_status["running"] = False
-        _refresh_lock.release()
+        try:
+            _invalidate_league(slug, app=app, include_ttl=True)
+        finally:
+            _refresh_status["running"] = False
+            _refresh_lock.release()
 
 
 @api_bp.route("/refresh", methods=["POST"])
@@ -1119,6 +1127,7 @@ def refresh():
         league_dir = g.league_dir
         statsplus_slug = cfg.settings.get("statsplus_slug", "")
         token = get_statsplus_token(league_dir)
+        app = current_app._get_current_object()
         _refresh_status["running"] = True
         _refresh_status["result"] = None
         _refresh_status["up_to_date"] = False
@@ -1126,7 +1135,7 @@ def refresh():
         threading.Thread(
             target=_run_refresh,
             args=(slug, league_dir, statsplus_slug, token),
-            kwargs={"force": force},
+            kwargs={"force": force, "app": app},
             daemon=True,
         ).start()
     except Exception:
@@ -1204,6 +1213,7 @@ def api_save_token():
     token = (data.get("token") or "").strip()
     try:
         set_statsplus_token(token, _get_cfg().league_dir)
+        _invalidate_league(include_ttl=True)
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})

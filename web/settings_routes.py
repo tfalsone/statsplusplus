@@ -12,7 +12,7 @@ import sys
 import threading
 from pathlib import Path
 
-from flask import Blueprint, g, jsonify, redirect, render_template, request, session
+from flask import Blueprint, current_app, g, has_app_context, jsonify, redirect, render_template, request, session
 
 from statsplusplus.config.league_config import DEFAULT_MINIMUM_SALARY
 from statsplusplus.config.league_context import (
@@ -25,6 +25,7 @@ from statsplusplus.config.league_context import (
 )
 from statsplusplus.data.refresh import acquire_refresh_lock, release_refresh_lock
 from statsplusplus.utils.logging import get_logger
+from statsplusplus.web.cache import get_league_cache
 
 settings_bp = Blueprint("settings", __name__)
 log = get_logger("web.settings")
@@ -32,6 +33,21 @@ log = get_logger("web.settings")
 _EXP_DEV_MAX_LEN = 64
 _EXP_DEV_RE = re.compile(r"^[A-Za-z0-9 ._+\-/%()]+$")
 _recalc_lock_guard = threading.Lock()
+
+
+def _invalidate_league(slug: str | None = None, *, app=None) -> None:
+    cache = get_league_cache(app)
+    if cache is None:
+        return
+    target = slug if slug is not None else (str(g.league_slug) if has_app_context() and getattr(g, "league_slug", None) else Path(_get_cfg().league_dir).name)
+    if target:
+        cache.invalidate_league(target)
+
+
+def _invalidate_global(*, app=None) -> None:
+    cache = get_league_cache(app)
+    if cache is not None:
+        cache.invalidate_global()
 
 
 def _validate_experimental_development(form, keys) -> tuple[dict[str, str], str | None]:
@@ -56,7 +72,7 @@ def _validate_experimental_development(form, keys) -> tuple[dict[str, str], str 
     return cleaned, None
 
 
-def _trigger_scale_recalculation(league_dir: Path, ratings_scale: str) -> tuple[bool, str]:
+def _trigger_scale_recalculation(league_dir: Path, ratings_scale: str, *, slug: str | None = None, app=None) -> tuple[bool, str]:
     """Spawn a background fv_calc recalculation guarded by the per-league refresh lock.
 
     Returns ``(True, detail)`` when launched, or ``(False, message)`` when the
@@ -68,6 +84,9 @@ def _trigger_scale_recalculation(league_dir: Path, ratings_scale: str) -> tuple[
         log.warning("ratings_scale changed to %s — skipped recalculation (%s)", ratings_scale, detail)
         return False, f"Ratings scale saved, but recalculation was skipped: {detail}"
 
+    target_app = app if app is not None else (current_app._get_current_object() if has_app_context() else None)
+    target_slug = slug or (str(g.league_slug) if has_app_context() and getattr(g, "league_slug", None) else league_dir.name)
+
     def _recalc():
         try:
             from statsplusplus.evaluation.service import run_batch
@@ -75,7 +94,10 @@ def _trigger_scale_recalculation(league_dir: Path, ratings_scale: str) -> tuple[
         except Exception:
             log.exception("ratings_scale recalculation failed for %s", league_dir)
         finally:
-            release_refresh_lock(league_dir)
+            try:
+                _invalidate_league(target_slug, app=target_app)
+            finally:
+                release_refresh_lock(league_dir)
 
     t = threading.Thread(target=_recalc, daemon=True)
     try:
@@ -140,6 +162,7 @@ def settings():
 
         if action == "set_team":
             queries.set_my_team(int(request.form["team_id"]))
+            _invalidate_league()
 
         elif action == "save_identity":
             s = cfg.settings
@@ -161,6 +184,7 @@ def settings():
             settings_path = cfg.league_dir / "config" / "league_settings.json"
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()
+            _invalidate_league()
             if scale_changed:
                 started, recalc_msg = _trigger_scale_recalculation(cfg.league_dir, rs)
                 if not started:
@@ -180,6 +204,7 @@ def settings():
             settings_path = cfg.league_dir / "config" / "league_settings.json"
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()
+            _invalidate_league()
 
         elif action == "save_experimental_development":
             # Experimental and hidden: the commissioner's OOTP development settings, if known. Regime markers
@@ -192,6 +217,7 @@ def settings():
             settings_path = cfg.league_dir / "config" / "league_settings.json"
             settings_path.write_text(json.dumps(s, indent=2) + "\n")
             cfg.reload()
+            _invalidate_league()
 
         elif action == "save_token":
             # Sanctioned auth (https://wiki.statsplus.net/web-tools/statsplus-api):
@@ -199,6 +225,7 @@ def settings():
             # This is the only supported auth method (cookie auth discontinued).
             token = request.form.get("statsplus_token", "").strip()
             set_statsplus_token(token, cfg.league_dir)
+            _invalidate_league()
 
         elif action == "save_structure":
             try:
@@ -215,6 +242,7 @@ def settings():
                 settings_path = cfg.league_dir / "config" / "league_settings.json"
                 settings_path.write_text(json.dumps(s, indent=2) + "\n")
                 cfg.reload()
+                _invalidate_league()
             except (ValueError, json.JSONDecodeError, KeyError) as e:
                 return _render_settings_page(
                     cfg, queries,
@@ -271,6 +299,7 @@ def onboard_step1():
     app_cfg = json.loads(app_cfg_path.read_text()) if app_cfg_path.exists() else {}
     app_cfg["statsplus_token"] = token
     app_cfg_path.write_text(json.dumps(app_cfg, indent=2) + "\n")
+    _invalidate_global()
 
     try:
         from statsplusplus.client import statsplus as client
@@ -292,7 +321,7 @@ def onboard_step1():
                            ratings_poll_url=ratings_poll_url)
 
 
-def _run_onboard_refresh(slug, ratings_poll_url=""):
+def _run_onboard_refresh(slug, ratings_poll_url="", *, app=None):
     """Run refresh.py for onboarding, capturing stage progress."""
     _log = get_logger("onboard")
     _log.info("=== onboard refresh started (slug=%s) ===", slug)
@@ -328,7 +357,10 @@ def _run_onboard_refresh(slug, ratings_poll_url=""):
         _log.exception("onboard refresh failed")
         _onboard_refresh["error"] = str(e)[:200]
     finally:
-        _onboard_refresh["running"] = False
+        try:
+            _invalidate_league(slug, app=app)
+        finally:
+            _onboard_refresh["running"] = False
 
 
 @settings_bp.route("/onboard/start-refresh", methods=["POST"])
@@ -370,10 +402,12 @@ def onboard_start_refresh():
     bootstrap_token = get_statsplus_token(league_dir)
     if bootstrap_token:
         set_statsplus_token(bootstrap_token, league_dir)
+    _invalidate_global()
 
+    app = current_app._get_current_object()
     _onboard_refresh.update(running=True, stage="Starting...", error="", done=False, slug=slug)
     ratings_poll_url = data.get("ratings_poll_url", "")
-    threading.Thread(target=_run_onboard_refresh, args=(slug, ratings_poll_url), daemon=True).start()
+    threading.Thread(target=_run_onboard_refresh, args=(slug, ratings_poll_url), kwargs={"app": app}, daemon=True).start()
     return jsonify({"status": "started"})
 
 
@@ -470,4 +504,5 @@ def onboard_step3():
                        capture_output=True, text=True, timeout=120)
     except Exception:
         pass
+    _invalidate_league(slug)
     return render_template("onboard.html", step=4, league_name=league_name)
