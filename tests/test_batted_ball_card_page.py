@@ -85,10 +85,23 @@ def test_the_new_ui_files_use_no_inline_script_scoped_styles_tokens_and_textcont
     assert "style=" not in partial
     css = _strip((STATIC / "batted_balls.css").read_text())
     for sel in re.findall(r"([^{}]+)\{", css):
+        if sel.strip().startswith("@container"):                # a container rule's prelude is a size condition, not a selector
+            continue
         for part in sel.split(","):
             assert part.strip().startswith(".bbc"), part
-    # the only fixed colours are the data-viz ones: label white, the BABIP tags' lucky green and unlucky purple, the barrels' gold
-    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#2ecc71", "#b88ad0", "#9b59b6", "#f5c542"}
+    # the only fixed colours are the data-viz ones: label white and the barrels' gold
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#f5c542"}            # white labels and gold barrels only
+
+
+def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_sweep():
+    css = (STATIC / "batted_balls.css").read_text()
+    rf = (STATIC / "recent_form.css").read_text()
+    for mine, theirs in (("--bbc-better", "--rf-hot-line"), ("--bbc-worse", "--rf-cold-line"), ("--bbc-better-text", "--rf-hot-text"),
+                         ("--bbc-worse-text", "--rf-cold-text")):
+        value = re.search(re.escape(theirs) + r":\s*([^;]+);", rf).group(1).strip()
+        assert re.search(re.escape(mine) + r":\s*" + re.escape(value) + ";", css), (mine, value)
+    assert "240 -" not in css and "calc(240" not in css                         # the old 240-to-0 hue sweep through green is gone
+    assert "#2ecc71" not in css and "#b88ad0" not in css and "#9b59b6" not in css  # luck has no good or bad colour
     assert not re.search(r"rgb\(|hsl\((?!calc|\d)", css.replace("rgba(", "").replace("hsl(215", "").replace("hsl(calc", ""))
     js = (STATIC / "batted_balls.js").read_text()
     assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "{{" not in js and "document.write" not in js

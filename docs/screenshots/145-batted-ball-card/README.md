@@ -13,6 +13,8 @@ card, with whatever the page shows around it. They do not show the card fitting 
 season relabelled in the snapshot copy; the 2032 in `6-` is that with the contact-model figures removed, as the builder leaves a season whose gate failed.
 None of those numbers are real data for those years.
 
+Re-taken after review round 1 (grey-centred red and blue quality, neutral luck with "produced" and "deserved" on the gauge, barrels on their own row under the ribbon). Desktop card height: 380 px.
+
 | File | Shows |
 |---|---|
 | `1-<hitter or pitcher>-default-*` | The card as it opens: headline, ribbon, luck gauge, legend, a collapsed "Show the numbers" |

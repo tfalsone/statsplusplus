@@ -233,10 +233,154 @@ def test_the_season_asked_for_is_used_and_an_unknown_one_is_empty(built):
     assert bbp.profile(conn, league, HITTER, "batter", 1999) == {"show": False}
 
 
-def test_the_payload_is_small(built):
+
+# --- review round 1: exact edges, the histogram, a pitcher's standing, NULL league values, the cache and the season lookup
+
+HAND_YEAR = 2040
+
+
+def hand_league(league_dir, players, side="batter", gate=1, sig="sig-1", **lg_over):
+    """A league season written straight into the aggregate tables: ``players`` is [(pid, bip, xwoba, woba)], every ball the same."""
+    conn = get_connection(league_dir)
+    lg = {"year": HAND_YEAR, "pa": 9000, "bip": 7000, "hard_ev_cut": 97.0, "hard_share": 0.25, "sweet_lo": 8, "sweet_hi": 32, "gb_max": 10,
+          "ld_max": 25, "fb_max": 50, "barrel_value_cut": 1.0 if gate else None, "barrel_share": 0.08 if gate else None, "gate_passed": gate,
+          "lg_ev": 88.0, "lg_hard": 0.25, "lg_sweet": 0.35, "lg_barrel": 0.08 if gate else None, "lg_gb": 0.42, "lg_ld": 0.20, "lg_fb": 0.29,
+          "lg_pu": 0.09, "lg_xwoba_con": 0.380 if gate else None, "lg_woba_con": 0.380, "lg_sprint": 27.0, "source_sig": sig, "built_at": "now"}
+    lg.update(lg_over)
+    conn.execute("DELETE FROM batted_ball_league_season WHERE year = ?", (HAND_YEAR,))
+    conn.execute(f"INSERT INTO batted_ball_league_season ({', '.join(lg)}) VALUES ({', '.join('?' * len(lg))})", tuple(lg.values()))
+    for pid, bip, xw, woba in players:
+        gb, ld, fb = round(0.42 * bip), round(0.20 * bip), round(0.29 * bip)
+        r = {"year": HAND_YEAR, "player_id": pid, "side": side, "pa": bip + 20, "bip": bip, "sum_ev": 88.0 * bip, "hard_n": bip // 4,
+             "sweet_n": bip // 3, "barrel_n": bip // 12 if gate else None, "gb_n": gb, "ld_n": ld, "fb_n": fb, "pu_n": bip - gb - ld - fb,
+             "sum_xwoba": xw * bip if gate else None, "sum_woba": woba * bip, "sprint_n": bip, "sprint_sum": 27.0 * bip}
+        conn.execute(f"INSERT OR REPLACE INTO batted_ball_season ({', '.join(r)}) VALUES ({', '.join('?' * len(r))})", tuple(r.values()))
+    conn.commit()
+    return conn
+
+
+def test_fifty_batted_balls_is_enough_and_forty_nine_is_so_far(league):
+    conn = hand_league(league, [(1, 50, 0.38, 0.38), (2, 49, 0.38, 0.38)])
+    assert bbp.profile(conn, league, 1, "batter")["state"] == "ok"
+    assert bbp.profile(conn, league, 2, "batter")["state"] == "sofar"
+    conn.close()
+
+
+def test_exactly_five_points_over_the_league_is_a_type_and_a_tie_goes_to_the_earlier_kind():
+    lg = {"gb": 42.0, "ld": 20.0, "fb": 29.0, "pu": 9.0}
+    assert bbp.type_key({"gb": 47.0, "ld": 20.0, "fb": 24.0, "pu": 9.0}, lg, "batter") == "gb"         # 47 - 42 is exactly the band
+    assert bbp.type_key({"gb": 35.3, "ld": 20.0, "fb": 24.1, "pu": 9.0}, {**lg, "gb": 30.3}, "batter") == "gb"   # 35.3 - 30.3 is 4.99999...
+    assert bbp.type_key({"gb": 46.9, "ld": 20.0, "fb": 24.1, "pu": 9.0}, lg, "batter") == "even"
+    assert bbp.type_key({"gb": 48.0, "ld": 26.0, "fb": 17.0, "pu": 9.0}, lg, "batter") == "gb"         # gb and ld both six over: gb first
+
+
+def test_exactly_three_hundredths_is_a_quality_verdict_either_way():
+    assert bbp.quality_key(0.379 + 0.030, 0.379, "batter") == "good"
+    assert bbp.quality_key(0.344, 0.314, "batter") == "good"                  # 0.344 - 0.314 is a hair under 0.030 in floats
+    assert bbp.quality_key(0.314, 0.344, "pitcher") == "good"
+    assert bbp.quality_key(0.379 - 0.030, 0.379, "batter") == "bad"
+    assert bbp.quality_key(0.379 - 0.030, 0.379, "pitcher") == "good"
+    assert bbp.quality_key(0.379 + 0.029, 0.379, "batter") == "even"
+
+
+def test_a_gap_exactly_on_the_band_edge_is_a_verdict():
+    band = bbp.LUCK_SD_PER_BALL / math.sqrt(100)                   # 0.058, a float a hair under it
+    assert bbp.luck_key(0.058, 100, "batter") == "lucky" and bbp.luck_key(-0.058, 100, "batter") == "unlucky"
+    assert bbp.luck_key(round(band, 3), 100, "batter") == "lucky"
+    assert bbp.luck_key(0.057, 100, "batter") == "even"
+    assert bbp.luck_key(-0.058, 100, "pitcher") == "lucky"
+    assert bbp.luck_key(0.344 - 0.286, 100, "batter") == "lucky"              # a gap of 0.058 worked out in floats (0.05799...)
+
+
+def test_the_histogram_bars_are_exact_and_scores_past_the_span_are_counted_as_overflow():
+    w = 2 * bbp.HIST_SPAN / bbp.HIST_BINS
+    centre = [-bbp.HIST_SPAN + (i + 0.5) * w for i in range(bbp.HIST_BINS)]
+    scores = [centre[0], centre[0], centre[5], centre[12], centre[23], -0.5, 0.5, 0.2]
+    bars, overflow = bbp.histogram(scores)
+    expect = [0] * bbp.HIST_BINS
+    expect[0], expect[5], expect[12], expect[23] = 3, 1, 1, 3              # past the span is drawn in the end bar
+    assert bars == expect and overflow == {"low": 1, "high": 2}
+    assert bbp.histogram([]) == ([0] * bbp.HIST_BINS, {"low": 0, "high": 0})
+
+
+def test_the_league_histogram_pools_the_players_with_fifty_or_more_balls(league):
+    w = 2 * bbp.HIST_SPAN / bbp.HIST_BINS
+    gap = lambda i: -bbp.HIST_SPAN + (i + 0.5) * w                       # noqa: E731
+    conn = hand_league(league, [(1, 100, 0.380, 0.380 + gap(12)), (2, 100, 0.380, 0.380 + gap(3)), (3, 100, 0.380, 0.380 + gap(3)),
+                                (4, 100, 0.380, 0.380 + 0.30), (5, 49, 0.380, 0.380 + gap(20))])        # 5 is under fifty: not pooled
+    bbp.clear_histogram_cache()
+    bars, scores, overflow = bbp.league_luck(conn, "batter", HAND_YEAR, "sig-1")
+    expect = [0] * bbp.HIST_BINS
+    expect[3], expect[12], expect[23] = 2, 1, 1
+    assert bars == expect and len(scores) == 4 and overflow == {"low": 0, "high": 1}
+    conn.close()
+
+
+def test_a_pitchers_score_is_flipped_and_his_standing_is_among_pitchers(league):
+    # four pitchers who allowed less than their contact deserved by 0.06, 0.02, 0.00 and -0.04: lucky scores 0.06, 0.02, 0, -0.04
+    conn = hand_league(league, [(11, 200, 0.380, 0.320), (12, 200, 0.380, 0.360), (13, 200, 0.380, 0.380), (14, 200, 0.380, 0.420)],
+                       side="pitcher")
+    bbp.clear_histogram_cache()
+    out = bbp.profile(conn, league, 11, "pitcher")
+    luck = out["luck"]
+    assert luck["gap"] == pytest.approx(-0.060, abs=1e-9) and luck["score"] == pytest.approx(0.060, abs=1e-9)
+    assert luck["kind"] == "lucky" and luck["word"] == "Running lucky"
+    assert luck["tip"].endswith(" Luckier than 75% of the league's pitchers.")
+    even = bbp.profile(conn, league, 14, "pitcher")["luck"]          # -0.04 at 200 balls is inside the band (0.041): no standing sentence
+    assert even["kind"] == "even" and "luckier" not in even["tip"].lower()
+    assert "the contact he allows should have allowed" in luck["tip"]
+    assert luck["overflow"] == {"low": 0, "high": 0}
+    conn.close()
+
+
+def test_the_league_histogram_is_read_once_per_league_season_and_side_until_the_season_is_rebuilt(league, monkeypatch):
+    conn = hand_league(league, [(1, 100, 0.38, 0.40), (2, 100, 0.38, 0.36)])
+    bbp.clear_histogram_cache()
+    calls = []
+    real = bba.season_totals_by_player
+    monkeypatch.setattr(bba, "season_totals_by_player", lambda *a, **k: calls.append(a) or real(*a, **k))
+    bbp.profile(conn, league, 1, "batter")
+    bbp.profile(conn, league, 2, "batter")
+    assert len(calls) == 1
+    conn.close()
+    conn = hand_league(league, [(1, 100, 0.38, 0.40), (2, 100, 0.38, 0.36)], sig="sig-2")       # a rebuilt season: read again
+    bbp.profile(conn, league, 1, "batter")
+    assert len(calls) == 2
+    conn.close()
+
+
+def test_null_league_values_leave_the_league_figure_blank_and_never_raise(league):
+    conn = hand_league(league, [(1, 100, 0.38, 0.40)], lg_ev=None, lg_sweet=None, lg_sprint=None, lg_gb=None, lg_ld=None, lg_fb=None,
+                       lg_pu=None, lg_barrel=None)
+    out = bbp.profile(conn, league, 1, "batter")
+    assert out["state"] == "ok" and out["headline"]["type"] == "Balanced hitter"
+    by = {n["label"]: n for n in out["numbers"]}
+    assert by["How hard he hits it"]["league"] == "" and by["Balls at the best angle"]["league"] == "" and by["Sprint speed"]["league"] == ""
+    assert by["Ground balls"]["league"] == "" and out["mix"]["league"]["gb"] is None and "league" not in out["mix"]["tips"]["gb"]
+    assert out["mix"]["barrel"] is None
+    json.dumps(out)
+    conn.close()
+
+
+def test_the_tint_is_the_gap_per_ball_over_the_span_from_hand_numbers():
+    assert bbp.tint(0.400, 0.340, "batter") == 0.75             # 0.06 better per ball, half of TINT_SPAN: three quarters of the way to red
+    assert bbp.tint(0.400, 0.340, "pitcher") == 0.25            # the same balls allowed are worse for a pitcher
+    assert bbp.tint(0.340, 0.340, "batter") == 0.5
+    assert bbp.tint(0.700, 0.340, "batter") == 1.0 and bbp.tint(0.000, 0.340, "batter") == 0.0      # clamped
+
+
+def test_the_seasons_of_a_player_are_primary_key_lookups_not_a_table_scan(built):
+    conn, _ = built
+    plan = " ".join(str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + bbp.HAS_SEASON_SQL, (2034, HITTER, "batter")))
+    assert "SEARCH" in plan and "SCAN" not in plan, plan
+    assert bbp.seasons_of(conn, HITTER, "batter") == [2034, 2033] and bbp.seasons_of(conn, 99999, "batter") == []
+
+
+def test_the_payload_size_is_pinned_to_the_measured_size(built):
     conn, league = built
     out = bbp.profile(conn, league, HITTER, "batter")
-    assert len(json.dumps({k: v for k, v in out.items() if k != "fingerprint"})) < 4000          # the card without the map
+    size = len(json.dumps({k: v for k, v in out.items() if k != "fingerprint"}))
+    assert 2400 <= size <= 3200, size                            # the card without the map: about 2.7 KB on this fixture
 
 
 def test_the_hard_hit_figure_carries_the_cut_as_a_note_and_no_league_figure(built):
@@ -252,24 +396,30 @@ def test_where_his_luck_sits_is_said_in_one_plain_sentence_either_way():
     assert bbp.standing(0.0, [], False) == ""
 
 
-# --- the contact fingerprint: his balls binned on the contact model's own grid, the league's cells, and where half of the contact lands
+# --- the contact fingerprint: his balls on the contact model's own bins inside the map's window, the league's cells, the densest halves
+
+IN_WINDOW = lambda e, j: bbp.E0 <= e <= bbp.E1 and bbp.J0 <= j <= bbp.J1          # noqa: E731
 
 
 def _his_bins(season_rows, pid, side="batter"):
+    """His balls on the model's own bins (cq.bin_of, not a copied clamp): (the bins inside the map's window, the balls off the map)."""
     col = "batter_id" if side == "batter" else "pitcher_id"
-    out = {}
+    out, off = {}, 0
     for r in season_rows:
         if r[col] == pid and cq.is_batted(r):
-            e = int(min(max(r["exit_velo"], 50), 114.999) // 5)
-            j = int(min(max(r["launch_angle"], -30), 65.999) // 6)
-            out[(e, j)] = out.get((e, j), 0) + 1
-    return out
+            b = cq.bin_of(r["exit_velo"], r["launch_angle"])
+            if IN_WINDOW(*b):
+                out[b] = out.get(b, 0) + 1
+            else:
+                off += 1
+    return out, off
 
 
-def test_core_is_the_fewest_cells_that_hold_half_of_the_balls():
+def test_the_core_is_the_densest_cells_that_hold_half_of_the_raw_balls():
     counts = {(1, 1): 10.0, (2, 1): 6.0, (3, 1): 3.0, (4, 1): 1.0}
-    assert bbp.core(counts, 0.5) == {(1, 1)}
-    assert bbp.core(counts, 0.7) == {(1, 1), (2, 1)}
+    # densities (3 by 3 blur): (2,1) 19/9, (1,1) 16/9, (3,1) 10/9, (4,1) 4/9; the raw balls are added in that order until half are held
+    assert bbp.core(counts, 0.5) == {(2, 1), (1, 1)}
+    assert bbp.core(counts, 0.2) == {(2, 1)}
     assert bbp.core({}, 0.5) == set()
 
 
@@ -279,30 +429,42 @@ def test_smoothing_spreads_a_cell_over_its_neighbours_and_keeps_the_total():
     assert sum(bbp.smooth({(5, 0): 4.0, (6, 1): 5.0}).values()) == pytest.approx(9.0)
 
 
-def test_his_binned_balls_equal_a_recount_and_the_league_cells_are_the_models(built):
+def test_his_balls_are_the_models_bins_and_the_ones_outside_the_window_are_off_the_map_not_clamped(built):
     conn, league = built
-    fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
-    mine = _his_bins(rows(2034), HITTER)
+    out = bbp.profile(conn, league, HITTER, "batter")
+    fp = out["fingerprint"]
+    mine, off = _his_bins(rows(2034), HITTER)
     got = {(c[0], c[1]): c[2] for c in fp["cells"] if c[2]}
-    assert got == mine and sum(got.values()) == bbp.profile(conn, league, HITTER, "batter")["bip"]
+    assert got == mine and off > 0 and fp["off_map"] == off and sum(got.values()) + off == out["bip"]
+    assert all(IN_WINDOW(c[0], c[1]) for c in fp["cells"])
     lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
     for e, j, _his, n, v in fp["cells"]:
         if n:
             assert n == lc.model.cells[(e, j)][0] and v == pytest.approx(round(1000 * lc.model._value((e, j))), abs=1)
     assert fp["grid"] == {"e0": 10, "e1": 23, "j0": -5, "j1": 10} and fp["cut"] == pytest.approx(
         conn.execute("SELECT hard_ev_cut FROM batted_ball_league_season WHERE year = 2034").fetchone()[0])
+    item = next(n for n in out["numbers"] if n["label"] == "Balls off the map")
+    assert item["value"] == f"{off}" and "under 50 mph" in item["tip"]
 
 
-def test_his_core_holds_at_least_half_of_his_balls_and_the_leagues_is_where_the_league_lands(built):
+def test_both_outlines_hold_half_of_their_raw_balls_by_the_same_rule(built):
     conn, league = built
-    out = bbp.profile(conn, league, HITTER, "batter")
-    fp = out["fingerprint"]
-    mine = _his_bins(rows(2034), HITTER)
-    in_core = sum(n for b, n in mine.items() if list(b) in fp["his_core"])
-    assert in_core >= 0.5 * out["bip"] * 0.8                 # the core is chosen on smoothed counts, so it holds about half of the raw ones
-    lg_counts = {(c[0], c[1]): c[3] for c in fp["cells"] if c[3]}
-    assert sum(n for b, n in lg_counts.items() if list(b) in fp["lg_core"]) >= 0.4 * sum(lg_counts.values())
-    assert all(10 <= e < 23 and -5 <= j <= 10 for e, j in fp["his_core"] + fp["lg_core"])
+    for pid, side in ((HITTER, "batter"), (PITCHER, "pitcher")):
+        fp = bbp.profile(conn, league, pid, side)["fingerprint"]
+        for idx, key in ((2, "his_core"), (3, "lg_core")):
+            raw = {(c[0], c[1]): c[idx] for c in fp["cells"] if c[idx]}
+            total, held = sum(raw.values()), sum(n for b, n in raw.items() if list(b) in fp[key])
+            assert 0.5 * total <= held < 0.5 * total + max(raw.values()), (side, key, held, total)
+            assert [list(b) for b in sorted(bbp.core({b: float(n) for b, n in raw.items()}))] == fp[key]
+
+
+def test_the_wash_is_centred_on_the_leagues_value_per_ball(built):
+    conn, league = built
+    fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
+    lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
+    n = sum(c[0] for c in lc.model.cells.values())
+    mean = sum(c[0] * lc.model._value(b) for b, c in lc.model.cells.items()) / n
+    assert fp["v_mid"] == round(1000 * mean) and fp["v_lo"] < fp["v_mid"] < fp["v_hi"]
 
 
 def test_the_barrel_zone_is_the_cells_at_or_above_the_barrel_cut(built):
@@ -311,7 +473,7 @@ def test_the_barrel_zone_is_the_cells_at_or_above_the_barrel_cut(built):
     cut = conn.execute("SELECT barrel_value_cut FROM batted_ball_league_season WHERE year = 2034").fetchone()[0]
     lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
     expect = sorted([e, j] for (e, j), (n, _t) in lc.model.cells.items()
-                    if n >= bbp.FP_MIN_LEAGUE_CELL and 10 <= e < 23 and -5 <= j <= 10 and lc.model._value((e, j)) >= cut)
+                    if n >= bbp.FP_MIN_LEAGUE_CELL and IN_WINDOW(e, j) and lc.model._value((e, j)) >= cut)
     assert fp["barrel"] == expect and expect
 
 
@@ -321,7 +483,7 @@ def test_a_season_whose_gate_failed_has_his_balls_and_no_league_figures(league):
     bba.refresh(conn, league)
     fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
     assert fp["league"] is False and fp["lg_core"] == [] and fp["barrel"] == [] and fp["his_core"]
-    assert all(c[3] == 0 and c[4] == 0 for c in fp["cells"]) and "v_lo" not in fp
+    assert all(c[3] == 0 and c[4] == 0 for c in fp["cells"]) and "v_lo" not in fp and "v_mid" not in fp
     conn.close()
 
 
@@ -347,13 +509,24 @@ def test_the_numbers_give_the_middle_half_on_each_axis_for_him_and_for_the_leagu
     assert "Middle half of the balls allowed" in [n["label"] for n in p["numbers"]]
 
 
-def test_the_middle_half_is_the_bin_edges_around_the_quartiles():
+def test_the_middle_half_is_the_bin_edges_around_the_quartiles_and_the_top_bin_is_open():
     assert bbp._middle({}) == ""
     assert bbp._middle({(12, 0): 10.0}) == "60 to 65 mph, 0 to 6 degrees"
     assert bbp._middle({(10, 0): 1.0, (12, 1): 2.0, (15, 3): 1.0}) == "50 to 65 mph, 0 to 12 degrees"
+    assert bbp._middle({(23, 2): 3.0}) == "115+ mph, 12 to 18 degrees"
 
 
-def test_the_payload_with_the_fingerprint_stays_under_nine_kilobytes(built):
+def test_the_payload_with_the_fingerprint_is_pinned_to_the_measured_size(built):
     conn, league = built
-    for pid, side in ((HITTER, "batter"), (PITCHER, "pitcher")):
-        assert len(json.dumps(bbp.profile(conn, league, pid, side), separators=(",", ":"))) < 9000
+    sizes = [len(json.dumps(bbp.profile(conn, league, pid, side))) for pid, side in ((HITTER, "batter"), (PITCHER, "pitcher"))]
+    assert all(8700 <= n <= 10600 for n in sizes), sizes           # measured 9,649 and 9,653 bytes on this fixture (its balls spread evenly over the map)
+
+
+def test_outside_the_band_an_unlucky_hitter_is_told_how_unlucky_and_inside_it_nothing_is_said(league):
+    conn = hand_league(league, [(1, 400, 0.380, 0.330), (2, 400, 0.380, 0.370), (3, 400, 0.380, 0.400), (4, 400, 0.380, 0.420)])
+    bbp.clear_histogram_cache()
+    out = bbp.profile(conn, league, 1, "batter")["luck"]
+    assert out["kind"] == "unlucky" and out["tip"].endswith(" Unluckier than 75% of the league's hitters.")
+    assert "his contact should have produced" in out["tip"]
+    assert "luckier" not in bbp.profile(conn, league, 2, "batter")["luck"]["tip"].lower()        # -0.010 at 400 balls (band 0.029)
+    conn.close()

@@ -253,7 +253,9 @@ def test_the_fingerprint_has_a_tooltip_per_cell_the_words_and_one_legend(ctx, ba
     pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     tip = c.locator(".bbc-tip")
     assert tip.is_visible() and "mph" in tip.inner_text() and "degrees" in tip.inner_text() and "League" in tip.inner_text()
-    assert c.locator(".bbc-legend").count() == 1 and "Shading: red is better, blue is worse." in c.locator(".bbc-legend").inner_text()
+    assert c.locator(".bbc-legend").count() == 1 and "Map: red is better contact, blue is worse" in c.locator(".bbc-legend").inner_text()
+    tips = fp.locator("svg rect.bbc-cell").evaluate_all("els => els.map(e => e.getAttribute('data-tip'))")
+    assert any(t.startswith("115+ mph,") for t in tips) and not any(t.startswith("115 to 120") for t in tips)
     assert pg.errors == []
 
 
@@ -268,7 +270,7 @@ def test_a_pitchers_fingerprint_flips_the_shading_and_says_so_in_the_legend(ctx,
     assert max(t for t, _, _ in p) == 1 and min(t for t, _, _ in p) == 0
     top_h = [(x, y) for t, x, y in h if t == 1][0]
     assert [t for t, x, y in p if (x, y) == top_h][0] == 0                         # the same region is blue (0) for a pitcher
-    assert "red is the contact a pitcher wants" in c.locator(".bbc-legend").inner_text()
+    assert "red is the contact a pitcher wants, blue is the contact he does not want" in c.locator(".bbc-legend").inner_text()
 
 
 def test_the_whole_card_stays_within_480_px_on_a_desktop_and_stacks_when_narrow(ctx, base_url):
@@ -289,3 +291,132 @@ def test_the_disclosure_holds_the_middle_half_of_his_balls(ctx, base_url):
     c.locator("summary").click()
     text = c.locator(".bbc-dl").inner_text()
     assert "Middle half of his balls" in text and "mph" in text and "degrees" in text
+
+
+# --- review round 1: a grey-centred red and blue scale, neutral luck, barrels on their own row, focus, tooltips, legend, live region
+
+
+def _rgb(pg, js):
+    return pg.evaluate("""(sel) => { const out = []; for (const e of document.querySelectorAll(sel)) {
+        const s = getComputedStyle(e); const c = (e instanceof SVGElement ? s.fill : s.color);
+        const ctx = document.createElement('canvas').getContext('2d'); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data; out.push({t: parseFloat(s.getPropertyValue('--t')), rgb: [d[0], d[1], d[2]], cls: e.getAttribute('class')}); }
+      return out; }""", js)
+
+
+def test_the_ribbon_and_the_quality_phrase_are_grey_at_average_red_when_better_and_blue_when_worse_never_green(ctx, base_url):
+    for pid in (100, 101):
+        pg = open_page(ctx, base_url, pid)
+        card(pg)
+        segs = _rgb(pg, "#batted-balls svg rect.bbc-seg")
+        assert segs
+        for s in segs:
+            r, g, b = s["rgb"]
+            assert not (g > r + 8 and g > b + 8), s                                 # no green, olive or teal anywhere on the sweep
+            if s["t"] == s["t"] and s["t"] >= 0.6:
+                assert r > b + 20 and r > g + 10, s
+            elif s["t"] == s["t"] and s["t"] <= 0.4:
+                assert b > r + 20 and b > g, s
+        q = _rgb(pg, "#batted-balls .bbc-q")
+        for s in q:
+            r, g, b = s["rgb"]
+            assert not (g > r + 8 and g > b + 8), s
+        mid = pg.evaluate("""() => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); e.setAttribute('class', 'bbc-seg');
+            e.style.setProperty('--t', '0.5'); document.querySelector('#batted-balls svg').appendChild(e); const c = getComputedStyle(e).fill; e.remove();
+            const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); }""")
+        assert max(mid) - min(mid) <= 24, mid                                           # average is grey
+
+
+def test_luck_is_not_coloured_as_good_or_bad_and_the_gauge_labels_deserved_and_produced(ctx, base_url):
+    for pid in (100, 101):
+        pg = open_page(ctx, base_url, pid)
+        c = card(pg)
+        for sel in ("#batted-balls .bbc-chip", "#batted-balls svg circle.bbc-dot", "#batted-balls svg line.bbc-link"):
+            for s in _rgb(pg, sel):
+                r, g, b = s["rgb"]
+                assert max(r, g, b) - min(r, g, b) <= 30, (sel, s)                     # a neutral tone, whatever the verdict
+        words = c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
+        assert "deserved" in words and "produced" in words
+
+
+def test_barrels_are_a_strip_on_their_own_row_under_the_ribbon_and_cover_no_label(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    strip = c.locator("svg rect.bbc-barrel").bounding_box()
+    segs = [c.locator("svg rect.bbc-seg").nth(i).bounding_box() for i in range(c.locator("svg rect.bbc-seg").count())]
+    assert strip["y"] >= max(s["y"] + s["height"] for s in segs)
+    for i in range(c.locator("svg text.bbc-seglab").count()):
+        t = c.locator("svg text.bbc-seglab").nth(i).bounding_box()
+        assert strip["y"] >= t["y"] + t["height"] or strip["x"] >= t["x"] + t["width"] or strip["x"] + strip["width"] <= t["x"]
+    assert "barrels" in c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
+
+
+def test_after_try_again_succeeds_the_focus_is_back_on_the_season_menu(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    pg.route(ROUTE, lambda route: route.fulfill(status=500, body="{}"))
+    c.locator("select.bbc-season").select_option("2032")
+    pg.wait_for_selector("#batted-balls .bbc-retry")
+    pg.unroute(ROUTE)
+    pg.keyboard.press("Enter")
+    pg.wait_for_function("() => document.querySelector('.bbc-season').value === '2032' && document.querySelector('#batted-balls .bbc-status').hidden")
+    assert pg.evaluate("document.activeElement.className").startswith("pctile-year-select")
+    pg.errors.clear()
+
+
+def test_the_gauge_tooltips_say_his_contact_for_a_hitter_and_the_contact_he_allows_for_a_pitcher(ctx, base_url):
+    for pid, words in ((100, "his contact"), (101, "the contact he allows")):
+        pg = open_page(ctx, base_url, pid)
+        c = card(pg)
+        for sel in ("svg circle.bbc-ring", "svg circle.bbc-dot"):
+            m = c.locator(sel)
+            m.scroll_into_view_if_needed()
+            b = m.bounding_box()
+            pg.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+            assert words in c.locator(".bbc-tip").inner_text(), (pid, sel)
+
+
+def test_the_legend_is_one_short_sentence_per_figure(ctx, base_url):
+    for pid in (100, 101):
+        pg = open_page(ctx, base_url, pid)
+        c = card(pg)
+        text = c.locator(".bbc-legend").inner_text()
+        sentences = [s for s in text.split(". ") if s.strip()]
+        assert len(sentences) == 3 and sentences[0].startswith("Map:") and len(sentences[0]) <= 145, sentences      # the pitcher wording asked for is 141
+        assert all(len(s) <= 90 for s in sentences[1:]), sentences
+
+
+def test_a_new_season_is_announced_politely(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    live = c.locator("[data-bbc=live]")
+    assert live.get_attribute("aria-live") == "polite" and live.text_content() == ""
+    c.locator("select.bbc-season").select_option("2032")
+    pg.wait_for_function("() => document.querySelector('[data-bbc=live]').textContent === 'Showing 2032.'")
+
+
+def test_below_520_px_of_card_width_the_map_sits_above_the_ribbon_and_gauge(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+
+    def at(width):
+        pg.evaluate("(w) => { document.getElementById('batted-balls').style.width = w + 'px'; }", width)
+        pg.wait_for_timeout(100)
+        body = pg.evaluate("document.querySelector('#batted-balls [data-bbc=body]').getBoundingClientRect().width")
+        return body, c.locator("figure.bbc-fp").bounding_box(), c.locator(".bbc-col").bounding_box()
+
+    body, fp, col = at(540)
+    assert body < 520 and fp["y"] + fp["height"] <= col["y"] + 1, (body, fp, col)        # stacked: the map on top
+    body, fp, col = at(600)
+    assert body >= 520 and fp["x"] + fp["width"] <= col["x"] + 1, (body, fp, col)        # side by side
+
+
+def test_a_typical_hitters_map_shows_both_red_and_blue_and_no_green(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    cells = _rgb(pg, "#batted-balls svg rect.bbc-wash")
+    assert cells
+    red = [s for s in cells if s["rgb"][0] > s["rgb"][2] + 25]
+    blue = [s for s in cells if s["rgb"][2] > s["rgb"][0] + 25]
+    assert len(red) >= 5 and len(blue) >= 5, (len(red), len(blue))
+    assert not [s for s in cells if s["rgb"][1] > s["rgb"][0] + 8 and s["rgb"][1] > s["rgb"][2] + 8]
