@@ -2400,11 +2400,12 @@ def get_minor_league_roster(team_id):
 
     # Compute promotion readiness and demotion risk for all players
     try:
-        from promotion_readiness import compute_promotion_readiness, compute_demotion_risk
+        from promotion_readiness import compute_promotion_readiness, compute_demotion_risk, prepare_readiness_context
         _league_dir = get_cfg().league_dir
+        _pr_ctx = prepare_readiness_context(_league_dir)
         for p in hitters + pitchers:
-            p["promo"] = compute_promotion_readiness(p["pid"], conn, _league_dir)
-            p["demotion"] = compute_demotion_risk(p["pid"], conn, _league_dir)
+            p["promo"] = compute_promotion_readiness(p["pid"], conn, _league_dir, ctx=_pr_ctx)
+            p["demotion"] = compute_demotion_risk(p["pid"], conn, _league_dir, ctx=_pr_ctx)
     except Exception:
         pass
 
@@ -2545,11 +2546,12 @@ def get_org_minor_league_roster(parent_team_id):
 
     # Compute promotion readiness and demotion risk for all players
     try:
-        from promotion_readiness import compute_promotion_readiness, compute_demotion_risk
+        from promotion_readiness import compute_promotion_readiness, compute_demotion_risk, prepare_readiness_context
         _league_dir = get_cfg().league_dir
+        _pr_ctx = prepare_readiness_context(_league_dir)
         for p in hitters + pitchers:
-            p["promo"] = compute_promotion_readiness(p["pid"], conn, _league_dir)
-            p["demotion"] = compute_demotion_risk(p["pid"], conn, _league_dir)
+            p["promo"] = compute_promotion_readiness(p["pid"], conn, _league_dir, ctx=_pr_ctx)
+            p["demotion"] = compute_demotion_risk(p["pid"], conn, _league_dir, ctx=_pr_ctx)
     except Exception:
         pass
 
