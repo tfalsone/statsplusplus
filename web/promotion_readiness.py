@@ -107,59 +107,43 @@ def _flask_cache_context(league_dir):
     try:
         from flask import g, has_app_context
         from statsplusplus.web.cache import get_league_cache
-        if has_app_context():
-            cache, slug, g_dir = get_league_cache(), getattr(g, "league_slug", None), getattr(g, "league_dir", None)
-            if cache is not None and slug and g_dir and Path(g_dir) == Path(league_dir):
-                sig = cache.league_signature(slug, Path(g_dir))
-                return cache, slug, ((*sig[:2], -1, -1, *sig[4:]) if sig[3] == 0 else sig), g
-    except Exception:
-        pass
+        cache = get_league_cache() if has_app_context() else None
+        slug, g_dir = (getattr(g, "league_slug", None), getattr(g, "league_dir", None)) if cache else (None, None)
+        if cache and slug and g_dir and Path(g_dir) == Path(league_dir):
+            sig = cache.league_signature(slug, Path(g_dir))
+            return cache, slug, ((*sig[:2], -1, -1, *sig[4:]) if sig[3] == 0 else sig), g
+    except Exception: pass
     return None, None, None, None
-
 
 def prepare_readiness_context(league_dir):
     """Preload settings, state year, averages, and per-batch caches once per request/batch."""
-    ld = Path(league_dir)
+    ld, cfg_dir = Path(league_dir), Path(league_dir) / "config"
     cache, slug, sig, g_obj = _flask_cache_context(ld)
-    cfg_dir = ld / "config"
-    _rj = lambda name: json.loads((cfg_dir / name).read_text()) if (cfg_dir / name).exists() else {}
-    if cache is not None:
-        cfg = getattr(g_obj, "league_config", None)
-        settings = cfg.settings if cfg is not None else cache.get_or_set_league(slug, sig, "league_settings", lambda: _rj("league_settings.json"))
-        state = cache.get_or_set_league(slug, sig, "state", lambda: _rj("state.json"))
-        la = getattr(g_obj, "_la_cache", None) or cache.get_or_set_league(slug, sig, "league_averages", lambda: _rj("league_averages.json"))
-    else:
-        settings, state, la = _rj("league_settings.json"), _rj("state.json"), _rj("league_averages.json")
+    _rj = lambda n: json.loads((cfg_dir / n).read_text()) if (cfg_dir / n).exists() else {}
+    _lg = (lambda k, n: cache.get_or_set_league(slug, sig, k, lambda: _rj(n))) if cache else (lambda k, n: _rj(n))
+    cfg = getattr(g_obj, "league_config", None) if cache else None
+    settings = cfg.settings if cfg is not None else _lg("league_settings", "league_settings.json")
+    state, la = _lg("state", "state.json"), (getattr(g_obj, "_la_cache", None) if cache else None) or _lg("league_averages", "league_averages.json")
     level_lids = {}
-    for lg in settings.get("minor_leagues", []):
-        level_lids.setdefault(lg["level"], []).append(lg["lid"])
+    for lg in settings.get("minor_leagues", []): level_lids.setdefault(lg["level"], []).append(lg["lid"])
     return {"settings": settings, "year": state.get("year", 2033), "league_averages": la,
             "level_avgs": _get_level_averages(ld, settings=settings), "level_lids": level_lids, "_players": {}, "_perf": {}}
 
-
 def _get_player_info(conn, player_id, c):
-    pre = (c.get("players") or {}).get(player_id)
-    if pre is None and isinstance(c.get("player"), dict) and c["player"].get("player_id", player_id) == player_id:
-        pre = c["player"]
+    pre = (c.get("players") or {}).get(player_id) or (c["player"] if isinstance(c.get("player"), dict) and c["player"].get("player_id", player_id) == player_id else None)
     if isinstance(pre, dict):
-        role = pre["role"] if "role" in pre else (
-            (conn.execute("SELECT role FROM players WHERE player_id = ?", (player_id,)).fetchone() or (None,))[0])
+        role = pre["role"] if "role" in pre else (conn.execute("SELECT role FROM players WHERE player_id = ?", (player_id,)).fetchone() or (None,))[0]
         return (pre.get("level"), pre.get("age"), pre.get("ovr"), pre.get("pot"), role)
     pcache = c.setdefault("_players", {})
     if player_id not in pcache:
-        pcache[player_id] = conn.execute(
-            "SELECT p.level, p.age, r.ovr, r.pot, p.role FROM players p "
-            "JOIN latest_ratings r ON r.player_id = p.player_id WHERE p.player_id = ?", (player_id,)).fetchone()
+        pcache[player_id] = conn.execute("SELECT p.level, p.age, r.ovr, r.pot, p.role FROM players p JOIN latest_ratings r ON r.player_id = p.player_id WHERE p.player_id = ?", (player_id,)).fetchone()
     return pcache[player_id]
 
-
 def _resolve_thresholds(conn, league_dir, thresholds, c):
-    if thresholds is not None:
-        return thresholds
+    if thresholds is not None: return thresholds
     if "_thresholds" not in c:
         cache, slug, sig, _ = _flask_cache_context(league_dir)
-        c["_thresholds"] = (cache.get_or_set_league(slug, sig, "pr_thresholds", lambda: _calibrate_thresholds(conn))
-                            if cache is not None else _calibrate_thresholds(conn))
+        c["_thresholds"] = cache.get_or_set_league(slug, sig, "pr_thresholds", lambda: _calibrate_thresholds(conn)) if cache else _calibrate_thresholds(conn)
     return c["_thresholds"]
 
 
@@ -189,18 +173,12 @@ def compute_promotion_readiness(player_id, conn, league_dir, thresholds=None, ct
     if next_lv is None:
         return None
 
-    level_lids = c["level_lids"].get(level, [])
-    is_pitcher = role in (11, 12, 13)
-    year = c["year"]
-    level_avgs = c["level_avgs"]
+    level_lids, is_pitcher, year, level_avgs = c["level_lids"].get(level, []), role in (11, 12, 13), c["year"], c["level_avgs"]
 
     performance_pct = None
     sample_size = 0
-    perf_key = (player_id, level, is_pitcher)
-    perf_cache = c.setdefault("_perf", {})
-
-    if perf_key in perf_cache:
-        sample_size, performance_pct = perf_cache[perf_key]
+    perf_key, perf_cache = (player_id, level, is_pitcher), c.setdefault("_perf", {})
+    if perf_key in perf_cache: sample_size, performance_pct = perf_cache[perf_key]
     elif not is_pitcher:
         if level_lids:
             placeholders = ",".join("?" * len(level_lids))
@@ -431,13 +409,9 @@ def compute_demotion_risk(player_id, conn, league_dir, thresholds=None, ctx=None
                     performance_pct = (lg_era - era) / lg_era
     else:
         # Minor league — same approach as promotion readiness
-        level_lids = c["level_lids"].get(level, [])
-        level_avgs = c["level_avgs"]
-        perf_key = (player_id, level, is_pitcher)
-        perf_cache = c.setdefault("_perf", {})
-
-        if perf_key in perf_cache:
-            sample_size, performance_pct = perf_cache[perf_key]
+        level_lids, level_avgs = c["level_lids"].get(level, []), c["level_avgs"]
+        perf_key, perf_cache = (player_id, level, is_pitcher), c.setdefault("_perf", {})
+        if perf_key in perf_cache: sample_size, performance_pct = perf_cache[perf_key]
         elif not is_pitcher:
             if level_lids:
                 placeholders = ",".join("?" * len(level_lids))

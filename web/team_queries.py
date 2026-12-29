@@ -74,6 +74,17 @@ def _get_state():
     return state
 
 
+def _req_memo(key, loader):
+    """Request-scoped memoization on Flask ``g``, keyed by ``(g.league_dir, key)``."""
+    from flask import g as _g, has_request_context as _hrc
+    if not _hrc(): return loader()
+    memo = getattr(_g, "_tq_req_memo", None)
+    if memo is None: memo = _g._tq_req_memo = {}
+    fk = (str(getattr(_g, "league_dir", "")), key)
+    if fk not in memo: memo[fk] = loader()
+    return memo[fk]
+
+
 def _get_eval_date():
     """Get the most recent eval_date, cached per request."""
     from flask import g as _g, has_request_context as _hrc
@@ -729,6 +740,10 @@ def get_team_finances(team_id, year=None):
 
 def get_payroll_summary(team_id):
     """Committed payroll by year with per-player breakdown, including arb projections."""
+    return _req_memo(("payroll_summary", team_id), lambda: _compute_payroll_summary(team_id))
+
+
+def _compute_payroll_summary(team_id):
     state = _get_state()
     year = state.get("stats_year", state["year"])
     conn = get_db()
@@ -748,9 +763,6 @@ def get_payroll_summary(team_id):
     _ectx_pay = get_eval_ctx()
     def _estimate_control(conn, pid, age, sal, bucket=None):
         return _svc.team_control(conn, _ectx_pay, pid, age, sal, bucket=bucket)
-    from statsplusplus.data import db as _scripts_db
-    import math
-    cv_conn = _scripts_db.get_connection(get_cfg().league_dir)
     lmin = league_minimum()
     projections = {}  # pid -> [(year_offset, salary), ...]
     for r in rows:
@@ -758,11 +770,11 @@ def get_payroll_summary(team_id):
             continue
         pid, sal = r[0], r[4]
         try:
-            _pe = store.get_evaluation(cv_conn, pid)
+            _pe = store.get_evaluation(conn, pid)
             if not _pe:
                 continue
             age, ovr, pot, bucket = _pe.age, _pe.composite, _pe.ceiling, _pe.bucket
-            est = _estimate_control(cv_conn, pid, age, sal)
+            est = _estimate_control(conn, pid, age, sal)
             ctrl, _, pre_arb = est
             if not ctrl or ctrl <= 1:
                 continue
@@ -773,13 +785,12 @@ def get_payroll_summary(team_id):
                     s = lmin
                 else:
                     arb_yr = i - pre_arb + 1  # 1-indexed
-                    s = _svc.projected_arb_salary(cv_conn, _ectx_pay, pid, arb_yr, prev_sal)
+                    s = _svc.projected_arb_salary(conn, _ectx_pay, pid, arb_yr, prev_sal)
                 proj.append((i, s))
                 prev_sal = s
             projections[pid] = proj
         except Exception:
             pass
-    cv_conn.close()
 
     horizon = 6
     future_years = [year + i for i in range(horizon)]
@@ -1282,6 +1293,10 @@ def _resolve_depth_score(row, is_pitcher=False):
 
 def _league_pos_rankings(conn, year):
     """Rank all 34 MLB teams by WAR at each position. Returns {pos: [(team_id, war), ...]}."""
+    return _req_memo(("league_pos_rankings", year), lambda: _compute_league_pos_rankings(conn, year))
+
+
+def _compute_league_pos_rankings(conn, year):
     from collections import defaultdict
     # This season's full-season talent WAR from the stored value path (nearest path season).
     try:
@@ -1464,14 +1479,14 @@ def _war_at_season(curve, season, fallback=0.0):
     return fallback
 
 
-def _path_war_by_season(conn, pid):
+def _path_war_by_season(conn, pid, eval_date=None):
     """``{season: full-season talent WAR}`` from the stored value path, or {} without one.
 
     ``war_rate`` (development + aging, no playing-time ramp): the depth chart allocates
     playing time itself, so the ramp in the realized ``war`` would count it twice.
     """
     try:
-        return {y.season: round(y.war_rate, 2) for y in store.get_path(conn, pid)}
+        return {y.season: round(y.war_rate, 2) for y in store.get_path(conn, pid, eval_date)}
     except Exception:
         logging.getLogger("statspp").warning("player %s: stored value path unreadable", pid, exc_info=True)
         return {}
@@ -1609,13 +1624,18 @@ def get_depth_chart(team_id):
     ).fetchall()}
 
     # ── Build MLB player dicts ──────────────────────────────────────────
+    _ed_eval, _path_cache = store.latest_evaluation_date(conn), {}
+    def _path_curve(pid):
+        if pid not in _path_cache: _path_cache[pid] = _path_war_by_season(conn, pid, _ed_eval)
+        return _path_cache[pid]
+
     all_players = []
     for row in mlb_rows:
         pid, role = row["player_id"], row["role"]
         bucket = "SP" if role == 11 else ("RP" if role in (12, 13) else "CF")
         _ovr = _resolve_depth_score(row, is_pitcher=(role != 0))
         _pot = row["pot"] or _ovr
-        war = _war_at_season(_path_war_by_season(conn, pid), state["year"])
+        war = _war_at_season(_path_curve(pid), state["year"])
 
         if role == 0:
             ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
@@ -1687,7 +1707,7 @@ def get_depth_chart(team_id):
     # ── WAR curves: the stored value path (the WAR the player page shows) ──
     war_curves = {}  # {player_id: {season: war}}
     for p in all_players:
-        _curve = _path_war_by_season(conn, p["player_id"])
+        _curve = _path_curve(p["player_id"])
         if _curve:
             war_curves[p["player_id"]] = _curve
 
@@ -1730,7 +1750,7 @@ def get_depth_chart(team_id):
         role = 11 if bucket == "SP" else (12 if bucket == "RP" else 0)
         _ovr = _resolve_depth_score(row, is_pitcher=(bucket in ("SP", "RP")))
         _pot = row["pot"] or _ovr
-        war = _war_at_season(_path_war_by_season(conn, row["player_id"]), state["year"])
+        war = _war_at_season(_path_curve(row["player_id"]), state["year"])
         if role == 0:
             ovr_ops = project_ops_plus(row["cntct"], row["gap"], row["pow"], row["eye"], _ectx.ratings_scale)
             split_ops, vl, vr = project_ops_plus_splits(dict(row), _ectx.ratings_scale)
@@ -1765,7 +1785,7 @@ def get_depth_chart(team_id):
     # ── Prospect WAR curves: the stored value path, from the ETA season ──
     for p in all_players:
         if p.get("fv") and p["level"] != "MLB" and p["player_id"] not in war_curves:
-            _curve = _path_war_by_season(conn, p["player_id"])
+            _curve = _path_curve(p["player_id"])
             if _curve:
                 war_curves[p["player_id"]] = _curve
 
@@ -2205,9 +2225,7 @@ def get_affiliates(team_id):
         ORDER BY p.level
     """, (team_id,)).fetchall()
     lmap = level_map()
-    return [{"team_id": r[0], "name": r[1],
-             "level": lmap.get(str(r[2]), str(r[2]))}
-            for r in rows]
+    return [{"team_id": r[0], "name": r[1], "level": lmap.get(str(r[2]), str(r[2])), "level_num": r[2]} for r in rows]
 
 
 # Configurable thresholds for "notable" players on minor league rosters
