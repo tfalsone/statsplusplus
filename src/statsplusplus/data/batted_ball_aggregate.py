@@ -14,26 +14,36 @@ Thresholds, all league-relative or fixed and recorded per season in ``batted_bal
   * hard hit: the exit velocity the harder-hit ``HARD_HIT_SHARE`` (a quarter) of the league's batted balls reach, taken
     as the value at index ``int((1 - share) * n)`` of the ascending exit velocities. A fixed 95 mph would be a different
     share of balls in every league; the quarter is wide enough that a 100-ball hitter has about 25 events. By
-    construction the league's own hard-hit rate is that quarter, so the league line is a reference, not news: the league's
-    average exit velocity (stored) is what moves from season to season.
+    construction the league's own hard-hit rate is that quarter (``lg_hard`` is about 0.25 in every season, so no league
+    line should be drawn for it), and the cut is a different exit velocity in each season. A hard-hit share over several
+    seasons is therefore relative to each season's league ("Hard-hit (league's top quarter)"), not a common mph cut. The
+    league's average exit velocity (stored) is what moves from season to season.
   * sweet spot: launch angles 8 to 32 degrees inclusive. Checked against the league's own result-by-angle curve on the
-    saved sample (mean wOBA value 0.70 inside the band against 0.19 outside, a ratio of 3.7, with the peak at 24 to 31).
+    result-by-angle curve: the band holds the angles where a batted ball is worth the most wOBA, and a ball inside it is
+    worth several times a ball outside it.
   * ground ball / line drive / fly ball / popup: launch angle under 10, 10 to under 25, 25 to under 50, 50 and over.
   * barrel: a batted ball whose (exit velocity, launch angle) bin has an expected wOBA value, from the league's own
     ``contact_quality`` model, at or above the value at index ``int((1 - BARREL_SHARE) * n)`` of the ascending model values
     of the league's batted balls (the top 7%, about the share of batted balls that MLB's barrels are). It is
     deterministic given the season's rows and needs the model: when the gate failed the barrel columns are NULL.
 The expected-wOBA sums and the barrel count exist only when ``contact_quality.validate`` passed for the season;
-``sum_woba`` (the same balls as they actually scored) needs only the league's wOBA weights.
+``sum_woba`` (the same balls as they actually scored) needs only the league's wOBA weights. The model is fitted on the
+season it scores, so expected wOBA and the barrel cut are in-sample. A later ingest whose gate fails turns ``barrel_n``
+and ``sum_xwoba`` of that season back to NULL: a reader summing over seasons divides only over the seasons that have the
+column, with the matching denominator (``season_totals`` does this).
 
-A season with fewer than ``MIN_LEAGUE_BIP`` batted balls is not built (a league that has just started to publish).
+A season with fewer than ``MIN_LEAGUE_BIP`` batted balls is not built (a league that has just started to publish), and
+is not looked at again until a count query finds it at the minimum.
 ``build_season`` replaces one season in one transaction and is idempotent. ``refresh`` rebuilds the seasons whose raw rows
-changed (the first run, with the tables empty, builds them all) and is called by ``atbats_ingest`` after a pull. Raw
+changed (the first run, with the tables empty, builds them all). A season is rebuilt when its rows, the league wOBA weights
+it used, the constants above or ``BUILDER_VERSION`` differ from what it was built with (``source_sig``) and is called by ``atbats_ingest`` after a pull. Raw
 ``plate_appearances`` rows are not pruned here.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 import time
 from collections.abc import Iterable, Mapping, Sequence
@@ -53,6 +63,8 @@ BARREL_SHARE = 0.07
 SWEET_LOW, SWEET_HIGH = 8, 32
 GB_MAX, LD_MAX, FB_MAX = 10, 25, 50          # launch angle upper bounds (exclusive): ground ball, line drive, fly ball
 MIN_LEAGUE_BIP = 300                          # batted balls a season needs before any threshold is taken from it
+
+BUILDER_VERSION = 1                           # bump when the builder's output changes for the same rows and constants
 
 _ROW_SQL = ("SELECT batter_id, pitcher_id, date, result, sac, exit_velo, launch_angle, sprint_speed "
             "FROM plate_appearances WHERE year = ? AND game_type = ?")
@@ -147,12 +159,32 @@ def aggregate(rows: Iterable[Mapping[str, Any]], thr: Thresholds, model: Optiona
     return out
 
 
-def _source_sig(conn: sqlite3.Connection, year: int) -> str:
-    """A cheap fingerprint of a season's regular-season rows: their count and sums of the stored measurements."""
-    n, ev, la, res = conn.execute(
-        "SELECT COUNT(*), TOTAL(exit_velo), TOTAL(launch_angle), TOTAL(result) FROM plate_appearances "
+def _config_sig(weights: Optional[Mapping[str, float]]) -> str:
+    """A short hash of everything besides the raw rows that decides what a season's rows are: the wOBA weights used,
+    the thresholds and minimums, the contact model's bin sizes and shrinkage, and the builder version."""
+    parts = {"v": BUILDER_VERSION, "w": dict(sorted(weights.items())) if weights is not None else None,
+             "c": [HARD_HIT_SHARE, BARREL_SHARE, SWEET_LOW, SWEET_HIGH, GB_MAX, LD_MAX, FB_MAX, MIN_LEAGUE_BIP,
+                   cq.K, cq.EV_BIN, cq.LA_BIN, list(cq.EV_RANGE)]}
+    return hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def _source_sig(conn: sqlite3.Connection, year: int, weights: Optional[Mapping[str, float]]) -> str:
+    """A cheap fingerprint of a season: the count and sums of every stored column the aggregate reads (an in-place
+    upsert that changes one moves a sum), then the hash of the weights and constants (``_config_sig``)."""
+    n, ev, la, res, sac, sprint, bat, pit, day = conn.execute(
+        "SELECT COUNT(*), TOTAL(exit_velo), TOTAL(launch_angle), TOTAL(result), TOTAL(sac), TOTAL(sprint_speed), "
+        "TOTAL(batter_id), TOTAL(pitcher_id), TOTAL(CAST(REPLACE(date, '-', '') AS INTEGER)) FROM plate_appearances "
         "WHERE year = ? AND game_type = ?", (year, reader.REGULAR_SEASON)).fetchone()
-    return f"{n}:{ev:.1f}:{la:.0f}:{res:.0f}"
+    return f"{n}:{ev:.1f}:{la:.0f}:{res:.0f}:{sac:.0f}:{sprint:.1f}:{bat:.0f}:{pit:.0f}:{day:.0f}:{_config_sig(weights)}"
+
+
+def _enough_batted_balls(conn: sqlite3.Connection, year: int) -> bool:
+    """Whether a season has ``MIN_LEAGUE_BIP`` batted balls (the same rule as ``contact_quality.is_batted``), by one count."""
+    codes = ",".join(str(c) for c in sorted(cq.IN_PLAY))
+    n = conn.execute(
+        f"SELECT COUNT(*) FROM plate_appearances WHERE year = ? AND game_type = ? AND exit_velo > 0 AND launch_angle IS NOT NULL "
+        f"AND result IN ({codes}) AND NOT (COALESCE(sac, 0) <> 0 AND result = 4)", (year, reader.REGULAR_SEASON)).fetchone()[0]
+    return n >= MIN_LEAGUE_BIP
 
 
 _PLAYER_COLS = ("year", "player_id", "side", "pa", "bip", "sum_ev", "max_ev", "hard_n", "sweet_n", "barrel_n", "gb_n", "ld_n",
@@ -209,7 +241,7 @@ def build_season(conn: sqlite3.Connection, league_dir: Path, year: int) -> Optio
               rate(sum(c.sum_xwoba for c in batter_side)) if model else None,
               rate(sum(c.sum_woba for c in batter_side)) if w is not None else None,
               sum(c.sprint_sum for c in batter_side) / sprint_n if sprint_n else None,
-              _source_sig(conn, year), datetime.now(timezone.utc).isoformat())
+              _source_sig(conn, year, w), datetime.now(timezone.utc).isoformat())
     with conn:                                   # one transaction: a reader never sees half a season
         conn.execute("DELETE FROM batted_ball_season WHERE year = ?", (year,))
         conn.execute("DELETE FROM batted_ball_league_season WHERE year = ?", (year,))
@@ -228,19 +260,46 @@ LEAGUE_COLS = ("year", "pa", "bip", "hard_ev_cut", "hard_share", "sweet_lo", "sw
                "lg_sprint", "source_sig", "built_at")
 
 
-def seasons_to_build(conn: sqlite3.Connection) -> list[int]:
-    """Seasons with regular-season rows whose aggregate is missing or was built from different rows."""
+def seasons_to_build(conn: sqlite3.Connection, league_dir: Path) -> list[int]:
+    """Seasons with regular-season rows whose aggregate is missing or was built from other rows, weights or constants.
+    A season still under the minimum with no aggregate is skipped after one count."""
     have = dict(conn.execute("SELECT year, source_sig FROM batted_ball_league_season").fetchall())
     seasons = [r[0] for r in conn.execute(
         "SELECT DISTINCT year FROM plate_appearances WHERE game_type = ? AND year IS NOT NULL ORDER BY year",
         (reader.REGULAR_SEASON,))]
-    return [y for y in seasons if have.get(y) != _source_sig(conn, y)]
+    league = reader.load_league_woba(league_dir)
+    w = league.weights if league is not None else None
+    return [y for y in seasons if (y in have or _enough_batted_balls(conn, y)) and have.get(y) != _source_sig(conn, y, w)]
 
 
 def refresh(conn: sqlite3.Connection, league_dir: Path) -> list[int]:
     """Rebuild the seasons that changed; returns the seasons that were built (a first run builds every one)."""
     built = []
-    for year in seasons_to_build(conn):
+    for year in seasons_to_build(conn, league_dir):
         if build_season(conn, league_dir, year) is not None:
             built.append(year)
     return built
+
+
+_SUM_COLS = ("pa", "bip", "sum_ev", "hard_n", "sweet_n", "gb_n", "ld_n", "fb_n", "pu_n", "sprint_n", "sprint_sum")
+
+
+def season_totals(conn: sqlite3.Connection, player_id: int, side: str, years: Optional[Sequence[int]] = None) -> dict[str, Any]:
+    """One player's rows summed over seasons, with the denominators the NULL columns need.
+
+    ``bip`` covers every season. ``xwoba_bip`` and ``barrel_bip`` are the batted balls of only the seasons whose model
+    columns are present (their gate passed), and ``woba_bip`` of the seasons that have ``sum_woba``: divide
+    ``sum_xwoba`` and ``barrel_n`` by those, never by ``bip``. A column with no season present is None.
+    """
+    where, args = "player_id = ? AND side = ?", [player_id, side]
+    if years:
+        where += f" AND year IN ({','.join('?' * len(years))})"
+        args += list(years)
+    cols = ", ".join(f"SUM({c}) AS {c}" for c in _SUM_COLS)
+    row = conn.execute(
+        f"SELECT {cols}, SUM(sum_xwoba) AS sum_xwoba, SUM(CASE WHEN sum_xwoba IS NOT NULL THEN bip END) AS xwoba_bip, "
+        f"SUM(barrel_n) AS barrel_n, SUM(CASE WHEN barrel_n IS NOT NULL THEN bip END) AS barrel_bip, "
+        f"SUM(sum_woba) AS sum_woba, SUM(CASE WHEN sum_woba IS NOT NULL THEN bip END) AS woba_bip, MAX(max_ev) AS max_ev "
+        f"FROM batted_ball_season WHERE {where}", args).fetchone()
+    keys = [*_SUM_COLS, "sum_xwoba", "xwoba_bip", "barrel_n", "barrel_bip", "sum_woba", "woba_bip", "max_ev"]
+    return dict(zip(keys, row))

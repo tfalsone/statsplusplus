@@ -310,12 +310,153 @@ def test_only_seasons_that_changed_are_rebuilt_and_a_first_run_backfills_all(lea
     conn.close()
 
 
-def test_building_a_season_is_fast_enough(league):
-    import time
-    insert(league, signal_league(n=20000))
-    t0 = time.perf_counter()
+def test_building_a_season_reads_the_raw_rows_once_and_values_each_ball_once(league):
+    insert(league, signal_league(n=3000))
+    conn = get_connection(league)
+    statements = []
+    conn.set_trace_callback(statements.append)
+    assert bba.build_season(conn, league, 2034)["gate_passed"]
+    conn.close()
+    assert sum(s.startswith("SELECT batter_id, pitcher_id") for s in statements) == 1     # one pass over the raw rows
+
+    class Boom:                                                                    # a ball already valued is not valued again
+        def predict(self, ev, la):
+            raise AssertionError("predict called again")
+    rows = [dict(r, _x=0.3) for r in small_league(n=50)]
+    got = bba.aggregate(rows, bba.Thresholds(hard_ev=90.0, barrel_cut=0.5), Boom(), W)
+    assert sum(c.bip for (_, side), c in got.items() if side == "batter") == 50
+
+
+# --- the fingerprint: raw rows, weights, constants, builder version
+
+
+def pending(league_dir):
+    conn = get_connection(league_dir)
+    try:
+        return bba.seasons_to_build(conn, league_dir)
+    finally:
+        conn.close()
+
+
+def refreshed(league_dir):
+    conn = get_connection(league_dir)
+    try:
+        return bba.refresh(conn, league_dir)
+    finally:
+        conn.close()
+
+
+def test_unchanged_inputs_do_not_trigger_a_rebuild(league):
+    insert(league, small_league())
+    assert refreshed(league) == [2034]
+    assert pending(league) == [] and refreshed(league) == []
+
+
+def test_weights_that_appear_after_the_first_build_trigger_a_rebuild(league):
+    weights_file = league / "config" / "tool_weights.json"
+    saved = weights_file.read_text()
+    weights_file.unlink()
+    insert(league, small_league())
+    assert refreshed(league) == [2034]
+    assert one(league, "SELECT sum_woba FROM batted_ball_season WHERE player_id = 1 AND side = 'batter'")["sum_woba"] is None
+    weights_file.write_text(saved)                                                 # a calibration ran since
+    assert pending(league) == [2034]
+    assert refreshed(league) == [2034]
+    assert one(league, "SELECT sum_woba FROM batted_ball_season WHERE player_id = 1 AND side = 'batter'")["sum_woba"] is not None
+    assert pending(league) == []
+
+
+def test_changed_weights_trigger_a_rebuild(league):
+    insert(league, small_league())
+    refreshed(league)
+    (league / "config" / "tool_weights.json").write_text(json.dumps(
+        {"run_space": {"woba_scale": 1.25, "lg_woba": 0.331, "woba_weights": dict(W, hr=2.1)}}))
+    assert pending(league) == [2034]
+
+
+@pytest.mark.parametrize("target,value", [(bba, ("HARD_HIT_SHARE", 0.3)), (bba, ("BARREL_SHARE", 0.05)), (bba, ("SWEET_HIGH", 30)),
+                                          (bba, ("GB_MAX", 12)), (bba, ("BUILDER_VERSION", 2)), (cq, ("K", 25)),
+                                          (cq, ("EV_BIN", 4.0)), (cq, ("LA_BIN", 5.0))])
+def test_a_changed_constant_or_builder_version_triggers_a_rebuild(league, monkeypatch, target, value):
+    insert(league, small_league())
+    refreshed(league)
+    assert pending(league) == []
+    monkeypatch.setattr(target, value[0], value[1])
+    assert pending(league) == [2034]
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE plate_appearances SET batter_id = 2 WHERE pa_id = 2034000",
+    "UPDATE plate_appearances SET pitcher_id = 102 WHERE pa_id = 2034002",
+    "UPDATE plate_appearances SET sac = 1 WHERE pa_id = 2034000",
+    "UPDATE plate_appearances SET sprint_speed = sprint_speed + 1 WHERE pa_id = 2034001",
+    "UPDATE plate_appearances SET date = '2034-06-15' WHERE pa_id = 2034003",
+])
+def test_an_in_place_change_to_any_column_the_aggregate_reads_triggers_a_rebuild(league, sql):
+    insert(league, small_league())
+    refreshed(league)
+    conn = get_connection(league)
+    conn.execute(sql)
+    conn.commit()
+    conn.close()
+    assert pending(league) == [2034]
+
+
+def test_a_season_under_the_minimum_is_skipped_without_a_rebuild_and_starts_when_it_reaches_it(league, monkeypatch):
+    insert(league, small_league(n=bba.MIN_LEAGUE_BIP - 1))
+    monkeypatch.setattr(bba, "build_season", lambda *a: pytest.fail("a season under the minimum was read again"))
+    assert pending(league) == [] and refreshed(league) == []
+    monkeypatch.undo()
+    insert(league, [{"pa_id": 777_000, "date": "2034-05-02", "exit_velo": 85.0, "launch_angle": 10, "result": S}])
+    assert refreshed(league) == [2034]                                             # the count is now at the minimum
+
+
+def test_a_season_that_drops_below_the_minimum_loses_its_rows_once_then_is_skipped(league):
+    insert(league, small_league(n=bba.MIN_LEAGUE_BIP))
+    assert refreshed(league) == [2034]
+    conn = get_connection(league)
+    conn.execute("DELETE FROM plate_appearances WHERE pa_id = 2034000")
+    conn.commit()
+    conn.close()
+    assert pending(league) == [2034] and refreshed(league) == []
+    assert one(league, "SELECT COUNT(*) AS n FROM batted_ball_league_season")["n"] == 0
+    assert pending(league) == []
+
+
+def test_a_failure_while_writing_a_season_leaves_the_old_rows_in_place(league):
+    insert(league, small_league())
     run(league)
-    assert time.perf_counter() - t0 < 5.0                                           # 20,000 rows; the 240,000-row sample is timed in the PR
+    before = all_rows(league, "SELECT * FROM batted_ball_season ORDER BY player_id, side")
+    before_lg = all_rows(league, "SELECT * FROM batted_ball_league_season")
+    conn = get_connection(league)
+    conn.execute("UPDATE plate_appearances SET exit_velo = exit_velo + 1 WHERE pa_id % 3 = 0")
+    conn.execute("CREATE TRIGGER boom BEFORE INSERT ON batted_ball_league_season BEGIN SELECT RAISE(ABORT, 'boom'); END")
+    conn.commit()
+    with pytest.raises(sqlite3.DatabaseError):                                      # the player rows go in, the league row fails
+        bba.build_season(conn, league, 2034)
+    conn.close()
+    assert all_rows(league, "SELECT * FROM batted_ball_season ORDER BY player_id, side") == before
+    assert all_rows(league, "SELECT * FROM batted_ball_league_season") == before_lg
+
+
+# --- summing over seasons
+
+
+def test_season_totals_divide_only_over_the_seasons_that_have_the_column(league):
+    insert(league, signal_league(year=2033, n=2500, seed=1) + small_league(year=2034))   # 2033 passes the gate, 2034 cannot
+    refreshed(league)
+    conn = get_connection(league)
+    t = bba.season_totals(conn, 1, "batter")
+    only_2033 = bba.season_totals(conn, 1, "batter", years=[2033])
+    both = {y: one(league, "SELECT * FROM batted_ball_season WHERE year = ? AND player_id = 1 AND side = 'batter'", (y,)) for y in (2033, 2034)}
+    conn.close()
+    assert both[2034]["sum_xwoba"] is None and both[2034]["barrel_n"] is None             # the 2034 gate failed
+    assert t["bip"] == both[2033]["bip"] + both[2034]["bip"]
+    assert t["xwoba_bip"] == t["barrel_bip"] == both[2033]["bip"] < t["bip"]                # the denominator leaves 2034 out
+    assert t["sum_xwoba"] == pytest.approx(both[2033]["sum_xwoba"]) == only_2033["sum_xwoba"]
+    assert t["sum_woba"] == pytest.approx(both[2033]["sum_woba"] + both[2034]["sum_woba"]) and t["woba_bip"] == t["bip"]
+    nothing = bba.season_totals(get_connection(league), 999, "batter")
+    assert nothing["bip"] is None and nothing["sum_xwoba"] is None
 
 
 # --- the ingest hook
@@ -330,19 +471,24 @@ class _Client:
 
 
 def test_the_ingest_builds_the_aggregate_after_a_successful_pull(league):
-    from statsplusplus.client import statsplus as client
-    fixture = Path(__file__).resolve().parent.parent / "fixtures" / "atbats_sample.csv"
-    rows = client._parse_csv(fixture.read_text())
+    api_rows = [{"id": r["pa_id"], "player_id": r["batter_id"], "pitcher_id": r["pitcher_id"], "team_id": r["team_id"],
+                 "game_id": 1, "date": r["date"], "time": 1905, "game_type": 0, "inning": 1, "outs": 0, "result": r["result"],
+                 "sac": 0, "hit_loc": 0, "hit_xy": 0, "exit_velo": r["exit_velo"], "launch_angle": r["launch_angle"],
+                 "sprint_speed": r["sprint_speed"]} for r in small_league()]
     conn = get_connection(league)
-    conn.executemany("INSERT OR REPLACE INTO games (game_id, date, played) VALUES (?,?,1)",
-                     [(r["game_id"], r["date"]) for r in rows if r.get("game_id") and r.get("date")][:50])
+    conn.execute("INSERT OR REPLACE INTO games (game_id, date, played) VALUES (1, '2034-05-28', 1)")
     conn.commit()
     conn.close()
-    assert ab.ingest_atbats(league, _Client(rows)) is not None
-    n = one(league, "SELECT COUNT(*) AS n FROM plate_appearances")["n"]
-    assert n > 0
-    # the fixture is small (below the minimum batted balls): the hook ran and built nothing, without failing the ingest
-    assert one(league, "SELECT COUNT(*) AS n FROM batted_ball_league_season")["n"] in (0, 1)
+    assert ab.ingest_atbats(league, _Client(api_rows)) is not None
+    assert one(league, "SELECT COUNT(*) AS n FROM plate_appearances")["n"] == 400
+    hooked = all_rows(league, "SELECT * FROM batted_ball_season ORDER BY player_id, side")
+    hooked_lg = [{k: v for k, v in r.items() if k != "built_at"} for r in all_rows(league, "SELECT * FROM batted_ball_league_season")]
+    assert len(hooked_lg) == 1 and hooked_lg[0]["bip"] == 400 and len(hooked) == 4 + 2     # the hook built a real season
+    conn = get_connection(league)
+    bba.build_season(conn, league, 2034)                                                   # the builder's own output
+    conn.close()
+    assert all_rows(league, "SELECT * FROM batted_ball_season ORDER BY player_id, side") == hooked
+    assert [{k: v for k, v in r.items() if k != "built_at"} for r in all_rows(league, "SELECT * FROM batted_ball_league_season")] == hooked_lg
 
 
 def test_the_ingest_backfills_an_existing_database_when_there_is_nothing_new_to_pull(league, monkeypatch):

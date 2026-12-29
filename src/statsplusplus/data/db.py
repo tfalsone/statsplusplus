@@ -590,7 +590,8 @@ CREATE TABLE IF NOT EXISTS batted_ball_season (
 ) WITHOUT ROWID;
 
 -- The league's thresholds for one season and its own averages, so an old season stays comparable. source_sig is a
--- fingerprint of the raw rows the season was built from (the rebuild runs when it changes).
+-- fingerprint of the raw rows, the wOBA weights, the thresholds and the builder version the season was built from (the
+-- rebuild runs when it changes). lg_hard is about hard_share by construction.
 CREATE TABLE IF NOT EXISTS batted_ball_league_season (
     year             INTEGER PRIMARY KEY,
     pa               INTEGER NOT NULL,
