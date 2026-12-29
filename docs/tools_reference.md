@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 147 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -384,7 +384,7 @@ Playwright UI sweep (testing pipeline Stage 3, CI job `UI sweep (Playwright)`). 
 fixture league in a temp `STATSPP_DATA_DIR`, boots Flask on port 5055 (`UI_CHECK_PORT`),
 visits the smoke routes at 1280x800 and 390x844, and checks status, `console.error`,
 `pageerror`, failed `/static/*` requests, horizontal overflow (desktop and narrow;
-existing offenders are known issues, a new one fails) and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. Playwright is
+existing offenders are known issues, a new one fails) and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. The fixture league also gets plate appearances and the wOBA calibration (`tests/_fixture_league.py` `seed_plate_appearances`), so the player page's Recent form panel is on `/player/100` (`#145`). Playwright is
 not a project dependency: `pip install playwright && python -m playwright install chromium`.
 
 ```bash
