@@ -31,6 +31,7 @@ from typing import Any, Iterable, Optional
 
 from statsplusplus.client import statsplus as client
 from statsplusplus.config.league_context import get_league_dir
+from statsplusplus.data import batted_ball_aggregate
 from statsplusplus.data.db import get_connection
 from statsplusplus.utils.logging import get_logger
 
@@ -155,12 +156,23 @@ def _record_pull(conn: sqlite3.Connection, seen: int) -> None:
         (_signature(_missing_games(conn)), 0 if seen else 1, datetime.now(timezone.utc).isoformat()))
 
 
+def _refresh_aggregate(conn: sqlite3.Connection, league_dir: Path) -> None:
+    """Bring the per-season batted-ball aggregate up to date. Non-fatal: the ingest never fails because of it."""
+    try:
+        built = batted_ball_aggregate.refresh(conn, league_dir)
+        if built:
+            log.info("at-bats: batted-ball aggregate built for seasons %s", built)
+    except Exception as e:
+        log.warning("batted-ball aggregate failed (non-fatal, will retry): %s", e)
+
+
 def _pull(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
     try:
         conn = get_connection(league_dir)
         try:
             if not atbats_needed(conn):
                 log.info("at-bats: nothing new to pull, skipped")
+                _refresh_aggregate(conn, league_dir)          # also backfills a database that has rows and no aggregate yet
                 return None
             seen = 0
             batch: list[dict[str, Any]] = []
@@ -179,6 +191,7 @@ def _pull(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
                 conn.rollback()
                 raise
             stored = conn.execute("SELECT COUNT(*) FROM plate_appearances").fetchone()[0]
+            _refresh_aggregate(conn, league_dir)
         finally:
             conn.close()
     except Exception as e:   # non-fatal by design: nothing here may fail a refresh
