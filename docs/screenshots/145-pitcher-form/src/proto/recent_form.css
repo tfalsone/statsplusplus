@@ -1,0 +1,105 @@
+/* Recent form panel (#145). Every class is prefixed rf-; colours are the :root tokens in style.css. */
+/* every hidden element stays hidden whatever display a rule gives it */
+.rf [hidden] { display: none; }
+.rf[hidden] { display: none; }
+.rf { position: relative; }
+/* Hot is red and cold is blue, as in the percentile rankings (style.css .pctile-*: hue 240 - 2.4 x percentile at 70%
+   saturation, so a percentile of 100 is hue 0 and 0 is hue 240). The percentile bars use 50% lightness for fills and 60% for
+   numbers; on this panel that is 1.8:1 to 4.2:1, so the same two hues keep their saturation and take the lightness that
+   clears WCAG: 65% for the line (3:1 for a graphic, 4.9:1 red and 3.5:1 blue on the panel) and for the verdict text 70% red
+   and 73% blue (4.5:1 for small text, with a margin: 5.8:1 red and 5.2:1 blue; blue needs more lightness for the same
+   contrast). The text colours are for the panel's own surface, where the summary line sits: on --highlight they would be
+   4.6:1 and 4.1:1, so do not put .rf-hot or .rf-cold text on a highlighted background. Better is always red, worse is always
+   blue; the word beside it says which. */
+.rf { --rf-hot-line: hsl(0, 70%, 65%); --rf-cold-line: hsl(240, 70%, 65%); --rf-hot-text: hsl(0, 70%, 70%); --rf-cold-text: hsl(240, 70%, 73%); }
+/* .panel scrolls sideways, which would clip the menus that hang below the title: the chart fits the panel, so let them show */
+.rf.panel { overflow: visible; }
+/* the title is the control: "<N> PAs Rolling <stat>", centred, with the two values underlined as clickable */
+.rf h2 {
+  display: flex; justify-content: center; align-items: center; position: relative; padding: 0 30px;
+  font-size: 15px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text); border-bottom: 0;
+}
+.rf .rf-info { position: absolute; right: 0; top: 0; }
+.rf .rf-title { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 .4em; }
+.rf .rf-val {
+  font: inherit; color: var(--text); background: none; border: 0; border-bottom: 2px dotted var(--green); border-radius: 0;
+  padding: 2px 0; margin: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 24px;
+}
+.rf .rf-val.rf-n { font-weight: 700; }
+.rf .rf-val::after { content: ""; width: 0; height: 0; border: 4px solid transparent; border-top-color: var(--text-dim); border-bottom: 0; margin-top: 1px; }
+.rf .rf-val:hover, .rf .rf-val[aria-expanded="true"] { background: var(--highlight); }
+.rf .rf-val:focus-visible, .rf .rf-info:focus-visible, .rf .rf-retry:focus-visible,
+.rf .rf-seg:focus-visible, .rf .rf-card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.rf .rf-retry {
+  font: inherit; font-size: 12px; min-height: 26px; padding: 3px 10px; cursor: pointer; margin-left: 8px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
+}
+/* a control's edge needs 3:1 against the panel (WCAG 1.4.11): --text-dim does, --border does not */
+.rf .rf-info {
+  font: inherit; font-size: 12px; width: 24px; height: 24px; line-height: 1; padding: 0; cursor: pointer;
+  color: var(--text-dim); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 50%;
+}
+.rf .rf-info:hover, .rf .rf-info[aria-expanded="true"] { color: var(--text); border-color: var(--text); }
+/* the one summary line: quiet, with the recent value in the verdict's colour */
+.rf .rf-sum { margin: 0 0 4px; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .6em; font-size: 12px; color: var(--text-dim); }
+.rf .rf-sum b { font-weight: 600; }
+.rf .rf-sum b:not(.rf-hot):not(.rf-cold) { color: var(--text); }          /* a hot or cold value takes the .rf-hot / .rf-cold colour below */
+.rf .rf-num { font-variant-numeric: tabular-nums; }
+.rf .rf-hot { color: var(--rf-hot-text); }
+.rf .rf-cold { color: var(--rf-cold-text); }
+.rf .rf-dim { color: var(--text-dim); }
+.rf .rf-state { margin: 0; padding: 18px 0; color: var(--text-dim); text-align: center; }
+.rf .rf-note { font-size: 11px; color: var(--text-dim); margin: 8px 0 0; }
+/* the chart: no frame, dashed gridlines at each tick, a thin bracket on the y axis, no x axis labels */
+.rf .rf-chart { position: relative; }
+.rf .rf-chart svg { display: block; max-width: 100%; }
+.rf .rf-chart text { fill: var(--text-dim); font-size: 10.5px; font-family: inherit; }
+.rf .rf-grid { stroke: var(--text-dim); stroke-opacity: .28; stroke-width: 1; stroke-dasharray: 3 4; }
+.rf .rf-axis { stroke: var(--text-dim); stroke-width: 1; fill: none; }
+.rf .rf-league-line { stroke: var(--text-dim); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.rf .rf-trend { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rf .rf-line { fill: none; stroke: var(--text); stroke-width: 1.5; }
+.rf .rf-dot { fill: var(--text); }
+.rf .rf-guide { stroke: var(--text-dim); stroke-opacity: .6; stroke-width: 1; }
+.rf .rf-hdot { fill: var(--text); stroke: var(--surface); stroke-width: 2; }
+.rf .rf-tip {
+  position: absolute; top: 6px; z-index: 3; pointer-events: none; white-space: nowrap; padding: 5px 8px; font-size: 13px; line-height: 1.4;
+  background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
+}
+.rf .rf-tip .rf-t-m { font-variant-numeric: tabular-nums; }
+.rf .rf-tip .rf-t-d { font-size: 11px; color: var(--text-dim); }
+/* the menus: a strip of windows, cards for the stats (a value, its own small trend and one line on what it is) */
+.rf .rf-menu {
+  position: absolute; z-index: 10; max-width: calc(100% - 16px); padding: 4px;
+  background: var(--bg); border: 1px solid var(--text-dim); border-radius: 6px;
+}
+.rf .rf-strip { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.rf .rf-menu-window { position: static; display: block; width: max-content; max-width: 100%; margin: 0 auto 6px; }
+.rf .rf-seg {
+  flex: 1 1 0; font: inherit; color: var(--text); background: var(--surface); border: 0; border-right: 1px solid var(--border);
+  padding: 6px 16px; min-height: 38px; min-width: 52px; cursor: pointer;
+}
+.rf .rf-seg:last-child { border-right: 0; }
+/* a window that would give too few game days stays in the strip, greyed and struck through, with its reason in the line below */
+.rf .rf-seg[aria-disabled="true"] { color: var(--text-dim); text-decoration: line-through; cursor: not-allowed; }
+.rf .rf-seg[aria-disabled="true"]:hover { background: var(--surface); }
+.rf .rf-menu .rf-sub { margin: 6px 4px 2px; font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+.rf .rf-mark { fill: var(--surface); stroke: var(--text-dim); stroke-width: 1.4; }
+.rf .rf-seg[aria-checked="true"] { background: var(--highlight); font-weight: 700; box-shadow: inset 0 -2px 0 var(--green); }
+.rf .rf-menu-stat { width: 360px; }
+.rf .rf-grp { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; padding: 6px 4px 2px; }
+.rf .rf-card {
+  font: inherit; color: var(--text); text-align: left; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 0 10px;
+  width: 100%; min-height: 52px; margin: 0 0 4px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+}
+.rf .rf-card:hover { border-color: var(--text-dim); }
+.rf .rf-card[aria-checked="true"] { background: var(--highlight); border-color: var(--green); }
+.rf .rf-c-name { font-weight: 600; }
+.rf .rf-c-desc { grid-column: 1; font-size: 11px; color: var(--text-dim); }
+/* --text-dim on --highlight is 3.7:1, short of 4.5:1 for 11px text: the chosen card reads in the text colour */
+.rf .rf-card[aria-checked="true"] .rf-c-desc { color: var(--text); }
+.rf .rf-c-right { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: flex-end; }
+.rf .rf-c-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+.rf .rf-cardspark { display: block; }
+/* PROTOTYPE option c: a tick on the x axis where each appearance ends */
+.rf .rf-gtick { stroke: var(--text-dim); stroke-opacity: .7; stroke-width: 1; }

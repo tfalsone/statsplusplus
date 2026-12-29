@@ -1,0 +1,418 @@
+{
+ "season": 2034,
+ "league": {
+  "era": 4.422955863879518,
+  "ra9": 4.706488447261076,
+  "fip_raw": 1.1099062593633628,
+  "c_fip": 3.3130496045161553,
+  "outs_per_bf": 0.6909616105053532,
+  "pas": 202868
+ },
+ "outs_accuracy": {
+  "pitchers_compared": 522,
+  "bf_exact_match": 522,
+  "bf_total_ours": 201340.0,
+  "bf_total_stored": 201340,
+  "outs_total_derived": 139214.0,
+  "outs_total_stored": 139991,
+  "derived_mean_abs_err_outs": 1.975095785440613,
+  "derived_max_abs_err_outs": 15.0,
+  "derived_exact": 168,
+  "derived_within_3_outs": 423,
+  "batter_outs_only_total": 136350,
+  "batter_outs_only_mean_abs_err": 7.109195402298851,
+  "batter_outs_only_bias_outs_per_pitcher": -6.975095785440613,
+  "derived_bias_outs_per_pitcher": -1.4885057471264367,
+  "corr_derived_vs_stored": 0.9998755766188507
+ },
+ "season_vs_era": {
+  "pitchers": 372,
+  "corr_era_fip_pa_derived_outs": 0.7292961636672296,
+  "corr_era_fip_stored_counts": 0.731497749097672,
+  "corr_era_fip_per_bf": 0.710457256223929,
+  "corr_era_woba_against": 0.8756871977871791,
+  "corr_era_xwoba_against": 0.6662638661549569,
+  "corr_era_k_pct": -0.4059867505445509,
+  "corr_era_k_minus_bb": -0.4397736844760784,
+  "mean_abs_diff_fip_pa_vs_stored": 0.010889598302978679
+ },
+ "launch_class_check": {
+  "ground_outs": 43492,
+  "ground_outs_la_below_10": 0.9959992642325025,
+  "air_outs": 47433,
+  "air_outs_la_10_or_more": 0.9967533152024961,
+  "hr_with_la_25_or_more": 0.9569958531715558,
+  "hr_count": 6511,
+  "bip_with_ev_and_la": 136918,
+  "league_gb_pct": 41.98936589783666,
+  "league_hard_hit_pct": 28.54555281263238,
+  "league_hr_per_fb": 12.567314559246462,
+  "corr_stored_gb_share_vs_la_gb_pct": 0.8610006148146987
+ },
+ "availability": {
+  "starters (role 11)": {
+   "pitchers_with_25plus_bf": 232,
+   "median_bf": 641,
+   "median_bf_per_game": 22.387096774193548,
+   "w25": {
+    "offered_today": 111,
+    "offered_a_w_plus_30_bf": 218,
+    "offered_b_15_appearances": 176
+   },
+   "w50": {
+    "offered_today": 72,
+    "offered_a_w_plus_30_bf": 207,
+    "offered_b_15_appearances": 173
+   },
+   "w100": {
+    "offered_today": 24,
+    "offered_a_w_plus_30_bf": 194,
+    "offered_b_15_appearances": 165
+   },
+   "w200": {
+    "offered_today": 7,
+    "offered_a_w_plus_30_bf": 171,
+    "offered_b_15_appearances": 150
+   }
+  },
+  "relievers (role 12)": {
+   "pitchers_with_25plus_bf": 291,
+   "median_bf": 245,
+   "median_bf_per_game": 6.071428571428571,
+   "w25": {
+    "offered_today": 191,
+    "offered_a_w_plus_30_bf": 271,
+    "offered_b_15_appearances": 242
+   },
+   "w50": {
+    "offered_today": 171,
+    "offered_a_w_plus_30_bf": 256,
+    "offered_b_15_appearances": 233
+   },
+   "w100": {
+    "offered_today": 110,
+    "offered_a_w_plus_30_bf": 235,
+    "offered_b_15_appearances": 212
+   },
+   "w200": {
+    "offered_today": 27,
+    "offered_a_w_plus_30_bf": 166,
+    "offered_b_15_appearances": 106
+   }
+  },
+  "closers (role 13)": {
+   "pitchers_with_25plus_bf": 31,
+   "median_bf": 294,
+   "median_bf_per_game": 4.879310344827586,
+   "w25": {
+    "offered_today": 27,
+    "offered_a_w_plus_30_bf": 29,
+    "offered_b_15_appearances": 29
+   },
+   "w50": {
+    "offered_today": 27,
+    "offered_a_w_plus_30_bf": 29,
+    "offered_b_15_appearances": 29
+   },
+   "w100": {
+    "offered_today": 24,
+    "offered_a_w_plus_30_bf": 29,
+    "offered_b_15_appearances": 28
+   },
+   "w200": {
+    "offered_today": 7,
+    "offered_a_w_plus_30_bf": 26,
+    "offered_b_15_appearances": 18
+   }
+  }
+ },
+ "stability_pitchers": 279,
+ "stability_all": {
+  "woba": {
+   "r_with_woba_same_window": 1.0,
+   "r_with_next_window_woba": 0.16523275143727284,
+   "r_with_own_next_window": 0.16523275143727284,
+   "pairs": 1157
+  },
+  "xwoba": {
+   "r_with_woba_same_window": 0.7098514591878526,
+   "r_with_next_window_woba": 0.15293253238364982,
+   "r_with_own_next_window": 0.2035362083921366,
+   "pairs": 1157
+  },
+  "ops": {
+   "r_with_woba_same_window": 0.9966895612225297,
+   "r_with_next_window_woba": 0.15964878701964538,
+   "r_with_own_next_window": 0.15825649536670391,
+   "pairs": 1157
+  },
+  "k_pct": {
+   "r_with_woba_same_window": -0.4112603498947111,
+   "r_with_next_window_woba": -0.21107461525471463,
+   "r_with_own_next_window": 0.45701702698101343,
+   "pairs": 1157
+  },
+  "bb_pct": {
+   "r_with_woba_same_window": 0.22940033877026814,
+   "r_with_next_window_woba": 0.08841230144172635,
+   "r_with_own_next_window": 0.28269937025328634,
+   "pairs": 1157
+  },
+  "k_minus_bb": {
+   "r_with_woba_same_window": -0.44181290495193687,
+   "r_with_next_window_woba": -0.2118458292552285,
+   "r_with_own_next_window": 0.40171824998942457,
+   "pairs": 1157
+  },
+  "hr_pct": {
+   "r_with_woba_same_window": 0.5918709545001691,
+   "r_with_next_window_woba": 0.06154269821210223,
+   "r_with_own_next_window": 0.12195246449557967,
+   "pairs": 1157
+  },
+  "hr_per_fb": {
+   "r_with_woba_same_window": 0.548318421971753,
+   "r_with_next_window_woba": 0.04163904658140638,
+   "r_with_own_next_window": 0.08740672628484725,
+   "pairs": 1157
+  },
+  "gb_pct": {
+   "r_with_woba_same_window": -0.21914394713473798,
+   "r_with_next_window_woba": -0.012949357656175236,
+   "r_with_own_next_window": 0.15109744066658978,
+   "pairs": 1157
+  },
+  "hard_hit_pct": {
+   "r_with_woba_same_window": 0.2596101276573021,
+   "r_with_next_window_woba": -0.034355215019574635,
+   "r_with_own_next_window": 0.008505777667673303,
+   "pairs": 1157
+  },
+  "fip": {
+   "r_with_woba_same_window": 0.7528492693916883,
+   "r_with_next_window_woba": 0.15941524976699445,
+   "r_with_own_next_window": 0.18568654545864896,
+   "pairs": 1157
+  },
+  "fip_per_bf": {
+   "r_with_woba_same_window": 0.7312822137112129,
+   "r_with_next_window_woba": 0.160189234022196,
+   "r_with_own_next_window": 0.1890180046533437,
+   "pairs": 1157
+  }
+ },
+ "stability_starters": {
+  "woba": {
+   "r_with_woba_same_window": 1.0,
+   "r_with_next_window_woba": 0.15765555226506492,
+   "r_with_own_next_window": 0.15765555226506492,
+   "pairs": 867
+  },
+  "xwoba": {
+   "r_with_woba_same_window": 0.7104681929401446,
+   "r_with_next_window_woba": 0.14332530177335928,
+   "r_with_own_next_window": 0.21069770687369016,
+   "pairs": 867
+  },
+  "ops": {
+   "r_with_woba_same_window": 0.9968588442955215,
+   "r_with_next_window_woba": 0.15162049986107978,
+   "r_with_own_next_window": 0.14874370757474104,
+   "pairs": 867
+  },
+  "k_pct": {
+   "r_with_woba_same_window": -0.4162481068988618,
+   "r_with_next_window_woba": -0.2104319438465908,
+   "r_with_own_next_window": 0.4737515323255149,
+   "pairs": 867
+  },
+  "bb_pct": {
+   "r_with_woba_same_window": 0.2346528360327453,
+   "r_with_next_window_woba": 0.11494745554484372,
+   "r_with_own_next_window": 0.2933376116274302,
+   "pairs": 867
+  },
+  "k_minus_bb": {
+   "r_with_woba_same_window": -0.44744709358323465,
+   "r_with_next_window_woba": -0.22365328824199399,
+   "r_with_own_next_window": 0.42161580476949395,
+   "pairs": 867
+  },
+  "hr_pct": {
+   "r_with_woba_same_window": 0.5915015906483269,
+   "r_with_next_window_woba": 0.04907132897175831,
+   "r_with_own_next_window": 0.0952769156434961,
+   "pairs": 867
+  },
+  "hr_per_fb": {
+   "r_with_woba_same_window": 0.5535948319334321,
+   "r_with_next_window_woba": 0.03160244961240782,
+   "r_with_own_next_window": 0.08806027529993707,
+   "pairs": 867
+  },
+  "gb_pct": {
+   "r_with_woba_same_window": -0.21018364745186424,
+   "r_with_next_window_woba": -0.021397963270003956,
+   "r_with_own_next_window": 0.1669598924781321,
+   "pairs": 867
+  },
+  "hard_hit_pct": {
+   "r_with_woba_same_window": 0.275827876316707,
+   "r_with_next_window_woba": -0.023629664177275703,
+   "r_with_own_next_window": 0.007583165548471914,
+   "pairs": 867
+  },
+  "fip": {
+   "r_with_woba_same_window": 0.7482940144105263,
+   "r_with_next_window_woba": 0.15886592815859749,
+   "r_with_own_next_window": 0.1864146490943517,
+   "pairs": 867
+  },
+  "fip_per_bf": {
+   "r_with_woba_same_window": 0.7292251400873785,
+   "r_with_next_window_woba": 0.16069245961312992,
+   "r_with_own_next_window": 0.19193483552275928,
+   "pairs": 867
+  }
+ },
+ "stability_relievers": {
+  "woba": {
+   "r_with_woba_same_window": 1.0,
+   "r_with_next_window_woba": 0.13256205770981688,
+   "r_with_own_next_window": 0.13256205770981688,
+   "pairs": 290
+  },
+  "xwoba": {
+   "r_with_woba_same_window": 0.6903773924185496,
+   "r_with_next_window_woba": 0.13643855629171472,
+   "r_with_own_next_window": 0.1301807860152588,
+   "pairs": 290
+  },
+  "ops": {
+   "r_with_woba_same_window": 0.996155603722399,
+   "r_with_next_window_woba": 0.13076227570169072,
+   "r_with_own_next_window": 0.13613407290103777,
+   "pairs": 290
+  },
+  "k_pct": {
+   "r_with_woba_same_window": -0.37299949354043516,
+   "r_with_next_window_woba": -0.17722055056708086,
+   "r_with_own_next_window": 0.38910408092130416,
+   "pairs": 290
+  },
+  "bb_pct": {
+   "r_with_woba_same_window": 0.1748761411283408,
+   "r_with_next_window_woba": -0.030118781505647528,
+   "r_with_own_next_window": 0.22545428368077633,
+   "pairs": 290
+  },
+  "k_minus_bb": {
+   "r_with_woba_same_window": -0.3916964993223462,
+   "r_with_next_window_woba": -0.1281255036843851,
+   "r_with_own_next_window": 0.30859125076749094,
+   "pairs": 290
+  },
+  "hr_pct": {
+   "r_with_woba_same_window": 0.5871763788145752,
+   "r_with_next_window_woba": 0.06518403643053303,
+   "r_with_own_next_window": 0.17063684923577396,
+   "pairs": 290
+  },
+  "hr_per_fb": {
+   "r_with_woba_same_window": 0.5294365538973488,
+   "r_with_next_window_woba": 0.03941465417707194,
+   "r_with_own_next_window": 0.07742121507157422,
+   "pairs": 290
+  },
+  "gb_pct": {
+   "r_with_woba_same_window": -0.22604785880556033,
+   "r_with_next_window_woba": 0.010318033285208146,
+   "r_with_own_next_window": 0.11069278477535602,
+   "pairs": 290
+  },
+  "hard_hit_pct": {
+   "r_with_woba_same_window": 0.21506521374880425,
+   "r_with_next_window_woba": -0.08136181010740148,
+   "r_with_own_next_window": 0.009311663256791685,
+   "pairs": 290
+  },
+  "fip": {
+   "r_with_woba_same_window": 0.7510907828704823,
+   "r_with_next_window_woba": 0.10837796193336144,
+   "r_with_own_next_window": 0.13678984425148719,
+   "pairs": 290
+  },
+  "fip_per_bf": {
+   "r_with_woba_same_window": 0.7205266884692552,
+   "r_with_next_window_woba": 0.10663594776531513,
+   "r_with_own_next_window": 0.13588581643246692,
+   "pairs": 290
+  }
+ },
+ "stability_counts": {
+  "all": 279,
+  "starters": 165,
+  "relievers": 114
+ },
+ "spread_100bf": {
+  "woba": {
+   "mean": 0.31965744390560463,
+   "sd_across_100bf_windows": 0.05550320178140429
+  },
+  "xwoba": {
+   "mean": 0.3206939773861318,
+   "sd_across_100bf_windows": 0.040380386934915614
+  },
+  "ops": {
+   "mean": 0.7382582155350084,
+   "sd_across_100bf_windows": 0.14065048016858053
+  },
+  "k_pct": {
+   "mean": 22.542479108635096,
+   "sd_across_100bf_windows": 5.806202186125215
+  },
+  "bb_pct": {
+   "mean": 8.250696378830083,
+   "sd_across_100bf_windows": 3.353764494394136
+  },
+  "k_minus_bb": {
+   "mean": 14.291782729805014,
+   "sd_across_100bf_windows": 7.146046252629189
+  },
+  "hr_pct": {
+   "mean": 3.1114206128133706,
+   "sd_across_100bf_windows": 1.8480157057534987
+  },
+  "hr_per_fb": {
+   "mean": 12.210307509623822,
+   "sd_across_100bf_windows": 7.1414655963121385
+  },
+  "gb_pct": {
+   "mean": 42.082949116391646,
+   "sd_across_100bf_windows": 6.617033678244576
+  },
+  "hard_hit_pct": {
+   "mean": 28.437163194665484,
+   "sd_across_100bf_windows": 5.75061018179377
+  },
+  "fip": {
+   "mean": 4.363910463187724,
+   "sd_across_100bf_windows": 1.3197914401236335
+  },
+  "fip_per_bf": {
+   "mean": 4.315769893303275,
+   "sd_across_100bf_windows": 1.2727361807895399
+  }
+ },
+ "siera_like_fit": {
+  "train_pitchers": 180,
+  "test_pitchers": 192,
+  "holdout_r2_vs_era_fip_as_is": 0.49449411901087903,
+  "holdout_r2_vs_era_fip_refit_linear": 0.4946568136907268,
+  "holdout_r2_vs_era_woba_against_refit_linear": 0.764433922582617,
+  "holdout_r2_vs_era_k_bb_netgb_linear": 0.1637938794982955,
+  "holdout_r2_vs_era_siera_like_full_fit": 0.4368650251816666,
+  "holdout_r2_published_siera_stored_gb_fb": 0.09517089329836614,
+  "published_siera_pitchers": 192
+ }
+}
