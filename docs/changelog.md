@@ -4,6 +4,19 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 152 — Batted-ball card: the contact fingerprint (`#145`, card 3 of 3)
+
+The last piece of the card the owner chose: a map of where the balls land, on the left of the ribbon and gauge. Display only: nothing feeds FV, composite or surplus, and no stored value changes.
+
+- **The figure.** Exit velocity across (harder to the right, the words "harder", "in the air" and "on the ground" and no numeric axes) by launch angle up, on the contact model's own bins (5 mph by 6 degrees). His balls are bubbles sized by the balls in each bin; a solid white outline holds the cells where half of them land; a dashed outline holds the league's half; a gold outline marks the barrel zone; the faint band is the sweet spot (8 to 32 degrees) and the dotted line the hard-hit cut. The wash is the league's value per ball in each cell, red better and blue worse. For a pitcher the wash is flipped (the ribbon's rule), so the same region reads blue where a hitter's reads red; the legend under the figure says "red is the contact a pitcher wants, blue is the contact he does not". The legend is written once, under the figure.
+- **`batted_ball_profile._fingerprint`.** Bins one player's balls on demand on the model's grid and joins the league's cells from the cached contact model (cells of at least 3 balls, the league's balls and value per ball in each, the barrel zone, the value range, the league total). A season whose gate failed has his cells and his outline only. The payload with the fingerprint is about 7 to 9 KB for a hitter or pitcher with 100 to 360 balls (it was under 4 KB before; the 2 KB first guessed was too low). Cost on one 204,000-row season: his balls 0.4 to 1.6 ms, the league model about 1 s the first time and 0.07 ms after, as before.
+- **`web/static/batted_balls.js` and `.css`.** The figure is a `role="img"` with a text summary; each cell has a hover tooltip (balls, share, the league's share and value, pointer only). The card is a grid of the fingerprint and, beside it, the ribbon over the gauge, stacked when the card is narrower than about 520 px; 390 px tall on a desktop. SVG text is 11 units so it reads at 10 px or more.
+- **"Show the numbers"** gains a row: the middle half of his balls on each axis ("75 to 105 mph, -6 to 36 degrees"), with the league's. An earlier draft gave the extent of the outline; that is a bounding box of a ragged shape and nearly the whole map, so it was dropped.
+- Tests: `tests/data/test_batted_ball_profile.py` (the bins equal a recount, the cores, the barrel zone, no league figures without a gate or under 50 balls, the middle half, payload size) and `tests/test_batted_ball_card_browser.py` (the tooltip per cell, the words, one legend, the pitcher's flipped wash and legend, the card at most 480 px tall and side by side, no league shading without a gate).
+- Evidence: `docs/screenshots/145-batted-ball-fingerprint/`. The 390 px shots are the real page, which overflows at that width (`#141`); they do not show a fit.
+
+---
+
 ## Session 151 — Batted-ball card on the player page (`#145`, card 2 of 3)
 
 The card the owner chose from the mockups, without the contact fingerprint (card 3): on the Overview tab's right column, between Recent form and Percentile Rankings. Display only: nothing feeds FV, composite or surplus, and no stored value changes.
