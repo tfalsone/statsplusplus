@@ -22,7 +22,7 @@ pytestmark = pytest.mark.real_web
 def _starter_reply(*, x="bf", n=60):
     """n points, one per batter faced, 24 to a start, one start every five days: 24 points share each date."""
     values = [round(0.30 + 0.002 * (i % 9), 4) for i in range(n)]
-    reply = _payload(values=values, form="steady", text="Steady", unit="BF")
+    reply = _payload(values=values, form="about", text="About the league average", unit="BF")
     reply["points"] = [{"pa": 100 + i, "d": f"2034-05-{1 + 5 * (i // 24):02d}", "v": v} for i, v in enumerate(values)]
     if x is not None:
         reply["x"] = x
@@ -90,7 +90,7 @@ def test_the_hint_under_a_greyed_window_is_the_one_the_reply_carries(page, base_
 
 def test_fip_reads_like_an_earned_run_average_with_two_decimals_everywhere(page, base_url):
     reply = _payload(stat="fip", label="FIP", fmt="era", hib=False, earlier=4.2, band=0.8, unit="BF", league=4.42,
-                     values=[4.0 + 0.05 * (i % 9) for i in range(60)], form="steady", text="Steady")
+                     values=[4.0 + 0.05 * (i % 9) for i in range(60)], form="about", text="About the league average")
     reply["x"] = "bf"
     reply["season_value"] = 4.31
     reply["cards"] = [{"key": "fip", "value": 4.2, "format": "era", "points": []}]
@@ -169,7 +169,7 @@ def test_a_fip_window_with_too_few_outs_is_a_gap_in_the_line_and_has_no_value(pa
 def test_a_gap_in_the_middle_of_the_line_breaks_it_in_two(page, base_url):
     values = [4.0 + 0.05 * (i % 5) for i in range(30)]
     reply = _payload(stat="fip", label="FIP", fmt="era", hib=False, earlier=4.2, band=0.8, unit="BF", league=4.42,
-                     values=values, form="steady", text="Steady")
+                     values=values, form="about", text="About the league average")
     reply["x"] = "bf"
     for i in (10, 11, 12):
         reply["points"][i]["v"] = None

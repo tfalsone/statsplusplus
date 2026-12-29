@@ -104,13 +104,15 @@
     return data.stats.filter(function (x) { return x.key === key; })[0];
   }
 
-  /* hot and cold are judged by the server against his own season; the class only paints what it said */
-  function formClass(data) {
-    return data.form === 'hot' ? 'rf-hot' : data.form === 'cold' ? 'rf-cold' : '';
+  /* where he stands is judged by the server against the LEAGUE average of the stat (not his own season); the class only paints
+     what it said: red (rf-hot, the percentile rankings' good end) for better than the league, blue (rf-cold) for worse */
+  function standingClass(data) {
+    var s = data.standing;
+    return s === 'better' || s === 'well_better' ? 'rf-hot' : s === 'worse' || s === 'well_worse' ? 'rf-cold' : '';
   }
 
   function verdictWord(data) {
-    return data.form === 'hot' ? 'Running hot' : data.form === 'cold' ? 'Running cold' : data.form === 'steady' ? 'Steady' : data.form_text;
+    return data.standing_text || '';
   }
 
   /* ---------- the title: "<N> PAs Rolling <stat>" ---------- */
@@ -336,13 +338,14 @@
     return fmt(data, v);
   }
 
-  /* The line is coloured by the same rule as the verdict: each stretch against HIS OWN earlier season (data.earlier, the
-     reference "Running hot" and "Running cold" use), with the same steady band (data.band, scaled by the window) and the
-     same direction (data.higher_is_better, so a lower K% for a batter, and a lower wOBA against a pitcher, is the better
-     end). Within the band it stays grey; past it, it moves toward red (.rf-hot's hue, the percentile rankings' hot end) when
-     better and blue (.rf-cold's, their cold end) when worse: visible as soon as it passes the band, full colour at twice the
-     band. With no verdict (a window under 50, too little earlier season) the whole line is grey: no claim is made. The
-     league is only the dashed reference line. Colour never carries a number: the tooltip and the summary line do. */
+  /* The line is coloured by the same rule, and from the same reference, as the verdict: each stretch against the LEAGUE
+     average (data.league, the dashed line, which is the grey centre of the scale; never his own season), with the same
+     "about the same" band (data.band, scaled by the window) and the same direction (data.higher_is_better, so a lower K%
+     for a batter, and a lower wOBA against a pitcher, is the better end). Within the band it stays grey; past it, it moves
+     toward red (.rf-hot's hue, the percentile rankings' good end) when better than the league and blue (.rf-cold's, their
+     bad end) when worse: visible as soon as it passes the band, full colour at twice the band. So a player who is above
+     the league all season never shows blue. With no verdict (a window under 50, no league average) the whole line is grey:
+     no claim is made. Colour never carries a number: the tooltip and the summary line do. */
   var HOT = 'var(--rf-hot-line)';
   var COLD = 'var(--rf-cold-line)';
 
@@ -352,10 +355,10 @@
   }
 
   function gradient(data, lo, hi, top, bottom) {
-    var judged = data.form !== null && data.earlier !== null && data.band, dir = data.higher_is_better ? 1 : -1;
+    var judged = data.standing !== null && data.league !== null && data.band, dir = data.higher_is_better ? 1 : -1;
     var g = svgEl('linearGradient', { id: 'rf-grad', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: top, y2: bottom });
     for (var k = 0; k <= 12; k += 1) {
-      var v = hi - (hi - lo) * k / 12, signed = judged ? dir * (v - data.earlier) : 0;
+      var v = hi - (hi - lo) * k / 12, signed = judged ? dir * (v - data.league) : 0;
       var better = judged ? ramp(signed, data.band) : 0, worse = judged ? ramp(-signed, data.band) : 0;
       var tone = better > 0 ? HOT : COLD, amount = better > 0 ? better : worse;
       var stop = svgEl('stop', { offset: String(k / 12), 'stop-color': 'currentColor' });
@@ -370,7 +373,7 @@
     var text = s.label + ' over the last ' + data.window + ' ' + data.unit_name + ', from ' + fmt(data, first.v) + ' to ' + fmt(data, last.v) +
       '. Now ' + fmt(data, data.current) + ', season ' + fmt(data, data.season_value);
     if (data.league !== null) { text += ', league average ' + fmt(data, data.league); }
-    return text + '.' + (data.form_text ? ' ' + data.form_text + '.' : '');
+    return text + '.' + (data.standing_text ? ' ' + data.standing_text + '.' : '');
   }
 
   function chart(data) {
@@ -487,7 +490,7 @@
       }
       return p;
     }
-    var cls = formClass(data);
+    var cls = standingClass(data);
     p.appendChild(make('b', 'rf-num ' + cls, fmt(data, data.current)));
     p.appendChild(dim('now'));
     p.appendChild(dim('\u00b7'));
@@ -496,7 +499,7 @@
     if (verdictWord(data)) {
       p.appendChild(dim('\u00b7'));
       var v = make('span', 'rf-verdict ' + cls, verdictWord(data));
-      v.title = data.form_text + ' ' + data.form_note;
+      v.title = data.standing_text + ' ' + data.standing_note;
       p.appendChild(v);
     }
     return p;
@@ -526,7 +529,7 @@
 
   function renderNote(data) {
     var s = statOf(data, data.stat);
-    ui.note.textContent = (s ? s.tip : '') + ' ' + data.form_note;
+    ui.note.textContent = (s ? s.tip : '') + ' ' + data.standing_note;
     ui.note.hidden = !state.noteOpen;
     ui.info.setAttribute('aria-expanded', String(state.noteOpen));
   }

@@ -215,26 +215,27 @@ def test_the_cards_give_every_stats_value_and_a_small_trend_for_the_chosen_windo
     assert len(json.dumps(out["cards"])) < 4_000 and len(json.dumps(out)) < 12_000   # small enough to ride along every request
 
 
-def test_the_payload_carries_the_reference_and_the_band_the_verdict_used(tmp_path):
+def test_the_payload_carries_the_league_reference_and_the_band_the_verdict_used(tmp_path):
     d = make_league(tmp_path)
     mine = player_rows(220)
     seed(d, mine + background(6000, 3))
     codes = [r["result"] for r in mine]
     out = run(d, window=50)
-    assert out["earlier"] == pytest.approx(hand_woba(codes[:-50]))           # the rest of his season: what the verdict compares with
-    assert out["band"] == pytest.approx(rf.band("woba", 50))
-    diff = out["current"] - out["earlier"]
-    assert out["form"] == ("steady" if abs(diff) < out["band"] else "hot" if diff > 0 else "cold")
+    assert out["league"] is not None and out["band"] == pytest.approx(rf.band("woba", 50))
+    ahead = out["current"] - out["league"]                                  # what the sentence and the colours compare with: the league
+    tier = 2 if ahead >= 2 * out["band"] else 1 if ahead >= out["band"] else -2 if ahead <= -2 * out["band"] else -1 if ahead <= -out["band"] else 0
+    assert out["standing"] == rf.STANDING_KEYS[tier + 2] and out["standing_text"] == rf.STANDING_TEXT[True][tier + 2]
+    assert "earlier" not in out and "form" not in out and "form_text" not in out and "form_note" not in out    # his own season is no reference
     k = run(d, window=100, stat="k_pct")                                    # a percent stat: points, as the verdict reads it
-    assert k["earlier"] == pytest.approx(100 * codes[:-100].count(K_) / 120) and k["band"] == pytest.approx(rf.band("k_pct", 100))
+    assert k["band"] == pytest.approx(rf.band("k_pct", 100)) and k["season_value"] == pytest.approx(100 * codes.count(K_) / 220)
 
 
-def test_no_reference_or_band_is_given_where_there_is_no_verdict(tmp_path):
+def test_no_band_is_given_where_there_is_no_verdict(tmp_path):
     d = make_league(tmp_path)
     seed(d, player_rows(220) + background(6000, 3))
-    for kw in ({"window": 25}, {"window": 200}):                             # under 50, and too little earlier season (20 PA)
-        out = run(d, **kw)
-        assert out["form"] is None and out["earlier"] is None and out["band"] is None, kw
+    out = run(d, window=25)                                                  # under 50: a plain line and no colour
+    assert out["standing"] is None and out["band"] is None and out["standing_text"] == "Too few to compare with the league"
+    assert out["league"] is not None                                         # the league line itself is still drawn
 
 
 def test_every_card_equals_the_same_stat_asked_for_on_its_own(tmp_path):
@@ -609,7 +610,7 @@ def test_the_route_says_nothing_to_show_for_a_player_with_no_plate_appearances(r
     assert route_client.get("/api/player/999999/recent-form").get_json() == {"available": False}
 
 
-# --- is he hot or cold: the recent window against the rest of his season
+# --- where he stands: the recent window against the league average (not his own season)
 
 
 def days_of(n, w, per_day=2):
@@ -623,110 +624,148 @@ def rows_of(codes, start_id=1, batter=HITTER, pitcher=PITCHER):
             for i, c in enumerate(codes)]
 
 
-def test_a_hitter_whose_last_50_beat_the_rest_of_his_season_is_running_hot_and_the_reverse_cold(tmp_path):
-    d = make_league(tmp_path)
-    seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
-    hot = run(d, window=50)
-    assert (hot["form"], hot["form_text"]) == ("hot", "Running hot compared with the rest of his season")
-    d2 = make_league(tmp_path / "b")
-    seed(d2, rows_of([HR] * 100 + [GO] * 50) + background(6000, 17))
-    cold = run(d2, window=50)
-    assert (cold["form"], cold["form_text"]) == ("cold", "Running cold compared with the rest of his season")
+HIGHER_TEXT = ("Well below the league", "Below the league", "About the league average", "Above the league", "Well above the league")
+LOWER_TEXT = ("Well worse than the league", "Worse than the league", "About the league average", "Better than the league",
+              "Well better than the league")
 
 
-def test_the_verdict_is_against_his_own_season_and_not_the_league(tmp_path):
-    """Every PA is a home run: far above the league, and exactly his own earlier form, so he is steady."""
-    d = make_league(tmp_path)
-    seed(d, rows_of([HR] * 150) + background(6000, 18))
-    out = run(d, window=50)
-    assert out["current"] > out["league"] + 1.0
-    assert (out["form"], out["form_text"]) == ("steady", "Steady compared with the rest of his season")
+def test_the_phrase_table_has_one_sentence_per_tier_worded_by_the_stats_direction():
+    assert rf.STANDING_KEYS == ("well_worse", "worse", "about", "better", "well_better")
+    assert rf.STANDING_TEXT == {True: HIGHER_TEXT, False: LOWER_TEXT}
+    assert rf.NOT_ENOUGH_TEXT == "Too few to compare with the league"
 
 
-def test_the_window_is_left_out_of_what_it_is_compared_with(tmp_path):
-    """50 plate appearances at 16% strikeouts, then 200 at 20%: the whole season is 19.2%, the earlier 50 are 16%.
-
-    Against the whole season 20% is inside the band (0.8 points); against the rest of the season it is 4.0 points and
-    clear of the 200-plate-appearance band (4.0 x sqrt(100/200) = 2.83), so he is cold."""
-    d = make_league(tmp_path)
-    codes = [K_] * 8 + [GO] * 42 + [K_] * 40 + [GO] * 160
-    seed(d, rows_of(codes) + background(6000, 22))
-    out = run(d, window=200, stat="k_pct")
-    assert out["current"] == pytest.approx(20.0) and out["season_value"] == pytest.approx(48 / 250 * 100)
-    assert abs(out["current"] - out["season_value"]) < 2.83                  # inside the band against the whole season
-    assert out["form"] == "cold"
-
-
-def test_a_window_under_50_is_never_called_hot_or_cold(tmp_path):
-    d = make_league(tmp_path)
-    seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
-    out = run(d, window=25)
-    assert out["form"] is None and out["form_text"] == "Too few to call hot or cold"
-    assert run(d, window=50)["form"] == "hot"
-
-
-def test_a_series_shorter_than_the_window_has_no_verdict(tmp_path):
-    d = make_league(tmp_path)
-    seed(d, player_rows(60) + background(6000, 19))
-    out = run(d, window=100)
-    assert out["enough"] is False and out["form"] is None and out["form_text"] is None
-
-
-def test_too_little_earlier_season_to_compare_with_is_said_so(tmp_path):
-    d = make_league(tmp_path)
-    seed(d, rows_of([GO] * 10 + [HR] * 100) + background(6000, 23))          # a 100 window leaves 10 earlier PAs
-    out = run(d, window=100)
-    assert out["enough"] is True and out["form"] is None and out["form_text"] == "Too few earlier to compare with"
-
-
-def test_a_pitcher_is_hot_when_the_numbers_against_him_get_better(tmp_path):
-    d = make_league(tmp_path)
-    faced = rows_of([GO] * 100 + [K_] * 50, batter=HITTER, pitcher=PITCHER)
-    seed(d, faced + background(6000, 20))
-    assert run(d, PITCHER, window=50, stat="k_pct")["form"] == "hot"          # more strikeouts
-    d2 = make_league(tmp_path / "b")
-    seed(d2, rows_of([GO] * 100 + [HR] * 50, batter=HITTER, pitcher=PITCHER) + background(6000, 20))
-    assert run(d2, PITCHER, window=50)["form"] == "cold"                      # more damage against him
+# (stat, window, side, higher_is_better, league, current, key): each row is one cell of the table. A margin is the side's band
+# for the window: wOBA .035 at 100, so .0495 at 50 and .02475 at 200; pitcher K% 3.5, batter K% 4.0, pitcher wOBA against .035.
+@pytest.mark.parametrize("stat, window, side, hib, league, current, key", [
+    ("woba", 100, "batter", True, 0.320, 0.320, "about"),
+    ("woba", 100, "batter", True, 0.320, 0.3549, "about"),                       # just inside the band
+    ("woba", 100, "batter", True, 0.320, 0.3551, "better"),                      # just outside it
+    ("woba", 100, "batter", True, 0.320, 0.3899, "better"),                      # just inside twice the band
+    ("woba", 100, "batter", True, 0.320, 0.3901, "well_better"),
+    ("woba", 100, "batter", True, 0.320, 0.2851, "about"),
+    ("woba", 100, "batter", True, 0.320, 0.2849, "worse"),
+    ("woba", 100, "batter", True, 0.320, 0.2499, "well_worse"),
+    ("woba", 50, "batter", True, 0.320, 0.3690, "about"),                        # the band is .0495 at 50
+    ("woba", 50, "batter", True, 0.320, 0.3700, "better"),
+    ("woba", 200, "batter", True, 0.320, 0.3450, "better"),                      # and .02475 at 200: .025 is clear of it
+    ("woba", 100, "batter", True, 0.320, 0.3450, "about"),                       # but inside it at 100
+    ("k_pct", 100, "batter", False, 22.0, 25.9, "about"),                        # a batter strikes out more: worse (band 4.0)
+    ("k_pct", 100, "batter", False, 22.0, 26.1, "worse"),
+    ("k_pct", 100, "batter", False, 22.0, 30.1, "well_worse"),
+    ("k_pct", 100, "batter", False, 22.0, 17.9, "better"),
+    ("k_pct", 100, "batter", False, 22.0, 13.9, "well_better"),
+    ("woba", 100, "pitcher", False, 0.320, 0.2849, "better"),                    # a pitcher: lower wOBA against is better (band .035)
+    ("woba", 100, "pitcher", False, 0.320, 0.2499, "well_better"),
+    ("woba", 100, "pitcher", False, 0.320, 0.3551, "worse"),
+    ("woba", 100, "pitcher", False, 0.320, 0.3901, "well_worse"),
+    ("xwoba", 100, "pitcher", False, 0.320, 0.2951, "about"),                    # a pitcher's xwOBA band is .025
+    ("xwoba", 100, "pitcher", False, 0.320, 0.2949, "better"),
+    ("k_pct", 100, "pitcher", True, 22.0, 25.6, "better"),                       # a pitcher strikes out more: better (band 3.5)
+    ("k_pct", 100, "pitcher", True, 22.0, 29.1, "well_better"),
+    ("k_pct", 100, "pitcher", True, 22.0, 18.4, "worse"),
+    ("k_minus_bb", 100, "pitcher", True, 14.0, 18.6, "better"),                  # band 4.5
+    ("k_minus_bb", 100, "pitcher", True, 14.0, 23.1, "well_better"),
+    ("bb_pct", 100, "pitcher", False, 8.0, 5.9, "better"),                       # band 2.0
+    ("fip", 100, "pitcher", False, 4.4, 3.5, "better"),                          # band 0.8
+    ("fip", 100, "pitcher", False, 4.4, 6.1, "well_worse"),
+])
+def test_the_tier_is_by_distance_from_the_league_in_bands_with_the_direction_applied(stat, window, side, hib, league, current, key):
+    got, text = rf._standing(stat, window, current, league, hib, side)
+    assert got == key
+    assert text == rf.STANDING_TEXT[hib][rf.STANDING_KEYS.index(key)]
 
 
-def test_a_batter_striking_out_more_than_before_is_cold_and_the_band_holds_small_moves(tmp_path):
-    def season(last_k, first_k):
-        return [K_] * first_k + [GO] * (200 - first_k) + [K_] * last_k + [GO] * (200 - last_k)
-
-    d = make_league(tmp_path)
-    seed(d, rows_of(season(44, 36)) + background(6000, 21))                   # 22% against 18% before: 4.0 points
-    cold = run(d, window=200, stat="k_pct")
-    assert cold["higher_is_better"] is False and cold["form"] == "cold"
-    d2 = make_league(tmp_path / "b")
-    seed(d2, rows_of(season(41, 39)) + background(6000, 21))                  # 20.5% against 19.5%: inside the band
-    assert run(d2, window=200, stat="k_pct")["form"] == "steady"
+def test_a_window_under_50_has_no_verdict_and_no_league_or_no_value_has_none_either():
+    assert rf._standing("woba", 25, 0.5, 0.320, True) == (None, "Too few to compare with the league")
+    assert rf._standing("woba", 49, 0.5, 0.320, True)[0] is None and rf._standing("woba", 50, 0.5, 0.320, True)[0] == "well_better"
+    assert rf._standing("woba", 100, 0.5, None, True) == (None, None)             # no league average: nothing to say, nothing coloured
+    assert rf._standing("woba", 25, 0.5, None, True) == (None, None)
+    assert rf._standing("woba", 100, None, 0.320, True) == (None, None)
 
 
-def test_the_steady_band_is_a_fixed_rule_of_thumb_that_narrows_as_the_window_grows():
+def test_the_margins_are_a_fixed_rule_of_thumb_that_narrows_as_the_window_grows():
     assert rf.STEADY_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.035, "ops": 0.08, "k_pct": 4.0, "bb_pct": 3.0}
     assert rf.PITCHER_BAND_AT_100 == {"woba": 0.035, "xwoba": 0.025, "fip": 0.8, "k_minus_bb": 4.5, "k_pct": 3.5, "bb_pct": 2.0}
-    assert rf.MIN_VERDICT_WINDOW == 50 and rf.MIN_EARLIER_PA == 50
+    assert rf.MIN_VERDICT_WINDOW == 50
     assert rf.band("woba", 100) == pytest.approx(0.035)
     assert rf.band("woba", 50) == pytest.approx(0.035 * 2 ** 0.5)                # 0.0495
     assert rf.band("woba", 200) == pytest.approx(0.035 / 2 ** 0.5)               # 0.02475
     assert rf.band("k_pct", 25) == pytest.approx(8.0) and rf.band("bb_pct", 100) == pytest.approx(3.0)
 
 
-def test_a_move_just_inside_or_outside_the_band_is_steady_or_not():
-    assert rf._form("woba", 50, 0.540, 0.500, True)[0] == "steady"              # 0.040 < 0.0495
-    assert rf._form("woba", 100, 0.540, 0.500, True)[0] == "hot"                # 0.040 >= 0.035
-    assert rf._form("woba", 200, 0.470, 0.500, True)[0] == "cold"               # 0.030 >= 0.02475
-    assert rf._form("k_pct", 100, 24.0, 21.0, False)[0] == "steady"             # 3.0 < 4.0
-    assert rf._form("k_pct", 100, 25.5, 21.0, False)[0] == "cold"               # more strikeouts for a batter
-    assert rf._form("k_pct", 100, 25.5, 21.0, True)[0] == "hot"                 # the same move for a pitcher
+def test_the_owners_hitter_far_above_the_league_all_season_is_above_it_whatever_his_own_season_did(tmp_path):
+    """A hitter who hit a home run every time for 100 plate appearances, then a single every time for 50: his last 50 are far
+    below his own season (2.0 to .9) and far above the league. The old rule called that cold; it is well above the league."""
+    d = make_league(tmp_path)
+    seed(d, rows_of([HR] * 100 + [S] * 50) + background(6000, 17))
+    out = run(d, window=50)
+    assert out["current"] < out["season_value"] and out["current"] > out["league"] + 2 * out["band"]
+    assert (out["standing"], out["standing_text"]) == ("well_better", "Well above the league")
+    assert min(p["v"] for p in out["points"]) > out["league"] + 2 * out["band"]       # and the whole line is above the league
 
 
-def test_the_note_on_hot_and_cold_says_it_is_a_rule_of_thumb(tmp_path):
+def test_a_hitter_who_is_improving_but_still_under_the_league_is_below_it(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([GO] * 100 + [S] * 4 + [GO] * 46) + background(6000, 17))        # 4 singles in the last 50: .072, from nothing
+    out = run(d, window=50)
+    assert out["current"] > 0 and out["current"] < out["league"] - 2 * out["band"]
+    assert (out["standing"], out["standing_text"]) == ("well_worse", "Well below the league")
+
+
+def test_a_pitcher_is_better_than_the_league_when_the_numbers_against_him_are_lower_whatever_he_did_before(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([GO] * 100 + [K_] * 50, batter=HITTER, pitcher=PITCHER) + background(6000, 20))
+    out = run(d, PITCHER, window=50, stat="k_pct")
+    assert out["higher_is_better"] is True and (out["standing"], out["standing_text"]) == ("well_better", "Well above the league")
+    d2 = make_league(tmp_path / "b")
+    seed(d2, rows_of([HR] * 150, batter=HITTER, pitcher=PITCHER) + background(6000, 20))     # all home runs against him, all season
+    worse = run(d2, PITCHER, window=50)
+    assert worse["higher_is_better"] is False and (worse["standing"], worse["standing_text"]) == ("well_worse", "Well worse than the league")
+
+
+def test_a_batter_striking_out_more_than_the_league_is_worse_and_less_is_better(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([K_] * 100) + background(6000, 21))
+    out = run(d, window=100, stat="k_pct")
+    assert out["higher_is_better"] is False and out["current"] == pytest.approx(100.0) and out["current"] > out["league"] + 2 * out["band"]
+    assert (out["standing"], out["standing_text"]) == ("well_worse", "Well worse than the league")
+    d2 = make_league(tmp_path / "b")
+    strikeouts = rows_of([K_] * 700 + [GO] * 300, start_id=20_000, batter=777, pitcher=778)         # a league that does strike out: 10%
+    seed(d2, rows_of([GO] * 100) + background(6000, 21) + strikeouts)
+    better = run(d2, window=100, stat="k_pct")
+    assert better["current"] == 0.0 and better["league"] > 8.0 and better["standing_text"] == "Well better than the league"
+
+
+def test_a_series_shorter_than_the_window_has_no_verdict(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, player_rows(60) + background(6000, 19))
+    out = run(d, window=100)
+    assert out["enough"] is False and out["standing"] is None and out["standing_text"] is None
+
+
+def test_a_league_too_small_for_an_average_gives_no_verdict_and_no_colour(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([HR] * 150) + background(300, 17))                           # under MIN_LEAGUE_PA plate appearances in all
+    out = run(d, window=50)
+    assert out["league"] is None and out["standing"] is None and out["standing_text"] is None and out["band"] is None
+
+
+def test_the_season_and_the_league_are_both_in_the_payload_and_only_the_league_is_a_reference(tmp_path):
     d = make_league(tmp_path)
     seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
-    note = run(d, window=50)["form_note"]
+    out = run(d, window=50)
+    assert out["season_value"] == pytest.approx(hand_woba([GO] * 100 + [HR] * 50))
+    assert out["league"] is not None and out["league"] != out["season_value"]
+
+
+def test_the_note_says_colour_is_against_the_league_and_only_a_rule_of_thumb(tmp_path):
+    d = make_league(tmp_path)
+    seed(d, rows_of([GO] * 100 + [HR] * 50) + background(6000, 17))
+    note = run(d, window=50)["standing_note"]
+    assert "league average, not with his own season" in note and "red is better than the league, blue is worse" in note
     assert "only a rule of thumb" in note and "statistical" not in note
-    assert run(d, window=25)["form_note"] == note                                # said whatever the window
+    assert run(d, window=25)["standing_note"] == note                              # said whatever the window
 
 
 # --- one point per game day, and windows that are offered only when they give a trend (#145 owner decision)
