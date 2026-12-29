@@ -22,10 +22,13 @@ function initSort(table) {
 
 function sortTable(th) {
   const table = th.closest("table");
-  const tbody = table.querySelector("tbody");
+  const tbody = table && table.querySelector("tbody");
+  if (!table || !tbody) return;
   const idx = Array.from(th.parentNode.children).indexOf(th);
   const type = th.dataset.sort;
-  const rows = Array.from(tbody.querySelectorAll("tr"));
+  const isSpanRow = r => Array.from(r.children).some(c => (c.colSpan || parseInt(c.getAttribute && c.getAttribute("colspan"), 10) || 1) > 1);
+  const rows = Array.from(tbody.querySelectorAll("tr")).filter(r => !isSpanRow(r) && r.children[idx]);
+  if (!rows.length) return;
 
   const asc = th.classList.contains("sort-asc");
   table.querySelectorAll("th").forEach(h => h.classList.remove("sort-asc", "sort-desc"));
@@ -34,6 +37,7 @@ function sortTable(th) {
 
   rows.sort((a, b) => {
     const cellA = a.children[idx], cellB = b.children[idx];
+    if (!cellA || !cellB) return 0;
     if (type === "num") {
       const va = parseFloat(cellA.dataset.sortValue ?? cellA.textContent.replace(/[$M,k]/gi, "")) || 0;
       const vb = parseFloat(cellB.dataset.sortValue ?? cellB.textContent.replace(/[$M,k]/gi, "")) || 0;

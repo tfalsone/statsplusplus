@@ -1,0 +1,21 @@
+{# Shared /league lazy-tab live region, skeleton, empty & error macros (#142 slice 3a-1). #}
+{% macro live_region(id='lt-live-status') -%}
+<div id="{{ id }}" class="lt-sr-only" role="status" aria-live="polite"></div>
+{%- endmacro %}
+{% macro skeleton(rows=6, toolbar=True) -%}
+<div class="lt-skel" aria-hidden="true">
+  {%- if toolbar %}<div class="lt-skel-toolbar"><div class="lt-skel-bar lt-skel-pill"></div><div class="lt-skel-bar lt-skel-pill lt-skel-pill-wide"></div><div class="lt-skel-bar lt-skel-pill lt-skel-pill-wide"></div></div>{% endif -%}
+  <div class="lt-skel-rows">
+    {%- for _ in range(rows) %}<div class="lt-skel-row">{%- for _ in range(8) %}<div class="lt-skel-bar"></div>{% endfor -%}</div>{% endfor -%}
+  </div>
+</div>
+{%- endmacro %}
+{% macro empty_state(message, cta_label=None, cta_id=None) -%}
+<div class="lt-empty"><p>{{ message }}</p>{%- if cta_label %}<button type="button" class="lt-cta"{% if cta_id %} id="{{ cta_id }}"{% endif %}>{{ cta_label }}</button>{% endif -%}</div>
+{%- endmacro %}
+{% macro error_state(label, message='The request timed out or returned an error. Your other tabs are still available.') -%}
+<div class="lt-error" role="alert">
+  <div><strong>Could not load {{ label }}.</strong><span>{{ message }}</span></div>
+  <button type="button" class="lt-cta lt-retry">Retry</button>
+</div>
+{%- endmacro %}

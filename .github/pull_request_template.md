@@ -4,6 +4,9 @@
 
 <!-- What changed and why. The smallest visual that makes it clear: pseudocode, call tree, file tree or a diff sketch. -->
 
+<!-- Keep Closes #<N> un-backticked on its own line so GitHub auto-closes the issue on merge; delete this line if no issue applies. -->
+Closes #<N>
+
 ## Evidence
 
 - **Before:** <failing test run / output / screenshot, with the command>
