@@ -262,15 +262,16 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     series = reader.load_series(conn, player_id, side=side)
     if not series.rows or series.year is None:
         return {"available": False}
+    season: int = series.year
 
     windows, default_window = (_pitcher_windows(len(series.rows)) if side == "pitcher"
                                else _windows(rs.ordered(series.rows), _UNIT_OF_SIDE[side]))
     if window is None:
         window = default_window
     weights = reader.load_league_woba(league_dir)
-    contact = reader.league_contact_model(conn, weights, series.year) if weights is not None else None
+    contact = reader.league_contact_model(conn, weights, season) if weights is not None else None
     model = contact.model if contact is not None else None
-    fip = pitcher_outs.league_fip_constant(conn, series.year) if side == "pitcher" else None
+    fip = pitcher_outs.league_fip_constant(conn, season) if side == "pitcher" else None
     offered = [(k, label, group) for k, label, group in _STATS_BY_SIDE[side]
                if (k not in ("woba", "xwoba") or weights is not None) and (k != "xwoba" or model is not None)
                and (k != "fip" or fip is not None)]
@@ -280,8 +281,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     if stat not in keys:
         raise BadRequest(f"stat must be one of {keys}")
     if fip is not None:                                           # his innings, from the outs made while he faced each batter
-        made = pitcher_outs.load_outs(conn, {r["game_id"] for r in series.rows}, series.year)
-        series = rs.PaSeries(side=side, rows=tuple({**r, "outs_made": made.get(r["pa_id"], 0)} for r in series.rows), year=series.year)
+        made = pitcher_outs.load_outs(conn, {r["game_id"] for r in series.rows}, season)
+        series = rs.PaSeries(side=side, rows=tuple({**r, "outs_made": made.get(r["pa_id"], 0)} for r in series.rows), year=season)
 
     expected = _expected_from(model)
 
@@ -293,7 +294,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     cards = [_card(k, label, res if k == stat else rolled(k), side) for k, label, _ in offered]
     # The result mix and the model are separate in-memory caches, each good for CONTACT_TTL seconds from its own read, so
     # for up to that long the two can describe slightly different data. Both feed one number only for xwOBA.
-    mix = reader.league_result_mix(conn, series.year)
+    mix = reader.league_result_mix(conn, season)
     if sum(n for _, _, n in mix) < MIN_LEAGUE_PA:                 # too few plate appearances to call an average
         league = None
     else:
@@ -306,7 +307,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         "role": side,
         "unit": res.unit,
         "unit_name": _UNIT_NAMES[res.unit],
-        "season": series.year,
+        "season": season,
         "n": res.n,
         "label": res.label,
         "enough": res.enough,
