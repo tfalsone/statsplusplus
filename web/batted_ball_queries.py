@@ -25,7 +25,7 @@ from statsplusplus.data import batted_ball_aggregate as bba
 
 HARD = "Hard-hit % (league's top quarter)"
 HARD_ALLOWED = "Hard-hit % allowed (league's top quarter)"
-GAP = "Luck gap (wOBA \u2212 xwOBA)"
+GAP = "Results gap (wOBA \u2212 xwOBA)"
 
 # (key shown in the dropdown, internal column, decimals, direction, plain description)
 HITTER_BB = [

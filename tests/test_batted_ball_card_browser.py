@@ -395,7 +395,7 @@ def test_the_legend_is_one_short_sentence_per_figure(ctx, base_url):
         c = card(pg)
         text = c.locator(".bbc-legend").inner_text()
         sentences = [s for s in text.split(". ") if s.strip()]
-        assert len(sentences) == (3 if pid == 100 else 2) and sentences[0].startswith("Map:") and len(sentences[0]) <= 145, sentences      # the pitcher wording asked for is 141
+        assert len(sentences) == (3 if pid == 100 else 2) and sentences[0].startswith("Map:") and len(sentences[0]) <= 165, sentences      # the pitcher wording asked for is 161
         assert all(len(s) <= 110 for s in sentences[1:]), sentences
 
 

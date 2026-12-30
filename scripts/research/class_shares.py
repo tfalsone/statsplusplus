@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from statsplusplus import ball_classes as bc  # noqa: E402
 from statsplusplus import contact_quality as cq  # noqa: E402
+from statsplusplus.data import plate_appearance_reader as reader  # noqa: E402
 
 
 def pct(xs: list[float], q: float) -> float:
@@ -38,16 +39,14 @@ def main() -> int:
     ap.add_argument("--weights-json", type=Path, help="a JSON file with the league's wOBA weights (ubb, hbp, b1, b2, b3, hr)")
     a = ap.parse_args()
     conn = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
-    season = a.season or conn.execute("SELECT MAX(year) FROM plate_appearances WHERE game_type = 0").fetchone()[0]
+    season = a.season or conn.execute("SELECT MAX(year) FROM plate_appearances WHERE game_type = ?", (reader.REGULAR_SEASON,)).fetchone()[0]
     weights = None
     if a.weights_json:
         data = json.loads(a.weights_json.read_text())
         block = data.get("run_space", data).get("woba_weights", data)
         weights = {k: float(block[k]) for k in ("ubb", "hbp", "b1", "b2", "b3", "hr")}
     rows = [{"exit_velo": r[0], "launch_angle": r[1], "result": r[2], "sac": r[3], "batter": r[4], "pitcher": r[5]} for r in conn.execute(
-        "SELECT exit_velo, launch_angle, result, sac, batter_id, pitcher_id FROM plate_appearances "
-        "WHERE year = ? AND game_type = 0 AND exit_velo IS NOT NULL AND launch_angle IS NOT NULL AND result IN (%s)"
-        % ",".join(str(c) for c in sorted(cq.IN_PLAY)), (season,))]       # the aggregate's own filter, then cq.is_batted
+        "SELECT exit_velo, launch_angle, result, sac, batter_id, pitcher_id " + reader._BATTED_SQL, (season, reader.REGULAR_SEASON))]   # the reader's own filter
     rows = [r for r in rows if cq.is_batted(r)]
     n = len(rows)
     if not n:

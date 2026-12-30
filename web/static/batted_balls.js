@@ -318,7 +318,7 @@
       var m = !F.league ? 'Map: the solid line holds his densest half'
         : (pit ? 'Map: red is the contact a pitcher wants, blue is the contact he does not want; solid line the densest half, dashed the league\u2019s'
                : 'Map: red is better contact, blue is worse; solid line his densest half, dashed the league\u2019s');
-      parts.push(m + (F.barrel.length ? ', gold barrels.' : '.'));
+      parts.push(m + (F.barrel.length ? ', gold the league\u2019s best 7% by value.' : '.'));
     }
     var gold = d.mix.barrel ? ', red barrels (tick: the league)' : '';
     parts.push((tinted

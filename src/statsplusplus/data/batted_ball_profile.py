@@ -21,6 +21,7 @@ import math
 import sqlite3
 from pathlib import Path
 from typing import Any, Optional
+from collections.abc import Sequence
 
 from statsplusplus import ball_classes as bc
 from statsplusplus import contact_quality as cq
@@ -181,7 +182,7 @@ def _mmdd(date: Any) -> int:
         return 0
 
 
-def statcast(rows: list[tuple[float, float, int, int, Optional[str]]], lg_shares: Optional[list[float]]) -> dict[str, Any]:
+def statcast(rows: list[tuple[float, float, int, int, Optional[str]]], lg_shares: Optional[Sequence[float]]) -> dict[str, Any]:
     """The Statcast map's data from his batted balls: each ball's class (``ball_classes``, computed here, never stored), the tally by
     result, his share of balls in each class beside the league's (``lg``, None without a league), and either the balls themselves
     (``balls``: whole exit velocity and angle, result letter, month and day as MMDD (0 when the date is missing), class index) or, over

@@ -91,7 +91,7 @@ def test_the_new_ui_files_use_no_inline_script_scoped_styles_tokens_and_textcont
             assert part.strip().startswith(".bbc"), part
     # the only fixed colours are the data-viz ones: label white or black (picked per tint for contrast) and the barrels' gold;
     # the results gap has no good or bad colour, only neutral tones
-    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#000", "#d42f2b", "#f5c542"}    # labels white or black, the Barrel class red on the ribbon's strip, gold on the grid map's zone
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#000", "#e8322c", "#f5c542"}    # labels white or black, the Barrel class red on the ribbon's strip, gold on the grid map's zone
 
 
 def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_sweep():
@@ -109,6 +109,11 @@ def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_s
     assert "eval(" not in js
 
 
-def test_the_ribbons_barrel_strip_is_the_barrel_classs_red_not_the_old_gold():
+def test_the_barrel_red_is_written_once_in_a_token_and_the_strip_uses_it():
     css = (STATIC / "batted_balls.css").read_text()
-    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: #d42f2b; \}", css) and "bbc-barrel { fill: #f5c542" not in css
+    assert len(re.findall(r"--bbc-class-barrel:\s*#e8322c;", css)) == 1
+    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: var\(--bbc-class-barrel\); \}", css)
+    src = (_ROOT / "src" / "statsplusplus" / "ball_classes.py").read_text()
+    assert "--bbc-class-barrel" in src and "e8322c" not in src and "d42f2b" not in src, "the docstring names the token, not a value"
+    for path in list(STATIC.glob("*.css")) + list(STATIC.glob("*.js")):
+        assert "d42f2b" not in path.read_text(), path.name           # the earlier value is nowhere
