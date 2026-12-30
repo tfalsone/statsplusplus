@@ -162,7 +162,7 @@ statsplusplus/
 │   ├── templates/                  # Jinja2 templates (shared partials: _dev_feedback.html, _advanced_season.html, _batted_balls.html, _league_rankings.html, _league_tab_states.html, _prospect_macros.html, _recent_form.html, _structure_editor.html)
 │   └── static/                     # CSS, JS, favicon assets (style.css, advanced_season.{css,js}, batted_balls.{css,js}, dev_feedback.{css,js}, league_tabs.{css,js}, money.js, recent_form.{css,js}, sort.js)
 │
-├── tests/                      # Test suite (~975 tests)
+├── tests/                      # Test suite (~980 tests)
 │   ├── models/                     # Model + utility tests
 │   ├── evaluation/                 # Pure computation tests
 │   ├── data/                       # DB integration tests

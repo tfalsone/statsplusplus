@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 157 — Lazy `/league` Advanced Scatter tab (`/api/league/scatter`) (`#142`, slice 3d)
+
+- **`web/api_routes.py` & `src/statsplusplus/web/routes/league.py`.** Added `GET /api/league/scatter` returning `queries.get_scatter_data()` cached via `LeagueCache.get_or_set_league(..., copy_value=True)` (with graceful uncached fallback); removed eager `get_scatter_data()` call and `scatter` kwarg from `GET /league` while preserving `/api/league/advanced?season=`.
+- **`web/templates/_advanced_season.html`, `web/static/advanced_season.js`, `web/templates/league.html` & `web/static/league_tabs.css`.** Removed SSR `scatter.bb` / `#advs-seasons` and `scatter|tojson`; exported `window.AdvSeason = { init, cancel }` (with `AdvChart.loaded` `defer`-race guard); kept `.panel` + `<h2>Advanced Stats</h2>` permanent with `#adv-season-bar` above `#advanced-status` / `#advanced-content` so empty newest seasons can step to earlier populated seasons; wired `LeagueTabs.register('advanced', ...)` with `onShow()` redraw, empty-side guards, stale tooltip hides, WCAG 2.5.3 `<label for="adv-x/y">`, keyboard `<button type="button">` `#adv-bat`/`#adv-pit`/`All`/`None`, and narrow `tabindex="0" role="region"` `#adv-wrap`. Tests: `tests/web/test_league_lazy_scatter.py`, `tests/test_advanced_batted_ball.py`, `tests/test_web_smoke.py` (62 → 63 routes).
+
+---
+
 ## Session 156 — Latest-`eval_date` scoping across web queries (`#142`, slice 2e)
 
 - **`web/team_queries.py`.** Scoped `LEFT JOIN prospect_fv` in `get_minor_league_roster`, `get_org_minor_league_roster`, and `get_minor_league_notables` to `store.latest_prospect_date(conn)` (`AND pf.eval_date = ?`), preventing multi-`eval_date` row duplication while preserving players with `NULL` FV columns on un-evaluated databases.
