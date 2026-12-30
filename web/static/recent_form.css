@@ -104,3 +104,22 @@
 .rf .rf-c-right { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: flex-end; }
 .rf .rf-c-val { font-weight: 600; font-variant-numeric: tabular-nums; }
 .rf .rf-cardspark { display: block; }
+/* The ratings band (#145): where players with his ratings usually land. Neutral grey on purpose: red and blue belong to the league
+   verdict and the band must never read as a second one. --text-dim is 4.7:1 on the panel, so the label clears 4.5:1 and the
+   band's two edges and centre line clear 3:1 (WCAG 1.4.11); the fill is only a light wash between the edges. */
+.rf .rf-band { pointer-events: none; }
+.rf .rf-band-fill { fill: var(--text-dim); fill-opacity: .16; }
+.rf .rf-band-edge { stroke: var(--text-dim); stroke-width: 1; }
+.rf .rf-band-centre { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: .9; }
+.rf .rf-chart text.rf-band-lab { fill: var(--text-dim); font-style: italic; }
+.rf.rf-band-off .rf-band { display: none; }
+.rf .rf-explain { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 11px; color: var(--text-dim); }
+.rf .rf-sw { flex: none; width: 22px; height: 10px; box-sizing: border-box; background: color-mix(in srgb, var(--text-dim) 16%, transparent);
+  border-top: 1px solid var(--text-dim); border-bottom: 1px solid var(--text-dim); }
+.rf .rf-band-toggle {
+  font: inherit; font-size: 11px; margin-left: auto; min-height: 24px; min-width: 44px; padding: 2px 8px; cursor: pointer;
+  color: var(--text-dim); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px;
+}
+.rf .rf-band-toggle:hover { color: var(--text); border-color: var(--text); }
+.rf .rf-band-toggle:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.rf.rf-band-off .rf-sw, .rf.rf-band-off .rf-explain-t { display: none; }
