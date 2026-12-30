@@ -1088,14 +1088,24 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
-<div class="tab-bar">
-  <button class="tab active" data-tab="overview">Overview</button>
-  {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}<button class="tab" data-tab="stats">Stats</button>{% endif %}
-  {% if p.pctile_history_all %}<button class="tab" data-tab="advanced">Advanced</button>{% endif %}
-  {% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}<button class="tab" data-tab="development">Development</button>{% endif %}
-  {% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}<button class="tab" data-tab="outlook">Outlook</button>{% endif %}
-  {% if p.valuation or (p.contract and p.contract.remaining) %}<button class="tab" data-tab="valuation">Valuation</button>{% endif %}
+{# The tab bar. On the player page the tabs are buttons that switch panels; on the Statcast page (its own address) they are links back to the
+   player page's tabs, and Statcast is the current one. The bar scrolls sideways inside itself when it is wider than the page. #}
+{% macro tab_item(name, label) -%}
+{% if statcast_page %}<a class="tab" href="{{ url_for('player.player', pid=p.player_id, tab=name) }}">{{ label }}</a>{% else %}<button class="tab{{ ' active' if name == 'overview' }}" data-tab="{{ name }}">{{ label }}</button>{% endif %}
+{%- endmacro %}
+<div class="tab-bar tab-bar-scroll">
+  {{ tab_item('overview', 'Overview') }}
+  {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}{{ tab_item('stats', 'Stats') }}{% endif %}
+  {% if p.pctile_history_all %}{{ tab_item('advanced', 'Advanced') }}{% endif %}
+  {% if show_batted_balls %}<a class="tab{{ ' active' if statcast_page }}" href="{{ url_for('player.statcast', pid=p.player_id) }}"{% if statcast_page %} aria-current="page"{% endif %}>Statcast</a>{% endif %}
+  {% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}{{ tab_item('development', 'Development') }}{% endif %}
+  {% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}{{ tab_item('outlook', 'Outlook') }}{% endif %}
+  {% if p.valuation or (p.contract and p.contract.remaining) %}{{ tab_item('valuation', 'Valuation') }}{% endif %}
 </div>
+
+{% if statcast_page %}
+{% include "_statcast.html" %}
+{% else %}
 
 {# ══ Overview tab ══ #}
 <div class="tab-content active" id="tab-overview">
@@ -1110,7 +1120,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
       {{ scouting_panel() }}
       {{ stats_snapshot() }}
       {% if show_recent_form %}{% include "_recent_form.html" %}{% endif %}
-      {% if show_batted_balls %}{% include "_batted_balls.html" %}{% endif %}
+      {% if show_batted_balls %}{% include "_statcast_teaser.html" %}{% endif %}
       {{ percentile_panel() }}
       {{ fielding_pctile_panel() }}
     </div>
@@ -1676,9 +1686,11 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 </div>
 {% endif %}
 
+{% endif %}{# statcast_page #}
 {% endblock %}
 
 {% block scripts %}
+{% if not statcast_page %}
 <script>
 function toggleSplits(btn) {
   var panel = btn.closest('.panel');
@@ -2105,6 +2117,13 @@ function openPlayerTab(name) {
   var b = document.querySelector('.tab-bar .tab[data-tab="' + name + '"]');
   if (b) { b.click(); window.scrollTo({top: b.getBoundingClientRect().top + window.scrollY - 60}); }
 }
+// The Statcast page links back to a tab as ?tab=<name>: open it (matched against the tab buttons, never used as a selector).
+(function(){
+  var want = new URLSearchParams(window.location.search).get('tab');
+  if (!want) return;
+  document.querySelectorAll('.tab-bar .tab[data-tab]').forEach(function(b){ if (b.dataset.tab === want) b.click(); });
+})();
 
 </script>
+{% endif %}
 {% endblock %}

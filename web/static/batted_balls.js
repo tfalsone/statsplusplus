@@ -1,4 +1,4 @@
-/* Batted-ball card on the player page (#145). Fills #batted-balls from /api/player/<pid>/batted-balls: a headline (what kind of contact,
+/* Batted-ball card on the Statcast tab (#145). Fills #batted-balls from /api/player/<pid>/batted-balls: a headline (what kind of contact,
  * how good it is, and a verdict on how his results compare with it), the contact ribbon (ground balls, line drives, fly balls and popups against the league's) and
  * the results gauge (what his contact produced against what it should have, against the league's hitters; none for a pitcher). The exact figures are only in a
  * collapsed "Show the numbers" disclosure; the figures answer the pointer only (a tooltip on hover, nothing on touch or keys) and each
@@ -136,81 +136,6 @@
     return svg;
   }
 
-  /* ---------------------------------------------------------------- the contact fingerprint */
-  /* Exit velocity (across, harder to the right) by launch angle (up, in the air at the top) on the contact model's own bins, inside the
-   * window the route sends (balls outside it are counted in the disclosure, not drawn). The wash is the league's value per ball in each
-   * cell on the card's grey-centred scale: grey at the league's own value per ball, red above it and blue below (a pitcher's flipped, as
-   * the ribbon's), each side stretched to its end so both hues show. His balls are bubbles; the solid line holds the densest half of
-   * them, the dashed one the densest half of the league's (one rule for both), and gold marks the barrel zone. No numeric axes. */
-  var FW = 300, FH = 196, FX = 18, FY = 4, FPW = 276, FPH = 168;
-
-  function outline(cells, g, cw, ch) {
-    var has = {}, parts = [];
-    cells.forEach(function (c) { has[c[0] + ',' + c[1]] = true; });
-    cells.forEach(function (c) {
-      var x = FX + (c[0] - g.e0) * cw, y = FY + (g.j1 - c[1]) * ch;
-      if (!has[(c[0] - 1) + ',' + c[1]]) { parts.push('M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'v' + ch.toFixed(1)); }
-      if (!has[(c[0] + 1) + ',' + c[1]]) { parts.push('M' + (x + cw).toFixed(1) + ' ' + y.toFixed(1) + 'v' + ch.toFixed(1)); }
-      if (!has[c[0] + ',' + (c[1] + 1)]) { parts.push('M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'h' + cw.toFixed(1)); }
-      if (!has[c[0] + ',' + (c[1] - 1)]) { parts.push('M' + x.toFixed(1) + ' ' + (y + ch).toFixed(1) + 'h' + cw.toFixed(1)); }
-    });
-    return parts.join('');
-  }
-
-  function cellTip(d, c, g) {
-    var pit = d.side === 'pitcher', F = d.fingerprint;
-    var ev = c[0] === g.e1 ? (5 * c[0]) + '+ mph' : (5 * c[0]) + ' to ' + (5 * c[0] + 5) + ' mph';      /* the model's top bin is open */
-    var head = ev + ', ' + (6 * c[1]) + ' to ' + (6 * c[1] + 6) + ' degrees: ';
-    var mine = pit ? c[2] + (c[2] === 1 ? ' ball allowed' : ' balls allowed') : c[2] + ' of his balls';
-    mine += ' (' + (100 * c[2] / d.bip).toFixed(1) + '%)';
-    if (!F.league) { return head + mine; }
-    var lg = F.lg_total ? (100 * c[3] / F.lg_total).toFixed(1) + '% of the league\u2019s balls' : '';
-    if (!c[3]) { return head + mine + '. League: too few league balls here.'; }        /* under FP_MIN_LEAGUE_CELL, so no value either */
-    return head + mine + '. League: ' + lg + ', worth ' + (c[4] / 1000).toFixed(3) + ' wOBA per ball.';
-  }
-
-  function fingerprint(d) {
-    var F = d.fingerprint, g = F.grid, pit = d.side === 'pitcher';
-    var cw = FPW / (g.e1 - g.e0 + 1), ch = FPH / (g.j1 - g.j0 + 1);
-    var svg = svgEl('svg', { viewBox: '0 0 ' + FW + ' ' + FH, preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
-    function yOf(a) { return FY + (g.j1 + 1 - a / 6) * ch; }
-    svg.appendChild(svgEl('rect', { x: FX, y: yOf(32).toFixed(1), width: FPW, height: (yOf(8) - yOf(32)).toFixed(1), 'class': 'bbc-sweet' }));
-    var top = 1;
-    function washT(v) {                 /* 0.5 at the league's value per ball; each side stretched to its own end, eased so mid values show */
-      var t = v >= F.v_mid ? 0.5 + 0.5 * Math.pow((v - F.v_mid) / Math.max(F.v_hi - F.v_mid, 1), 0.6)
-                           : 0.5 - 0.5 * Math.pow((F.v_mid - v) / Math.max(F.v_mid - F.v_lo, 1), 0.6);
-      return pit ? 1 - t : t;
-    }
-    F.cells.forEach(function (c) { if (c[2] > top) { top = c[2]; } });
-    if (F.league) {
-      F.cells.forEach(function (c) {
-        if (!c[3]) { return; }
-        var t = washT(c[4]);
-        var r = svgEl('rect', { x: (FX + (c[0] - g.e0) * cw).toFixed(1), y: (FY + (g.j1 - c[1]) * ch).toFixed(1), width: cw.toFixed(1), height: ch.toFixed(1), 'class': 'bbc-wash' });
-        r.style.setProperty('--t', t.toFixed(3));
-        svg.appendChild(r);
-      });
-    }
-    var xc = FX + (F.cut / 5 - g.e0) * cw;
-    svg.appendChild(svgEl('line', { x1: xc.toFixed(1), y1: FY, x2: xc.toFixed(1), y2: FY + FPH, 'class': 'bbc-cut' }));
-    F.cells.forEach(function (c) {
-      if (!c[2]) { return; }
-      svg.appendChild(svgEl('circle', { cx: (FX + (c[0] - g.e0 + 0.5) * cw).toFixed(1), cy: (FY + (g.j1 - c[1] + 0.5) * ch).toFixed(1),
-        r: (1.5 + 7.5 * Math.sqrt(c[2] / top)).toFixed(1), 'class': 'bbc-bub' }));
-    });
-    if (F.lg_core.length) { svg.appendChild(svgEl('path', { d: outline(F.lg_core, g, cw, ch), 'class': 'bbc-lgcore' })); }
-    if (F.barrel.length) { svg.appendChild(svgEl('path', { d: outline(F.barrel, g, cw, ch), 'class': 'bbc-brl' })); }
-    svg.appendChild(svgEl('path', { d: outline(F.his_core, g, cw, ch), 'class': 'bbc-core' }));
-    F.cells.forEach(function (c) {
-      svg.appendChild(svgEl('rect', { x: (FX + (c[0] - g.e0) * cw).toFixed(1), y: (FY + (g.j1 - c[1]) * ch).toFixed(1), width: cw.toFixed(1), height: ch.toFixed(1),
-        'class': 'bbc-cell', 'data-tip': cellTip(d, c, g) }));
-    });
-    var w1 = svgEl('text', { x: FX - 6, y: FY, 'text-anchor': 'end', transform: 'rotate(-90 ' + (FX - 6) + ' ' + FY + ')' }); w1.textContent = 'in the air'; svg.appendChild(w1);
-    var w2 = svgEl('text', { x: FX - 6, y: FY + FPH, transform: 'rotate(-90 ' + (FX - 6) + ' ' + (FY + FPH) + ')' }); w2.textContent = 'on the ground'; svg.appendChild(w2);
-    var w3 = svgEl('text', { x: FX + FPW, y: FH - 6, 'text-anchor': 'end' }); w3.textContent = 'harder \u2192'; svg.appendChild(w3);
-    return svg;
-  }
-
   function figure(svg, label) {
     var f = make('figure', 'bbc-fig');
     f.setAttribute('role', 'img');
@@ -279,10 +204,22 @@
     sel.hidden = d.seasons.length < 2;
   }
 
+  /* The card is the whole Statcast tab, so when it has nothing to show it says so in one plain line (and a failed first load offers Try again)
+     instead of leaving an empty page. */
+  function say(text) {
+    root.classList.remove('bbc-wait');
+    root.hidden = false;
+    ui.title.textContent = 'Statcast';
+    ui.n.textContent = '';
+    ui.season.hidden = true;
+    clear(ui.body);
+    if (text) { ui.body.appendChild(make('p', 'bbc-sofar', text)); }
+  }
+
   function render(d) {
     state.data = d;
     root.classList.remove('bbc-wait');
-    if (!d || !d.show) { root.hidden = true; return; }
+    if (!d || !d.show) { say('No Statcast data for this player yet.'); return; }
     root.hidden = false;
     ui.title.textContent = d.title;
     ui.n.textContent = d.bip + ' batted balls' + (d.side === 'pitcher' ? ' allowed' : '');
@@ -293,37 +230,34 @@
       return;
     }
     ui.body.appendChild(headline(d));
-    var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col'), pit = d.side === 'pitcher';
-    var hasFp = d.fingerprint && d.fingerprint.cells.length;
-    if (hasFp) {
-      var ff = figure(fingerprint(d), 'Where the balls land, by exit velocity and launch angle. ' + (d.fingerprint.his_core.length ? 'The solid line holds the densest half of ' + (pit ? 'the balls he allowed' : 'his balls') + '.' : ''));
-      ff.className += ' bbc-fp';
-      grid.appendChild(ff);
+    var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col');
+    var hasMap = !!(window.StatcastMap && window.StatcastMap.has(d));
+    if (hasMap) {                       /* the six-class map and its result key (statcast_map.js); its class key sits beside the ribbon */
+      var mp = window.StatcastMap.mount(d, make, svgEl);
+      mp.className += ' bbc-fp';
+      grid.appendChild(mp);
     }
     col.appendChild(figure(ribbon(d), d.summary));
     if (d.results) { col.appendChild(figure(gauge(d), d.results.tip + ' ' + d.results.word + '.')); }
+    if (hasMap) { col.appendChild(grid.firstChild.ckey); }
     grid.appendChild(col);
-    if (!hasFp) { grid.className += ' single'; }
+    if (!hasMap) { grid.className += ' single'; }
     ui.body.appendChild(grid);
     ui.body.appendChild(make('p', 'bbc-legend', legend(d)));
     ui.body.appendChild(numbers(d));
     pickLabels(ui.body);                /* after the ribbon is in the page, so its segments have computed colours */
   }
 
-  /* one short sentence per figure */
+  /* one short sentence per figure; the colour language is said once here */
   function legend(d) {
     var pit = d.side === 'pitcher', tinted = KINDS.some(function (k) { return d.mix.tint[k] !== null && d.mix.tint[k] !== undefined; });
-    var F = d.fingerprint, parts = [];
-    if (F && F.cells.length) {
-      var m = !F.league ? 'Map: the solid line holds his densest half'
-        : (pit ? 'Map: red is the contact a pitcher wants, blue is the contact he does not want; solid line the densest half, dashed the league\u2019s'
-               : 'Map: red is better contact, blue is worse; solid line his densest half, dashed the league\u2019s');
-      parts.push(m + (F.barrel.length ? ', gold the league\u2019s best 7% by value.' : '.'));
+    var parts = [];
+    if (window.StatcastMap && window.StatcastMap.has(d)) {
+      parts.push('Map: the colours are kinds of contact, not good or bad; bars are his share, ticks the league\u2019s' + (d.statcast.cells ? '; darker means more balls.' : '.'));
     }
-    var gold = d.mix.barrel ? ', red barrels (tick: the league)' : '';
     parts.push((tinted
       ? 'Ribbon: ' + (pit ? 'red means softer hits allowed, blue harder' : 'red is better, blue worse') + ', triangles the league'
-      : 'Ribbon: triangles mark the league\u2019s mix') + gold + '.');
+      : 'Ribbon: triangles mark the league\u2019s mix') + (d.mix.barrel ? ', the red strip barrels.' : '.'));
     if (d.results) { parts.push('Gauge: grey bars are the league\u2019s hitters.'); }
     return parts.join(' ');
   }
@@ -355,11 +289,11 @@
         if (mine !== state.seq) { return; }
         render(d);
         if (season && ui.live) { ui.live.textContent = 'Showing ' + d.season + '.'; }      /* a change the user made, said once, politely */
-        if (retried) { ui.season.focus(); }                                                  /* Try again is gone: back to the menu */
+        if (retried) { (ui.season.hidden ? ui.body : ui.season).focus(); }                  /* Try again is gone: back to the menu (or the card's body) */
       })
       .catch(function () {
         if (mine !== state.seq) { return; }
-        if (!state.data || !state.data.show) { root.classList.remove('bbc-wait'); root.hidden = true; return; }   /* a failed first load: nothing, quietly */
+        if (!state.data || !state.data.show) { say(''); setStatus('Could not load the Statcast data.', null); return; }      /* a failed first load: say so, and retry */
         ui.season.value = String(state.data.season);
         setStatus('Could not load ' + season + '. The card still shows ' + state.data.season + '.', season);
       })
@@ -367,6 +301,7 @@
   }
 
   ui.season.addEventListener('change', function () { load(ui.season.value); });
+  ui.body.setAttribute('tabindex', '-1');         /* focus lands here after a retry of the first load, when there is no season menu */
   hookTip();
   load(null);
 })();

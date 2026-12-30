@@ -70,6 +70,7 @@ SMOKE_ROUTES = [
     "/team/1",
     "/team/1/minors",
     "/player/100",
+    "/player/100/statcast",
     "/offseason",
     "/settings",
     "/changelog",
@@ -181,9 +182,14 @@ def _server_env(data_dir: str) -> dict[str, str]:
 
 
 def build_fixture(data_dir: str) -> None:
-    # The fixture also gets plate appearances, so the player page's Recent form panel is on the page the sweep looks at.
+    # The fixture also gets plate appearances, so the player page's Recent form panel is on the page the sweep looks at, and their
+    # batted-ball aggregate, so the Statcast tab (/player/100/statcast) and the player page's teaser are too.
     code = ("from _fixture_league import build_fixture, seed_plate_appearances; "
-            f"build_fixture({SLUG!r}, True); seed_plate_appearances({SLUG!r})")
+            "from statsplusplus.config.league_context import get_data_dir; "
+            "from statsplusplus.data import batted_ball_aggregate as bba; "
+            "from statsplusplus.data.db import get_connection; "
+            f"build_fixture({SLUG!r}, True); seed_plate_appearances({SLUG!r}); "
+            f"d = get_data_dir() / {SLUG!r}; c = get_connection(d); bba.refresh(c, d); c.close()")
     res = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
                          env=_server_env(data_dir), capture_output=True, text=True)
     if res.returncode != 0:

@@ -12,6 +12,7 @@
     "/league [narrow] pageerror:fdc6affa",
     "/offseason [narrow] overflow",
     "/player/100 [narrow] overflow",
+    "/player/100/statcast [narrow] overflow",
     "/settings [narrow] overflow",
     "/team/1 [narrow] overflow",
     "/team/1/minors [narrow] overflow"
@@ -31,6 +32,7 @@
     "/player/100": {
       "color-contrast": 19
     },
+    "/player/100/statcast": {},
     "/settings": {
       "color-contrast": 8,
       "frame-title": 1,

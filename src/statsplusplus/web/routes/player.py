@@ -5,7 +5,7 @@ Handles /player/<pid> route.
 
 from __future__ import annotations
 
-from flask import Blueprint, render_template
+from flask import Blueprint, redirect, render_template, url_for
 
 from statsplusplus.web.context import get_cfg
 
@@ -36,7 +36,20 @@ def _has_batted_balls(pid: int) -> bool:
 
 @bp.route("/player/<int:pid>")
 def player(pid: int):
-    """Player detail page — ratings, stats, percentiles, scouting."""
+    """Player detail page — ratings, stats, percentiles, scouting. The batted-ball views are on the Statcast tab (``statcast``)."""
+    return _render(pid, statcast_page=False)
+
+
+@bp.route("/player/<int:pid>/statcast")
+def statcast(pid: int):
+    """The player's Statcast tab (#145): the same header and tab bar as the player page, and under it the batted-ball card with the six-class
+    map. A player with no batted-ball rows has no such tab: he is sent to the player page."""
+    if not _has_batted_balls(pid):
+        return redirect(url_for("player.player", pid=pid))
+    return _render(pid, statcast_page=True)
+
+
+def _render(pid: int, statcast_page: bool):
     import queries
 
     p = queries.get_player(pid)
@@ -69,5 +82,5 @@ def player(pid: int):
             bc.append({"label": _aff_label, "url": f"/team/{actual_tid}"})
     bc.append({"label": p["name"], "url": f"/player/{pid}"})
 
-    return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc,
-                           show_recent_form=_has_recent_form(pid), show_batted_balls=_has_batted_balls(pid))
+    return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc, statcast_page=statcast_page,
+                           show_recent_form=_has_recent_form(pid) and not statcast_page, show_batted_balls=_has_batted_balls(pid))

@@ -1,5 +1,5 @@
-{# Batted-ball card (#145). Empty shell; web/static/batted_balls.js fills it from the JSON route and keeps it up to date in place. Needs `p`
-   (the player). Shown on the page only when the player has aggregate rows (the page decides); the script hides it again when the route has nothing to show. #}
+{# Batted-ball card (#145), the body of the Statcast tab. Empty shell; web/static/batted_balls.js fills it from the JSON route and keeps it up to date in place. Needs `p`
+   (the player). Included by _statcast.html only for a player with aggregate rows; with nothing to show (or a failed first load) the script says so in one line. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='batted_balls.css') }}">
 <section class="panel bbc" id="batted-balls" aria-labelledby="bbc-title" data-endpoint="{{ url_for('api.api_player_batted_balls', pid=p.player_id) }}" hidden>
   <h2>
