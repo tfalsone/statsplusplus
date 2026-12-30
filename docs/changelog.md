@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 158 — Lock-serialized `/api/league/draft` & `league_draft_helpers.js` (`#142`, slice 3e-1)
+
+- **`web/api_routes.py`.** Added uncached `GET /api/league/draft` returning `{"draft_pool", "draft_depth", "num_teams"}` while holding Slice 2c's `_client_lock()` (`cache.game_date_lock`, `nullcontext()` fallback when `league_cache` is absent) around `queries.get_draft_pool()` so concurrent `/api/game-date`, `/api/draft-picks`, and `/api/league/draft` calls cannot race on module-global `statsplus` client state.
+- **`web/static/league_draft_helpers.js`.** Added external browser/CommonJS module exporting `window.LeagueDraftHelpers` (`renderDraftRowsBatched`, idempotent `bindDraftTbodyDelegation`, and 5-state `spFmtUnit`/`MONEY_UNIT`-aware `renderDraftToolbarAndNeeds` with `type="button"`, HTML escaping, and `:root` tokens only). Tests: `tests/web/test_league_lazy_draft_api.py`, `tests/test_web_smoke.py` (63 → 64 routes).
+
+---
+
 ## Session 157 — Lazy `/league` Advanced Scatter tab (`/api/league/scatter`) (`#142`, slice 3d)
 
 - **`web/api_routes.py` & `src/statsplusplus/web/routes/league.py`.** Added `GET /api/league/scatter` returning `queries.get_scatter_data()` cached via `LeagueCache.get_or_set_league(..., copy_value=True)` (with graceful uncached fallback); removed eager `get_scatter_data()` call and `scatter` kwarg from `GET /league` while preserving `/api/league/advanced?season=`.
