@@ -1,0 +1,181 @@
+{
+ "errors": [],
+ "hitter-desktop": {
+  "panelHeight": 168,
+  "panelWidth": 588,
+  "panelOverflow": 0,
+  "lineHeight": 51,
+  "lineVisible": "visible",
+  "lineText": "Fly-ball hitter Strong contact Results in line with contact See Statcast",
+  "lineAria": "See Statcast for Luke Raley",
+  "percentileTop": 448,
+  "pageHeight": 1635,
+  "teaser": 0
+ },
+ "pitcher-desktop": {
+  "panelHeight": 146,
+  "panelWidth": 588,
+  "panelOverflow": 0,
+  "lineHeight": 29,
+  "lineVisible": "visible",
+  "lineText": "Balanced pitcher Average contact allowed See Statcast",
+  "lineAria": "See Statcast for Tony Gonsolin",
+  "percentileTop": 736,
+  "pageHeight": 1350,
+  "teaser": 0
+ },
+ "under-50-hitter-desktop": {
+  "panelHeight": 107,
+  "panelWidth": 588,
+  "panelOverflow": 0,
+  "lineHeight": null,
+  "lineVisible": null,
+  "lineText": null,
+  "lineAria": null,
+  "percentileTop": 779,
+  "pageHeight": 1834,
+  "teaser": 0,
+  "statcastTab": 1
+ },
+ "under-50-pitcher-desktop": {
+  "panelHeight": 107,
+  "panelWidth": 588,
+  "panelOverflow": 0,
+  "lineHeight": null,
+  "lineVisible": null,
+  "lineText": null,
+  "lineAria": null,
+  "percentileTop": 779,
+  "pageHeight": 1454,
+  "teaser": 0,
+  "statcastTab": 1
+ },
+ "no-statcast-data-desktop": {
+  "panelHeight": 107,
+  "panelWidth": 588,
+  "panelOverflow": 0,
+  "lineHeight": null,
+  "lineVisible": null,
+  "lineText": null,
+  "lineAria": null,
+  "percentileTop": 441,
+  "pageHeight": 1404,
+  "teaser": 0,
+  "statcastTab": 0
+ },
+ "failed-reply-desktop": {
+  "whileHeld": {
+   "panelHeight": 168,
+   "panelWidth": 588,
+   "panelOverflow": 0,
+   "lineHeight": 51,
+   "lineVisible": "hidden",
+   "lineText": "",
+   "lineAria": "See Statcast for Luke Raley",
+   "percentileTop": 786,
+   "pageHeight": 1635,
+   "teaser": 0
+  },
+  "afterRemoval": {
+   "panelHeight": 107,
+   "panelWidth": 588,
+   "panelOverflow": 0,
+   "lineHeight": null,
+   "lineVisible": null,
+   "lineText": null,
+   "lineAria": null,
+   "percentileTop": 725,
+   "pageHeight": 1635,
+   "teaser": 0
+  }
+ },
+ "hitter-narrow": {
+  "panelHeight": 188,
+  "panelWidth": 468,
+  "panelOverflow": 0,
+  "lineHeight": 71,
+  "lineVisible": "visible",
+  "lineText": "Fly-ball hitter Strong contact Results in line with contact See Statcast",
+  "lineAria": "See Statcast for Luke Raley",
+  "percentileTop": 1152,
+  "pageHeight": 1943,
+  "teaser": 0
+ },
+ "pitcher-narrow": {
+  "panelHeight": 167,
+  "panelWidth": 465,
+  "panelOverflow": 0,
+  "lineHeight": 50,
+  "lineVisible": "visible",
+  "lineText": "Balanced pitcher Average contact allowed See Statcast",
+  "lineAria": "See Statcast for Tony Gonsolin",
+  "percentileTop": 1104,
+  "pageHeight": 1648,
+  "teaser": 0
+ },
+ "under-50-hitter-narrow": {
+  "panelHeight": 107,
+  "panelWidth": 456,
+  "panelOverflow": 0,
+  "lineHeight": null,
+  "lineVisible": null,
+  "lineText": null,
+  "lineAria": null,
+  "percentileTop": 1126,
+  "pageHeight": 2215,
+  "teaser": 0,
+  "statcastTab": 1
+ },
+ "under-50-pitcher-narrow": {
+  "panelHeight": 107,
+  "panelWidth": 472,
+  "panelOverflow": 0,
+  "lineHeight": null,
+  "lineVisible": null,
+  "lineText": null,
+  "lineAria": null,
+  "percentileTop": 1024,
+  "pageHeight": 1621,
+  "teaser": 0,
+  "statcastTab": 1
+ },
+ "no-statcast-data-narrow": {
+  "panelHeight": 107,
+  "panelWidth": 468,
+  "panelOverflow": 0,
+  "lineHeight": null,
+  "lineVisible": null,
+  "lineText": null,
+  "lineAria": null,
+  "percentileTop": 745,
+  "pageHeight": 1590,
+  "teaser": 0,
+  "statcastTab": 0
+ },
+ "failed-reply-narrow": {
+  "whileHeld": {
+   "panelHeight": 188,
+   "panelWidth": 468,
+   "panelOverflow": 0,
+   "lineHeight": 71,
+   "lineVisible": "hidden",
+   "lineText": "",
+   "lineAria": "See Statcast for Luke Raley",
+   "percentileTop": 1152,
+   "pageHeight": 1943,
+   "teaser": 0
+  },
+  "afterRemoval": {
+   "panelHeight": 107,
+   "panelWidth": 468,
+   "panelOverflow": 0,
+   "lineHeight": null,
+   "lineVisible": null,
+   "lineText": null,
+   "lineAria": null,
+   "percentileTop": 1072,
+   "pageHeight": 1935,
+   "teaser": 0
+  }
+ }
+}
