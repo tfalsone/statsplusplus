@@ -1,0 +1,426 @@
+{
+ "batter": {
+  "woba": {
+   "features": [
+    "cntct",
+    "gap",
+    "pow",
+    "eye",
+    "ks"
+   ],
+   "players": 291,
+   "rms_change_first_to_last": 0.008313672897621924,
+   "share_move_over_0.25_window_sd": 0.12714776632302405,
+   "share_move_over_0.5_window_sd": 0.003436426116838488,
+   "median_window_sd": 0.051936419999877886,
+   "msd": {
+    "flat_season_mean": 0.002893242985088343,
+    "flat_first": 0.002964058405864357,
+    "flat_last": 0.002869715993993397,
+    "step": 0.002903812968248353
+   },
+   "points": 29884,
+   "top_movers": [
+    {
+     "player_id": 64221,
+     "name": "Phil Vandegrift",
+     "first": 0.3387100780139934,
+     "last": 0.3742067976302405,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 62136,
+     "name": "Mario Ortiz",
+     "first": 0.33806019318976455,
+     "last": 0.31637348768880436,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63263,
+     "name": "Branden Barr",
+     "first": 0.3285482709354115,
+     "last": 0.30686156543445137,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 18324,
+     "name": "Jake Arnold",
+     "first": 0.35646419690588754,
+     "last": 0.3347774914049274,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 54881,
+     "name": "Angel Silva",
+     "first": 0.3442768125947916,
+     "last": 0.32275282517534315,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    }
+   ]
+  },
+  "k": {
+   "features": [
+    "ks"
+   ],
+   "players": 291,
+   "rms_change_first_to_last": 0.009003100067390577,
+   "share_move_over_0.25_window_sd": 0.14432989690721648,
+   "share_move_over_0.5_window_sd": 0.12027491408934708,
+   "median_window_sd": 0.04117392638814464,
+   "msd": {
+    "flat_season_mean": 0.002015184465137037,
+    "flat_first": 0.002078336992789837,
+    "flat_last": 0.001990589685442387,
+    "step": 0.0020522462423095155
+   },
+   "points": 29884,
+   "top_movers": [
+    {
+     "player_id": 63472,
+     "name": "Joe Gehring",
+     "first": 0.1855096687741924,
+     "last": 0.23129879018928975,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 64604,
+     "name": "Alex Mendoza",
+     "first": 0.1855096687741924,
+     "last": 0.2084042294817411,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 64422,
+     "name": "Ethan Bachrach",
+     "first": 0.1855096687741924,
+     "last": 0.2084042294817411,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 64221,
+     "name": "Phil Vandegrift",
+     "first": 0.36866615443458184,
+     "last": 0.34577159372703314,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63486,
+     "name": "Pat Long",
+     "first": 0.2541933508968384,
+     "last": 0.2770879116043871,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    }
+   ]
+  },
+  "bb": {
+   "features": [
+    "eye"
+   ],
+   "players": 291,
+   "rms_change_first_to_last": 0.005112358896129834,
+   "share_move_over_0.25_window_sd": 0.2542955326460481,
+   "share_move_over_0.5_window_sd": 0.0,
+   "median_window_sd": 0.027431830425469705,
+   "msd": {
+    "flat_season_mean": 0.0008343311543245446,
+    "flat_first": 0.0008444123875779556,
+    "flat_last": 0.0008313651113466751,
+    "step": 0.0008388280489822111
+   },
+   "points": 29884,
+   "top_movers": [
+    {
+     "player_id": 64847,
+     "name": "Ben Wander",
+     "first": 0.06888788043040531,
+     "last": 0.05874988784997354,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 64617,
+     "name": "Wally Miller",
+     "first": 0.06888788043040531,
+     "last": 0.05874988784997354,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63514,
+     "name": "Steve Grade",
+     "first": 0.1195778433325641,
+     "last": 0.10943985075213233,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63195,
+     "name": "Bobby Sauls",
+     "first": 0.1195778433325641,
+     "last": 0.10943985075213233,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 61458,
+     "name": "Eric Hall",
+     "first": 0.1499918210738594,
+     "last": 0.13985382849342762,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    }
+   ]
+  },
+  "hr": {
+   "features": [
+    "pow"
+   ],
+   "players": 291,
+   "rms_change_first_to_last": 0.0035552097068097077,
+   "share_move_over_0.25_window_sd": 0.29553264604810997,
+   "share_move_over_0.5_window_sd": 0.010309278350515464,
+   "median_window_sd": 0.017701350353706256,
+   "msd": {
+    "flat_season_mean": 0.0003461212500334868,
+    "flat_first": 0.0003553472093910238,
+    "flat_last": 0.00034221352050751855,
+    "step": 0.0003469971380001098
+   },
+   "points": 29884,
+   "top_movers": [
+    {
+     "player_id": 64221,
+     "name": "Phil Vandegrift",
+     "first": 0.052816396676875155,
+     "last": 0.06526096712393932,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 54881,
+     "name": "Angel Silva",
+     "first": 0.046594111453343065,
+     "last": 0.0341495410062789,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 66322,
+     "name": "Jim Powell",
+     "first": 0.0341495410062789,
+     "last": 0.02792725578274681,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 64871,
+     "name": "Jim Lambert",
+     "first": 0.0341495410062789,
+     "last": 0.02792725578274681,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 64828,
+     "name": "Luis Bermudez",
+     "first": 0.0341495410062789,
+     "last": 0.02792725578274681,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    }
+   ]
+  }
+ },
+ "pitcher": {
+  "woba": {
+   "features": [
+    "stf",
+    "mov",
+    "ctrl"
+   ],
+   "players": 356,
+   "rms_change_first_to_last": 0.005173707815979036,
+   "share_move_over_0.25_window_sd": 0.025280898876404494,
+   "share_move_over_0.5_window_sd": 0.0,
+   "median_window_sd": 0.05082338333119919,
+   "msd": {
+    "flat_season_mean": 0.0028416533879402307,
+    "flat_first": 0.0028510797932248207,
+    "flat_last": 0.002837444610693584,
+    "step": 0.002852646863820766
+   },
+   "points": 26033,
+   "top_movers": [
+    {
+     "player_id": 21193,
+     "name": "Iyad Dickson",
+     "first": 0.2861783648942243,
+     "last": 0.30608254568365495,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 59452,
+     "name": "Jose Maldonado",
+     "first": 0.33213718533392556,
+     "last": 0.31703600573307167,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 58171,
+     "name": "J.J. Highbaugh",
+     "first": 0.3155122264171057,
+     "last": 0.3306134060179595,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 57305,
+     "name": "Michael Trujillo",
+     "first": 0.33541640720653626,
+     "last": 0.32031522760568243,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 56423,
+     "name": "Nate Woods",
+     "first": 0.31310150222332134,
+     "last": 0.32820268182417517,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    }
+   ]
+  },
+  "k": {
+   "features": [
+    "stf",
+    "ctrl"
+   ],
+   "players": 356,
+   "rms_change_first_to_last": 0.010096100152477442,
+   "share_move_over_0.25_window_sd": 0.20224719101123595,
+   "share_move_over_0.5_window_sd": 0.11797752808988764,
+   "median_window_sd": 0.04220573019938009,
+   "msd": {
+    "flat_season_mean": 0.0018880974188797055,
+    "flat_first": 0.0019494430712467693,
+    "flat_last": 0.0018964954073648697,
+    "step": 0.0018959204861470392
+   },
+   "points": 26033,
+   "top_movers": [
+    {
+     "player_id": 57753,
+     "name": "Ken Rodriguez",
+     "first": 0.22981072617575998,
+     "last": 0.27345661528775617,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 64449,
+     "name": "Joel Karl",
+     "first": 0.2516336707317581,
+     "last": 0.22766085849700007,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 56497,
+     "name": "Chris Parillo",
+     "first": 0.20583791394100198,
+     "last": 0.18186510170624398,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 56397,
+     "name": "Orlando Espinoza",
+     "first": 0.27345661528775617,
+     "last": 0.24948380305299817,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 39158,
+     "name": "Gabe Bayer",
+     "first": 0.22766085849700007,
+     "last": 0.20368804626224207,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    }
+   ]
+  },
+  "bb": {
+   "features": [
+    "ctrl"
+   ],
+   "players": 356,
+   "rms_change_first_to_last": 0.003588268481263073,
+   "share_move_over_0.25_window_sd": 0.11797752808988764,
+   "share_move_over_0.5_window_sd": 0.0028089887640449437,
+   "median_window_sd": 0.026978506867098937,
+   "msd": {
+    "flat_season_mean": 0.0008332607785541572,
+    "flat_first": 0.0008434305710604416,
+    "flat_last": 0.0008321174147300185,
+    "step": 0.0008390816870068335
+   },
+   "points": 26033,
+   "top_movers": [
+    {
+     "player_id": 64449,
+     "name": "Joel Karl",
+     "first": 0.07244139266710144,
+     "last": 0.08288824086681591,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63822,
+     "name": "Mike Bakk",
+     "first": 0.09333508906653039,
+     "last": 0.08288824086681591,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63454,
+     "name": "Christian Toomer",
+     "first": 0.07244139266710144,
+     "last": 0.08288824086681591,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63391,
+     "name": "Jerrod Owen",
+     "first": 0.09333508906653039,
+     "last": 0.10378193726624486,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    },
+    {
+     "player_id": 63377,
+     "name": "Jim Mudge",
+     "first": 0.07244139266710144,
+     "last": 0.08288824086681591,
+     "from": "2035-03-11",
+     "to": "2035-09-09"
+    }
+   ]
+  }
+ }
+}

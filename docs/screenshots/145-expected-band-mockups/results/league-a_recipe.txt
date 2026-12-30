@@ -1,0 +1,11 @@
+batter  woba       R2_oos=0.69 shown  w50: 0.686  w100: 0.684  w200: 0.689
+batter  xwoba      R2_oos=0.80 shown  w50: 0.685  w100: 0.683  w200: 0.678
+batter  ops        R2_oos=0.68 shown  w50: 0.686  w100: 0.685  w200: 0.687
+batter  k_pct      R2_oos=0.84 shown  w50: 0.679  w100: 0.682  w200: 0.680
+batter  bb_pct     R2_oos=0.72 shown  w50: 0.688  w100: 0.692  w200: 0.689
+pitcher woba       R2_oos=0.34 HIDDEN  w50: 0.681  w100: 0.683  w200: 0.684
+pitcher xwoba      R2_oos=0.44 shown  w50: 0.676  w100: 0.668  w200: 0.664
+pitcher fip        R2_oos=0.40 shown  w50: 0.694  w100: 0.688  w200: 0.688
+pitcher k_minus_bb R2_oos=0.65 shown  w50: 0.686  w100: 0.680  w200: 0.678
+pitcher k_pct      R2_oos=0.74 shown  w50: 0.670  w100: 0.667  w200: 0.665
+pitcher bb_pct     R2_oos=0.56 shown  w50: 0.688  w100: 0.674  w200: 0.675

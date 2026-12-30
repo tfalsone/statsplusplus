@@ -1,0 +1,44 @@
+{
+ "hitters": {
+  "inline": {
+   "player_id": 51273,
+   "name": "Bill Hickok",
+   "z": 0.002429479942788547
+  },
+  "above": {
+   "player_id": 46809,
+   "name": "Jesse Donahue",
+   "z": 1.4352502905770843
+  },
+  "below": {
+   "player_id": 34987,
+   "name": "Maddox Balcome",
+   "z": -1.468970524121205
+  }
+ },
+ "pitchers": {
+  "inline": {
+   "player_id": 45667,
+   "name": "Orion Kerkering",
+   "z": -0.0005954789318368221
+  },
+  "above": {
+   "player_id": 34214,
+   "name": "Josh Spalding",
+   "z": 1.4177447186650456
+  },
+  "below": {
+   "player_id": 30612,
+   "name": "Sonny Powell",
+   "z": -1.4199563785685505
+  }
+ },
+ "hidden": {
+  "player_id": 44504,
+  "name": "Elijah Nalehw"
+ },
+ "ratings_changed": {
+  "player_id": 50344,
+  "name": "Alec Burleson"
+ }
+}

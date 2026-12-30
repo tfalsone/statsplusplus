@@ -1,0 +1,426 @@
+{
+ "batter": {
+  "woba": {
+   "features": [
+    "cntct",
+    "gap",
+    "pow",
+    "eye",
+    "ks"
+   ],
+   "players": 403,
+   "rms_change_first_to_last": 0.005828592202185224,
+   "share_move_over_0.25_window_sd": 0.02977667493796526,
+   "share_move_over_0.5_window_sd": 0.0,
+   "median_window_sd": 0.06532848342058048,
+   "msd": {
+    "flat_season_mean": 0.004563205682294896,
+    "flat_first": 0.004594901306179654,
+    "flat_last": 0.004559658120827985,
+    "step": 0.004562022880990909
+   },
+   "points": 40334,
+   "top_movers": [
+    {
+     "player_id": 52629,
+     "name": "Oze Bones",
+     "first": 0.39507011059285035,
+     "last": 0.42278098114641915,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 47346,
+     "name": "Paul Bailey",
+     "first": 0.28169644024643803,
+     "last": 0.3063852772411749,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 30254,
+     "name": "Robby Clark",
+     "first": 0.31258194940898587,
+     "last": 0.3353963194589414,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 52871,
+     "name": "Kenji Kobayashi",
+     "first": 0.1931312928528955,
+     "last": 0.21389481677221048,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 48659,
+     "name": "Kelsier Thatcher",
+     "first": 0.2801342182916302,
+     "last": 0.29917706286857604,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    }
+   ]
+  },
+  "k": {
+   "features": [
+    "ks"
+   ],
+   "players": 403,
+   "rms_change_first_to_last": 0.007057577112853911,
+   "share_move_over_0.25_window_sd": 0.06699751861042183,
+   "share_move_over_0.5_window_sd": 0.01240694789081886,
+   "median_window_sd": 0.05298651561063509,
+   "msd": {
+    "flat_season_mean": 0.0030002404476411914,
+    "flat_first": 0.003039969780426699,
+    "flat_last": 0.0029917165878101957,
+    "step": 0.0030052608352878827
+   },
+   "points": 40334,
+   "top_movers": [
+    {
+     "player_id": 47346,
+     "name": "Paul Bailey",
+     "first": 0.2156575300469418,
+     "last": 0.16702640538840113,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 50344,
+     "name": "Alec Burleson",
+     "first": 0.2210609883423352,
+     "last": 0.18593850942227802,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 30254,
+     "name": "Robby Clark",
+     "first": 0.2075523426038517,
+     "last": 0.17242986368379454,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 47312,
+     "name": "John Cowgill",
+     "first": 0.22376271749003188,
+     "last": 0.19674542601306488,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 47247,
+     "name": "Alejandro Kirk",
+     "first": 0.18053505112688462,
+     "last": 0.20485061345615496,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    }
+   ]
+  },
+  "bb": {
+   "features": [
+    "eye"
+   ],
+   "players": 403,
+   "rms_change_first_to_last": 0.0025924133566128,
+   "share_move_over_0.25_window_sd": 0.01240694789081886,
+   "share_move_over_0.5_window_sd": 0.0,
+   "median_window_sd": 0.03496756869357449,
+   "msd": {
+    "flat_season_mean": 0.001351271163650234,
+    "flat_first": 0.0013598977547665649,
+    "flat_last": 0.0013462400250628765,
+    "step": 0.0013530956109301677
+   },
+   "points": 40334,
+   "top_movers": [
+    {
+     "player_id": 51273,
+     "name": "Bill Hickok",
+     "first": 0.07222334051248595,
+     "last": 0.08519748563342429,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 50749,
+     "name": "Edouard Julien",
+     "first": 0.09817163075436261,
+     "last": 0.08649490014551811,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 33168,
+     "name": "Gregorio Sorto",
+     "first": 0.08390007112133045,
+     "last": 0.0942793872180811,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 43429,
+     "name": "Fritz Flaherty",
+     "first": 0.08908972916970577,
+     "last": 0.08000782758504894,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 44654,
+     "name": "Mason Auer",
+     "first": 0.08260265660923662,
+     "last": 0.09168455819389343,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    }
+   ]
+  },
+  "hr": {
+   "features": [
+    "pow"
+   ],
+   "players": 403,
+   "rms_change_first_to_last": 0.0016467206138165854,
+   "share_move_over_0.25_window_sd": 0.017369727047146403,
+   "share_move_over_0.5_window_sd": 0.004962779156327543,
+   "median_window_sd": 0.021692996988301114,
+   "msd": {
+    "flat_season_mean": 0.0005077451538435712,
+    "flat_first": 0.0005115852587353101,
+    "flat_last": 0.0005071976152861793,
+    "step": 0.0005071864091780949
+   },
+   "points": 40334,
+   "top_movers": [
+    {
+     "player_id": 52629,
+     "name": "Oze Bones",
+     "first": 0.05703835367179241,
+     "last": 0.06652762724198535,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 46835,
+     "name": "Alex Murray",
+     "first": 0.008862041700043628,
+     "last": 0.017621371149452496,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 48850,
+     "name": "Michael Knight",
+     "first": 0.043169415376895046,
+     "last": 0.036599918289838385,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 50149,
+     "name": "Ryo Tomozawa",
+     "first": 0.02346092411572507,
+     "last": 0.029300477081997657,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 46913,
+     "name": "Tom Kazansky",
+     "first": 0.043169415376895046,
+     "last": 0.049008968343167605,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    }
+   ]
+  }
+ },
+ "pitcher": {
+  "woba": {
+   "features": [
+    "stf",
+    "mov",
+    "ctrl"
+   ],
+   "players": 457,
+   "rms_change_first_to_last": 0.004344226337645636,
+   "share_move_over_0.25_window_sd": 0.0087527352297593,
+   "share_move_over_0.5_window_sd": 0.002188183807439825,
+   "median_window_sd": 0.064831495488679,
+   "msd": {
+    "flat_season_mean": 0.004317004076694207,
+    "flat_first": 0.004312646537471462,
+    "flat_last": 0.00433411728250317,
+    "step": 0.00430883401103744
+   },
+   "points": 51421,
+   "top_movers": [
+    {
+     "player_id": 50697,
+     "name": "Dante Haversham",
+     "first": 0.25500908972534714,
+     "last": 0.22821759129442126,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 32719,
+     "name": "Brock Rutherford",
+     "first": 0.30866047218260156,
+     "last": 0.2882085537571242,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 38928,
+     "name": "Jeff Hudson",
+     "first": 0.2772760319401945,
+     "last": 0.2960885732693363,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 38613,
+     "name": "Pat Jackson",
+     "first": 0.32596293712193125,
+     "last": 0.3104587745870613,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 44953,
+     "name": "Mike Marshall, Jr.",
+     "first": 0.29723178538711,
+     "last": 0.2821942948522056,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    }
+   ]
+  },
+  "k": {
+   "features": [
+    "stf",
+    "ctrl"
+   ],
+   "players": 457,
+   "rms_change_first_to_last": 0.008517890700484273,
+   "share_move_over_0.25_window_sd": 0.12472647702407003,
+   "share_move_over_0.5_window_sd": 0.015317286652078774,
+   "median_window_sd": 0.052685952301454175,
+   "msd": {
+    "flat_season_mean": 0.003085815991534214,
+    "flat_first": 0.003116963829831923,
+    "flat_last": 0.0031165398056513774,
+    "step": 0.0030671479913451883
+   },
+   "points": 51421,
+   "top_movers": [
+    {
+     "player_id": 50697,
+     "name": "Dante Haversham",
+     "first": 0.3076290781525224,
+     "last": 0.3646448054160889,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 32719,
+     "name": "Brock Rutherford",
+     "first": 0.23641776178616855,
+     "last": 0.27635005669326396,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 38928,
+     "name": "Jeff Hudson",
+     "first": 0.30610043476048343,
+     "last": 0.2675852259758257,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 51437,
+     "name": "Mike Allison",
+     "first": 0.2202225723345244,
+     "last": 0.25290420835102223,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 48530,
+     "name": "Juan Montalvo",
+     "first": 0.2398199766922646,
+     "last": 0.2686821118546572,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    }
+   ]
+  },
+  "bb": {
+   "features": [
+    "ctrl"
+   ],
+   "players": 457,
+   "rms_change_first_to_last": 0.0029823511587369444,
+   "share_move_over_0.25_window_sd": 0.02188183807439825,
+   "share_move_over_0.5_window_sd": 0.002188183807439825,
+   "median_window_sd": 0.03472246824016626,
+   "msd": {
+    "flat_season_mean": 0.0013707832232689027,
+    "flat_first": 0.001371742601633045,
+    "flat_last": 0.0013749992500739052,
+    "step": 0.0013713033119361743
+   },
+   "points": 51421,
+   "top_movers": [
+    {
+     "player_id": 32719,
+     "name": "Brock Rutherford",
+     "first": 0.08294097663045645,
+     "last": 0.05986874857084401,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 45823,
+     "name": "Cody Bradford",
+     "first": 0.07268665304840646,
+     "last": 0.054741586779819024,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 43458,
+     "name": "Mark Jones",
+     "first": 0.07140486260065022,
+     "last": 0.08550455752596893,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 47346,
+     "name": "Paul Bailey",
+     "first": 0.039360101406744064,
+     "last": 0.027823987376937864,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    },
+    {
+     "player_id": 38613,
+     "name": "Pat Jackson",
+     "first": 0.08934992886923768,
+     "last": 0.0790956052871877,
+     "from": "2034-04-03",
+     "to": "2034-09-01"
+    }
+   ]
+  }
+ }
+}
