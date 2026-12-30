@@ -24,6 +24,16 @@ def _has_recent_form(pid: int) -> bool:
     return plate_appearance_reader.has_plate_appearances(conn, pid, side)
 
 
+def _has_batted_balls(pid: int) -> bool:
+    """Whether the batted-ball card's shell goes on the page: the player has aggregate rows on his side (a primary-key lookup per league season). The card
+    itself decides, from the route's data, whether there is anything to show."""
+    from statsplusplus.data import batted_ball_profile
+    from web_league_context import get_db
+
+    conn = get_db()
+    return bool(batted_ball_profile.seasons_of(conn, pid, batted_ball_profile.side_of(conn, pid)))
+
+
 @bp.route("/player/<int:pid>")
 def player(pid: int):
     """Player detail page — ratings, stats, percentiles, scouting."""
@@ -60,4 +70,4 @@ def player(pid: int):
     bc.append({"label": p["name"], "url": f"/player/{pid}"})
 
     return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc,
-                           show_recent_form=_has_recent_form(pid))
+                           show_recent_form=_has_recent_form(pid), show_batted_balls=_has_batted_balls(pid))

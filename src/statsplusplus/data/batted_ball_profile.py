@@ -47,9 +47,12 @@ LUCK_SD_PER_BALL = 0.58
 TINT_SPAN = 0.12               # the value gap per ball at which a kind of contact is fully red or fully blue
 MIN_CLASS_BALLS = 5            # a kind of his contact is tinted only from this many balls
 # The league's luck: the players with at least MIN_BATTED_BALLS balls on his side that season, as HIST_BINS bars from -HIST_SPAN to
-# +HIST_SPAN. A score past the span is drawn in the end bar and counted in the payload's ``overflow`` (low and high).
+# +HIST_SPAN. A score exactly on -HIST_SPAN or +HIST_SPAN is inside (the end bar); only a score beyond it is counted in the payload's
+# ``overflow`` (low and high), and it is drawn in the end bar too.
 HIST_BINS, HIST_SPAN = 24, 0.08
-_EPS_DP = 6                    # comparisons against a band are on values rounded to this many places, so 0.058 is not 0.05799...
+# The verdicts (type, quality, luck) compare values rounded to this many places, so 0.058 is not 0.05799...; the standing sentence's
+# percentile ("Luckier than N%") compares the unrounded scores, which only decides ties between players a millionth apart.
+_EPS_DP = 6
 _PITCHER_ROLES = (11, 12, 13)
 _CLASS_NAMES = (("gb", "Ground"), ("ld", "Line"), ("fb", "Fly"), ("pu", "Pop"))
 
@@ -115,7 +118,9 @@ def luck_key(gap: float, bip: int, side: str) -> Optional[str]:
 
 # ---------------------------------------------------------------- the figures
 def figures(t: dict[str, Any]) -> dict[str, Any]:
-    """Every figure of one player's season totals; None where the denominator is missing (a failed gate has no model figures)."""
+    """Every figure of one player's season totals; None where the denominator is missing (a failed gate has no model figures).
+
+    ``sum_ev`` (``batted_ball_season``) and ``hard_ev_cut`` (the league row) are NOT NULL in the schema, so they need no guard."""
     bip = t["bip"]
     xw = t["sum_xwoba"] / t["xwoba_bip"] if t["sum_xwoba"] is not None and t["xwoba_bip"] else None
     woba = t["sum_woba"] / t["woba_bip"] if t["sum_woba"] is not None and t["woba_bip"] and xw is not None else None
@@ -171,13 +176,13 @@ def _tints(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, seas
 
 
 def histogram(scores: list[float]) -> tuple[list[int], dict[str, int]]:
-    """HIST_BINS bars from -HIST_SPAN to +HIST_SPAN; a score past the span goes in the end bar and is counted as overflow."""
+    """HIST_BINS bars from -HIST_SPAN to +HIST_SPAN, both ends inside; a score beyond the span goes in the end bar and is counted as overflow."""
     bars = [0] * HIST_BINS
     overflow = {"low": 0, "high": 0}
     for s in scores:
         if s < -HIST_SPAN:
             overflow["low"] += 1
-        elif s >= HIST_SPAN:
+        elif s > HIST_SPAN:
             overflow["high"] += 1
         c = max(-HIST_SPAN, min(HIST_SPAN, s))
         bars[min(HIST_BINS - 1, int(round((c + HIST_SPAN) / (2 * HIST_SPAN) * HIST_BINS, 9)))] += 1
@@ -185,7 +190,8 @@ def histogram(scores: list[float]) -> tuple[list[int], dict[str, int]]:
 
 
 _LUCK_CACHE: dict[tuple[Any, ...], tuple[list[int], list[float], dict[str, int]]] = {}
-_LUCK_CACHE_MAX = 64
+_LUCK_CACHE_MAX = 64           # emptied whole when full: a handful of leagues, seasons and sides is far below this
+# No lock: two requests that miss at once both read the season and store the same value; the last write wins and nothing is lost.
 
 
 def clear_histogram_cache() -> None:
@@ -195,7 +201,8 @@ def clear_histogram_cache() -> None:
 def league_luck(conn: sqlite3.Connection, side: str, season: int, source_sig: str) -> tuple[list[int], list[float], dict[str, int]]:
     """The league's players' luck scores (produced minus expected, flipped for a pitcher so that high is lucky), pooled over every
     player with at least MIN_BATTED_BALLS balls on this side that season: (bars, sorted scores, overflow). Kept per database file,
-    season and side and the season's ``source_sig``, so it is read again only when the season is rebuilt (never cached in memory)."""
+    season and side and the season's ``source_sig`` in ``_LUCK_CACHE`` (in memory, per process), so it is read again only when the season
+    is rebuilt. An in-memory database (no file) is never cached."""
     path = reader._db_file(conn)
     key = (path, season, side, source_sig)
     if path is not None and key in _LUCK_CACHE:
@@ -215,6 +222,16 @@ def league_luck(conn: sqlite3.Connection, side: str, season: int, source_sig: st
     return value
 
 
+def standing(score: float, scores: list[float], pit: bool) -> str:
+    """One plain sentence on where his luck sits among the league's players ('' with nobody to compare): luckier than most, or unluckier."""
+    if not scores:
+        return ""
+    below = 100 * sum(1 for s in scores if s < score) / len(scores)
+    above = 100 * sum(1 for s in scores if s > score) / len(scores)
+    who = "pitchers" if pit else "hitters"
+    return f" Luckier than {below:.0f}% of the league's {who}." if below >= above else f" Unluckier than {above:.0f}% of the league's {who}."
+
+
 def _fmt(v: float, dec: int) -> str:
     return f"{v:.{dec}f}"
 
@@ -229,7 +246,7 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
     pit = side == "pitcher"
     he = "they" if pit else "he"
     out = [{"label": f"How hard {he} hit{'' if pit else 's'} it", "value": f"{_fmt(f['ev'], 1)} mph", "league": _lg(lgv['ev'], 1, " mph"), "tip": "Average exit velocity"},
-           {"label": "Balls in the league's hardest quarter", "value": f"{_fmt(f['hard'], 0)}%", "league": f"{cut:.0f}+ mph", "tip": "Hard-hit rate"},
+           {"label": "Balls in the league's hardest quarter", "value": f"{_fmt(f['hard'], 0)}%", "note": f"{cut:.0f}+ mph", "tip": "Hard-hit rate"},
            {"label": "Balls at the best angle", "value": f"{_fmt(f['sweet'], 0)}%", "league": _lg(lgv['sweet'], 0, "%"), "tip": "Sweet-spot rate (8 to 32 degrees)"}]
     if gate and f["barrel"] is not None:
         out.append({"label": "Barrels", "value": f"{_fmt(f['barrel'], 1)}%", "league": _lg(lgv['barrel'], 1, "%"), "tip": "Barrel rate"})
@@ -286,12 +303,11 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
         key = luck_key(gap, t["bip"], side)
         bars, scores, overflow = league_luck(conn, side, season, lg["source_sig"])
         score = -gap if pit else gap
-        ahead = 100 * sum(1 for s in scores if s < score) / len(scores) if scores else None
-        sentence = (f"{'He allowed' if pit else 'He produced'} {f['woba']:.3f} on contact; {'the contact he allowed' if pit else 'his contact'} "
+        sentence = (f"{'He allowed' if pit else 'He produced'} {f['woba']:.3f} on contact; {'the contact he allows' if pit else 'his contact'} "
                     f"should have {'allowed' if pit else 'produced'} {f['xw']:.3f}.")
         luck = {"kind": key, "word": PHRASES["luck"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),
                 "score": round(score, 4), "span": HIST_SPAN, "band": round(luck_band(t["bip"]), 4), "hist": bars, "overflow": overflow,
-                "tip": sentence + (f" Luckier than {ahead:.0f}% of the league's {'pitchers' if pit else 'hitters'}." if ahead is not None else "")}
+                "tip": sentence + (standing(score, scores, pit) if key != "even" else "")}      # inside the band the chip says "About even"
     headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     summary = f"{headline['type']}{', ' + headline['quality'].lower() if headline['quality'] else ''}. {t['bip']} batted balls{' allowed' if pit else ''} in {season}."
     summary += " " + ", ".join(f"{name.lower()} {mix[k]:.0f}%" + (f" (league {lmix[k]:.0f}%)" if lmix[k] is not None else "")

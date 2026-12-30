@@ -326,7 +326,9 @@ def test_a_pitchers_score_is_flipped_and_his_standing_is_among_pitchers(league):
     assert luck["gap"] == pytest.approx(-0.060, abs=1e-9) and luck["score"] == pytest.approx(0.060, abs=1e-9)
     assert luck["kind"] == "lucky" and luck["word"] == "Running lucky"
     assert luck["tip"].endswith(" Luckier than 75% of the league's pitchers.")
-    assert bbp.profile(conn, league, 14, "pitcher")["luck"]["tip"].endswith(" Luckier than 0% of the league's pitchers.")
+    even = bbp.profile(conn, league, 14, "pitcher")["luck"]          # -0.04 at 200 balls is inside the band (0.041): no standing sentence
+    assert even["kind"] == "even" and "luckier" not in even["tip"].lower()
+    assert "the contact he allows should have allowed" in luck["tip"]
     assert luck["overflow"] == {"low": 0, "high": 0}
     conn.close()
 
@@ -349,13 +351,14 @@ def test_the_league_histogram_is_read_once_per_league_season_and_side_until_the_
 
 def test_null_league_values_leave_the_league_figure_blank_and_never_raise(league):
     conn = hand_league(league, [(1, 100, 0.38, 0.40)], lg_ev=None, lg_sweet=None, lg_sprint=None, lg_gb=None, lg_ld=None, lg_fb=None,
-                       lg_pu=None, lg_barrel=None)
+                       lg_pu=None, lg_barrel=None, lg_xwoba_con=None, lg_woba_con=None)
     out = bbp.profile(conn, league, 1, "batter")
     assert out["state"] == "ok" and out["headline"]["type"] == "Balanced hitter"
     by = {n["label"]: n for n in out["numbers"]}
     assert by["How hard he hits it"]["league"] == "" and by["Balls at the best angle"]["league"] == "" and by["Sprint speed"]["league"] == ""
     assert by["Ground balls"]["league"] == "" and out["mix"]["league"]["gb"] is None and "league" not in out["mix"]["tips"]["gb"]
-    assert out["mix"]["barrel"] is None
+    assert out["mix"]["barrel"] is None and out["headline"]["quality"] is None
+    assert by["What the contact should have produced"]["league"] == "" and by["What it produced"]["league"] == ""
     json.dumps(out)
     conn.close()
 
@@ -378,3 +381,51 @@ def test_the_payload_size_is_pinned_to_the_measured_size(built):
     conn, league = built
     size = len(json.dumps(bbp.profile(conn, league, HITTER, "batter")))
     assert 2400 <= size <= 3000, size                            # measured 2,687 bytes on this fixture (about 10% either way)
+
+
+def test_the_hard_hit_figure_carries_the_cut_as_a_note_and_no_league_figure(built):
+    conn, league = built
+    item = next(n for n in bbp.profile(conn, league, HITTER, "batter")["numbers"] if n["label"] == "Balls in the league's hardest quarter")
+    assert item["note"].endswith("+ mph") and "league" not in item
+
+
+def test_where_his_luck_sits_is_said_in_one_plain_sentence_either_way():
+    scores = [-0.05, 0.0, 0.05]
+    assert bbp.standing(0.05, scores, False) == " Luckier than 67% of the league's hitters."
+    assert bbp.standing(-0.05, scores, True) == " Unluckier than 67% of the league's pitchers."
+    assert bbp.standing(0.0, [], False) == ""
+
+
+def test_outside_the_band_an_unlucky_hitter_is_told_how_unlucky_and_inside_it_nothing_is_said(league):
+    conn = hand_league(league, [(1, 400, 0.380, 0.330), (2, 400, 0.380, 0.370), (3, 400, 0.380, 0.400), (4, 400, 0.380, 0.420)])
+    bbp.clear_histogram_cache()
+    out = bbp.profile(conn, league, 1, "batter")["luck"]
+    assert out["kind"] == "unlucky" and out["tip"].endswith(" Unluckier than 75% of the league's hitters.")
+    assert "his contact should have produced" in out["tip"]
+    assert "luckier" not in bbp.profile(conn, league, 2, "batter")["luck"]["tip"].lower()        # -0.010 at 400 balls (band 0.029)
+    conn.close()
+
+
+def test_hard_ev_cut_and_sum_ev_cannot_be_null_so_figures_need_no_guard_for_them(league):
+    conn = get_connection(league)
+    notnull = {r[1]: r[3] for r in conn.execute("PRAGMA table_info(batted_ball_league_season)")}
+    assert notnull["hard_ev_cut"] == 1
+    assert {r[1]: r[3] for r in conn.execute("PRAGMA table_info(batted_ball_season)")}["sum_ev"] == 1
+    conn.close()
+
+
+def test_a_score_exactly_on_the_span_is_inside_it_and_only_beyond_it_is_overflow():
+    bars, overflow = bbp.histogram([bbp.HIST_SPAN, -bbp.HIST_SPAN])
+    assert overflow == {"low": 0, "high": 0} and bars[0] == 1 and bars[-1] == 1
+    assert bbp.histogram([bbp.HIST_SPAN + 1e-9, -bbp.HIST_SPAN - 1e-9])[1] == {"low": 1, "high": 1}
+
+
+def test_the_luck_cache_is_emptied_when_it_reaches_64_entries(league):
+    conn = hand_league(league, [(1, 100, 0.38, 0.40)])
+    bbp.clear_histogram_cache()
+    for i in range(bbp._LUCK_CACHE_MAX):
+        bbp.league_luck(conn, "batter", HAND_YEAR, f"sig-{i}")
+    assert len(bbp._LUCK_CACHE) == bbp._LUCK_CACHE_MAX
+    bbp.league_luck(conn, "batter", HAND_YEAR, "one-more")
+    assert len(bbp._LUCK_CACHE) == 1 and any(k[-1] == "one-more" for k in bbp._LUCK_CACHE)
+    conn.close()

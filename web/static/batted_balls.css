@@ -1,0 +1,63 @@
+/* Batted-ball card on the player page (#145). Every class is prefixed bbc-; colours are the :root tokens in style.css. Quality is a
+   grey-centred scale, the Recent form panel's: grey at the league's level, toward red when better and toward blue when worse (a pitcher's
+   is flipped by the data), from --t (0 worse, 0.5 average, 1 better) set by the script. --bbc-better and --bbc-worse are the same values as
+   recent_form.css's --rf-hot-* and --rf-cold-* (a test keeps them equal). Luck is not quality: lucky is not "better", so the chip and the
+   gauge are neutral and told apart by shape and words (a hollow ring for what the contact deserved, a dot for what it produced, both
+   labelled on the graphic). The four contact kinds without a model are one slate hue in four lightnesses, each labelled. The figures
+   are plain SVG whose type is 10 drawing units in a 300-unit drawing, capped at 380 px wide. */
+.bbc { position: relative; --bbc-gb: hsl(215, 18%, 34%); --bbc-ld: hsl(215, 18%, 48%); --bbc-fb: hsl(215, 18%, 62%); --bbc-pu: hsl(215, 18%, 78%);
+  --bbc-better: hsl(0, 70%, 65%); --bbc-worse: hsl(240, 70%, 65%); --bbc-better-text: hsl(0, 70%, 70%); --bbc-worse-text: hsl(240, 70%, 73%);
+  --bbc-mid: hsl(215, 6%, 40%); }
+.bbc[hidden], .bbc [hidden] { display: none; }
+.bbc.panel { overflow: visible; }
+.bbc h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
+.bbc .bbc-n { font-size: 11px; font-weight: 400; color: var(--text-dim); margin-left: 8px; text-transform: none; letter-spacing: 0; }
+.bbc .bbc-sofar { margin: 4px 0; font-size: 12px; color: var(--text-dim); }
+.bbc .bbc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* the headline: what kind of contact, how good it is, and the verdict on luck */
+.bbc .bbc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.bbc .bbc-q { font-size: 13px; color: color-mix(in srgb, var(--bbc-better-text) clamp(0%, calc((var(--t) - 0.5) * 200%), 100%),
+  color-mix(in srgb, var(--bbc-worse-text) clamp(0%, calc((0.5 - var(--t)) * 200%), 100%), var(--text))); }
+.bbc .bbc-chip { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,0.08); color: var(--text); }
+
+/* the figures */
+.bbc .bbc-fig { margin: 0 auto 10px; max-width: 380px; }
+.bbc .bbc-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
+.bbc svg text { font: inherit; font-size: 10px; fill: var(--text-dim); pointer-events: none; }
+/* a ribbon label is white or black, whichever reads better on its own segment's colour (the script picks it) */
+.bbc svg .bbc-seglab { fill: #fff; }
+.bbc svg .bbc-seglab.dark { fill: #000; }
+.bbc svg .bbc-seg { fill: color-mix(in srgb, var(--bbc-better) clamp(0%, calc((var(--t) - 0.5) * 200%), 100%),
+  color-mix(in srgb, var(--bbc-worse) clamp(0%, calc((0.5 - var(--t)) * 200%), 100%), var(--bbc-mid))); }
+.bbc svg .bbc-seg.plain { fill: var(--bbc-gb); }
+.bbc svg .bbc-seg.k-ld.plain { fill: var(--bbc-ld); } .bbc svg .bbc-seg.k-fb.plain { fill: var(--bbc-fb); } .bbc svg .bbc-seg.k-pu.plain { fill: var(--bbc-pu); }
+.bbc svg .bbc-lgtri { fill: var(--text); fill-opacity: .85; }
+.bbc svg .bbc-barrel { fill: #f5c542; }
+.bbc svg .bbc-brltick { stroke: var(--text); stroke-width: 1.5; }
+.bbc svg .bbc-bar { fill: var(--text); fill-opacity: .12; }
+.bbc svg .bbc-track { fill: var(--text); fill-opacity: .08; }
+.bbc svg .bbc-even { fill: var(--text); fill-opacity: .16; }
+.bbc svg .bbc-link { stroke-width: 4; stroke-linecap: round; stroke: var(--text-dim); }
+.bbc svg .bbc-ring { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
+.bbc svg .bbc-dot { fill: var(--text); stroke: var(--surface); stroke-width: 2; }
+.bbc svg .bbc-lead { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 1 2; }
+.bbc svg [data-tip]:hover { stroke: var(--text); stroke-width: 1.2; }
+.bbc .bbc-legend { margin: 6px 0 10px; font-size: 11px; color: var(--text-dim); }
+
+/* the numbers, behind a disclosure */
+.bbc .bbc-nums { margin: 8px 0 0; }
+.bbc .bbc-nums summary { cursor: pointer; font-size: 12px; color: var(--text-dim); padding: 4px 0; width: max-content; }
+.bbc .bbc-nums summary:focus-visible, .bbc .bbc-retry:focus-visible, .bbc .bbc-season:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.bbc .bbc-dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; margin: 6px 0 0; font-size: 12px; }
+.bbc .bbc-dl dt { color: var(--text-dim); }
+.bbc .bbc-dl dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.bbc .bbc-dl dd small { color: var(--text-dim); margin-left: 6px; }
+
+/* the hover tooltip: pointer only, as on the Recent form chart */
+.bbc .bbc-tip { position: absolute; z-index: 3; pointer-events: none; padding: 5px 8px; font-size: 12px; line-height: 1.4; max-width: 250px;
+  background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px; }
+.bbc .bbc-status { margin: 8px 0 0; font-size: 12px; color: var(--text-dim); }
+.bbc .bbc-retry { font: inherit; font-size: 12px; min-height: 26px; padding: 3px 10px; margin-left: 8px; cursor: pointer;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px; }
+.bbc[aria-busy="true"] .bbc-fig { opacity: .6; }

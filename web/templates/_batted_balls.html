@@ -1,0 +1,14 @@
+{# Batted-ball card (#145). Empty shell; web/static/batted_balls.js fills it from the JSON route and keeps it up to date in place. Needs `p`
+   (the player). Shown on the page only when the player has aggregate rows (the page decides); the script hides it again when the route has nothing to show. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='batted_balls.css') }}">
+<section class="panel bbc" id="batted-balls" aria-labelledby="bbc-title" data-endpoint="{{ url_for('api.api_player_batted_balls', pid=p.player_id) }}" hidden>
+  <h2>
+    <span class="bbc-title" id="bbc-title">Batted balls</span>
+    <select class="pctile-year-select bbc-season" data-bbc="season" aria-label="Season" hidden></select>
+    <span class="bbc-n" data-bbc="n"></span>
+  </h2>
+  <div data-bbc="body"></div>
+  <p class="bbc-status" data-bbc="status" role="status" hidden></p>
+  <p class="bbc-sr" data-bbc="live" aria-live="polite"></p>
+</section>
+<script src="{{ url_for('static', filename='batted_balls.js') }}" defer></script>
