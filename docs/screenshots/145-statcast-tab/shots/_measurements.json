@@ -55,16 +55,7 @@
    "scrollLeft": 0
   }
  },
- "player-page-hitter-desktop": [
-  1240,
-  1240
- ],
- "player-page-pitcher-desktop": [
-  1240,
-  1240
- ],
  "no-rows-has-tab-desktop": 0,
- "no-rows-has-teaser-desktop": 0,
  "hitter-narrow": {
   "scrollWidth": 844,
   "clientWidth": 390,
@@ -120,14 +111,7 @@
    "scrollLeft": 137
   }
  },
- "player-page-hitter-narrow": [
-  844,
-  390
- ],
- "player-page-pitcher-narrow": [
-  844,
-  390
- ],
  "no-rows-has-tab-narrow": 0,
- "no-rows-has-teaser-narrow": 0
+ "no-rows-has-line-desktop": 0,
+ "no-rows-has-line-narrow": 0
 }
