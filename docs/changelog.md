@@ -10,6 +10,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 - **`data/plate_appearance_reader.py` & `data/batted_ball_profile.py`.** `league_class_shares` (cached 60 seconds), and a `statcast` key in the batted-ball route: his balls (whole numbers, a dot each up to 700 balls, counts per contact-model bin above), each ball's class, his share and the league's per class, and the class regions. Barrels on the ribbon and in the numbers are the Barrel class.
 - **Results against contact.** The gauge is renamed: "Results ahead of / behind / in line with contact" on a "behind, contact quality, ahead" track, payload key `results`; a pitcher has no gauge or verdict. The Advanced tab's gap description says "results ahead of his contact" and "behind it". Evidence note in `docs/system_overview.md`.
 - **Barrels.** The ribbon's barrel strip is the Barrel class's red (it was gold); the barrel figure on the ribbon and in the numbers is the Barrel class. The class regions, their deviations from the owner's ranges (flares and burners from 10 to 40 degrees; burners 0 to 10) and the half-cell offset of the painted grid are documented in `ball_classes.py`.
+- **Payload size.** The class regions table is a constant 1.6 KB (measured) in every reply; a reply is 15 to 30 KB with the balls.
 - **Migration note.** The gauge's old payload key of `/api/player/<pid>/batted-balls` is now `results`, and the old verdict phrases are gone.
 
 ---
