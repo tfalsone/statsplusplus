@@ -118,6 +118,7 @@ def run(br, name, pid, stat, stub=False):
         weak = pg.locator("#recent-form .rf-band-weak").count() > 0
         quiet = pg.locator("#recent-form [data-rf=noband]").count() > 0
         assert has_band != stub and quiet == stub, (name, has_band, quiet)
+        assert weak == name.endswith("-weak"), (name, "weak" if weak else "not weak")     # a -weak capture must be a weak band, a -strong one must not
         shot(pg, f"{name}-{label}")
         if label == "desktop" and has_band:
             hover(pg)
