@@ -11,6 +11,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 - **Results against contact.** The gauge is renamed: "Results ahead of / behind / in line with contact" on a "behind, contact quality, ahead" track, payload key `results`; a pitcher has no gauge or verdict. The Advanced tab's gap description says "results ahead of his contact" and "behind it". Evidence note in `docs/system_overview.md`.
 - **Barrels.** The ribbon's barrel strip is the Barrel class's red (it was gold); the barrel figure on the ribbon and in the numbers is the Barrel class. The class regions, their deviations from the owner's ranges (flares and burners from 10 to 40 degrees; burners 0 to 10) and the half-cell offset of the painted grid are documented in `ball_classes.py`.
 - **Payload size.** The class regions table is a constant 1.6 KB (measured) in every reply; a reply is 15 to 30 KB with the balls.
+- **Two barrel measures, told apart.** The ribbon's strip and the "Barrels" figure in the numbers count the Barrel class (98+ mph at the best angle). The grid map's gold zone and the Advanced tab's barrel rate are the league's best 7% of balls by expected value (the contact model's top bins). They differ, so the two are labelled for what they are. The Barrel red is one CSS token, `--bbc-class-barrel`. The Advanced tab's axis "Luck gap (wOBA − xwOBA)" is now "Results gap (wOBA − xwOBA)".
 - **Migration note.** The gauge's old payload key of `/api/player/<pid>/batted-balls` is now `results`, and the old verdict phrases are gone.
 
 ---
