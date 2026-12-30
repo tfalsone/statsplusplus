@@ -753,6 +753,26 @@ def api_player_recent_form(pid):
     return jsonify(out)
 
 
+# ── Batted balls (player page card) ──
+
+
+@api_bp.route("/api/player/<int:pid>/batted-balls")
+def api_player_batted_balls(pid):
+    """The batted-ball card's data for one player: ?season=<year> (default his newest season in the aggregate).
+
+    An empty payload (``{"show": false}``) when the league has no aggregates or he has no rows for the season: the card stays hidden."""
+    from statsplusplus.data import batted_ball_profile
+    from statsplusplus.web.context import get_cfg
+    from web_league_context import get_db
+    raw = request.args.get("season")
+    try:
+        season = None if raw is None else int(raw)
+    except ValueError:
+        return jsonify({"error": "season must be a number"}), 400
+    conn = get_db()
+    return jsonify(batted_ball_profile.profile(conn, get_cfg().league_dir, pid, batted_ball_profile.side_of(conn, pid), season))
+
+
 # ── League Advanced tab: one season (#145) ──
 
 
