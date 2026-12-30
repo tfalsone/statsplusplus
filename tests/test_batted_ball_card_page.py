@@ -85,6 +85,8 @@ def test_the_new_ui_files_use_no_inline_script_scoped_styles_tokens_and_textcont
     assert "style=" not in partial
     css = _strip((STATIC / "batted_balls.css").read_text())
     for sel in re.findall(r"([^{}]+)\{", css):
+        if sel.strip().startswith("@container"):                # a container rule's prelude is a size condition, not a selector
+            continue
         for part in sel.split(","):
             assert part.strip().startswith(".bbc"), part
     # the only fixed colours are the data-viz ones: label white or black (picked per tint for contrast) and the barrels' gold;
