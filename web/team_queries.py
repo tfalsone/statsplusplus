@@ -2314,6 +2314,7 @@ def get_minor_league_team(team_id):
 def get_minor_league_roster(team_id):
     """Full roster for a minor league team, split into hitters and pitchers with tool ratings."""
     conn = get_db()
+    ed = store.latest_prospect_date(conn)
     from statsplusplus.config.ratings import norm as _norm_rating
 
     rows = conn.execute("""
@@ -2331,10 +2332,10 @@ def get_minor_league_roster(team_id):
                pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
-        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
+        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id AND pf.eval_date = ?
         WHERE p.team_id = ?
         ORDER BY COALESCE(r.composite_score, r.ovr, 0) DESC
-    """, (team_id,)).fetchall()
+    """, (ed, team_id)).fetchall()
 
     n = _norm_rating
     _pm = pos_map()
@@ -2448,6 +2449,7 @@ def get_org_minor_league_roster(parent_team_id):
     if not aff_ids:
         return {"hitters": [], "pitchers": []}
 
+    ed = store.latest_prospect_date(conn)
     placeholders = ",".join("?" * len(aff_ids))
     rows = conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.pos, p.role, p.level,
@@ -2464,10 +2466,10 @@ def get_org_minor_league_roster(parent_team_id):
                pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
-        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
+        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id AND pf.eval_date = ?
         WHERE p.team_id IN ({placeholders})
         ORDER BY p.level, COALESCE(r.composite_score, r.ovr, 0) DESC
-    """, aff_ids).fetchall()
+    """, [ed, *aff_ids]).fetchall()
 
     # 40-man roster lookup (contract with is_major=1 under this parent org)
     forty_man_pids = set()
@@ -2589,6 +2591,7 @@ def get_minor_league_notables(team_id):
     team_level = lvl_row[0] if lvl_row else "4"
     age_norm = _LEVEL_AGE_NORMS.get(str(team_level), 22)
 
+    ed = store.latest_prospect_date(conn)
     rows = conn.execute(f"""
         SELECT p.player_id, p.name, p.age, p.pos, p.role, p.level,
                r.ovr, r.pot, r.composite_score, r.true_ceiling, r.ceiling_score,
@@ -2600,10 +2603,10 @@ def get_minor_league_notables(team_id):
                pf.bust_pct, pf.fv_if_works
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
-        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
+        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id AND pf.eval_date = ?
         WHERE p.team_id = ?
         ORDER BY {store.prospect_rank_order('pf', fv_expr='COALESCE(pf.fv_continuous, 0)')}, COALESCE(r.composite_score, r.ovr, 0) DESC
-    """, (team_id,)).fetchall()
+    """, (ed, team_id)).fetchall()
 
     # 40-man roster lookup
     forty_man_pids = set()

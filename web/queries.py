@@ -91,6 +91,18 @@ def _get_prospect_eval_date():
     return ed
 
 
+def _get_surplus_eval_date():
+    """Get the most recent player_surplus eval_date, cached per request."""
+    from flask import g as _g, has_request_context as _hrc
+    if _hrc() and hasattr(_g, "_ps_eval_date_cache"):
+        return _g._ps_eval_date_cache
+    conn = get_db()
+    ed = store.latest_surplus_date(conn)
+    if _hrc():
+        _g._ps_eval_date_cache = ed
+    return ed
+
+
 _ETA_BASE = {"MLB": 0, "AAA": 1, "AA": 2, "A": 3,
              "A-Short": 4, "Rookie": 4, "USL": 5, "DSL": 5, "Intl": 5}
 
@@ -361,6 +373,7 @@ def get_scatter_data(yr=None, season=None):
     _POS = {1: 'P', 2: 'C', 3: '1B', 4: '2B', 5: '3B', 6: 'SS', 7: 'LF', 8: 'CF', 9: 'RF', 10: 'DH'}
     # The Surplus axis reads in the league's unit (millions or thousands).
     _surplus_div = {"M": 1e6, "K": 1e3}[money_unit(get_eval_ctx().league_minimum)]
+    ps_ed = _get_surplus_eval_date()
     hrows = conn.execute(f"""
         SELECT b.player_id, p.name, p.team_id, p.pos,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) AS org,
@@ -371,12 +384,12 @@ def get_scatter_data(yr=None, season=None):
                r.cntct, r.pow, r.eye, r.gap, r.speed
         FROM mlb_batting_stats b
         JOIN players p ON p.player_id = b.player_id
-        LEFT JOIN player_surplus pe ON pe.player_id = b.player_id
+        LEFT JOIN player_surplus pe ON pe.player_id = b.player_id AND pe.eval_date = ?
         LEFT JOIN latest_ratings r ON r.player_id = b.player_id
         WHERE b.year=? AND b.split_id=1 {level_sql}
         GROUP BY b.player_id
         HAVING SUM(b.pa) >= ?
-    """, (stat_bat_yr, pa_floor)).fetchall()
+    """, (ps_ed, stat_bat_yr, pa_floor)).fetchall()
     hitters = []
     for r in hrows:
         pa = r["pa"] or 0
@@ -421,12 +434,12 @@ def get_scatter_data(yr=None, season=None):
                r.stf, r.mov, r.ctrl, r.stm
         FROM mlb_pitching_stats ps
         JOIN players p ON p.player_id = ps.player_id
-        LEFT JOIN player_surplus pe ON pe.player_id = ps.player_id
+        LEFT JOIN player_surplus pe ON pe.player_id = ps.player_id AND pe.eval_date = ?
         LEFT JOIN latest_ratings r ON r.player_id = ps.player_id
         WHERE ps.year=? AND ps.split_id=1 {level_sql}
         GROUP BY ps.player_id
         HAVING SUM(ps.ip) >= ?
-    """, (stat_pit_yr, ip_floor)).fetchall()
+    """, (ps_ed, stat_pit_yr, ip_floor)).fetchall()
     pitchers = []
     for r in prows:
         # Prefer precise innings from outs; fall back to stored ip.
@@ -512,6 +525,8 @@ def search_players(query):
     _abbr = team_abbr_map()
     _lm = level_map()
     _pm = {str(k): v for k, v in get_cfg().pos_map.items()}
+    pf_ed = _get_prospect_eval_date()
+    ps_ed = _get_surplus_eval_date()
     like = f"%{query}%"
     rows = conn.execute("""
         SELECT p.player_id, p.name, p.age, p.level,
@@ -520,13 +535,13 @@ def search_players(query):
                r.composite_score
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
-        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
-        LEFT JOIN player_surplus ps ON p.player_id = ps.player_id
+        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id AND pf.eval_date = ?
+        LEFT JOIN player_surplus ps ON p.player_id = ps.player_id AND ps.eval_date = ?
         WHERE p.name LIKE ?
         ORDER BY (CASE WHEN p.level = '1' THEN 0 ELSE 1 END),
                  COALESCE(r.composite_score, r.ovr, 0) DESC
         LIMIT 15
-    """, (like,)).fetchall()
+    """, (pf_ed, ps_ed, like)).fetchall()
     return [{"pid": r[0], "name": r[1], "age": r[2],
              "level": _lm.get(str(r[3]), str(r[3])),
              "team": _abbr.get(r[4], "FA"),
@@ -878,12 +893,17 @@ def get_prospect_comps(pid):
     w0, w1 = float(detail["w0"]), float(detail["w1"])
     qs = list(detail.get("qs") or (0.1, 0.25, 0.5, 0.75, 0.9))
 
+    ps_ed = _get_surplus_eval_date()
+    if ps_ed is None:
+        return None
     of_buckets = ("CF", "COF", "LF", "RF")
     if bucket in of_buckets:
         bucket_clause, bucket_params = f"ps.bucket IN ({','.join('?' * len(of_buckets))})", list(of_buckets)
     else:
         bucket_clause, bucket_params = "ps.bucket = ?", [bucket]
     tool_sql = "r.stf, r.mov, r.ctrl" if is_pit else f"r.cntct, r.gap, r.pow, r.eye, r.ks, r.speed, {def_col}"
+    pf_excl_sql = "AND ps.player_id NOT IN (SELECT player_id FROM prospect_fv WHERE eval_date = ?)" if ed is not None else ""
+    pf_excl_params = [ed] if ed is not None else []
     mlb_rows = conn.execute(f"""
         SELECT ps.player_id, p.name, ps.ovr, p.age,
                COALESCE(NULLIF(p.organization_id,0), NULLIF(p.parent_team_id,0), p.team_id) AS org_id,
@@ -891,16 +911,17 @@ def get_prospect_comps(pid):
         FROM player_surplus ps
         JOIN players p ON ps.player_id = p.player_id
         JOIN latest_ratings r ON ps.player_id = r.player_id
-        WHERE {bucket_clause}
+        WHERE ps.eval_date = ?
+          AND {bucket_clause}
           AND (p.age >= 26 OR (r.pot - r.ovr) <= 5)
           AND ps.player_id != ?
-          AND ps.player_id NOT IN (SELECT player_id FROM prospect_fv)
-    """, bucket_params + [pid]).fetchall()
+          {pf_excl_sql}
+    """, [ps_ed] + bucket_params + [pid] + pf_excl_params).fetchall()
     if not mlb_rows:
         return None
     n_tools = len(cur)
     _ctx = get_eval_ctx()
-    _evs = store.get_evaluations(conn, [row[0] for row in mlb_rows])
+    _evs = store.get_evaluations(conn, [row[0] for row in mlb_rows], ps_ed)
     pool = []
     for row in mlb_rows:
         ev = _evs.get(row[0])
@@ -1519,10 +1540,13 @@ def get_positional_rankings():
     # Prospects with FV grades — only from MLB orgs. The dev_speed join is guarded
     # on table existence so the view degrades gracefully on a league whose
     # dev_speed table hasn't been populated yet (older data / pre-dev_speed refresh).
+    pf_ed = _get_prospect_eval_date()
     _has_dev = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dev_speed'"
     ).fetchone() is not None
-    if _has_dev:
+    if pf_ed is None:
+        prospect_rows = []
+    elif _has_dev:
         prospect_rows = conn.execute(f"""
             SELECT p.player_id, p.name, p.age, pf.bucket, p.team_id, p.parent_team_id, p.organization_id,
                    pf.fv, pf.fv_str, pf.fv_continuous, r.true_ceiling, pf.prospect_surplus,
@@ -1532,9 +1556,9 @@ def get_positional_rankings():
             JOIN players p ON pf.player_id = p.player_id
             JOIN latest_ratings r ON r.player_id = p.player_id
             LEFT JOIN dev_speed ds ON pf.player_id = ds.player_id AND ds.eval_date = pf.eval_date
-            WHERE pf.fv >= 40
+            WHERE pf.eval_date = ? AND pf.fv >= 40
             ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC
-        """).fetchall()
+        """, (pf_ed,)).fetchall()
     else:
         prospect_rows = conn.execute(f"""
             SELECT p.player_id, p.name, p.age, pf.bucket, p.team_id, p.parent_team_id, p.organization_id,
@@ -1544,9 +1568,9 @@ def get_positional_rankings():
             FROM prospect_fv pf
             JOIN players p ON pf.player_id = p.player_id
             JOIN latest_ratings r ON r.player_id = p.player_id
-            WHERE pf.fv >= 40
+            WHERE pf.eval_date = ? AND pf.fv >= 40
             ORDER BY {store.prospect_rank_order('pf')}, pf.prospect_surplus DESC
-        """).fetchall()
+        """, (pf_ed,)).fetchall()
 
     result = []
     for key, cfg in _POS_GROUPS:
@@ -1646,6 +1670,7 @@ def get_waiver_wire():
     - FV grade if prospect-eligible
     """
     conn = get_db()
+    pf_ed = _get_prospect_eval_date()
 
     rows = conn.execute("""
         SELECT p.player_id, p.name, p.age, p.pos, p.role, p.level,
@@ -1660,11 +1685,11 @@ def get_waiver_wire():
                c.salary_0, p.organization_id
         FROM players p
         LEFT JOIN latest_ratings r ON p.player_id = r.player_id
-        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id
+        LEFT JOIN prospect_fv pf ON p.player_id = pf.player_id AND pf.eval_date = ?
         LEFT JOIN contracts c ON p.player_id = c.player_id
         WHERE p.is_on_waivers = 1
         ORDER BY COALESCE(r.composite_score, r.ovr, 0) DESC
-    """).fetchall()
+    """, (pf_ed,)).fetchall()
 
     from web_league_context import team_abbr_map, get_cfg
     _abbr = team_abbr_map()
