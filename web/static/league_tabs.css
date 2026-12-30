@@ -57,4 +57,12 @@
 .lt-prospect-modes { flex-wrap: wrap; row-gap: 4px; }
 .lt-prospect-filters { flex-wrap: wrap; max-width: 100%; }
 .lt-prospect-modes button:focus-visible, .lt-prospect-modes select:focus-visible, .lt-prospect-modes input:focus-visible, .lt-prospect-panel .panel-close:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.lt-adv-side { background: transparent; border: none; border-radius: 0; font: inherit; color: var(--text-dim); padding: 5px 12px; cursor: pointer; }
+.lt-adv-side:hover { background: var(--bg); color: var(--text); }
+.lt-adv-side.active, .lt-adv-side[aria-pressed="true"] { background: var(--highlight); color: var(--text); }
+.lt-adv-side:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.lt-adv-lbl { display: inline; margin: 0; font-size: inherit; text-transform: none; color: var(--text-dim); }
+.lt-adv-chip { background: transparent; font: inherit; color: var(--text-dim); border: 1px solid var(--border); border-radius: 12px; padding: 3px 9px; cursor: pointer; }
+.lt-adv-chip:hover { background: var(--bg); color: var(--text); }
+.lt-adv-chip:focus-visible, .lt-adv-wrap:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
 @media (max-width: 960px) { .lt-pos-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; } .lt-prospect-layout { flex-direction: column; } .lt-prospect-wrap, .lt-prospect-panel { flex: 0 0 auto; width: 100%; max-width: 100%; position: static; max-height: none; } }

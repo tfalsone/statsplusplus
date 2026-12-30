@@ -290,18 +290,21 @@
 </div>
 
 {# ══════ Advanced Tab (distribution / scatter) ══════ #}
-<div class="tab-content lt-panel" id="tab-advanced" role="tabpanel" aria-labelledby="t-advanced" tabindex="-1">
+<div class="tab-content lt-panel" id="tab-advanced" data-lazy-tab="advanced" role="tabpanel" aria-labelledby="t-advanced" tabindex="-1">
   <div class="panel" style="max-width:100%">
     <h2>Advanced Stats</h2>
+    {% include '_advanced_season.html' %}
+    <div id="advanced-status" data-lt-body></div>
+    <div id="advanced-content" class="lt-hidden">
     <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px">
       <span style="display:inline-flex; border:1px solid var(--border); border-radius:5px; overflow:hidden">
-        <span id="adv-bat" class="adv-side active" onclick="advSide('bat', this)" style="padding:5px 12px; cursor:pointer">Hitters</span>
-        <span id="adv-pit" class="adv-side" onclick="advSide('pit', this)" style="padding:5px 12px; cursor:pointer">Pitchers</span>
+        <button type="button" id="adv-bat" class="adv-side lt-adv-side active" aria-pressed="true" onclick="advSide('bat', this)">Hitters</button>
+        <button type="button" id="adv-pit" class="adv-side lt-adv-side" aria-pressed="false" onclick="advSide('pit', this)">Pitchers</button>
       </span>
-      <span class="adv-selwrap">Stat: <select id="adv-x"></select></span>
-      <span id="adv-ywrap" class="adv-selwrap" style="display:none">vs <select id="adv-y"></select></span>
-      <button class="btn btn-sm" id="adv-add">+ add metric</button>
-      <button class="btn btn-sm" id="adv-rm" style="display:none">× remove</button>
+      <span class="adv-selwrap"><label for="adv-x" class="lt-adv-lbl">Stat:</label> <select id="adv-x"></select></span>
+      <span id="adv-ywrap" class="adv-selwrap" style="display:none"><label for="adv-y" class="lt-adv-lbl">vs</label> <select id="adv-y"></select></span>
+      <button type="button" class="btn btn-sm" id="adv-add">+ add metric</button>
+      <button type="button" class="btn btn-sm" id="adv-rm" style="display:none">× remove</button>
       <span style="display:inline-flex; align-items:center; gap:6px">
         <label id="adv-thlabel" for="adv-thresh" style="color:var(--text-dim)">min</label>
         <input type="range" id="adv-thresh" style="width:120px; vertical-align:middle">
@@ -314,25 +317,24 @@
       <span style="color:var(--text-dim)">Positions:</span>
       <span id="adv-poschips" style="display:inline-flex; gap:5px; flex-wrap:wrap"></span>
       <span style="color:var(--text-dim)">·</span>
-      <span class="adv-poschip" onclick="advPosAll(true)" style="opacity:0.8">All</span>
-      <span class="adv-poschip" onclick="advPosAll(false)" style="opacity:0.8">None</span>
+      <button type="button" class="adv-poschip lt-adv-chip" onclick="advPosAll(true)">All</button>
+      <button type="button" class="adv-poschip lt-adv-chip" onclick="advPosAll(false)">None</button>
     </div>
     <div id="adv-toggles" style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:12px">
       <span style="color:var(--text-dim)">Show:</span>
       <span id="adv-toggle-chips" style="display:inline-flex; gap:5px; flex-wrap:wrap"></span>
     </div>
-    {% include '_advanced_season.html' %}
-    <div id="adv-wrap" style="position:relative; width:100%; max-width:1100px">
+    <div id="adv-wrap" class="lt-adv-wrap" style="position:relative; width:100%; max-width:1100px">
       <svg id="adv-chart" width="100%" style="display:block; height:auto"></svg>
       <div id="adv-tip" style="position:absolute; pointer-events:none; background:#000; border:1px solid var(--border); border-radius:5px; padding:6px 9px; font-size:12px; display:none; z-index:20; white-space:nowrap"></div>
     </div>
     <div id="adv-corr" style="font-size:12px; color:var(--text-dim); margin-top:6px; min-height:16px"></div>
     <div id="adv-note" style="font-size:12px; color:var(--text-dim); margin-top:2px"></div>
     <div id="adv-desc" style="font-size:12px; color:var(--text-dim); margin-top:2px"></div>
+    </div>
   </div>
 </div>
-<style>.adv-side{color:var(--text-dim)} .adv-side.active{background:var(--surface); color:var(--text)}
-.adv-poschip{padding:3px 9px; border:1px solid var(--border); border-radius:12px; cursor:pointer; color:var(--text-dim); user-select:none}
+<style>.adv-poschip{padding:3px 9px; border:1px solid var(--border); border-radius:12px; cursor:pointer; color:var(--text-dim); user-select:none}
 .adv-poschip.on{background:var(--surface); color:var(--text); border-color:#5aa9e6}
 .advdot{cursor:pointer}
 /* the long batted-ball names must not push the panel wider than it is: the menu shrinks to its row */
@@ -340,8 +342,10 @@
 .adv-selwrap select{max-width:100%; min-width:0; text-overflow:ellipsis}</style>
 <script>
 (function(){
-  const SC = {{ scatter|tojson }};
-  const svg=document.getElementById('adv-chart'), tip=document.getElementById('adv-tip'),
+  const SC = {};
+  let loaded = false;
+  const advContent=document.getElementById('advanced-content'), advStatus=document.getElementById('advanced-status'),
+        svg=document.getElementById('adv-chart'), tip=document.getElementById('adv-tip'),
         xs=document.getElementById('adv-x'), ys=document.getElementById('adv-y'),
         yw=document.getElementById('adv-ywrap'), addb=document.getElementById('adv-add'),
         rmb=document.getElementById('adv-rm'), note=document.getElementById('adv-note'),
@@ -386,13 +390,15 @@
   // The chart is drawn at its own size: as wide as its box (700 to 1000), so type stays at its drawn size. Narrower than 700, it keeps 700
   // and scrolls sideways inside its box (a 14px tick would otherwise print at 5px).
   function fitWidth(){ const avail=wrap.clientWidth||1000; const narrow=avail<700;
-    W = narrow ? 700 : Math.min(1000, avail); svg.style.width = narrow ? W+'px' : '100%'; wrap.style.overflowX = narrow ? 'auto' : ''; }
-  function pool(){ return side==='bat'?SC.hitters:SC.pitchers; }
-  function stats(){ return side==='bat'?SC.hitter_stats:SC.pitcher_stats; }
-  function ratings(){ return side==='bat'?SC.hitter_ratings:SC.pitcher_ratings; }
+    W = narrow ? 700 : Math.min(1000, avail); svg.style.width = narrow ? W+'px' : '100%'; wrap.style.overflowX = narrow ? 'auto' : '';
+    if(narrow){ wrap.setAttribute('tabindex','0'); wrap.setAttribute('role','region'); wrap.setAttribute('aria-label','Advanced stats chart'); }
+    else { wrap.removeAttribute('tabindex'); wrap.removeAttribute('role'); wrap.removeAttribute('aria-label'); } }
+  function pool(){ return (side==='bat'?SC.hitters:SC.pitchers)||[]; }
+  function stats(){ return (side==='bat'?SC.hitter_stats:SC.pitcher_stats)||[]; }
+  function ratings(){ return (side==='bat'?SC.hitter_ratings:SC.pitcher_ratings)||[]; }
   function dir(k){ return (SC.direction&&SC.direction[k])||'neutral'; }  // 'high'|'low'|'neutral'
   function lgAvg(k){ return (SC.lgavg && k in SC.lgavg) ? SC.lgavg[k] : null; }
-  function posList(){ return side==='bat'?SC.hitter_pos:SC.pitcher_pos; }
+  function posList(){ return (side==='bat'?SC.hitter_pos:SC.pitcher_pos)||[]; }
   // Batted-ball metrics (the "Batted ball" group) count batted balls: the slider then reads "min N batted balls".
   function isBB(k){ return !!(SC.bb && SC.bb.keys && SC.bb.keys.includes(k)); }
   function usesBB(){ return isBB(xs.value) || (mode2d && isBB(ys.value)); }
@@ -414,16 +420,16 @@
     poschips.querySelectorAll('.adv-poschip').forEach(el=>el.classList.toggle('on', on)); draw(); };
   function setupSlider(){
     // span the server floor → ~1.5× the qualified mark; default at qualified.
-    const qual = side==='bat'?SC.pa_qual:SC.ip_qual;
+    const qual = (side==='bat'?SC.pa_qual:SC.ip_qual)||1;
     thresh=qual; threshBB=(SC.bb&&SC.bb.bip_default)||50;
     syncSlider();
   }
   // The slider follows the metric: PA or IP for the stats, batted balls (default 50) for the batted-ball metrics.
   function syncSlider(){
-    if(usesBB()){ thr.min=SC.bb.bip_floor; thr.max=SC.bb.bip_max; thr.step=SC.bb.bip_step; thr.value=threshBB; return; }
-    const qual = side==='bat'?SC.pa_qual:SC.ip_qual;
-    const floor = side==='bat'?SC.pa_floor:SC.ip_floor;
-    const maxv = Math.round(qual*1.5);
+    if(usesBB() && SC.bb){ thr.min=SC.bb.bip_floor||10; thr.max=SC.bb.bip_max||200; thr.step=SC.bb.bip_step||5; thr.value=threshBB; return; }
+    const qual = (side==='bat'?SC.pa_qual:SC.ip_qual)||1;
+    const floor = (side==='bat'?SC.pa_floor:SC.ip_floor)||1;
+    const maxv = Math.max(floor, Math.round(qual*1.5));
     thr.min=floor; thr.max=maxv; thr.step=Math.max(1,Math.round((maxv-floor)/60));
     thresh=Math.max(floor, Math.min(maxv, thresh)); thr.value=thresh;
   }
@@ -435,26 +441,27 @@
     // well a tool tracks production league-wide.
     const noStats = !!SC.bb && !SC.stats_season;    // a season with no stat line: stats and ratings would only give an empty chart
     function build(sel){
-      if(!noStats){
+      const st=stats();
+      if(!noStats && st.length){
         const gS=document.createElement('optgroup'); gS.label='Stats';
-        stats().forEach(s=>gS.appendChild(new Option(s,s)));
+        st.forEach(s=>gS.appendChild(new Option(s,s)));
         sel.appendChild(gS);
       }
-      const bbl=side==='bat'?SC.hitter_bb:SC.pitcher_bb;
-      if(bbl && bbl.length){
+      const bbl=(side==='bat'?SC.hitter_bb:SC.pitcher_bb)||[];
+      if(bbl.length){
         const gB=document.createElement('optgroup'); gB.label='Batted ball';
         bbl.forEach(s=>gB.appendChild(new Option(s,s)));
         sel.appendChild(gB);
       }
-      const rr=noStats?null:ratings();
-      if(rr && rr.length){
+      const rr=noStats?[]:ratings();
+      if(rr.length){
         const gR=document.createElement('optgroup'); gR.label='Ratings';
         rr.forEach(s=>gR.appendChild(new Option(s,s)));
         sel.appendChild(gR);
       }
     }
     build(xs); build(ys);
-    xs.selectedIndex=0; ys.selectedIndex=Math.min(1, xs.options.length-1);
+    if(xs.options.length){ xs.selectedIndex=0; ys.selectedIndex=Math.min(1, ys.options.length-1); }
     const has=(sel,v)=>[...sel.options].some(o=>o.value===v);
     if(keepX && has(xs,keepX)) xs.value=keepX;        // a new season keeps the metrics the user picked
     if(keepY && has(ys,keepY)) ys.value=keepY;
@@ -540,15 +547,21 @@
     return {m,b,r,r2:r*r};
   }
   function draw(){
+    if(!loaded) return;
     fitWidth();
     const P=pool(), xk=xs.value;
     // shown items carry their index in the full pool (for tooltip lookup)
     const cut=cutoff();
-    const data=P.map((d,i)=>({d,i})).filter(o=>ptOf(o.d)>=cut && posOn.has(o.d.pos));
     const unit = usesBB()?'batted balls':(side==='bat'?'PA':'IP');
     thrlab.textContent = 'min '+cut+' '+unit;
     corr.textContent='';
     descEl.textContent = [xs.value].concat(mode2d?[ys.value]:[]).map(k=>(SC.descriptions&&SC.descriptions[k])?k+': '+SC.descriptions[k]:'').filter(Boolean).join(' ');
+    if(!P.length || !xk || (mode2d && !ys.value)){
+      _lastReg=null; tip.style.display='none'; svg.innerHTML=''; svg.setAttribute('viewBox',`0 0 ${W} 120`);
+      note.textContent = !P.length ? ('No qualifying '+(side==='bat'?'hitters':'pitchers')+' available for this season.') : 'No metrics available for this view.';
+      return;
+    }
+    const data=P.map((d,i)=>({d,i})).filter(o=>ptOf(o.d)>=cut && posOn.has(o.d.pos));
     note.textContent = data.length+' '+(side==='bat'?'hitters':'pitchers')+' shown (≥'+cut+' '+unit+')'+
       (mode2d?' · each dot a player, hover for detail':' · vertical thickness = how many players share that value');
     let s='';
@@ -684,6 +697,7 @@
   }
   svg.addEventListener('mousemove',e=>{ const t=e.target;
     if(t.classList && t.classList.contains('advdot')){ const d=pool()[+t.dataset.i], xk=xs.value;
+      if(!d) return;
       let txt='<b>'+d.name+'</b> <span style="color:#888">'+d.team+' · '+d.pos+'</span><br>'+xk+': '+d[xk];
       if(mode2d) txt+=' · '+ys.value+': '+d[ys.value];
       if(mode2d && _lastReg && d[xs.value]!=null && d[ys.value]!=null){
@@ -706,21 +720,49 @@
       const d=pool()[+t.dataset.i];
       if(d && d.pid) window.location.href='/player/'+d.pid;
     }});
-  window.advSide=function(sd,el){ side=sd; document.querySelectorAll('.adv-side').forEach(x=>x.classList.remove('active')); el.classList.add('active'); fillSel(); setupSlider(); buildChips(); draw(); };
+  window.advSide=function(sd,el){ side=sd; tip.style.display='none'; document.querySelectorAll('.adv-side').forEach(x=>{ const on=x===el; x.classList.toggle('active',on); x.setAttribute('aria-pressed',on?'true':'false'); }); fillSel(); setupSlider(); buildChips(); draw(); };
   addb.onclick=()=>{ mode2d=true; yw.style.display=''; addb.style.display='none'; rmb.style.display=''; syncSlider(); draw(); };
   rmb.onclick=()=>{ mode2d=false; yw.style.display='none'; addb.style.display=''; rmb.style.display='none'; syncSlider(); draw(); };
   thr.oninput=()=>{ if(usesBB()) threshBB=+thr.value; else thresh=+thr.value; draw(); };
   xs.onchange=()=>{ syncSlider(); draw(); }; ys.onchange=xs.onchange;
-  // init when the Advanced tab is first shown (data is small, so just init now)
   let lastBoxW=0;
-  if(window.ResizeObserver) new ResizeObserver(()=>{ if(wrap.clientWidth!==lastBoxW){ lastBoxW=wrap.clientWidth; draw(); } }).observe(wrap);
-  fillSel(); setupSlider(); buildChips(); buildToggleChips(); draw();
+  if(window.ResizeObserver) new ResizeObserver(()=>{ if(loaded && wrap.clientWidth>0 && wrap.clientWidth!==lastBoxW){ lastBoxW=wrap.clientWidth; draw(); } }).observe(wrap);
+  const EMPTY_HTML='<div class="lt-empty"><p>No qualifying player stats available yet for Advanced Stats. Run Refresh from the top bar once season stats are loaded, or check your league setup in Settings.</p><a class="lt-cta" href="/settings">Open Settings</a></div>';
+  function applyData(keep) {
+    tip.style.display='none';
+    const hasAny=(Array.isArray(SC.hitters)&&SC.hitters.length>0)||(Array.isArray(SC.pitchers)&&SC.pitchers.length>0);
+    if(!hasAny){ loaded=false; advContent.classList.add('lt-hidden'); advStatus.innerHTML=EMPTY_HTML; return; }
+    const wasHidden=advContent.classList.contains('lt-hidden');
+    advStatus.innerHTML=''; loaded=true;
+    if(!keep||wasHidden){
+      side='bat'; mode2d=false;
+      document.querySelectorAll('.adv-side').forEach(x=>{ const on=x.id==='adv-bat'; x.classList.toggle('active',on); x.setAttribute('aria-pressed',on?'true':'false'); });
+      yw.style.display='none'; addb.style.display=''; rmb.style.display='none';
+    }
+    fillSel(keep&&!wasHidden);
+    if(!keep||wasHidden){ setupSlider(); buildChips(); buildToggleChips(); } else syncSlider();
+    advContent.classList.remove('lt-hidden'); lastBoxW=wrap.clientWidth; draw();
+  }
   // The season stepper (advanced_season.js) hands over a new season's points; the chart updates in place.
-  window.AdvChart = { data: SC, apply: function(next){
-    Object.keys(SC).forEach(k=>delete SC[k]); Object.assign(SC, next);
-    fillSel(true);
-    syncSlider(); draw();
+  window.AdvChart = { data: SC, loaded: false, apply: function(next){
+    Object.keys(SC).forEach(k=>delete SC[k]); if(next&&typeof next==='object') Object.assign(SC, next);
+    applyData(true);
   }};
+  LeagueTabs.register('advanced', {
+    label: 'Advanced Stats', container: '#advanced-status', skeleton: { rows: 6, toolbar: true },
+    load(ctx) {
+      loaded=false; window.AdvChart.loaded=false; tip.style.display='none'; advContent.classList.add('lt-hidden');
+      if(window.AdvSeason&&window.AdvSeason.cancel) window.AdvSeason.cancel();
+      return fetch('/api/league/scatter', { signal: ctx.signal }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    },
+    render(data) {
+      Object.keys(SC).forEach(k=>delete SC[k]); if(data&&typeof data==='object') Object.assign(SC, data);
+      window.AdvChart.loaded=true;
+      if(window.AdvSeason&&typeof window.AdvSeason.init==='function') window.AdvSeason.init(SC);
+      applyData(false);
+    },
+    onShow() { if (loaded && !advContent.classList.contains('lt-hidden')) { lastBoxW = wrap.clientWidth; draw(); } },
+  });
 })();
 </script>
 

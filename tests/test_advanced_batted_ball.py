@@ -319,19 +319,20 @@ def test_the_cut_and_the_metrics_differ_by_season(client_a):
 def test_the_season_bar_shows_with_two_seasons_and_carries_the_note_and_the_data(client_a):
     html = client_a.get("/league").get_data(as_text=True)
     m = re.search(r'<div class="advs" id="adv-season-bar"([^>]*)>', html)
-    assert m and " hidden" not in m.group(1) and "/api/league/advanced" in m.group(1)
+    assert m and " hidden" in m.group(1) and "/api/league/advanced" in m.group(1)
     assert re.search(r'<p class="advs-note" id="advs-note" hidden>Ratings, Comp and Surplus are as of now\.</p>', html)
-    assert "since" not in html[html.index('id="adv-season-bar"'):html.index('id="advs-seasons"')]
-    island = re.search(r'<script type="application/json" id="advs-seasons">(.*?)</script>', html, re.S)
-    assert json.loads(island.group(1)) == {"seasons": [2033, 2032, 2031], "season": 2033}
+    assert "since" not in html[html.index('id="adv-season-bar"'):html.index('advanced_season.js')]
+    assert "advs-seasons" not in html
     assert 'aria-label="Earlier season"' in html and 'aria-label="Later season"' in html
     assert 'id="advs-live"' in html and 'role="status"' in html and "/static/advanced_season.js" in html
+    sc = client_a.get("/api/league/scatter").get_json()
+    assert sc["bb"]["seasons"] == [2033, 2032, 2031] and sc["bb"]["season"] == 2033
 
 
 def test_the_page_embeds_the_new_metrics_for_the_default_season(client_a):
     html = client_a.get("/league").get_data(as_text=True)
-    m = re.search(r"const SC = (\{.*?\});\n", html, re.S)
-    sc = json.loads(m.group(1))
+    assert '"hitter_bb"' not in html
+    sc = client_a.get("/api/league/scatter").get_json()
     assert sc["bb"]["season"] == 2033 and sc["hitter_bb"][0] == "Avg exit velo"
 
 
