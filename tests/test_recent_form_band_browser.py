@@ -80,13 +80,125 @@ def test_the_band_is_a_wash_between_two_edges_with_a_centre_line_a_label_and_one
     assert page.errors == []
 
 
+def no_band(reason, text=None):
+    return {"shown": False, "reason": reason, "value": None, "low": None, "high": None, "note": None, "weak": False,
+            "weak_note": None, "reason_text": text}
+
+
 def test_no_band_and_no_legend_when_the_reply_has_none_to_draw(page, base_url):
-    for block in ({"shown": False, "reason": "weak", "value": None, "low": None, "high": None, "note": None},
-                  {"shown": False, "reason": "short_window", "value": None, "low": None, "high": None, "note": None}):
+    for block in (no_band("poor_coverage", "Why."), no_band("short_window", "Short.")):
         with_band(page, block)
         open_panel(page, base_url)
         assert page.locator("#recent-form .rf-band, #recent-form .rf-explain").count() == 0
     assert page.errors == []
+
+
+# --- no band for this stat in this league: one quiet line with the reason in its tooltip
+
+@pytest.mark.parametrize("reason", ["poor_coverage", "too_wide", "no_fip", "missing_ratings", "no_fit", "not_offered"])
+def test_a_hidden_band_says_so_in_one_quiet_line_with_the_reason_in_its_tooltip(page, base_url, reason):
+    with_band(page, no_band(reason, "The reason in a sentence."))
+    open_panel(page, base_url)
+    line = page.locator("#recent-form [data-rf=noband]")
+    assert line.count() == 1
+    assert page.text_content("#recent-form .rf-noband").startswith("No ratings band for this stat in this league.")
+    assert page.get_attribute("#recent-form .rf-noband", "title") == "The reason in a sentence."
+    assert page.text_content("#recent-form .rf-noband .rf-sr").strip() == "The reason in a sentence."    # read out, not only hovered
+    assert page.is_visible("#recent-form .rf-noband") and page.locator("#recent-form .rf-band").count() == 0
+    panel = rgb(style(page, "#recent-form", "backgroundColor"))
+    assert contrast(rgb(style(page, "#recent-form .rf-noband", "color")), panel) >= 4.5
+    assert page.errors == []
+
+
+def test_a_player_without_ratings_is_told_it_is_his_case_not_the_leagues(page, base_url):
+    with_band(page, no_band("no_ratings", "No ratings stored for this player."))
+    open_panel(page, base_url)
+    assert page.text_content("#recent-form .rf-noband").startswith("No ratings band for this player.")
+    assert page.get_attribute("#recent-form .rf-noband", "title") == "No ratings stored for this player."
+
+
+@pytest.mark.parametrize("reason", ["short_window", "short_series", "building"])
+def test_no_quiet_line_for_a_short_window_too_few_plate_appearances_or_a_fit_being_built(page, base_url, reason):
+    with_band(page, no_band(reason, "Text."))
+    open_panel(page, base_url)
+    assert page.locator("#recent-form [data-rf=noband]").count() == 0
+
+
+def test_a_shown_band_has_no_quiet_line(page, base_url):
+    with_band(page)
+    open_panel(page, base_url)
+    assert page.locator("#recent-form [data-rf=noband]").count() == 0
+
+
+# --- a weak band: drawn all the same, lighter, dashed, and labelled
+
+WEAK = dict(BAND, weak=True, weak_note="Ratings explain little of this stat, so the usual range is wide.",
+            note="Band note. Ratings explain little of this stat, so the usual range is wide.")
+
+
+def test_a_weak_band_is_lighter_with_dashed_edges_and_a_ratings_weak_label(page, base_url):
+    with_band(page)
+    open_panel(page, base_url)
+    strong_fill = float(style(page, "#recent-form .rf-band-fill", "fillOpacity"))
+    assert style(page, "#recent-form .rf-band-edge", "strokeDasharray") in ("none", "")
+    with_band(page, WEAK)
+    open_panel(page, base_url)
+    assert page.locator("#recent-form .rf-band.rf-band-weak").count() == 1
+    assert float(style(page, "#recent-form .rf-band-fill", "fillOpacity")) < strong_fill
+    assert style(page, "#recent-form .rf-band-edge", "strokeDasharray") not in ("none", "")
+    assert page.evaluate("[...document.querySelectorAll('#recent-form .rf-band-lab')].map(t => t.textContent)") == ["Ratings", "(weak)"]
+    assert page.locator("#recent-form .rf-sw.rf-sw-weak").count() == 1
+    panel = rgb(style(page, "#recent-form", "backgroundColor"))
+    assert contrast(rgb(style(page, "#recent-form .rf-band-edge", "stroke")), panel) >= 3.0
+    for i in (0, 1):
+        assert contrast(rgb(page.evaluate(f"getComputedStyle(document.querySelectorAll('#recent-form .rf-band-lab')[{i}]).fill")), panel) >= 4.5
+    assert page.errors == []
+
+
+def test_a_weak_band_says_so_to_a_screen_reader_in_the_hover_line_and_in_the_note(page, base_url):
+    with_band(page, WEAK)
+    open_panel(page, base_url)
+    label = page.get_attribute("#recent-form [data-rf=chart]", "aria-label")
+    assert "His ratings expect about .320, usually between .280 and .360; ratings explain little of this stat." in label
+    hover_chart(page, 0.5)
+    assert "Ratings explain little of this stat, so the usual range is wide." in page.inner_text("#recent-form .rf-tip")
+    page.click("#recent-form [data-rf=info]")
+    assert "Ratings explain little of this stat" in page.inner_text("#recent-form [data-rf=note]")
+
+
+def test_a_strong_band_does_not_say_weak_anywhere(page, base_url):
+    with_band(page)
+    open_panel(page, base_url)
+    assert "explain little" not in page.get_attribute("#recent-form [data-rf=chart]", "aria-label")
+    assert page.locator("#recent-form .rf-band-weak").count() == 0
+    hover_chart(page, 0.5)
+    assert "explain little" not in page.inner_text("#recent-form .rf-tip")
+
+
+@pytest.mark.parametrize("offset", [0.0, 0.004, -0.004, 0.012, -0.012, 0.1, -0.1])
+def test_a_weak_bands_two_line_label_stays_clear_of_the_league_label_inside_the_plot(page, base_url, offset):
+    open_panel(page, base_url)
+    league = float("0" + page.text_content("#recent-form .rf-lglab >> nth=1"))
+    with_band(page, dict(WEAK, value=league + offset, low=league + offset - 0.03, high=league + offset + 0.03))
+    open_panel(page, base_url)
+    boxes = page.evaluate("""() => { const q = s => [...document.querySelectorAll(s)].map(e => { const b = e.getBoundingClientRect();
+        return {l: b.left, t: b.top, r: b.right, b: b.bottom}; }); return {lab: q('#recent-form .rf-band-lab'), lg: q('#recent-form .rf-lglab'),
+        axis: q('#recent-form .rf-axis')[0]}; }""")
+    for lab in boxes["lab"]:
+        assert boxes["axis"]["t"] - 1 <= lab["t"] and lab["b"] <= boxes["axis"]["b"] + 1
+        for lg in boxes["lg"]:
+            assert not overlaps(lg, lab), (offset, lg, lab)
+    for lg in boxes["lg"]:
+        assert boxes["axis"]["t"] - 1 <= lg["t"] and lg["b"] <= boxes["axis"]["b"] + 1
+
+
+@pytest.mark.parametrize("value", [0.62, 0.05])
+def test_a_weak_bands_label_at_the_edge_of_the_data_stays_inside_the_plot(page, base_url, value):
+    with_band(page, dict(WEAK, value=value, low=value - 0.02, high=value + 0.02))
+    open_panel(page, base_url)
+    boxes = page.evaluate("""() => { const q = s => [...document.querySelectorAll(s)].map(e => { const b = e.getBoundingClientRect();
+        return {t: b.top, b: b.bottom}; }); return {lab: q('#recent-form .rf-band-lab'), axis: q('#recent-form .rf-axis')[0]}; }""")
+    assert all(boxes["axis"]["t"] - 1 <= lab["t"] and lab["b"] <= boxes["axis"]["b"] + 1 for lab in boxes["lab"])
 
 
 def test_the_real_route_in_a_league_too_small_to_fit_shows_the_whole_panel_without_a_band(page, base_url):

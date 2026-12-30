@@ -122,6 +122,14 @@
 .rf .rf-band-toggle:hover { color: var(--text); border-color: var(--text); }
 .rf .rf-band-toggle:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .rf.rf-band-off .rf-sw, .rf.rf-band-off .rf-explain-t { display: none; }
+/* A weak band (the ratings explain little of the stat): half the wash and dashed edges, so it reads as a rough guide. The edges
+   keep the full --text-dim colour (4.7:1 on the panel, over the 3:1 a graphic needs); only the dash pattern is new. */
+.rf .rf-band-weak .rf-band-fill { fill-opacity: .08; }
+.rf .rf-band-weak .rf-band-edge { stroke-dasharray: 4 3; }
+.rf .rf-sw-weak { background: color-mix(in srgb, var(--text-dim) 8%, transparent); border-top-style: dashed; border-bottom-style: dashed; }
+/* no band for this stat in this league: one quiet line, the reason in its tooltip (and in text for a screen reader) */
+.rf .rf-noband { margin: 4px 0 0; font-size: 11px; color: var(--text-dim); cursor: help; }
+.rf .rf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* the league label, moved off its line for the band's label, is joined to it by a short leader */
 .rf .rf-lg-leader { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: .7; }
 /* the hover line about the band wraps at a fixed width, so the tooltip stays a short box and does not grow to cover the line */
