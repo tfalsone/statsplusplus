@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 156 — Latest-`eval_date` scoping across web queries (`#142`, slice 2e)
+
+- **`web/team_queries.py`.** Scoped `LEFT JOIN prospect_fv` in `get_minor_league_roster`, `get_org_minor_league_roster`, and `get_minor_league_notables` to `store.latest_prospect_date(conn)` (`AND pf.eval_date = ?`), preventing multi-`eval_date` row duplication while preserving players with `NULL` FV columns on un-evaluated databases.
+- **`web/queries.py`.** Added request-cached `_get_surplus_eval_date()` (`store.latest_surplus_date(conn)`) alongside `_get_prospect_eval_date()`, and scoped `get_scatter_data` (both hitter and pitcher `player_surplus` joins), `search_players`, `get_waiver_wire`, `get_prospect_comps` (`ps.eval_date = ?` + `NOT IN (SELECT player_id FROM prospect_fv WHERE eval_date = ?)` with safe `None` handling), and both `_has_dev` branches of `get_positional_rankings` (`prospect_rows = []` when `pf_ed is None`). Compliant with `tests/test_architecture.py` Rule 6 (zero literal `MAX(eval_date)`). Tests: `tests/web/test_slice2e_eval_date.py`.
+
+---
+
 ## Session 155 — Lazy `/league` Prospects tab (`/api/league/prospects`) (`#142`, slice 3c)
 
 - **`web/api_routes.py` & `src/statsplusplus/web/routes/league.py`.** Added `GET /api/league/prospects` returning `{"top100", "all_prospects", "year"}` cached via `LeagueCache.get_or_set_league(..., copy_value=True)` (with graceful uncached fallback); dropped eager `get_top_prospects(100)` and `get_all_prospects()` calls/kwargs from `GET /league`.
