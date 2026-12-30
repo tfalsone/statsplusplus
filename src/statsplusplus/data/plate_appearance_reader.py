@@ -115,9 +115,6 @@ class LeagueContact:
     """
     model: Optional[cq.ContactModel]
     gate: cq.GateResult
-    # The league's mean model value of its batted balls by launch-angle class ('gb', 'ld', 'fb', 'pu'), for the player page's batted-ball
-    # card to tint each kind of contact against. Worked out once with the model; None when the gate failed.
-    class_values: Optional[dict[str, float]] = None
 
     @property
     def usable(self) -> bool:
@@ -269,25 +266,7 @@ def _build(conn: sqlite3.Connection, season: int, woba: LeagueWoba) -> LeagueCon
     if not gate.passed:
         return LeagueContact(None, gate)
     model = cq.fit(rows, woba.weights)
-    return LeagueContact(model, gate, _class_values(rows, model))
-
-
-def _class_values(rows: list[dict[str, Any]], model: cq.ContactModel) -> dict[str, float]:
-    """The mean model value of the league's batted balls in each launch-angle class (one pass, each bin's value looked up once)."""
-    from statsplusplus.data.batted_ball_aggregate import launch_class      # imported here: that module imports this one
-    by_bin: dict[cq.Bin, float] = {}
-    sums: dict[str, list[float]] = {"gb": [0, 0.0], "ld": [0, 0.0], "fb": [0, 0.0], "pu": [0, 0.0]}
-    for r in rows:
-        if not cq.is_batted(r):
-            continue
-        b = cq.bin_of(r["exit_velo"], r["launch_angle"])
-        v = by_bin.get(b)
-        if v is None:
-            v = by_bin[b] = model.predict(r["exit_velo"], r["launch_angle"])
-        acc = sums[launch_class(r["launch_angle"])]
-        acc[0] += 1
-        acc[1] += v
-    return {k: (t / n if n else 0.0) for k, (n, t) in sums.items()}
+    return LeagueContact(model, gate)
 
 
 def league_contact_model(conn: sqlite3.Connection, woba: LeagueWoba, year: Optional[int] = None,

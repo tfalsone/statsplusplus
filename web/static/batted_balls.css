@@ -1,13 +1,10 @@
-/* Batted-ball card on the Statcast tab (#145). Every class is prefixed bbc-; colours are the :root tokens in style.css. Quality is a
+/* Batted-ball card on the Statcast tab (#145). Every class is prefixed bbc-; colours are the :root tokens in style.css. The quality phrase is a
    grey-centred scale, the Recent form panel's: grey at the league's level, toward red when better and toward blue when worse (a pitcher's
-   is flipped by the data), from --t (0 worse, 0.5 average, 1 better) set by the script. --bbc-better and --bbc-worse are the same values as
-   recent_form.css's --rf-hot-* and --rf-cold-* (a test keeps them equal). The results gap is not quality: ahead of his contact is not "better", so the chip and the
+   is flipped by the data), from --t (0 worse, 0.5 average, 1 better) set by the script. --bbc-better-text and --bbc-worse-text are the same values as
+   recent_form.css's --rf-hot-text and --rf-cold-text (a test keeps them equal). The results gap is not quality: ahead of his contact is not "better", so the chip and the
    gauge are neutral and told apart by shape and words (a hollow ring for what the contact should have produced, a dot for what it produced, both
-   labelled on the graphic). The four contact kinds without a model are one slate hue in four lightnesses, each labelled. The figures
-   are plain SVG whose type is 11 drawing units in a 300-unit drawing, capped at 380 px wide. */
-.bbc { position: relative; --bbc-gb: hsl(215, 18%, 34%); --bbc-ld: hsl(215, 18%, 48%); --bbc-fb: hsl(215, 18%, 62%); --bbc-pu: hsl(215, 18%, 78%);
-  --bbc-better: hsl(0, 70%, 65%); --bbc-worse: hsl(240, 70%, 65%); --bbc-better-text: hsl(0, 70%, 70%); --bbc-worse-text: hsl(240, 70%, 73%);
-  --bbc-mid: hsl(215, 6%, 40%);
+   labelled on the graphic). The gauge is plain SVG whose type is 11 drawing units in a 300-unit drawing, capped at 380 px wide. */
+.bbc { position: relative; --bbc-better-text: hsl(0, 70%, 70%); --bbc-worse-text: hsl(240, 70%, 73%);
   --bbc-class-barrel: #e8322c; }          /* the Barrel class's red: the one place its value is written (the Statcast tab's palette reads this token) */
 .bbc[hidden], .bbc [hidden] { display: none; }
 /* while the first reply is on its way the card keeps about its own height, empty, so Percentile Rankings below does not jump */
@@ -29,16 +26,6 @@
 .bbc .bbc-fig { margin: 0 auto 10px; max-width: 380px; }
 .bbc .bbc-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
 .bbc svg text { font: inherit; font-size: 11px; fill: var(--text-dim); pointer-events: none; }
-/* a ribbon label is white or black, whichever reads better on its own segment's colour (the script picks it) */
-.bbc svg .bbc-seglab { fill: #fff; }
-.bbc svg .bbc-seglab.dark { fill: #000; }
-.bbc svg .bbc-seg { fill: color-mix(in srgb, var(--bbc-better) clamp(0%, calc((var(--t) - 0.5) * 200%), 100%),
-  color-mix(in srgb, var(--bbc-worse) clamp(0%, calc((0.5 - var(--t)) * 200%), 100%), var(--bbc-mid))); }
-.bbc svg .bbc-seg.plain { fill: var(--bbc-gb); }
-.bbc svg .bbc-seg.k-ld.plain { fill: var(--bbc-ld); } .bbc svg .bbc-seg.k-fb.plain { fill: var(--bbc-fb); } .bbc svg .bbc-seg.k-pu.plain { fill: var(--bbc-pu); }
-.bbc svg .bbc-lgtri { fill: var(--text); fill-opacity: .85; }
-.bbc svg .bbc-barrel { fill: var(--bbc-class-barrel); }          /* the Barrel class colour, so the colour means one thing on the page */
-.bbc svg .bbc-brltick { stroke: var(--text); stroke-width: 1.5; }
 .bbc svg .bbc-bar { fill: var(--text); fill-opacity: .12; }
 .bbc svg .bbc-track { fill: var(--text); fill-opacity: .08; }
 .bbc svg .bbc-even { fill: var(--text); fill-opacity: .16; }
@@ -66,7 +53,7 @@
   color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px; }
 .bbc[aria-busy="true"] .bbc-fig { opacity: .6; }
 
-/* the Statcast map (statcast.css) beside the ribbon, gauge and class key; under 520 px of card body it stacks, the map on top. A
+/* the Statcast map (statcast.css) beside the gauge and class key; under 520 px of card body it stacks, the map on top. A
    container rule on the card's own body, so it follows the card's width and not the window's. */
 .bbc [data-bbc="body"] { container-type: inline-size; }
 .bbc .bbc-figs { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 16px; align-items: center; }
