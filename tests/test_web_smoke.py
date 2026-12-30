@@ -73,6 +73,7 @@ _ROUTES = [
     f"/api/draft-detail/{PROSPECT_ID}",
     f"/api/player-percentiles/{MLB_HITTER_ID}",
     "/api/log",
+    "/api/league/draft",
     "/api/league/prospects",
     "/api/league/rankings",
     "/api/league/scatter",
@@ -148,8 +149,8 @@ def test_experimental_development_settings_save_and_render(app_client):
     assert "Experimental: league development settings" in page and 'value="Fast"' in page
 
 
-# Pinned production route inventory: 63 (rule, methods) entries across 7 blueprints
-# (59 unique URL patterns; HEAD/OPTIONS excluded). Asserted directly against
+# Pinned production route inventory: 64 (rule, methods) entries across 7 blueprints
+# (60 unique URL patterns; HEAD/OPTIONS excluded). Asserted directly against
 # statsplusplus.web.app.create_app() — never tautologically against web/app.py.
 _EXPECTED_ROUTE_INVENTORY: list[tuple[str, tuple[str, ...]]] = [
     ("/", ("GET",)),
@@ -169,6 +170,7 @@ _EXPECTED_ROUTE_INVENTORY: list[tuple[str, tuple[str, ...]]] = [
     ("/api/finance-settings", ("POST",)),
     ("/api/game-date", ("GET",)),
     ("/api/league/advanced", ("GET",)),
+    ("/api/league/draft", ("GET",)),
     ("/api/league/prospects", ("GET",)),
     ("/api/league/rankings", ("GET",)),
     ("/api/league/scatter", ("GET",)),
@@ -218,8 +220,8 @@ _EXPECTED_ROUTE_INVENTORY: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 
-def test_create_app_registers_pinned_63_routes_and_7_blueprints():
-    """AC-1: Canonical create_app() exposes the full 63-entry route inventory
+def test_create_app_registers_pinned_64_routes_and_7_blueprints():
+    """AC-1: Canonical create_app() exposes the full 64-entry route inventory
     across all 7 blueprints and dead stub modules are removed."""
     from statsplusplus.web.app import create_app
 
@@ -233,7 +235,7 @@ def test_create_app_registers_pinned_63_routes_and_7_blueprints():
         for r in app.url_map.iter_rules()
         if r.endpoint != "static"
     )
-    assert len(actual) == 63
+    assert len(actual) == 64
     assert actual == _EXPECTED_ROUTE_INVENTORY
     assert not (_ROOT / "src" / "statsplusplus" / "web" / "routes" / "api.py").exists()
     assert not (_ROOT / "src" / "statsplusplus" / "web" / "routes" / "settings.py").exists()
@@ -274,7 +276,7 @@ def test_web_app_shim_zero_import_side_effects_and_lazy_app(tmp_path):
         "flask_app = app.app\n"
         "assert flask_app is app.app\n"
         "rules = [r for r in flask_app.url_map.iter_rules() if r.endpoint != 'static']\n"
-        "assert len(rules) == 63\n"
+        "assert len(rules) == 64\n"
         "assert (dd / 'app_config.json').exists()\n"
         "assert (dd / 'logs' / 'statspp.log').exists()\n"
         "conn = sqlite3.connect(dd / 'dummy' / 'league.db')\n"
