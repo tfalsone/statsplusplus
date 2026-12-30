@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 160 — The Statcast tab (`#145`, Statcast slice 2)
+
+- **`/player/<pid>/statcast`.** The batted-ball card moves off the player page onto a Statcast tab (after Advanced), with the player page's header and tab bar. The player page keeps Recent form and a one-line Statcast teaser (`_statcast_teaser.html`, `statcast_teaser.js`, `?brief=1`); a player with no batted-ball rows has neither the tab nor the teaser, and the address redirects to the player page.
+- **The map.** A half disc of every ball behind six class colours (Barrel, Solid contact, Flares and burners, Topped, Under, Weak) from the server's one table, one dot per ball coloured by result (counts per bin above 700 balls), a result key of buttons (all start selected; pressing one greys its dots; Show all), and a class key with his share of balls as a bar and a tick at the league's. The grid map and its payload (`fingerprint`) are gone.
+- **Player tab bar.** `.tab-bar-scroll`: wider than the page it scrolls inside itself. The page's own overflow at 390 px is `#141`.
+- **Colour.** The class colours are opaque, each 3:1 or more against the card; the ribbon's barrel strip is the Barrel red; the ribbon's red and blue stay a judgement against the league; the legend says so once.
+
+---
+
 ## Session 159 — Six classes of a batted ball and the results gauge, Statcast slice 1 (`#145`)
 
 - **`src/statsplusplus/ball_classes.py`.** The six classes (Barrel, Solid contact, Flares and burners, Topped, Under, Weak) as one table with fixed regions; every number a named constant, documented against OOTP's exit-velocity scale; computed on demand, never stored. `scripts/research/class_shares.py` reports the league's class shares and the spread across hitters and pitchers, and flags a league whose barrel share is above 15%.
