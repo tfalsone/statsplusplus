@@ -142,11 +142,14 @@ def test_the_league_class_shares_are_counted_by_hand_from_regular_season_batted_
     seed(league, rs)
     conn = get_connection(league)
     reader.clear_contact_cache()
+    counts = reader.league_class_counts(conn, 2040)
+    assert counts == (3, 2, 6, 6, 3, 2) and sum(counts) == 22, counts            # the raw denominator: a ball counted twice would show here
     got = reader.league_class_shares(conn, 2040)
-    assert got == pytest.approx([3 / 22, 2 / 22, 6 / 22, 6 / 22, 3 / 22, 2 / 22], abs=1e-12)
+    assert got == pytest.approx([3 / 22, 2 / 22, 6 / 22, 6 / 22, 3 / 22, 2 / 22], abs=1e-12) and isinstance(got, tuple) and isinstance(counts, tuple)
     assert sum(got) == pytest.approx(1.0)
-    assert reader.league_class_shares(conn, 2038) is None                 # a season with no balls
+    assert reader.league_class_shares(conn, 2038) is None and reader.league_class_counts(conn, 2038) is None      # a season with no balls
     # each ball is counted once, whether he is read as a hitter or as a pitcher: the denominator is balls, not balls times two sides
+    assert reader.league_class_counts(conn, 2039) == (5, 0, 0, 0, 0, 0)
     assert reader.league_class_shares(conn, 2039) == pytest.approx([1.0, 0, 0, 0, 0, 0])
     conn.close()
 

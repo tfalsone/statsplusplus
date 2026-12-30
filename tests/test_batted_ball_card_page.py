@@ -132,6 +132,11 @@ def test_the_statcast_files_follow_the_same_rules_no_inline_script_scoped_styles
     assert "setAttribute('style'" not in (STATIC / "statcast_map.js").read_text()
 
 
-def test_the_ribbons_barrel_strip_is_the_barrel_classs_red_not_the_old_gold():
+def test_the_barrel_red_is_written_once_in_a_token_and_the_strip_uses_it():
     css = (STATIC / "batted_balls.css").read_text()
-    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: #e8322c; \}", css) and "f5c542" not in css
+    assert len(re.findall(r"--bbc-class-barrel:\s*#e8322c;", css)) == 1
+    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: var\(--bbc-class-barrel\); \}", css)
+    src = (_ROOT / "src" / "statsplusplus" / "ball_classes.py").read_text()
+    assert "--bbc-class-barrel" in src and "e8322c" not in src and "d42f2b" not in src, "the docstring names the token, not a value"
+    for path in list(STATIC.glob("*.css")) + list(STATIC.glob("*.js")):
+        assert "d42f2b" not in path.read_text(), path.name           # the earlier value is nowhere

@@ -7,7 +7,8 @@
    are plain SVG whose type is 11 drawing units in a 300-unit drawing, capped at 380 px wide. */
 .bbc { position: relative; --bbc-gb: hsl(215, 18%, 34%); --bbc-ld: hsl(215, 18%, 48%); --bbc-fb: hsl(215, 18%, 62%); --bbc-pu: hsl(215, 18%, 78%);
   --bbc-better: hsl(0, 70%, 65%); --bbc-worse: hsl(240, 70%, 65%); --bbc-better-text: hsl(0, 70%, 70%); --bbc-worse-text: hsl(240, 70%, 73%);
-  --bbc-mid: hsl(215, 6%, 40%); }
+  --bbc-mid: hsl(215, 6%, 40%);
+  --bbc-class-barrel: #e8322c; }          /* the Barrel class's red: the one place its value is written (the Statcast tab's palette reads this token) */
 .bbc[hidden], .bbc [hidden] { display: none; }
 /* while the first reply is on its way the card keeps about its own height, empty, so Percentile Rankings below does not jump */
 .bbc.bbc-wait { min-height: 380px; }
@@ -36,7 +37,7 @@
 .bbc svg .bbc-seg.plain { fill: var(--bbc-gb); }
 .bbc svg .bbc-seg.k-ld.plain { fill: var(--bbc-ld); } .bbc svg .bbc-seg.k-fb.plain { fill: var(--bbc-fb); } .bbc svg .bbc-seg.k-pu.plain { fill: var(--bbc-pu); }
 .bbc svg .bbc-lgtri { fill: var(--text); fill-opacity: .85; }
-.bbc svg .bbc-barrel { fill: #e8322c; }          /* the Barrel class colour of the Statcast map, so the colour means one thing */
+.bbc svg .bbc-barrel { fill: var(--bbc-class-barrel); }          /* the Barrel class colour, so the colour means one thing on the page */
 .bbc svg .bbc-brltick { stroke: var(--text); stroke-width: 1.5; }
 .bbc svg .bbc-bar { fill: var(--text); fill-opacity: .12; }
 .bbc svg .bbc-track { fill: var(--text); fill-opacity: .08; }
