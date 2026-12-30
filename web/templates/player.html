@@ -255,7 +255,7 @@
     </tbody>
   </table>
   {% endif %}
-  {% if show_statcast_line and p.is_pitcher %}{{ statcast_line(p, true) }}{% endif %}
+  {% if show_statcast_line and p.is_pitcher %}{{ statcast_line(p, true, statcast_words.pitcher) }}{% endif %}
 </div>
 {% endif %}
 {% endmacro %}
@@ -297,7 +297,7 @@
     </tbody>
   </table>
   {% endif %}
-  {% if show_statcast_line and not p.is_pitcher %}{{ statcast_line(p, false) }}{% endif %}
+  {% if show_statcast_line and not p.is_pitcher %}{{ statcast_line(p, false, statcast_words.batter) }}{% endif %}
 </div>
 {% endif %}
 {% endmacro %}

@@ -257,6 +257,36 @@ def gap_standing(score: float, scores: list[float]) -> str:
             else f" Further behind his contact than {above:.0f}% of the league's hitters.")
 
 
+def verdict(pit: bool, gate: bool, f: dict[str, Any], bip: int) -> Optional[tuple[float, str]]:
+    """A hitter's results against his contact as (gap, key), or None for a pitcher, a season whose gate failed or one with no expected figure.
+    The one rule behind both the full reply's ``results`` and the brief reply's words."""
+    if pit or not gate or f["xw"] is None or f["woba"] is None:
+        return None
+    gap = f["woba"] - f["xw"]
+    return gap, gap_key(gap, bip) or "even"
+
+
+def longest_words(side: str) -> dict[str, Optional[str]]:
+    """The longest phrase of each kind a side's headline can have (the type, the quality and, for a hitter, the results chip). The player page's
+    Statcast line sizes its row from these, in the same font, so no real combination of phrases can wrap onto more lines than the row holds."""
+    return {"type": max(PHRASES["type"][side].values(), key=len), "quality": max(PHRASES["quality"][side].values(), key=len),
+            "chip": max(PHRASES["gap"].values(), key=len) if side == "batter" else None}
+
+
+HAS_LINE_SQL = "SELECT bip FROM batted_ball_season WHERE year = ? AND player_id = ? AND side = ?"
+
+
+def page_flags(conn: sqlite3.Connection, pid: int) -> tuple[bool, bool]:
+    """What the player page needs to know in one read: (has batted-ball rows, so the Statcast tab is there; his newest season has at least
+    ``MIN_BATTED_BALLS`` balls, so the stats panel gets its one Statcast line). One side lookup, one primary-key lookup per league season and one for the count."""
+    side = side_of(conn, pid)
+    seasons = seasons_of(conn, pid, side)
+    if not seasons:
+        return False, False
+    row = conn.execute(HAS_LINE_SQL, (seasons[0], pid, side)).fetchone()
+    return True, bool(row and row[0] >= MIN_BATTED_BALLS)
+
+
 def _fmt(v: float, dec: int) -> str:
     return f"{v:.{dec}f}"
 
@@ -318,12 +348,9 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
         d = f["xw"] - lgv["xw"]
         tone = round(50 + max(-1.0, min(1.0, (-d if pit else d) / (2 * QUALITY_BAND))) * 50)
     headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
+    gapv = verdict(pit, gate, f, t["bip"])
     if brief:
-        words = None
-        if not pit and gate and f["xw"] is not None and f["woba"] is not None:
-            kind = gap_key(f["woba"] - f["xw"], t["bip"])
-            words = {"kind": kind, "word": PHRASES["gap"][kind]}
-        return {**base, "state": "ok", "headline": headline, "results": words}
+        return {**base, "state": "ok", "headline": headline, "results": None if gapv is None else {"kind": gapv[1], "word": PHRASES["gap"][gapv[1]]}}
     rows = _his_rows(conn, pid, side, season)
     lg_shares = reader.league_class_shares(conn, season)
     sc = statcast(rows, lg_shares) if rows and lg_shares is not None else None
@@ -332,9 +359,8 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
     f = {**f, "barrel": None if sc is None or lg_shares is None else round(100 * sc["classes"][0]["share"], 1)}
     lgv = {**lgv, "barrel": None if sc is None or lg_shares is None else round(100 * lg_shares[0], 1)}
     results: Optional[dict[str, Any]] = None          # a hitter's results against his contact; a pitcher has none
-    if not pit and gate and f["xw"] is not None and f["woba"] is not None:
-        gap = f["woba"] - f["xw"]
-        key = gap_key(gap, t["bip"])
+    if gapv is not None:
+        gap, key = gapv
         bars, scores, overflow = league_gap(conn, season, lg["source_sig"])
         sentence = f"He produced {f['woba']:.3f} on contact; his contact should have produced {f['xw']:.3f}."
         results = {"kind": key, "word": PHRASES["gap"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),

@@ -1752,12 +1752,17 @@ td.stat-bad  { color: var(--red); }
 
 /* The Overview's one Statcast line (#145), the last row of the season's Stats panel: the words of what kind of contact he makes (type, strength, and a
    hitter's results against contact) and a link to the Statcast tab. The phrase colours are the Recent form panel's grey-centred red and blue text
-   (a test keeps them equal to recent_form.css's --rf-hot-text and --rf-cold-text); the chip is neutral, as on the tab. The row is invisible and holds its
-   height while its reply is on the way (statcast_overview.js). */
-.sc-line { --sc-line-better: hsl(0, 70%, 70%); --sc-line-worse: hsl(240, 70%, 73%); display: flex; flex-wrap: wrap; align-items: baseline;
-  gap: 2px 12px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; }
-.sc-line.sc-wait { visibility: hidden; }
+   (the same values as recent_form.css's --rf-hot-text and --rf-cold-text; a test in tests/test_batted_ball_card_page.py keeps them equal). The chip is
+   neutral, as on the tab. The row is a one-cell grid: the invisible sizer (the longest real phrases) and the live words share the cell, so the row is as
+   tall as the sizer at every width and the live words never make it taller. It is invisible while its reply is on the way; if the script never runs the
+   row collapses after 6 s (the script itself removes it after 4 s without a reply). */
+.sc-line { --sc-line-better: hsl(0, 70%, 70%); --sc-line-worse: hsl(240, 70%, 73%); display: grid; margin: 10px 0 0; padding-top: 8px;
+  border-top: 1px solid var(--border); font-size: 13px; }
+.sc-line.sc-wait { visibility: hidden; animation: sc-line-give-up 0s linear 6s forwards; }
+@keyframes sc-line-give-up { to { height: 0; margin: 0; padding: 0; border-width: 0; overflow: hidden; } }
 .sc-line [hidden] { display: none; }
+.sc-line .sc-line-sizer, .sc-line .sc-line-live { grid-area: 1 / 1; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.sc-line .sc-line-sizer { visibility: hidden; pointer-events: none; }
 .sc-line .sc-line-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .sc-line .sc-line-q { font-weight: 600; color: color-mix(in srgb, var(--sc-line-better) clamp(0%, calc((var(--t, 0.5) - 0.5) * 200%), 100%),
   color-mix(in srgb, var(--sc-line-worse) clamp(0%, calc((0.5 - var(--t, 0.5)) * 200%), 100%), var(--text))); }

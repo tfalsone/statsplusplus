@@ -164,3 +164,134 @@ def test_a_player_under_fifty_batted_balls_gets_no_line_on_the_page_and_a_sofar_
             conn.execute("UPDATE batted_ball_season SET bip = ? WHERE player_id = 100 AND year = ? AND side = ?", (bip, year, side))
         conn.commit()
         conn.close()
+
+
+def _db():
+    import sqlite3
+
+    from statsplusplus.config.league_context import get_data_dir
+    from test_advanced_batted_ball import SLUG_A
+    return sqlite3.connect(Path(get_data_dir()) / SLUG_A / "league.db")
+
+
+@pytest.mark.parametrize("balls,line", [(49, False), (50, True)])
+def test_the_line_needs_fifty_batted_balls_in_his_newest_season_and_not_one_fewer(client_a, balls, line):
+    conn = _db()
+    old = conn.execute("SELECT year, side, bip FROM batted_ball_season WHERE player_id = 100").fetchall()
+    newest = max(y for y, _, _ in old)
+    conn.execute("UPDATE batted_ball_season SET bip = ? WHERE player_id = 100 AND year = ?", (balls, newest))
+    conn.commit()
+    try:
+        html = page(client_a, "/player/100")
+        assert ('id="sc-line"' in html) is line
+        d = client_a.get("/api/player/100/batted-balls?brief=1").get_json()
+        assert d["state"] == ("ok" if line else "sofar") and d["bip"] == balls and d["min"] == 50
+        assert 'href="/player/100/statcast"' in html, "the tab is there for any player with a batted-ball row"
+    finally:
+        for year, side, bip in old:
+            conn.execute("UPDATE batted_ball_season SET bip = ? WHERE player_id = 100 AND year = ? AND side = ?", (bip, year, side))
+        conn.commit()
+        conn.close()
+
+
+def _two_way(monkeypatch, pid):
+    """Make the page treat player ``pid`` as two-way: his stat lines and ratings from both a hitter (100) and a pitcher (101) of the fixture league
+    (the fixture has no player with both), through ``queries.get_player``, which is what the route calls."""
+    import queries
+    real = queries.get_player
+
+    def both(p_id):
+        p = real(p_id)
+        if p is None or p_id != pid:
+            return p
+        hit, pit = real(100), real(101)
+        p = dict(p, bat_stats=hit["bat_stats"], pit_stats=pit["pit_stats"], bat_splits=hit["bat_splits"], pit_splits=pit["pit_splits"],
+                 ratings=pit["ratings"], hit_ratings=hit["ratings"], is_two_way=True)
+        return p
+    monkeypatch.setattr(queries, "get_player", both)
+
+
+def _zero_pitching_lines():
+    conn = _db()
+    conn.execute("UPDATE pitching_stats SET w = 0, l = 0, sv = 0, hld = 0, bs = 0, qs = 0")
+    conn.commit()
+    conn.close()
+
+
+def _block_of(html, needle):
+    """Which of a two-way page's switchable blocks (``tw-pit`` or ``tw-hit``) the first ``needle`` is inside: the nearest one opened before it."""
+    i = html.index(needle)
+    pit, hit = html.rfind('class="tw-pit"', 0, i), html.rfind('class="tw-hit"', 0, i)
+    return "pit" if pit > hit else "hit"
+
+
+def test_a_two_way_player_with_a_pitchers_role_has_the_line_in_his_pitching_panel_only(client_a, monkeypatch):
+    _zero_pitching_lines()
+    _two_way(monkeypatch, 101)
+    html = page(client_a, "/player/101")
+    assert 'class="tw-pit"' in html and 'class="tw-hit"' in html, "the page treats him as two-way"
+    assert html.count('id="sc-line"') == 1 and _block_of(html, 'id="sc-line"') == "pit"
+    assert re.search(r'id="sc-line"[^>]*data-endpoint="/api/player/101/batted-balls\?brief=1"', html)
+    assert client_a.get("/api/player/101/batted-balls?brief=1").get_json()["side"] == "pitcher", "the words are his main side's"
+
+
+def test_a_two_way_player_with_a_position_players_role_has_the_line_in_his_hitting_panel_only(client_a, monkeypatch):
+    _zero_pitching_lines()
+    _two_way(monkeypatch, 100)
+    html = page(client_a, "/player/100")
+    assert 'class="tw-pit"' in html and 'class="tw-hit"' in html
+    assert html.count('id="sc-line"') == 1 and _block_of(html, 'id="sc-line"') == "hit", "in the hitting block, which a two-way page shows after the switch"
+    assert client_a.get("/api/player/100/batted-balls?brief=1").get_json()["side"] == "batter"
+
+
+@pytest.mark.parametrize("role,pitcher", [(10, False), (11, True), (12, True), (13, True), (0, False)])
+def test_the_page_and_the_route_agree_on_which_roles_are_pitchers(client_a, role, pitcher):
+    """``player.html`` picks the pitching or hitting stats panel from the player's role (11 to 13 are pitchers); the route's side comes from the same
+    set. Player 101 has pitcher rows only: his line is there for a pitcher role and not at all for another (no hitter rows to show)."""
+    conn = _db()
+    old = conn.execute("SELECT role FROM players WHERE player_id = 101").fetchone()[0]
+    conn.execute("UPDATE players SET role = ? WHERE player_id = 101", (role,))
+    conn.execute("UPDATE pitching_stats SET w = 0, l = 0, sv = 0, hld = 0, bs = 0, qs = 0")
+    conn.commit()
+    try:
+        r = client_a.get("/player/101")
+        d = client_a.get("/api/player/101/batted-balls?brief=1").get_json()
+        assert (d["show"] and d["side"] == "pitcher") is pitcher
+        if r.status_code == 200:
+            assert ('id="sc-line"' in r.get_data(as_text=True)) is pitcher
+    finally:
+        conn.execute("UPDATE players SET role = ? WHERE player_id = 101", (old,))
+        conn.commit()
+        conn.close()
+
+
+def test_one_page_request_looks_the_side_and_the_seasons_up_once(client_a, monkeypatch):
+    from statsplusplus.data import batted_ball_profile as bbp
+    calls = {"side": 0, "seasons": 0}
+    real_side, real_seasons = bbp.side_of, bbp.seasons_of
+    monkeypatch.setattr(bbp, "side_of", lambda *a, **k: calls.__setitem__("side", calls["side"] + 1) or real_side(*a, **k))
+    monkeypatch.setattr(bbp, "seasons_of", lambda *a, **k: calls.__setitem__("seasons", calls["seasons"] + 1) or real_seasons(*a, **k))
+    page(client_a, "/player/100")
+    assert calls == {"side": 1, "seasons": 1}, calls
+    calls.update(side=0, seasons=0)
+    page(client_a, "/player/100/statcast")
+    assert calls == {"side": 1, "seasons": 1}, calls
+
+
+def test_the_brief_words_and_the_full_reply_come_from_one_rule_in_every_season(client_a):
+    for season in (2033, 2032, 2031):
+        b = client_a.get(f"/api/player/100/batted-balls?brief=1&season={season}").get_json()
+        f = client_a.get(f"/api/player/100/batted-balls?season={season}").get_json()
+        assert (b["results"] is None) == (f["results"] is None), season
+        if f["results"]:
+            assert b["results"] == {"kind": f["results"]["kind"], "word": f["results"]["word"]}, season
+        assert b["headline"] == f["headline"], season
+
+
+def test_the_sizer_carries_the_longest_phrase_of_each_kind_for_his_side(client_a):
+    from statsplusplus.data import batted_ball_profile as bbp
+    assert bbp.longest_words("batter") == {"type": "Ground-ball hitter", "quality": "Average contact", "chip": "Results in line with contact"}
+    assert bbp.longest_words("pitcher") == {"type": "Ground-ball pitcher", "quality": "Average contact allowed", "chip": None}
+    html = page(client_a, "/player/100")
+    sizer = re.search(r'<p class="sc-line-sizer" aria-hidden="true">(.*?)</p>', html, re.S).group(1)
+    assert "Ground-ball hitter" in sizer and "Average contact" in sizer and "Results in line with contact" in sizer

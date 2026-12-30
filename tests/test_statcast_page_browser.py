@@ -429,6 +429,78 @@ def test_when_there_is_nothing_to_show_the_line_is_removed_with_no_gap_and_no_er
     assert pg.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
 
 
+def _combos(side):
+    """Every combination of the phrases a headline can have, as the script would set them: (type, quality or None, chip or None)."""
+    from statsplusplus.data import batted_ball_profile as bbp
+    types, quals = list(bbp.PHRASES["type"][side].values()), list(bbp.PHRASES["quality"][side].values()) + [None]
+    chips = list(bbp.PHRASES["gap"].values()) + [None] if side == "batter" else [None]
+    return [[t, q, c] for t in types for q in quals for c in chips]
+
+
+FIT = """(combos) => { const row = document.getElementById('sc-line'), live = row.querySelector('.sc-line-live'), sizer = row.querySelector('.sc-line-sizer');
+  const put = (k, v) => { const e = live.querySelector('[data-t=' + k + ']'); if (!e) return; if (v) { e.textContent = v; e.hidden = false; } else { e.hidden = true; } };
+  const held = row.getBoundingClientRect().height, sizerH = sizer.getBoundingClientRect().height, worst = [];
+  for (const [t, q, c] of combos) { put('type', t); put('q', q); put('chip', c);
+    const h = live.getBoundingClientRect().height, r = row.getBoundingClientRect().height;
+    if (h > sizerH + 0.5 || Math.abs(r - held) > 0.5) worst.push({t, q, c, live: h, sizer: sizerH, row: r, held}); }
+  return {count: combos.length, held, sizerH, worst}; }"""
+
+
+@pytest.mark.parametrize("pid,side", [(100, "batter"), (101, "pitcher")])
+@pytest.mark.parametrize("width", [None, 390])
+def test_every_combination_of_real_phrases_fits_the_held_row_so_nothing_below_can_move(ctx, base_url, pid, side, width):
+    pg = overview(ctx, base_url, pid, width)
+    pg.wait_for_selector("#sc-line:not(.sc-wait)")
+    res = pg.evaluate(FIT, _combos(side))
+    assert res["count"] >= (36 if side == "batter" else 12), res["count"]
+    assert not res["worst"], res["worst"][:3]
+    # the sizer is the longest of each kind, so it is as wide as any real combination
+    sizer = pg.locator("#sc-line .sc-line-sizer").text_content()
+    from statsplusplus.data import batted_ball_profile as bbp
+    w = bbp.longest_words(side)
+    assert w["type"] in sizer and w["quality"] in sizer and (w["chip"] is None or w["chip"] in sizer)
+    assert pg.locator("#sc-line .sc-line-sizer").get_attribute("aria-hidden") == "true"
+    assert pg.evaluate("getComputedStyle(document.querySelector('#sc-line .sc-line-sizer')).visibility") == "hidden"
+
+
+def test_after_the_window_is_made_wider_the_row_is_no_taller_than_the_wide_row_needs(ctx, base_url):
+    pg = overview(ctx, base_url, 100, 390)
+    pg.wait_for_selector("#sc-line:not(.sc-wait)")
+    narrow = pg.evaluate("document.getElementById('sc-line').getBoundingClientRect().height")
+    pg.set_viewport_size({"width": 1300, "height": 900})
+    pg.wait_for_timeout(300)
+    wide, sizer = pg.evaluate("[document.getElementById('sc-line').getBoundingClientRect().height, document.querySelector('#sc-line .sc-line-sizer').getBoundingClientRect().height]")
+    assert narrow > wide + 15, (narrow, wide)                                     # no frozen narrow height left as blank space
+    assert abs(wide - (sizer + 9)) <= 1.5, (wide, sizer)                          # the row is its sizer plus its own 8 px padding and 1 px rule
+
+
+def test_a_reply_that_never_comes_removes_the_row_after_four_seconds_with_no_gap(ctx, base_url):
+    held: list = []
+    pg = overview(ctx, base_url, 100, None, held)                                 # the route is held: the reply never comes
+    pg.wait_for_selector("#sc-line.sc-wait", state="attached")
+    pg.wait_for_selector("#recent-form:not([hidden]) svg", state="attached")
+    pg.wait_for_timeout(300)
+    panel = pg.locator("#tab-overview .panel", has=pg.locator("#sc-line")).first
+    h_with = panel.evaluate("p => p.getBoundingClientRect().height")
+    row = pg.evaluate("document.getElementById('sc-line').getBoundingClientRect().height + parseFloat(getComputedStyle(document.getElementById('sc-line')).marginTop)")
+    pg.wait_for_selector("#sc-line", state="detached", timeout=6000)
+    h_without = pg.locator("#tab-overview .panel", has=pg.locator(".snapshot-table")).first.evaluate("p => p.getBoundingClientRect().height")
+    assert abs((h_with - h_without) - row) <= 2, (h_with, h_without, row)
+    assert pg.errors == [] and pg.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
+
+
+def test_if_the_script_is_blocked_the_row_collapses_after_six_seconds_with_no_space_left(ctx, base_url):
+    pg = ctx.new_page()
+    pg.route("**/statcast_overview.js", lambda route: route.abort())
+    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg.wait_for_selector("#sc-line.sc-wait", state="attached")
+    assert pg.evaluate("document.getElementById('sc-line').getBoundingClientRect().height") > 20
+    pg.wait_for_timeout(6600)
+    m = pg.evaluate("""() => { const r = document.getElementById('sc-line'), s = getComputedStyle(r);
+      return {h: r.getBoundingClientRect().height, margin: s.marginTop, padding: s.paddingTop, border: s.borderTopWidth, visibility: s.visibility}; }""")
+    assert m == {"h": 0, "margin": "0px", "padding": "0px", "border": "0px", "visibility": "hidden"}, m
+
+
 LINE_CONTRAST = """() => {
   function rgb(c) { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1);
     const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; }
