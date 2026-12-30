@@ -352,6 +352,8 @@ def build(conn: sqlite3.Connection, league_dir: Path, season: int, side: str) ->
     contact = reader.league_contact_model(conn, weights, season) if weights is not None else None
     model = contact.model if contact is not None else None
     have = _ratings_columns(conn)
+    if not have:                                                  # no ratings at all (or an export with none of these)
+        return LeagueFits({}, {key: "missing_ratings" for key in BAND_STATS[side]}, scale)
     clusters = _read_clusters(conn, season, side, weights, model)
     minimum = MIN_PA if side == "batter" else MIN_BF
     ratings = _read_ratings(conn, sorted(have), scale)
