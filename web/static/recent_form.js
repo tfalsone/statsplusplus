@@ -396,8 +396,33 @@
     return e;
   }
 
+  /* A weak band (the ratings explain little of this stat: the server's `weak`) is drawn all the same, lighter, and says so in
+     its label, its hover line, the figure's text and the note. */
+  function isWeak(ex) { return ex.weak === true; }
+
   function bandText(data, ex) {
-    return 'His ratings expect about ' + fmt(data, ex.value) + ', usually between ' + fmt(data, ex.low) + ' and ' + fmt(data, ex.high) + '.';
+    return 'His ratings expect about ' + fmt(data, ex.value) + ', usually between ' + fmt(data, ex.low) + ' and ' + fmt(data, ex.high) +
+      (isWeak(ex) ? '; ratings explain little of this stat.' : '.');
+  }
+
+  /* No band for a stat that could have one: one quiet line under the chart. Nothing for the reasons the panel already shows (a
+     short window, too few plate appearances) or that pass (a fit still being built). The reason is said once to each reader:
+     a mouse reader gets it as the visible sentence's hover title, on a span hidden from screen readers; a screen reader reads
+     the sentence and the reason from one visually hidden span (a title would otherwise be read again as a description). */
+  var QUIET_REASONS = { short_window: true, short_series: true, building: true };
+
+  function noBandLine(data) {
+    var e = data.expected;
+    if (!e || e.shown === true || !e.reason || QUIET_REASONS[e.reason]) { return null; }
+    /* a player with no stored ratings is his own case, not the league's */
+    var text = e.reason === 'no_ratings' ? 'No ratings band for this player.' : 'No ratings band for this stat in this league.';
+    var row = make('p', 'rf-noband'), seen = make('span', 'rf-noband-t', text);
+    row.setAttribute('data-rf', 'noband');
+    seen.setAttribute('aria-hidden', 'true');
+    if (e.reason_text) { seen.title = e.reason_text; }
+    row.appendChild(seen);
+    row.appendChild(make('span', 'rf-sr', e.reason_text ? text + ' ' + e.reason_text : text));
+    return row;
   }
 
   function bandRange(data, ex) { return fmt(data, ex.low) + '\u2013' + fmt(data, ex.high); }
@@ -410,11 +435,12 @@
      lines: the name and the value) is what moves when the two lines are close, below or above the "Ratings" label, inside the
      plot, with a short leader to its dashed line. Returns the baselines: ``band`` and ``lg`` (the league block's first line, or
      null without a league value). */
-  function labelPlacement(ye, ly, top, bottom) {
-    var band = Math.min(bottom - 3, Math.max(top + 9, ye + 3));
+  function labelPlacement(ye, ly, top, bottom, lines) {
+    var extra = lines === 2 ? 10 : 0;                          /* a weak band's label is two lines: "Ratings", "(weak)" under it */
+    var band = Math.min(bottom - 3 - extra, Math.max(top + 9, ye + 3));
     if (ly === null) { return { band: band, lg: null }; }
-    var wanted = ly - 1, tries = [wanted, ly >= ye ? band + 15 : band - 24, ly >= ye ? band - 24 : band + 15], i, lg;
-    function clash(y) { return y + 13 > band - 10 && y - 9 < band + 3; }
+    var wanted = ly - 1, tries = [wanted, ly >= ye ? band + 15 + extra : band - 24, ly >= ye ? band - 24 : band + 15 + extra], i, lg;
+    function clash(y) { return y + 13 > band - 10 && y - 9 < band + 3 + extra; }
     for (i = 0; i < tries.length; i += 1) {
       lg = Math.min(bottom - 13, Math.max(top + 9, tries[i]));
       if (!clash(lg)) { break; }
@@ -424,7 +450,7 @@
 
   function drawBand(svg, ex, g) {
     var top = Math.max(g.T, g.y(ex.high)), bottom = Math.min(g.T + g.ph, g.y(ex.low)), ye = g.y(ex.value);
-    var band = svgEl('g', { 'class': 'rf-band', 'aria-hidden': 'true' });
+    var band = svgEl('g', { 'class': isWeak(ex) ? 'rf-band rf-band-weak' : 'rf-band', 'aria-hidden': 'true' });
     band.appendChild(svgEl('rect', { 'class': 'rf-band-fill', x: g.L, y: top, width: g.W - g.R - g.L, height: Math.max(1, bottom - top) }));
     if (g.y(ex.high) >= g.T) { band.appendChild(svgEl('line', { 'class': 'rf-band-edge', x1: g.L, x2: g.W - g.R, y1: top, y2: top })); }
     if (g.y(ex.low) <= g.T + g.ph) { band.appendChild(svgEl('line', { 'class': 'rf-band-edge', x1: g.L, x2: g.W - g.R, y1: bottom, y2: bottom })); }
@@ -432,13 +458,18 @@
     var label = svgEl('text', { 'class': 'rf-band-lab', x: g.W - g.R + 7, y: g.labelY });
     label.textContent = 'Ratings';
     band.appendChild(label);
+    if (isWeak(ex)) {                                          /* "Ratings (weak)", on two lines to fit the right margin */
+      var weak = svgEl('text', { 'class': 'rf-band-lab', x: g.W - g.R + 7, y: g.labelY + 10 });
+      weak.textContent = '(weak)';
+      band.appendChild(weak);
+    }
     svg.appendChild(band);
   }
 
   /* the one line under the chart: what the shaded band is, and the reader's Hide or Show */
   function bandLegend(data) {
     var row = make('p', 'rf-explain'), text = make('span', 'rf-explain-t', 'Shaded: where players with his ratings usually land.');
-    var swatch = make('span', 'rf-sw');
+    var swatch = make('span', isWeak(bandOf(data)) ? 'rf-sw rf-sw-weak' : 'rf-sw');
     swatch.setAttribute('aria-hidden', 'true');
     var btn = make('button', 'rf-band-toggle', state.bandHidden ? 'Show' : 'Hide');
     btn.type = 'button';
@@ -503,7 +534,7 @@
     defs.appendChild(gradient(data, lo, hi, T, T + ph));
     svg.appendChild(defs);
     var ly = data.league !== null ? y(data.league) : null;
-    var places = labelPlacement(ex ? y(ex.value) : (ly === null ? 0 : ly), ly, T, T + ph);       /* the league label moves only for the band's */
+    var places = labelPlacement(ex ? y(ex.value) : (ly === null ? 0 : ly), ly, T, T + ph, ex && isWeak(ex) ? 2 : 1);       /* the league label moves only for the band's */
     if (ex) { drawBand(svg, ex, { y: y, L: L, W: W, R: R, T: T, ph: ph, labelY: places.band }); }   /* under the grid and the line */
     nt.ticks.forEach(function (v) {
       svg.appendChild(svgEl('line', { 'class': 'rf-grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }));
@@ -562,6 +593,7 @@
       tip.appendChild(make('div', 'rf-t-d', data.unit + ' ' + Math.max(1, p.pa - data.window + 1) + '\u2013' + p.pa));
       if (ex && !state.bandHidden) {
         tip.appendChild(make('div', 'rf-t-d rf-t-x', 'Expected from his ratings: ' + fmt(data, ex.value) + ' (usual range ' + bandRange(data, ex) + ')'));
+        if (isWeak(ex) && ex.weak_note) { tip.appendChild(make('div', 'rf-t-d rf-t-x', ex.weak_note)); }   /* the server's sentence, one copy */
       }
       var tw = tip.offsetWidth, th = tip.offsetHeight, py = y(p.v);
       tip.style.left = Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px';
@@ -630,6 +662,8 @@
       box = chart(data);
       frag.appendChild(box);
       if (bandOf(data)) { frag.appendChild(bandLegend(data)); }
+      var quiet = noBandLine(data);
+      if (quiet) { frag.appendChild(quiet); }
     } else {                                                    /* every point in this window lacks a value: say so, draw nothing */
       frag.appendChild(make('p', 'rf-state', data.stat === 'fip' ? 'Too few outs for FIP in this window' : 'Nothing to show for this window.'));
     }
