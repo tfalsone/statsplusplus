@@ -73,7 +73,7 @@
   "tabBar": {
    "clientWidth": 342,
    "scrollWidth": 576,
-   "scrollLeft": 161
+   "scrollLeft": 137
   }
  },
  "pitcher-narrow": {
@@ -84,7 +84,7 @@
   "tabBar": {
    "clientWidth": 342,
    "scrollWidth": 576,
-   "scrollLeft": 161
+   "scrollLeft": 137
   }
  },
  "hitter-over-500-balls-narrow": {
@@ -95,7 +95,7 @@
   "tabBar": {
    "clientWidth": 342,
    "scrollWidth": 576,
-   "scrollLeft": 161
+   "scrollLeft": 137
   }
  },
  "hitter-under-100-balls-narrow": {
@@ -106,7 +106,7 @@
   "tabBar": {
    "clientWidth": 342,
    "scrollWidth": 576,
-   "scrollLeft": 161
+   "scrollLeft": 137
   }
  },
  "pitcher-over-700-balls-as-bins-narrow": {
@@ -117,7 +117,7 @@
   "tabBar": {
    "clientWidth": 342,
    "scrollWidth": 576,
-   "scrollLeft": 161
+   "scrollLeft": 137
   }
  },
  "player-page-hitter-narrow": [

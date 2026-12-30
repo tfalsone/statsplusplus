@@ -13,6 +13,6 @@ Taken from this branch's real app (`src/serve.py`) on a snapshot copy of a leagu
 
 Shots 1 to 6 and 10 exist at 1240 px (`-desktop`, cropped to the card except 2 and 10) and at the real 390 px viewport (`-narrow`); 7, 8 and 9 (hover tooltips and the open disclosure) and 2 exist at 1240 px only.
 
-**390 px and issue #141.** The page is wider than the viewport at 390 px (scroll width 844) on every page of the app, because of the header; it is not caused by this tab. The card fits inside its own column (`cardOverflow` 0 in every case). The tab bar is 342 px wide, inside the 390 px window, with 576 px of tabs in it: it scrolls inside itself, and the current tab (Statcast) is scrolled into view (`scrollLeft` 161); at 1240 px the bar is 1192 px and nothing overflows. The numbers are in `shots/_measurements.json`. The narrow shots are the real page, not clipped.
+**390 px and issue #141.** The page is wider than the viewport at 390 px (scroll width 844) on every page of the app, because of the header; it is not caused by this tab. The card fits inside its own column (`cardOverflow` 0 in every case). The tab bar is 342 px wide, inside the 390 px window, with 576 px of tabs in it: it scrolls inside itself, and the current tab (Statcast) is centred in the bar (`scrollLeft` 137); at 1240 px the bar is 1192 px and nothing overflows. The numbers are in `shots/_measurements.json`. The narrow shots are the real page, not clipped.
 
 **Data caveat.** The snapshot's earlier season is the real season's first half relabelled, so only the newest season is real data.
