@@ -474,6 +474,21 @@ def api_league_scatter():
     return jsonify(payload)
 
 
+@api_bp.route("/api/league/draft")
+def api_league_draft():
+    """Return live draft pool, org depth, and team count (uncached; lock-serialized)."""
+    import queries
+
+    with _client_lock():
+        draft_pool = queries.get_draft_pool()
+    draft_depth = queries.get_draft_org_depth(queries.get_my_team_id()) if draft_pool else {}
+    return jsonify({
+        "draft_pool": draft_pool,
+        "draft_depth": draft_depth,
+        "num_teams": len(_get_cfg().mlb_team_ids),
+    })
+
+
 @api_bp.route("/api/org-players/<int:team_id>")
 def api_org_players(team_id):
     import trade_queries
