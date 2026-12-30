@@ -61,7 +61,7 @@ def test_the_region_table_is_in_the_reply_and_is_the_class_tables(built):
     conn, league = built
     out = bbp.profile(conn, league, HITTER, "batter")["statcast"]
     assert out["regions"] == bc.region_columns()
-    assert len(json.dumps(out["regions"])) < 6000                       # sent once per reply, small
+    assert 1000 < len(json.dumps(out["regions"])) < 2000                # measured 1,625 bytes: a constant table sent in every reply
 
 
 def test_a_profile_has_his_balls_his_classes_and_the_leagues_class_shares(built):

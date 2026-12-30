@@ -188,7 +188,8 @@ def statcast(rows: list[tuple[float, float, int, int, Optional[str]]], lg_shares
     ``MAX_DOTS`` balls, the counts per contact-model bin per result (``cells``: bin, then a count for each of ``OUTCOMES``). The class
     of a ball is worked out from its exact values; the dot is sent (and drawn) at whole numbers, so a dot within half a mph or half a
     degree of a class edge can sit on the neighbouring colour while its class in the tooltip and the key is the exact one. ``regions``
-    is the class table's painted regions, the same for every league (about 3 KB of a reply of 15 to 30 KB)."""
+    is the class table's painted regions, the same for every league: a constant 1.6 KB table (measured) sent in every reply, which is 15 to 30 KB
+    with the balls (measured on the test fixture and one real season); it is not worth a second request."""
     n = len(rows)
     counts = [0] * len(bc.KEYS)
     tally: dict[str, int] = {}
