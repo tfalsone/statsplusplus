@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 153 — N+1 & duplicate query fixes across minors, draft pool, and team routes (`#142`, slice 2d)
+
+- **`web/promotion_readiness.py` & `web/team_queries.py`.** Added optional `thresholds` and `ctx` kwargs (preserving 3-arg non-Flask compat), `LeagueCache`-backed `_calibrate_thresholds` caching (normalizing empty 0-byte SQLite WAL files so read-only requests hit cache), `prepare_readiness_context` to preload settings/state/averages and reuse per-player info/stats across readiness + demotion calls without redundant `SELECT role FROM players`; `/team/1/minors` warm queries drop from 607 to 79 (-87.0%) with byte-identical HTML.
+- **`evaluation_store.py`, `prospect_valuation.py`, `evaluation/service.py`, `web/queries.py`.** Added `outcome_view_cols(conn)` and optional `cols` in `get_outcome_view`, plumbed optional `view`/`view_loaded` into `stored_outcome_display` and `odds_refresh_note` (skipping `detail`), and batch-loaded views once via `store.get_outcome_views` in `get_draft_pool` (0 `PRAGMA table_info(player_outcome_view)` per player).
+- **`src/statsplusplus/web/routes/team.py` & `web/team_queries.py`.** Added request-scoped `g` memoization for `get_payroll_summary` and `_league_pos_rankings`, removed the extra `cv_conn` in `get_payroll_summary` (reusing `get_db()`), cached `_path_war_by_season` per `pid` in `get_depth_chart`, and reused `queries.get_affiliates` (with `level_num`) in `team_minors_all`; `/team/1` warm queries drop from 450 to 244 (-45.8%). Tests: `tests/web/test_slice2d_queries.py`.
+
+---
+
 ## Session 152 — Batted-ball card on the player page (`#145`, card 2 of 3)
 
 The card the owner chose from the mockups, without the contact fingerprint (card 3): on the Overview tab's right column, between Recent form and Percentile Rankings. Display only: nothing feeds FV, composite or surplus, and no stored value changes.

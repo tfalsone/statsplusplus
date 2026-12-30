@@ -1145,7 +1145,7 @@ def get_draft_pool():
                                   ratings_scale=get_cfg().ratings_scale, **kw)
     _POS_LABEL = {1:'P',2:'C',3:'1B',4:'2B',5:'3B',6:'SS',7:'LF',8:'CF',9:'RF',10:'DH'}
 
-    def _build_prospect(inp):
+    def _build_prospect(inp, views=None):
         p = inp.row
         ng = _norm_floor
         bucket = inp.bucket
@@ -1250,8 +1250,11 @@ def get_draft_pool():
             else: _oc_level = 'a-short'
             # The stored outcome distribution (hitters and pitchers); a league not yet
             # refreshed on it shows no odds.
+            _v = views.get(p["ID"]) if views is not None else None
+            _v_loaded = views is not None
             oc = _svc.outcome_display(conn, get_eval_ctx(), p["ID"], fv=fv_base, age=p["Age"],
-                                      level=_oc_level, bucket=bucket, ovr=_ovr, pot=_pot)
+                                      level=_oc_level, bucket=bucket, ovr=_ovr, pot=_pot,
+                                      view=_v, view_loaded=_v_loaded)
             if oc:
                 entry["outcome"] = {
                     "thresholds": oc.get("thresholds", {}),
@@ -1260,7 +1263,7 @@ def get_draft_pool():
                     "star_capped": bool(oc.get("star_capped")),   # show "--" for Star%
                 }
             else:
-                entry["outcome_note"] = _svc.odds_refresh_note(conn, p["ID"])
+                entry["outcome_note"] = _svc.odds_refresh_note(conn, p["ID"], view=_v, view_loaded=_v_loaded)
             surplus_val = pf_surplus or 0
             entry["surplus"] = round(surplus_val) if surplus_val else 0
             # Prospects: Bust % and the Upper tail grade (stored as fv_if_works, same distribution).
@@ -1361,9 +1364,13 @@ def get_draft_pool():
                     r["bonus_demand"] = bonus_demands[r["pid"]]
         return rows
 
+    def _build_pool_entries(inputs):
+        views = store.get_outcome_views(conn, [i.row["ID"] for i in inputs]) if inputs else {}
+        return [_build_prospect(i, views) for i in inputs]
+
     if state == "uploaded":
         # Use exact uploaded pool. Keep picks only if they belong to the active draft (#25).
-        results = [_build_prospect(i) for i in _load_pool(player_ids=uploaded_pids)]
+        results = _build_pool_entries(_load_pool(player_ids=uploaded_pids))
         results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
         _attach_demands(results)
@@ -1373,7 +1380,7 @@ def get_draft_pool():
 
     elif state == "live_pool":
         # Live /draftpool/ gives the authoritative undrafted pool (+ bonus demands) with zero CSV upload (#53).
-        results = [_build_prospect(i) for i in _load_pool(player_ids=live_pool_pids)]
+        results = _build_pool_entries(_load_pool(player_ids=live_pool_pids))
         results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
         _attach_demands(results)
@@ -1387,7 +1394,7 @@ def get_draft_pool():
         combined_pids = list(dict.fromkeys(live_pool_pids + pick_pids))
         if not combined_pids:
             return {"state": state, "players": [], "picks": active_picks, "year": draft_year}
-        results = [_build_prospect(i) for i in _load_pool(player_ids=combined_pids)]
+        results = _build_pool_entries(_load_pool(player_ids=combined_pids))
         results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
         _attach_demands(results)
@@ -1402,7 +1409,7 @@ def get_draft_pool():
             min_age = 19 if lvl == '10' else 18
             clauses.append(f"(p.level = '{lvl}' AND p.age >= {min_age})")
         where = " OR ".join(clauses)
-        results = [_build_prospect(i) for i in _load_pool(where=where, suffix="ORDER BY r.pot DESC LIMIT 800")]
+        results = _build_pool_entries(_load_pool(where=where, suffix="ORDER BY r.pot DESC LIMIT 800"))
         results.sort(key=lambda x: (x['surplus'], store.prospect_rank_score(x['fv_cont'], x['peak_war'])), reverse=True)
         _annotate_adp(results)
         for i, r in enumerate(results):

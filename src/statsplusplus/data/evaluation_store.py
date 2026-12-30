@@ -226,7 +226,7 @@ _VIEW_COLS = ("player_id, p_bust, p40, p45, p50, p55, p60, p65, run_first, run_l
               "p25_war, p75_war, p90_war, upside, panel")
 
 
-def _view_cols(conn: Any) -> str:
+def outcome_view_cols(conn: Any) -> str:
     """The view columns to read: with the §6z ``detail`` column when the table has it (a DB not yet migrated reads
     without it, and the page shows today's values only)."""
     try:
@@ -236,11 +236,15 @@ def _view_cols(conn: Any) -> str:
     return _VIEW_COLS + (", detail" if "detail" in have else "")
 
 
-def get_outcome_view(conn: Any, player_id: int) -> Optional[Any]:
+_view_cols = outcome_view_cols
+
+
+def get_outcome_view(conn: Any, player_id: int, cols: Optional[str] = None) -> Optional[Any]:
     """A player's stored outcome view (``models.outcome.OutcomeView``: the FV chart, chip, Career Outcome panel and the
     projection views) at the latest evaluation date, or None (no distribution, or a league DB from before the table)."""
+    select_cols = cols if cols is not None else outcome_view_cols(conn)
     try:
-        row = conn.execute(f"SELECT {_view_cols(conn)} FROM player_outcome_view WHERE player_id = ? "
+        row = conn.execute(f"SELECT {select_cols} FROM player_outcome_view WHERE player_id = ? "
                            "ORDER BY eval_date DESC LIMIT 1", (player_id,)).fetchone()
     except Exception:
         return None

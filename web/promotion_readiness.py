@@ -28,12 +28,13 @@ def _next_level(current_level):
         return None
 
 
-def _get_level_averages(league_dir):
+def _get_level_averages(league_dir, settings=None):
     """Load per-level batting and pitching averages from league_settings.json."""
-    settings_path = league_dir / "config" / "league_settings.json"
-    if not settings_path.exists():
-        return {}
-    settings = json.loads(settings_path.read_text())
+    if settings is None:
+        settings_path = Path(league_dir) / "config" / "league_settings.json"
+        if not settings_path.exists():
+            return {}
+        settings = json.loads(settings_path.read_text())
     minor_leagues = settings.get("minor_leagues", [])
 
     # Aggregate by level (multiple leagues may share a level)
@@ -102,7 +103,51 @@ def _calibrate_thresholds(conn):
     return thresholds
 
 
-def compute_promotion_readiness(player_id, conn, league_dir):
+def _flask_cache_context(league_dir):
+    try:
+        from flask import g, has_app_context
+        from statsplusplus.web.cache import get_league_cache
+        cache = get_league_cache() if has_app_context() else None
+        slug, g_dir = (getattr(g, "league_slug", None), getattr(g, "league_dir", None)) if cache else (None, None)
+        if cache and slug and g_dir and Path(g_dir) == Path(league_dir):
+            sig = cache.league_signature(slug, Path(g_dir))
+            return cache, slug, ((*sig[:2], -1, -1, *sig[4:]) if sig[3] == 0 else sig), g
+    except Exception: pass
+    return None, None, None, None
+
+def prepare_readiness_context(league_dir):
+    """Preload settings, state year, averages, and per-batch caches once per request/batch."""
+    ld, cfg_dir = Path(league_dir), Path(league_dir) / "config"
+    cache, slug, sig, g_obj = _flask_cache_context(ld)
+    _rj = lambda n: json.loads((cfg_dir / n).read_text()) if (cfg_dir / n).exists() else {}
+    _lg = (lambda k, n: cache.get_or_set_league(slug, sig, k, lambda: _rj(n))) if cache else (lambda k, n: _rj(n))
+    cfg = getattr(g_obj, "league_config", None) if cache else None
+    settings = cfg.settings if cfg is not None else _lg("league_settings", "league_settings.json")
+    state, la = _lg("state", "state.json"), (getattr(g_obj, "_la_cache", None) if cache else None) or _lg("league_averages", "league_averages.json")
+    level_lids = {}
+    for lg in settings.get("minor_leagues", []): level_lids.setdefault(lg["level"], []).append(lg["lid"])
+    return {"settings": settings, "year": state.get("year", 2033), "league_averages": la,
+            "level_avgs": _get_level_averages(ld, settings=settings), "level_lids": level_lids, "_players": {}, "_perf": {}}
+
+def _get_player_info(conn, player_id, c):
+    pre = (c.get("players") or {}).get(player_id) or (c["player"] if isinstance(c.get("player"), dict) and c["player"].get("player_id", player_id) == player_id else None)
+    if isinstance(pre, dict):
+        role = pre["role"] if "role" in pre else (conn.execute("SELECT role FROM players WHERE player_id = ?", (player_id,)).fetchone() or (None,))[0]
+        return (pre.get("level"), pre.get("age"), pre.get("ovr"), pre.get("pot"), role)
+    pcache = c.setdefault("_players", {})
+    if player_id not in pcache:
+        pcache[player_id] = conn.execute("SELECT p.level, p.age, r.ovr, r.pot, p.role FROM players p JOIN latest_ratings r ON r.player_id = p.player_id WHERE p.player_id = ?", (player_id,)).fetchone()
+    return pcache[player_id]
+
+def _resolve_thresholds(conn, league_dir, thresholds, c):
+    if thresholds is not None: return thresholds
+    if "_thresholds" not in c:
+        cache, slug, sig, _ = _flask_cache_context(league_dir)
+        c["_thresholds"] = cache.get_or_set_league(slug, sig, "pr_thresholds", lambda: _calibrate_thresholds(conn)) if cache else _calibrate_thresholds(conn)
+    return c["_thresholds"]
+
+
+def compute_promotion_readiness(player_id, conn, league_dir, thresholds=None, ctx=None):
     """Compute promotion readiness for a single player.
 
     Returns dict with:
@@ -113,13 +158,8 @@ def compute_promotion_readiness(player_id, conn, league_dir):
       performance_pct: how far above/below league avg (0-based, >0 = above)
     Or None if the player is MLB or has no level info.
     """
-    # Get player info
-    player = conn.execute(
-        "SELECT p.level, p.age, r.ovr, r.pot "
-        "FROM players p "
-        "JOIN latest_ratings r ON r.player_id = p.player_id "
-        "WHERE p.player_id = ?", (player_id,)
-    ).fetchone()
+    c = ctx if ctx is not None else prepare_readiness_context(league_dir)
+    player = _get_player_info(conn, player_id, c)
 
     if not player or not player[0]:
         return None  # No level info
@@ -128,32 +168,18 @@ def compute_promotion_readiness(player_id, conn, league_dir):
     if level <= 1:
         return None  # MLB or unknown
 
-    age, ovr, pot = player[1], player[2], player[3]
+    age, ovr, pot, role = player[1], player[2], player[3], player[4]
     next_lv = _next_level(level)
     if next_lv is None:
         return None
 
-    # Get current-level stats
-    # Find league_ids for this level
-    settings_path = league_dir / "config" / "league_settings.json"
-    settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
-    minor_leagues = settings.get("minor_leagues", [])
-    level_lids = [lg["lid"] for lg in minor_leagues if lg["level"] == level]
-
-    # Determine if hitter or pitcher
-    role_row = conn.execute(
-        "SELECT role FROM players WHERE player_id = ?", (player_id,)
-    ).fetchone()
-    is_pitcher = role_row and role_row[0] in (11, 12, 13)
-
-    # Get performance at current level (current year)
-    state_path = league_dir / "config" / "state.json"
-    year = json.loads(state_path.read_text()).get("year", 2033) if state_path.exists() else 2033
+    level_lids, is_pitcher, year, level_avgs = c["level_lids"].get(level, []), role in (11, 12, 13), c["year"], c["level_avgs"]
 
     performance_pct = None
     sample_size = 0
-
-    if not is_pitcher:
+    perf_key, perf_cache = (player_id, level, is_pitcher), c.setdefault("_perf", {})
+    if perf_key in perf_cache: sample_size, performance_pct = perf_cache[perf_key]
+    elif not is_pitcher:
         if level_lids:
             placeholders = ",".join("?" * len(level_lids))
             stat_row = conn.execute(
@@ -173,7 +199,6 @@ def compute_promotion_readiness(player_id, conn, league_dir):
                 slg = tb / ab if ab else 0
                 ops = obp + slg
                 # Compare to level average
-                level_avgs = _get_level_averages(league_dir)
                 lg_ops = level_avgs.get(level, {}).get("ops", 0.720)
                 if lg_ops > 0:
                     performance_pct = (ops - lg_ops) / lg_ops
@@ -192,10 +217,10 @@ def compute_promotion_readiness(player_id, conn, league_dir):
                 sample_size = round(ip)  # Use IP as sample proxy
                 era = er * 27 / (ip * 3) if ip else 99
                 # Compare to level average (for ERA, lower = better)
-                level_avgs = _get_level_averages(league_dir)
                 lg_era = level_avgs.get(level, {}).get("era", 4.00)
                 if lg_era > 0:
                     performance_pct = (lg_era - era) / lg_era  # Positive = better than avg
+    perf_cache[perf_key] = (sample_size, performance_pct)
 
     # Minimum sample thresholds
     min_sample = 80 if not is_pitcher else 30
@@ -209,7 +234,7 @@ def compute_promotion_readiness(player_id, conn, league_dir):
         }
 
     # Calibrate thresholds from league population
-    thresholds = _calibrate_thresholds(conn)
+    thresholds = _resolve_thresholds(conn, league_dir, thresholds, c)
     level_thresh = thresholds.get(level, {})
     next_thresh = thresholds.get(next_lv, {})
 
@@ -288,10 +313,11 @@ def compute_team_promotion_readiness(team_id, conn, league_dir):
         (team_id,)
     ).fetchall()
 
+    pr_ctx = prepare_readiness_context(league_dir)
     results = []
     for row in players:
         pid, name, pos = row[0], row[1], row[2]
-        readiness = compute_promotion_readiness(pid, conn, league_dir)
+        readiness = compute_promotion_readiness(pid, conn, league_dir, ctx=pr_ctx)
         if readiness:
             results.append((pid, name, pos, readiness))
 
@@ -312,7 +338,7 @@ def _prev_level(current_level):
         return None
 
 
-def compute_demotion_risk(player_id, conn, league_dir):
+def compute_demotion_risk(player_id, conn, league_dir, thresholds=None, ctx=None):
     """Compute demotion risk for a player at any level including MLB.
 
     Returns dict with:
@@ -323,13 +349,8 @@ def compute_demotion_risk(player_id, conn, league_dir):
       performance_pct: how far below league avg (negative = below)
     Or None if no demotion signal.
     """
-    # Get player info
-    player = conn.execute(
-        "SELECT p.level, p.age, r.ovr, r.pot "
-        "FROM players p "
-        "JOIN latest_ratings r ON r.player_id = p.player_id "
-        "WHERE p.player_id = ?", (player_id,)
-    ).fetchone()
+    c = ctx if ctx is not None else prepare_readiness_context(league_dir)
+    player = _get_player_info(conn, player_id, c)
 
     if not player or not player[0]:
         return None
@@ -338,30 +359,20 @@ def compute_demotion_risk(player_id, conn, league_dir):
     if level == 0:
         return None
 
-    age, ovr, pot = player[1], player[2], player[3]
+    age, ovr, pot, role = player[1], player[2], player[3], player[4]
     prev_lv = _prev_level(level)
     if prev_lv is None:
         return None  # Can't demote from lowest level
 
-    # Determine if hitter or pitcher
-    role_row = conn.execute(
-        "SELECT role FROM players WHERE player_id = ?", (player_id,)
-    ).fetchone()
-    is_pitcher = role_row and role_row[0] in (11, 12, 13)
-
-    # Get performance at current level (current year)
-    settings_path = league_dir / "config" / "league_settings.json"
-    settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
-    state_path = league_dir / "config" / "state.json"
-    year = json.loads(state_path.read_text()).get("year", 2033) if state_path.exists() else 2033
+    is_pitcher = role in (11, 12, 13)
+    year = c["year"]
 
     performance_pct = None
     sample_size = 0
 
     if level == 1:
         # MLB — use mlb views and league averages
-        la_path = league_dir / "config" / "league_averages.json"
-        la = json.loads(la_path.read_text()) if la_path.exists() else {}
+        la = c["league_averages"]
 
         if not is_pitcher:
             stat_row = conn.execute(
@@ -398,10 +409,10 @@ def compute_demotion_risk(player_id, conn, league_dir):
                     performance_pct = (lg_era - era) / lg_era
     else:
         # Minor league — same approach as promotion readiness
-        minor_leagues = settings.get("minor_leagues", [])
-        level_lids = [lg["lid"] for lg in minor_leagues if lg["level"] == level]
-
-        if not is_pitcher:
+        level_lids, level_avgs = c["level_lids"].get(level, []), c["level_avgs"]
+        perf_key, perf_cache = (player_id, level, is_pitcher), c.setdefault("_perf", {})
+        if perf_key in perf_cache: sample_size, performance_pct = perf_cache[perf_key]
+        elif not is_pitcher:
             if level_lids:
                 placeholders = ",".join("?" * len(level_lids))
                 stat_row = conn.execute(
@@ -420,7 +431,6 @@ def compute_demotion_risk(player_id, conn, league_dir):
                     obp = (h + bb + hbp) / (ab + bb + hbp + sf) if (ab + bb + hbp + sf) else 0
                     slg = tb / ab if ab else 0
                     ops = obp + slg
-                    level_avgs = _get_level_averages(league_dir)
                     lg_ops = level_avgs.get(level, {}).get("ops", 0.720)
                     if lg_ops > 0:
                         performance_pct = (ops - lg_ops) / lg_ops
@@ -438,10 +448,10 @@ def compute_demotion_risk(player_id, conn, league_dir):
                     ip, er = stat_row
                     sample_size = round(ip)
                     era = er * 27 / (ip * 3) if ip else 99
-                    level_avgs = _get_level_averages(league_dir)
                     lg_era = level_avgs.get(level, {}).get("era", 4.00)
                     if lg_era > 0:
                         performance_pct = (lg_era - era) / lg_era
+        perf_cache[perf_key] = (sample_size, performance_pct)
 
     # Minimum sample
     min_sample = 80 if not is_pitcher else 30
@@ -453,7 +463,7 @@ def compute_demotion_risk(player_id, conn, league_dir):
         return None
 
     # Calibrate thresholds
-    thresholds = _calibrate_thresholds(conn)
+    thresholds = _resolve_thresholds(conn, league_dir, thresholds, c)
     level_thresh = thresholds.get(level, {})
 
     # Age context — suppress demotion flag for young players (aggressive assignment)
