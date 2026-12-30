@@ -1,18 +1,18 @@
 """tests/test_expected_form.py: the ratings band's numbers (#145): the fit, the spread, the gate, the cache.
 
-Pure parts are checked against values worked out by hand; the fit runs on a synthetic league whose rates follow a planted line
-of the ratings, so the expected value is known in advance. Coverage is counted on rolling windows of held-out (out-of-fold)
-players, with a game-level effect added so counting every plate appearance as independent would not cover.
+Pure parts are checked against values worked out by hand. The fit runs on synthetic leagues whose every stat has an exact
+planted truth (``tests/_expected_league.py``), so each expected value is compared with the probability the generator used,
+for wOBA, OPS, xWOBA, K%, BB% and (for a pitcher) K-BB%, unconditionally. A hidden per-player talent gives the fit a real
+tau, and a game-level effect makes counting every plate appearance as independent too narrow; coverage is counted on rolling
+windows of out-of-fold players.
 """
 
 from __future__ import annotations
 
-import json
 import math
-import random
+import sqlite3
 import sys
 import threading
-from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -22,11 +22,9 @@ sys.path.insert(0, str(_ROOT / "src"))
 
 from statsplusplus.data import expected_form as ef
 from statsplusplus.data import plate_appearance_reader as reader
-from statsplusplus.data.db import get_connection, init_schema
+from statsplusplus.data.db import get_connection
 
-W = {"ubb": 0.7, "hbp": 0.75, "b1": 0.9, "b2": 1.25, "b3": 1.6, "hr": 2.0}
-K_, BB, GO, S = 1, 2, 4, 6
-GAMES, PER_GAME = 100, 4                      # 400 plate appearances a player
+from _expected_league import SEASON, make_league, make_rich_league, truth_of
 
 
 # --- pure maths worked out by hand ------------------------------------------------------------------------------------
@@ -77,47 +75,50 @@ def test_the_variance_of_ops_is_the_linearised_variance_of_obp_plus_slg():
     assert ef.sampling_variance("woba", [cluster(0)], [0.0] * 10) is None
 
 
-# --- a synthetic league whose rates follow a planted line of the ratings ------------------------------------------------
+# --- the fit's weights and spread are smooth, not each player's own noisy variance (F4, F5) -----------------------------
 
-def p_k(ks):
-    return 0.32 - 0.004 * (ks - 20)                 # 20 -> .32, 80 -> .08
+def test_a_player_with_no_events_does_not_get_a_weight_that_drags_the_line():
+    xs = [[20.0 + 0.6 * i] for i in range(100)]
+    obs = [0.30 - 0.002 * (x[0] - 20) + (0.0015 if i % 2 else -0.0015) for i, x in enumerate(xs)]
+    n = [400.0] * 100
+    var = [0.3 * 0.7 / 400] * 100
+    clean = ef._fit_map(xs, obs, n, var)
+    obs2, var2 = obs[:], var[:]
+    obs2[50] += 0.12                                       # one player far off the line ...
+    var2[50] = 0.0                                         # ... who also has a sampling variance of exactly zero (no events)
+    dirty = ef._fit_map(xs, obs2, n, var2)
+    assert clean.beta[1] == pytest.approx(-0.002, rel=0.05)
+    assert dirty.beta[1] == pytest.approx(clean.beta[1], rel=0.05)         # his own zero is not read as certainty
+    assert dirty.floor > 0
 
 
-def make_league(tmp_path, *, n=120, seed=7, side="batter", related=True, game_effect=0.0, ks_null=False, weights=True, scale="20-80"):
-    d = tmp_path / "lg"
-    (d / "config").mkdir(parents=True)
-    init_schema(d)
-    (d / "config" / "league_settings.json").write_text(json.dumps({"ratings_scale": scale}))
-    if weights:
-        (d / "config" / "tool_weights.json").write_text(json.dumps({"run_space": {"woba_scale": 1.25, "lg_woba": 0.33, "woba_weights": W}}))
-    conn = get_connection(d)
-    rng = random.Random(seed)
-    rows, pa_id, truth = [], 1, {}
-    for i in range(n):
-        pid = 100 + i
-        ks = rng.randint(20, 80)
-        p = p_k(ks) if related else 0.2
-        truth[pid] = p
-        conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (?,?,?,?,?,?,?)",
-                     (pid, f"P{pid}", 27, 1, "1", 8 if side == "batter" else 1, 0 if side == "batter" else 11))
-        conn.execute("INSERT INTO ratings (player_id, snapshot_date, cntct, gap, pow, eye, ks, stf, ctrl) VALUES (?,?,?,?,?,?,?,?,?)",
-                     (pid, "2034-09-30", 50, 50, 50, 50, None if ks_null else ks, ks, ks))
-        for g in range(GAMES):
-            shift = rng.uniform(-game_effect, game_effect)
-            pg = min(0.95, max(0.02, p + shift))
-            d_ = (date(2034, 4, 1) + timedelta(days=g // 3)).isoformat()
-            for j in range(PER_GAME):
-                res = K_ if rng.random() < pg else (BB if rng.random() < 0.1 else GO)
-                batter, pitcher = (pid, 9000) if side == "batter" else (8000, pid)
-                rows.append((pa_id, 2034, d_, 1905, pid * 1000 + g, 0, batter, pitcher, 1, 1, 0, res, 0, 0, 255, 0.0, 0, 0))
-                pa_id += 1
-    conn.executemany("INSERT INTO plate_appearances (pa_id, year, date, time, game_id, game_type, batter_id, pitcher_id, team_id, "
-                     "inning, outs, result, sac, hit_loc, hit_xy, exit_velo, launch_angle, sprint_speed) "
-                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
-    conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (9000, 'Pit', 27, 2, '1', 1, 11)")
-    conn.commit()
-    conn.close()
-    return d, truth
+def test_the_variance_line_has_a_floor_so_a_band_cannot_collapse():
+    m = ef._Map(beta=(0.0, 1.0), tau2=0.0, va=-1.0, vb=0.0, mean=0.0, floor=0.04)       # a line that would give a negative variance
+    assert m.unit_variance(0.3) == 0.04
+    assert ef._Map(beta=(0.0,), tau2=0.0, va=0.0, vb=0.0, mean=0.0).unit_variance(0.3) > 0
+    xs = [[float(i)] for i in range(80)]
+    obs = [0.2 + 0.001 * i for i in range(80)]
+    fit = ef._fit_map(xs, obs, [400.0] * 80, [0.0] * 80)           # every player has zero sampling variance
+    assert fit.floor == 0.0 and fit.unit_variance(0.25) > 0 and fit.tau2 >= 1e-9
+
+
+# --- exact planted truth, unconditionally ----------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def rich(tmp_path_factory):
+    """Hitters: every rating varies; a hidden talent on strikeouts (SD .02) and home runs (SD .006); a game effect."""
+    return make_rich_league(tmp_path_factory.mktemp("rich"), n=160, seed=11, talent_sd=0.02, hr_talent_sd=0.006, game_effect=0.2)
+
+
+@pytest.fixture(scope="module")
+def rich_contact(tmp_path_factory):
+    """Hitters whose balls in play carry an exit velocity and launch angle that decide the hit: a contact model passes."""
+    return make_rich_league(tmp_path_factory.mktemp("rich_contact"), n=160, seed=5, contact=True)
+
+
+@pytest.fixture(scope="module")
+def rich_pitchers(tmp_path_factory):
+    return make_rich_league(tmp_path_factory.mktemp("rich_pitchers"), n=160, seed=21, side="pitcher", talent_sd=0.02, game_effect=0.2)
 
 
 @pytest.fixture(autouse=True)
@@ -132,21 +133,139 @@ def _fresh_cache():
 def ask(d, pid, stat="k_pct", window=100, side="batter"):
     conn = get_connection(d)
     try:
-        return ef.expectation(conn, d, pid, side, stat, window, 2034)
+        return ef.expectation(conn, d, pid, side, stat, window, SEASON)
     finally:
         conn.close()
 
 
-def test_the_expected_strikeout_rate_follows_the_planted_line_of_the_ratings(tmp_path):
-    d, truth = make_league(tmp_path)
+def mean_abs_error(d, info, stat, key, mult, side="batter", sample=60):
     errs = []
-    for pid, p in truth.items():
-        r = ask(d, pid)
-        assert r["shown"] and r["reason"] is None
-        errs.append(abs(r["value"] - 100 * p))
-    assert sum(errs) / len(errs) < 1.2                    # percentage points; the planted rate itself is hit with sampling noise
-    assert max(errs) < 4.0
+    for pid in list(info)[:sample]:
+        r = ask(d, pid, stat, side=side)
+        assert r["shown"] is True and r["reason"] is None, (stat, pid, r)
+        errs.append(abs(r["value"] - mult * truth_of(info[pid][1])[key]))
+    return sum(errs) / len(errs), max(errs)
 
+
+def test_strikeout_share_is_in_points_and_within_a_point_of_what_his_ratings_plant(rich):
+    d, info = rich
+    mean, worst = mean_abs_error(d, info, "k_pct", "k", 100.0)
+    assert mean < 0.9 and worst < 3.0                      # percentage points
+    r = ask(d, next(iter(info)))
+    assert 5 < r["value"] < 40 and r["low"] < r["value"] < r["high"]
+
+
+def test_walk_share_is_in_points_and_close_to_the_planted_chance(rich):
+    d, info = rich
+    mean, worst = mean_abs_error(d, info, "bb_pct", "bb", 100.0)
+    assert mean < 0.9 and worst < 2.5                       # a walk share that also depends on the strikeout chance; the map reads eye alone
+
+
+def test_woba_is_a_fraction_and_close_to_the_planted_value(rich):
+    d, info = rich
+    mean, worst = mean_abs_error(d, info, "woba", "woba", 1.0)
+    assert mean < 0.008 and worst < 0.03
+    r = ask(d, next(iter(info)), "woba")
+    assert 0.2 < r["value"] < 0.5 and 0.0 < r["low"] < r["value"] < r["high"] < 1.0
+
+
+def test_ops_is_a_plain_number_and_close_to_the_planted_value(rich):
+    d, info = rich
+    mean, worst = mean_abs_error(d, info, "ops", "ops", 1.0)
+    assert mean < 0.02 and worst < 0.07
+    assert 0.5 < ask(d, next(iter(info)), "ops")["value"] < 1.2
+
+
+def test_a_pitchers_strikeouts_walks_and_their_difference_follow_the_planted_chances(rich_pitchers):
+    d, info = rich_pitchers
+    for stat, key, bound in (("k_pct", "k", 0.9), ("bb_pct", "bb", 0.8), ("k_minus_bb", "kbb", 1.2)):
+        mean, worst = mean_abs_error(d, info, stat, key, 100.0, side="pitcher")
+        assert mean < bound and worst < 4.0, (stat, mean, worst)
+
+
+def test_xwoba_has_a_band_when_the_league_has_a_contact_model_and_follows_power(rich_contact):
+    d, info = rich_contact
+    vals, power = [], []
+    for pid in list(info)[:80]:
+        r = ask(d, pid, "xwoba")
+        assert r["shown"] is True, r
+        vals.append(r["value"])
+        power.append(info[pid][0]["pow"])
+    assert all(0.05 < v < 0.7 for v in vals)               # a fraction (not points)
+    mv, mp = sum(vals) / len(vals), sum(power) / len(power)
+    corr = sum((a - mv) * (b - mp) for a, b in zip(vals, power)) / math.sqrt(
+        sum((a - mv) ** 2 for a in vals) * sum((b - mp) ** 2 for b in power))
+    assert corr > 0.7
+
+
+def test_a_real_tau_comes_from_what_the_ratings_leave_unexplained(rich):
+    d, info = rich
+    conn = get_connection(d)
+    fit = ef.league_fits(conn, d, SEASON, "batter").fits["k_pct"]
+    conn.close()
+    tau = math.sqrt(fit.full.tau2)
+    assert 0.012 < tau < 0.03                              # the hidden talent's SD is .02
+    half = {w: (lambda r: (r["high"] - r["low"]) / 200)(ask(d, next(iter(info)), window=w)) for w in (50, 100, 200)}
+    assert half[200] > tau * 0.9                           # a long window cannot be narrower than the talent spread
+    assert half[50] > half[100] > half[200]
+    assert 1.15 < half[100] / half[200] < 1.45
+
+
+_CLUSTERS: dict = {}
+
+
+def rolling_values(d, pid, stat, games, side="batter"):
+    """The stat over every run of ``games`` consecutive games (4 plate appearances each) of a player."""
+    key = (str(d), side)
+    if key not in _CLUSTERS:                                # one scan of the season per league and side, not one per player
+        conn = get_connection(d)
+        _CLUSTERS[key] = ef._read_clusters(conn, SEASON, side, reader.load_league_woba(d), None)
+        conn.close()
+    clusters = _CLUSTERS[key][pid]                          # oldest game first: rows were stored in order
+    out = []
+    for lo in range(0, len(clusters) - games + 1):
+        tot = [sum(c[i] for c in clusters[lo:lo + games]) for i in range(ef._NV)]
+        v = ef.season_value(stat, tot)
+        if v is not None:
+            out.append(v)
+    return out
+
+
+@pytest.mark.parametrize("league,side,panel,internal,mult", [
+    ("rich", "batter", "k_pct", "k", 100.0), ("rich", "batter", "woba", "woba", 1.0), ("rich", "batter", "ops", "ops", 1.0),
+    ("rich", "batter", "bb_pct", "bb", 100.0), ("rich_pitchers", "pitcher", "k_pct", "k", 100.0),
+    ("rich_pitchers", "pitcher", "k_minus_bb", "kbb", 100.0)])
+def test_about_two_in_three_held_out_rolling_values_land_inside_the_band(request, league, side, panel, internal, mult):
+    d, info = request.getfixturevalue(league)
+    inside = total = 0
+    for pid in info:
+        r = ask(d, pid, panel, 100, side)
+        assert r["shown"] is True
+        for v in rolling_values(d, pid, internal, 25, side):         # 25 games of 4 plate appearances: the 100 window
+            total += 1
+            inside += r["low"] <= v * mult <= r["high"]
+    assert 0.6 <= inside / total <= 0.76, (panel, inside / total)
+
+
+def test_counting_every_plate_appearance_as_independent_would_cover_less(rich):
+    d, info = rich
+    conn = get_connection(d)
+    fit = ef.league_fits(conn, d, SEASON, "batter").fits["k_pct"]
+    conn.close()
+    inside = naive = total = 0
+    for pid in info:
+        r = ask(d, pid)
+        e = r["value"]
+        tau = math.sqrt(fit.map_for(pid).tau2) * 100
+        naive_half = math.sqrt(e * (100 - e) / 100 + tau ** 2)           # binomial at his expected rate over 100 PA, in points
+        for v in rolling_values(d, pid, "k", 25):
+            total += 1
+            inside += r["low"] <= 100 * v <= r["high"]
+            naive += abs(100 * v - e) <= naive_half
+    assert naive / total < inside / total - 0.03, (naive / total, inside / total)
+
+
+# --- reasons, the gate, ratings that are missing (the small league) ----------------------------------------------------
 
 def test_the_band_is_the_value_plus_and_minus_one_spread_in_the_panels_units(tmp_path):
     d, truth = make_league(tmp_path)
@@ -154,15 +273,7 @@ def test_the_band_is_the_value_plus_and_minus_one_spread_in_the_panels_units(tmp
     r = ask(d, pid)
     assert r["low"] < r["value"] < r["high"]
     assert r["value"] - r["low"] == pytest.approx(r["high"] - r["value"])             # symmetric away from the floor at zero
-    assert 100 * min(truth.values()) < 100 and r["value"] < 40                           # a share in points, not a fraction
-
-
-def test_a_longer_window_gives_a_narrower_band_by_about_the_square_root_of_its_length(tmp_path):
-    d, truth = make_league(tmp_path)
-    pid = list(truth)[3]
-    half = {w: (lambda r: (r["high"] - r["low"]) / 2)(ask(d, pid, window=w)) for w in (50, 100, 200)}
-    assert half[50] > half[100] > half[200]
-    assert 1.2 < half[100] / half[200] < 1.45             # sqrt(2) = 1.41 if sampling alone, less with the player-to-player spread
+    assert r["value"] < 40                                  # a share in points, not a fraction
 
 
 def test_a_window_under_50_and_a_stat_without_a_band_say_why_and_draw_nothing(tmp_path):
@@ -180,7 +291,7 @@ def test_ratings_that_explain_nothing_fail_the_gate_and_show_no_band(tmp_path):
     r = ask(d, next(iter(truth)))
     assert r["shown"] is False and r["reason"] == "weak"
     conn = get_connection(d)
-    fits = ef.league_fits(conn, d, 2034, "batter")
+    fits = ef.league_fits(conn, d, SEASON, "batter")
     conn.close()
     assert fits.fits["k_pct"].r2 < ef.GATE_R2
 
@@ -188,7 +299,7 @@ def test_ratings_that_explain_nothing_fail_the_gate_and_show_no_band(tmp_path):
 def test_ratings_that_explain_the_stat_pass_the_gate_with_a_high_out_of_fold_r_squared(tmp_path):
     d, _ = make_league(tmp_path)
     conn = get_connection(d)
-    fit = ef.league_fits(conn, d, 2034, "batter").fits["k_pct"]
+    fit = ef.league_fits(conn, d, SEASON, "batter").fits["k_pct"]
     conn.close()
     assert fit.usable and fit.r2 > 0.75
     assert len(fit.members) == 120
@@ -228,85 +339,49 @@ def test_a_player_without_ratings_gets_no_band_and_a_league_too_small_to_fit_get
     assert ask(small, next(iter(truth2)))["reason"] == "no_fit"
 
 
-def test_woba_needs_the_leagues_weights_and_xwoba_its_contact_model(tmp_path):
-    d, truth = make_league(tmp_path, weights=False)
-    pid = next(iter(truth))
+def test_woba_needs_the_leagues_weights_and_xwoba_its_contact_model_but_ops_does_not(tmp_path):
+    d, info = make_rich_league(tmp_path / "nw", n=100, weights=False)
+    pid = next(iter(info))
     assert ask(d, pid, stat="woba")["reason"] == "no_weights"
-    assert ask(d, pid, stat="ops")["shown"] in (True, False)           # OPS needs no weights; it is judged on its own fit
-    d2, truth2 = make_league(tmp_path / "w")
-    assert ask(d2, next(iter(truth2)), stat="xwoba")["reason"] == "no_contact_model"       # no batted balls in this league
+    assert ask(d, pid, stat="xwoba")["reason"] == "no_weights"
+    ops = ask(d, pid, stat="ops")
+    assert ops["shown"] is True and 0.5 < ops["value"] < 1.2                    # OPS needs no weights and has real signal here
+    d2, info2 = make_rich_league(tmp_path / "w", n=100)
+    assert ask(d2, next(iter(info2)), stat="xwoba")["reason"] == "no_contact_model"       # no batted balls in this league
 
 
-def test_wOBA_is_given_as_a_fraction_and_ops_alongside(tmp_path):
-    d, truth = make_league(tmp_path)
-    pid = next(iter(truth))
-    w = ask(d, pid, stat="woba")
-    if w["shown"]:
-        assert 0.0 < w["low"] < w["value"] < w["high"] < 1.0
-    o = ask(d, pid, stat="ops")
-    if o["shown"]:
-        assert 0.0 < o["value"] < 2.0
+# --- clamps ---------------------------------------------------------------------------------------------------------------
 
-
-def test_a_pitcher_gets_strikeouts_minus_walks_from_the_batters_he_faced(tmp_path):
+def test_a_rate_is_never_under_zero_but_a_difference_can_be(tmp_path, monkeypatch):
     d, truth = make_league(tmp_path, side="pitcher")
     pid = next(iter(truth))
-    r = ask(d, pid, stat="k_minus_bb", side="pitcher")
-    assert r["shown"] and r["low"] < r["value"] < r["high"]
-    k = ask(d, pid, stat="k_pct", side="pitcher")
-    assert abs(k["value"] - 100 * truth[pid]) < 6
+    monkeypatch.setattr(ef, "expected_range", lambda *a: (-0.01, 0.03))
+    k = ask(d, pid, "k_pct", side="pitcher")
+    assert k["value"] == 0.0 and k["low"] == 0.0 and k["high"] == pytest.approx(2.0)          # a rate: cut at zero
+    kbb = ask(d, pid, "k_minus_bb", side="pitcher")
+    assert kbb["value"] == pytest.approx(-1.0) and kbb["low"] == pytest.approx(-4.0) and kbb["high"] == pytest.approx(2.0)
 
 
-# --- held-out coverage --------------------------------------------------------------------------------------------------
-
-def rolling(d, pid, w):
-    """A hitter's rolling strikeout share after each game day, from his own rows, in points."""
-    conn = get_connection(d)
-    rows = conn.execute("SELECT date, result FROM plate_appearances WHERE batter_id = ? ORDER BY pa_id", (pid,)).fetchall()
-    conn.close()
-    k = [1 if r[1] == K_ else 0 for r in rows]
-    out = []
-    for hi in range(w, len(rows) + 1):
-        if hi == len(rows) or rows[hi][0] != rows[hi - 1][0]:
-            out.append(100.0 * sum(k[hi - w:hi]) / w)
-    return out
-
-
-def test_about_two_in_three_held_out_rolling_values_land_inside_the_band_where_counting_each_pa_alone_would_not(tmp_path):
-    d, truth = make_league(tmp_path, n=150, seed=3, game_effect=0.28)
-    inside = naive = total = 0
-    conn = get_connection(d)
-    fit = ef.league_fits(conn, d, 2034, "batter").fits["k_pct"]
-    conn.close()
-    for pid in truth:
-        r = ask(d, pid, window=100)
-        e, half = r["value"], (r["high"] - r["low"]) / 2
-        # the band counting every PA as an independent draw (binomial at his expected rate, 100 PA, in points) plus the same spread of talent
-        tau = math.sqrt(fit.map_for(pid).tau2) * 100
-        naive_half = math.sqrt(e * (100 - e) / 100 + tau ** 2)
-        for v in rolling(d, pid, 100):
-            total += 1
-            inside += abs(v - e) <= half
-            naive += abs(v - e) <= naive_half
-    assert 0.62 <= inside / total <= 0.74, inside / total
-    assert naive / total < inside / total - 0.03, (naive / total, inside / total)
-
-
-# --- cache --------------------------------------------------------------------------------------------------------------
+# --- cache: per-key single flight, failures remembered, signature, warm-up -----------------------------------------------
 
 def count_builds(monkeypatch):
     calls = []
     real = ef.build
 
     def counting(*a, **k):
-        calls.append(1)
+        calls.append(a[2:])
         return real(*a, **k)
     monkeypatch.setattr(ef, "build", counting)
     return calls
 
 
-def test_a_second_request_inside_the_ttl_does_not_rebuild_and_a_changed_league_rebuilds_after_it(tmp_path, monkeypatch):
-    d, truth = make_league(tmp_path)
+@pytest.fixture
+def small(tmp_path):
+    return make_league(tmp_path, n=80)
+
+
+def test_a_second_request_inside_the_ttl_does_not_rebuild_and_a_changed_league_rebuilds_after_it(small, monkeypatch):
+    d, truth = small
     calls = count_builds(monkeypatch)
     clock = [1000.0]
     monkeypatch.setattr(reader, "_now", lambda: clock[0])
@@ -327,24 +402,37 @@ def test_a_second_request_inside_the_ttl_does_not_rebuild_and_a_changed_league_r
     assert len(calls) == 2                                  # a new plate appearance moved the signature
 
 
-def test_new_ratings_rebuild_the_fit_after_the_ttl(tmp_path, monkeypatch):
-    d, truth = make_league(tmp_path)
+def test_new_ratings_a_new_scale_or_new_weights_rebuild_the_fit_after_the_ttl(small, monkeypatch):
+    d, truth = small
     calls = count_builds(monkeypatch)
     clock = [1000.0]
     monkeypatch.setattr(reader, "_now", lambda: clock[0])
     pid = next(iter(truth))
     ask(d, pid)
+
+    def later():
+        clock[0] += reader.CONTACT_TTL + 1
+        ask(d, pid)
     conn = get_connection(d)
     conn.execute("UPDATE ratings SET ks = ks + 1 WHERE player_id = ?", (pid,))
     conn.commit()
     conn.close()
-    clock[0] += reader.CONTACT_TTL + 1
-    ask(d, pid)
-    assert len(calls) == 2
+    later()
+    assert len(calls) == 2                                  # ratings
+    later()
+    assert len(calls) == 2                                  # nothing changed
+    settings = d / "config" / "league_settings.json"
+    settings.write_text(settings.read_text().replace("20-80", "1-100"))
+    later()
+    assert len(calls) == 3                                  # the ratings scale
+    weights = d / "config" / "tool_weights.json"
+    weights.write_text(weights.read_text().replace("0.9", "0.95"))
+    later()
+    assert len(calls) == 4                                  # the wOBA weights
 
 
-def test_the_cache_is_bounded(tmp_path, monkeypatch):
-    d, truth = make_league(tmp_path)
+def test_the_cache_is_bounded(small, monkeypatch):
+    d, truth = small
     monkeypatch.setattr(ef, "_SIZE", 2)
     conn = get_connection(d)
     for season in (2031, 2032, 2033):
@@ -353,8 +441,8 @@ def test_the_cache_is_bounded(tmp_path, monkeypatch):
     assert len(ef._CACHE) <= 2
 
 
-def test_concurrent_first_requests_build_the_fit_once(tmp_path, monkeypatch):
-    d, truth = make_league(tmp_path)
+def test_concurrent_first_requests_build_the_fit_once(small, monkeypatch):
+    d, truth = small
     calls = count_builds(monkeypatch)
     pid = next(iter(truth))
     out = []
@@ -369,15 +457,103 @@ def test_concurrent_first_requests_build_the_fit_once(tmp_path, monkeypatch):
     assert len(calls) == 1 and len(set(out)) == 1
 
 
-def test_an_in_memory_database_is_never_cached(tmp_path, monkeypatch):
-    d, truth = make_league(tmp_path)
+def test_one_leagues_build_does_not_hold_up_another(small, monkeypatch):
+    d, truth = small
+    release, started = threading.Event(), threading.Event()
+    real = ef.build
+
+    def slow_for_2031(conn, league_dir, season, side):
+        if season == 2031 and side == "batter":
+            started.set()
+            release.wait(10)
+        return real(conn, league_dir, season, side)
+    monkeypatch.setattr(ef, "build", slow_for_2031)
+    blocked = threading.Thread(target=lambda: ef.league_fits(get_connection(d), d, 2031, "batter"))
+    blocked.start()
+    assert started.wait(5)
+    done = []
+    other = threading.Thread(target=lambda: done.append(ef.league_fits(get_connection(d), d, SEASON, "batter")))
+    other.start()
+    other.join(5)                                           # another season, and the other side, are not stalled by it
+    assert done and done[0] is not None
+    side = []
+    t2 = threading.Thread(target=lambda: side.append(ef.league_fits(get_connection(d), d, 2031, "pitcher")))
+    t2.start()
+    t2.join(5)
+    assert side
+    release.set()
+    blocked.join(10)
+
+
+def test_a_request_that_finds_a_build_running_says_building_then_gets_the_band(small, monkeypatch):
+    d, truth = small
+    pid = next(iter(truth))
+    release, started = threading.Event(), threading.Event()
+    real = ef.build
+
+    def slow(conn, league_dir, season, side):
+        started.set()
+        release.wait(10)
+        return real(conn, league_dir, season, side)
+    monkeypatch.setattr(ef, "build", slow)
+    monkeypatch.setattr(ef, "BUILD_WAIT", 0.05)
+    leader = threading.Thread(target=lambda: ask(d, pid))
+    leader.start()
+    assert started.wait(5)
+    r = ask(d, pid)                                         # a second request, while the first is building
+    assert r == {"shown": False, "reason": "building", "value": None, "low": None, "high": None}
+    release.set()
+    leader.join(10)
+    assert ask(d, pid)["shown"] is True
+
+
+def test_a_build_that_fails_is_remembered_as_no_fit_not_repeated_on_every_request(small, monkeypatch):
+    d, truth = small
+    pid = next(iter(truth))
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise ValueError("singular")
+    monkeypatch.setattr(ef, "build", boom)
+    clock = [1000.0]
+    monkeypatch.setattr(reader, "_now", lambda: clock[0])
+    for _ in range(3):
+        assert ask(d, pid)["reason"] == "no_fit"
+    assert len(calls) == 1
+    clock[0] += ef.FAIL_TTL + 1
+    ask(d, pid)
+    assert len(calls) == 2                                  # tried again once the failure has aged
+
+
+def test_a_missing_table_is_a_no_fit_and_not_an_exception(small):
+    d, truth = small
+    conn = get_connection(d)
+    conn.execute("DROP TABLE plate_appearances")
+    conn.commit()
+    conn.close()
+    r = ask(d, next(iter(truth)))
+    assert r["shown"] is False and r["reason"] == "no_fit"
+    assert ask(d, next(iter(truth)))["reason"] == "no_fit"
+
+
+def test_the_warm_up_builds_both_sides_in_the_background_so_the_first_view_does_not_wait(small, monkeypatch):
+    d, truth = small
+    calls = count_builds(monkeypatch)
+    ef.warm_up(str(d / "league.db"), d).join(30)
+    assert len(calls) == 2                                  # batter and pitcher
+    ask(d, next(iter(truth)))
+    assert len(calls) == 2                                  # the first request found the fit ready
+
+
+def test_an_in_memory_database_is_never_cached(small, monkeypatch):
+    d, truth = small
     src = get_connection(d)
-    import sqlite3
     mem = sqlite3.connect(":memory:")
     src.backup(mem)
     src.close()
     mem.row_factory = sqlite3.Row
     calls = count_builds(monkeypatch)
-    ef.league_fits(mem, d, 2034, "batter")
-    ef.league_fits(mem, d, 2034, "batter")
+    ef.league_fits(mem, d, SEASON, "batter")
+    ef.league_fits(mem, d, SEASON, "batter")
     assert len(calls) == 2 and not ef._CACHE
