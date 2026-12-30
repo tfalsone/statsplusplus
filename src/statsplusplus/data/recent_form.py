@@ -115,12 +115,18 @@ def _expected(conn: sqlite3.Connection, league_dir: Path, player_id: int, side: 
               enough: bool) -> dict[str, Any]:
     """The ratings band for the chosen stat and window (``expected_form.expectation``), with its plain note when it is shown.
     Display only and never needed: a fault in the fit costs the band, not the panel."""
-    if not enough:
-        out = {"shown": False, "reason": "short_series", "value": None, "low": None, "high": None}
+    none: dict[str, Any] = {"shown": False, "value": None, "low": None, "high": None}
+    out: dict[str, Any]
+    if stat not in expected_form.BAND_STATS.get(side, {}):         # a stat without a band is that, whatever the window
+        out = dict(none, reason="not_offered")
+    elif window < expected_form.MIN_WINDOW:                       # then the window is judged: a short window is short whatever he has
+        out = dict(none, reason="short_window")
+    elif not enough:
+        out = dict(none, reason="short_series")
     else:
         try:
             out = expected_form.expectation(conn, league_dir, player_id, side, stat, window, season)
-        except (ValueError, ArithmeticError):
+        except (ValueError, ArithmeticError, sqlite3.Error, OSError):
             logger.warning("the ratings band could not be worked out for player %s (%s)", player_id, stat, exc_info=True)
             out = {"shown": False, "reason": "no_fit", "value": None, "low": None, "high": None}
     out["note"] = EXPECTED_NOTE if out["shown"] else None

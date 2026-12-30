@@ -6,6 +6,7 @@ colour, verdict or any other field, and a fault in the fit costs the band, not t
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -127,3 +128,52 @@ def test_the_reply_is_plain_json(tmp_path):
     import json
     d, truth = make_league(tmp_path)
     json.dumps(run(d, next(iter(truth)), window=100, stat="k_pct"))
+
+
+def add_hitter(d, pid, n):
+    conn = get_connection(d)
+    conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (?, 'N', 20, 1, '1', 8, 0)", (pid,))
+    conn.execute("INSERT INTO ratings (player_id, snapshot_date, cntct, gap, pow, eye, ks) VALUES (?, '2034-09-30', 50, 50, 50, 50, 50)", (pid,))
+    for i in range(n):
+        conn.execute("INSERT INTO plate_appearances (pa_id, year, date, game_id, game_type, batter_id, pitcher_id, result, sac) "
+                     "VALUES (?, 2034, '2034-05-01', ?, 0, ?, 9000, 4, 0)", (900000 + pid * 100 + i, pid * 100 + i // 4, pid))
+    conn.commit()
+    conn.close()
+
+
+def test_the_window_is_judged_before_the_series_so_a_25_window_on_a_short_series_says_short_window(tmp_path):
+    d, truth = make_league(tmp_path)
+    add_hitter(d, 8, 20)
+    short = run(d, 8, window=25, stat="k_pct")
+    assert short["enough"] is False and short["expected"]["reason"] == "short_window"        # 20 PA, window 25
+    assert run(d, 8, window=100, stat="k_pct")["expected"]["reason"] == "short_series"      # a window of 50 or more he has not reached
+
+
+def test_a_stat_without_a_band_says_so_whatever_the_window(tmp_path):
+    d, truth = make_league(tmp_path, side="pitcher")
+    for window in (25, 100):
+        assert run(d, next(iter(truth)), window=window, stat="woba")["expected"]["reason"] == "not_offered"
+
+
+@pytest.mark.parametrize("fault", [sqlite3.OperationalError("no such table: latest_ratings"), sqlite3.DatabaseError("locked"), OSError("gone")])
+def test_a_database_or_file_fault_in_the_fit_costs_the_block_and_not_the_reply(tmp_path, monkeypatch, fault):
+    d, truth = make_league(tmp_path)
+    pid = next(iter(truth))
+    with_band = run(d, pid, window=100, stat="k_pct")
+
+    def boom(*a, **k):
+        raise fault
+    monkeypatch.setattr(ef, "expectation", boom)
+    j = run(d, pid, window=100, stat="k_pct")
+    assert j["expected"]["shown"] is False and j["expected"]["reason"] == "no_fit"
+    a, b = dict(with_band), dict(j)
+    a.pop("expected")
+    b.pop("expected")
+    assert a == b
+
+
+def test_a_fit_still_being_built_is_passed_through_as_building_with_no_note(tmp_path, monkeypatch):
+    d, truth = make_league(tmp_path)
+    monkeypatch.setattr(ef, "expectation", lambda *a, **k: {"shown": False, "reason": "building", "value": None, "low": None, "high": None})
+    e = run(d, next(iter(truth)), window=100, stat="k_pct")["expected"]
+    assert e == {"shown": False, "reason": "building", "value": None, "low": None, "high": None, "note": None}

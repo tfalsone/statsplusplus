@@ -26,6 +26,7 @@ the season ended (offseason development) are read as current. The fit and the ga
 
 from __future__ import annotations
 
+import logging
 import math
 import sqlite3
 import threading
@@ -39,6 +40,7 @@ from statsplusplus.config.league_config import LeagueConfig
 from statsplusplus.config.ratings import norm_continuous
 from statsplusplus.data import plate_appearance_reader as reader
 
+logger = logging.getLogger(__name__)
 GATE_R2 = 0.40               # out-of-fold R-squared a stat's map needs in this league; a fixed floor, not tuned
 MIN_WINDOW = 50              # under this the panel gives no verdict, and no band either
 MIN_PA, MIN_BF = 300, 200    # a player's season counts toward the fit from here
@@ -60,6 +62,7 @@ REASONS = {
     "short_window": "A window under 50 is too short to draw a band.",
     "short_series": "He has fewer plate appearances than the window.",
     "not_offered": "This stat has no band.",
+    "building": "The league fit is being built; try again in a moment.",
     "no_ratings": "No ratings stored for this player.",
     "no_fit": "Too few players to fit the league's ratings.",
     "missing_ratings": "This league's ratings export lacks the ratings this stat needs.",
@@ -192,6 +195,10 @@ class _Map:
     va: float                # variance per unit as a straight line in the expected value: va + vb * expected
     vb: float
     mean: float
+    floor: float = 0.0       # the least per-unit variance the line may give (a fraction of the pool's median), so a band cannot collapse
+
+    def unit_variance(self, expected: float) -> float:
+        return max(self.va + self.vb * expected, self.floor, 1e-12)
 
 
 @dataclass(frozen=True)
@@ -213,20 +220,33 @@ class StatFit:
         return self.folds[player_id % FOLDS] if player_id in self.members else self.full
 
 
+VARIANCE_FLOOR = 0.25        # of the pool's median per-unit variance; a fixed floor, not tuned
+
+
+def _smooth_variance(ex: Sequence[float], n: Sequence[float], var: Sequence[float]) -> tuple[float, float, float]:
+    """The per-unit sampling variance as a straight line in the expected value: ``(va, vb, floor)``. Each player's own variance
+    is noisy (a player with no strikeouts has none), so the weights and the band both read the line, never his own value."""
+    unit = [v * u for v, u in zip(var, n)]
+    va, vb = wls([[e] for e in ex], unit, [1.0] * len(unit))
+    return va, vb, VARIANCE_FLOOR * sorted(unit)[len(unit) // 2]
+
+
 def _fit_map(x: Sequence[Sequence[float]], obs: Sequence[float], n: Sequence[float], var: Sequence[float]) -> _Map:
-    """Weights start as the unit counts, then 1 / (sampling variance + tau^2) twice, tau^2 by moments."""
+    """Weights start as the unit counts, then 1 / (smoothed sampling variance + tau^2) three times, tau^2 by moments."""
     k = len(obs)
     beta = wls(x, obs, n)
-    tau2 = 1e-9
-    for _ in range(2):
-        res = [o - _predict(beta, xi) for o, xi in zip(obs, x)]
-        tau2 = max(1e-9, sum(r * r for r in res) / k - sum(var) / k)
-        beta = wls(x, obs, [1.0 / (v + tau2) for v in var])
-    res = [o - _predict(beta, xi) for o, xi in zip(obs, x)]
-    tau2 = max(1e-9, sum(r * r for r in res) / k - sum(var) / k)
+    for _ in range(3):
+        ex = [_predict(beta, xi) for xi in x]
+        va, vb, floor = _smooth_variance(ex, n, var)
+        smooth = [max(va + vb * e, floor, 1e-12) / u for e, u in zip(ex, n)]
+        res = [o - e for o, e in zip(obs, ex)]
+        tau2 = max(1e-9, sum(r * r for r in res) / k - sum(smooth) / k)
+        beta = wls(x, obs, [1.0 / (s + tau2) for s in smooth])
     ex = [_predict(beta, xi) for xi in x]
-    va, vb = wls([[e] for e in ex], [v * u for v, u in zip(var, n)], [1.0] * k)
-    return _Map(tuple(beta), tau2, va, vb, sum(o * u for o, u in zip(obs, n)) / sum(n))
+    va, vb, floor = _smooth_variance(ex, n, var)
+    smooth = [max(va + vb * e, floor, 1e-12) / u for e, u in zip(ex, n)]
+    tau2 = max(1e-9, sum((o - e) ** 2 for o, e in zip(obs, ex)) / k - sum(smooth) / k)
+    return _Map(tuple(beta), tau2, va, vb, sum(o * u for o, u in zip(obs, n)) / sum(n), floor)
 
 
 def fit_stat(stat: str, columns: tuple[str, ...], players: Mapping[int, tuple[list[float], list[list[float]]]]
@@ -380,12 +400,33 @@ def build(conn: sqlite3.Connection, league_dir: Path, season: int, side: str) ->
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# cache: like the contact model, one build at a time, a cheap signature when the time is up
+# cache: like the contact model, a cheap signature when the time is up, and one build at a time PER league, season and side
 # ---------------------------------------------------------------------------------------------------------------------
 
-_CACHE: dict[tuple[Any, ...], tuple[tuple[Any, ...], float, LeagueFits]] = {}
-_LOCK = threading.Lock()
+FAIL_TTL = 30.0              # seconds a failed build is remembered (as "no fit") before another try
+BUILD_WAIT = 20.0            # seconds a request waits for another request's build before it answers "building"
+
+
+@dataclass
+class _Entry:
+    sig: Optional[tuple[Any, ...]]
+    verified: float
+    value: LeagueFits
+    failed: bool = False
+
+
+class _Flight:
+    """A build in progress: whoever started it builds, everyone else waits on ``done`` (or is served the stale fit)."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+
+
+_CACHE: dict[tuple[Any, ...], _Entry] = {}
+_FLIGHTS: dict[tuple[Any, ...], _Flight] = {}
+_LOCK = threading.Lock()     # guards the two dicts above and nothing else: never held while a fit is built or a database read
 _SIZE = 8
+_FAULTS = (sqlite3.Error, ValueError, ArithmeticError, OSError)
 
 
 def clear_cache() -> None:
@@ -393,43 +434,120 @@ def clear_cache() -> None:
         _CACHE.clear()
 
 
-def _signature(conn: sqlite3.Connection, season: int, side: str) -> tuple[Any, ...]:
-    """New or changed plate appearances or ratings move it. Cheap: counts and sums, no per-row read in Python."""
+def _signature(conn: sqlite3.Connection, league_dir: Path, season: int, side: str) -> tuple[Any, ...]:
+    """New or changed plate appearances, ratings, wOBA weights or ratings scale move it. Cheap: counts and sums, no per-row read
+    in Python, and the weights and scale are a small file read."""
     pa = conn.execute("SELECT COUNT(*), MAX(pa_id), SUM(result), SUM(sac), SUM(COALESCE(exit_velo, 0)) FROM plate_appearances "
                       "WHERE year = ? AND game_type = ?", (season, reader.REGULAR_SEASON)).fetchone()
     cols = sorted(_ratings_columns(conn))
     sums = ", ".join(f"SUM({c})" for c in cols) or "0"
     rt = conn.execute(f"SELECT COUNT(*), MAX(snapshot_date), {sums} FROM latest_ratings").fetchone()
-    return (side, tuple(pa), tuple(rt))
+    w = reader.load_league_woba(Path(league_dir))
+    weights = None if w is None else (tuple(sorted(w.weights.items())), w.lg_woba)
+    return (side, tuple(pa), tuple(rt), weights, LeagueConfig(base_dir=Path(league_dir)).ratings_scale)
 
 
-def league_fits(conn: sqlite3.Connection, league_dir: Path, season: int, side: str,
-                ttl: float = reader.CONTACT_TTL) -> LeagueFits:
-    """The cached fits for a side. Built once per process; after ``ttl`` seconds the signature is read and the fits are
-    rebuilt only if the plate appearances or ratings changed. An in-memory database is never cached."""
-    path = reader._db_file(conn)
-    if path is None:
-        return build(conn, league_dir, season, side)
-    key = (path, str(league_dir), season, side)
-    hit = _CACHE.get(key)
-    if hit is not None and reader._now() - hit[1] < ttl:
-        return hit[2]
-    sig = _signature(conn, season, side)
+def _failed(side: str) -> LeagueFits:
+    """What a failed build leaves: every stat of the side has no fit."""
+    return LeagueFits({}, {key: "no_fit" for key in BAND_STATS[side]}, "1-100")
+
+
+def _remember(key: tuple[Any, ...], entry: _Entry) -> None:
     with _LOCK:
-        hit = _CACHE.get(key)
-        if hit is not None and hit[0] == sig:
-            _CACHE[key] = (hit[0], reader._now(), hit[2])
-            return hit[2]
-        value = build(conn, league_dir, season, side)
         while len(_CACHE) >= _SIZE and key not in _CACHE:
             _CACHE.pop(next(iter(_CACHE)))
-        _CACHE[key] = (sig, reader._now(), value)
+        _CACHE[key] = entry
+
+
+def league_fits(conn: sqlite3.Connection, league_dir: Path, season: int, side: str, ttl: Optional[float] = None,
+                wait: Optional[float] = None) -> Optional[LeagueFits]:
+    """The cached fits for a side. Built once per process; after ``ttl`` seconds the signature is read and the fits are rebuilt
+    only if the plate appearances, ratings, weights or scale changed. An in-memory database is never cached.
+
+    One build at a time per (database, league, season, side): other leagues and the other side are never held up, and a
+    request that finds a build running is served the previous fit if there is one, else waits up to ``wait`` seconds and then
+    gets None (the caller says "building"). A build or signature that fails (a missing table, a singular system) is remembered
+    for FAIL_TTL seconds as "no fit" rather than repeated on every request.
+    """
+    ttl = reader.CONTACT_TTL if ttl is None else ttl
+    wait = BUILD_WAIT if wait is None else wait
+    path = reader._db_file(conn)
+    if path is None:
+        try:
+            return build(conn, league_dir, season, side)
+        except _FAULTS:
+            logger.warning("the ratings band fit failed", exc_info=True)
+            return _failed(side)
+    key = (path, str(league_dir), season, side)
+    now = reader._now()
+    with _LOCK:
+        entry = _CACHE.get(key)
+    if entry is not None and now - entry.verified < (FAIL_TTL if entry.failed else ttl):
+        return entry.value
+    try:
+        sig: Optional[tuple[Any, ...]] = _signature(conn, league_dir, season, side)
+    except _FAULTS:
+        logger.warning("the ratings band signature failed", exc_info=True)
+        value = _failed(side)
+        _remember(key, _Entry(None, now, value, True))
         return value
+    if entry is not None and not entry.failed and entry.sig == sig:
+        entry.verified = reader._now()
+        return entry.value
+    with _LOCK:
+        flight = _FLIGHTS.get(key)
+        leader = flight is None
+        if leader:
+            flight = _FLIGHTS[key] = _Flight()
+    assert flight is not None
+    if not leader:
+        if entry is not None and not entry.failed:
+            return entry.value                                    # the previous fit while another request builds the new one
+        flight.done.wait(wait)
+        with _LOCK:
+            latest = _CACHE.get(key)
+        return latest.value if flight.done.is_set() and latest is not None else None
+    try:
+        try:
+            value, failed = build(conn, league_dir, season, side), False
+        except _FAULTS:
+            logger.warning("the ratings band fit failed for season %s, %s", season, side, exc_info=True)
+            value, failed, sig = _failed(side), True, None
+        _remember(key, _Entry(sig, reader._now(), value, failed))
+        return value
+    finally:
+        with _LOCK:
+            _FLIGHTS.pop(key, None)
+        flight.done.set()
+
+
+def warm_up(db_path: str, league_dir: Path) -> threading.Thread:
+    """Build both sides' fits in a background thread (its own read-only connection), so the first panel view does not pay for
+    it. Not wired into the app: a caller that wants it (a refresh, a page's first view) starts it and ignores the result."""
+    def run() -> None:
+        conn = None
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            season = reader._season(conn, None)
+            if season is not None:
+                for side in BAND_STATS:
+                    league_fits(conn, Path(league_dir), season, side)
+        except _FAULTS:
+            logger.warning("the ratings band warm-up failed", exc_info=True)
+        finally:
+            if conn is not None:
+                conn.close()
+    t = threading.Thread(target=run, name="expected-form-warm-up", daemon=True)
+    t.start()
+    return t
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # the answer for one player, stat and window
 # ---------------------------------------------------------------------------------------------------------------------
+
+_RATE_STATS = frozenset({"woba", "xwoba", "ops", "k", "bb"})      # cannot go under zero; a difference (K-BB%) can
+
 
 def _no(reason: str) -> dict[str, Any]:
     return {"shown": False, "reason": reason, "value": None, "low": None, "high": None}
@@ -439,7 +557,7 @@ def expected_range(fit: StatFit, ratings: Sequence[float], player_id: int, windo
     """``(expected, half width)`` in the stat's own units (a fraction for a rate) for a window of ``window`` PA or BF."""
     m = fit.map_for(player_id)
     e = _predict(m.beta, ratings)
-    half = math.sqrt(max(m.va + m.vb * e, 1e-9) / (window * fit.per_pa) + m.tau2)
+    half = math.sqrt(m.unit_variance(e) / (window * fit.per_pa) + m.tau2)
     return e, half
 
 
@@ -448,7 +566,8 @@ def expectation(conn: sqlite3.Connection, league_dir: Path, player_id: int, side
     """``{"shown", "reason", "value", "low", "high"}`` for the panel's own units (a rate in percentage points).
 
     ``shown`` is False with a ``reason`` (a key of ``REASONS``) when there is no band to draw: the stat has none, the window
-    is under MIN_WINDOW, the league's fit is too weak or impossible, or the player has no ratings. Never raises for missing data.
+    is under MIN_WINDOW, the league's fit is too weak, impossible or still being built (``building``), or the player has no
+    ratings. A database or fit fault is a ``no_fit``, never an exception.
     """
     spec = BAND_STATS.get(side, {}).get(stat)
     if spec is None:
@@ -456,17 +575,24 @@ def expectation(conn: sqlite3.Connection, league_dir: Path, player_id: int, side
     if window < MIN_WINDOW:
         return _no("short_window")
     fits = league_fits(conn, league_dir, season, side)
+    if fits is None:
+        return _no("building")
     if stat in fits.why:                                          # no fit at all, or one under the gate
         return _no(fits.why[stat])
     fit = fits.fits[stat]
-    cols = spec[1]
-    r = _read_ratings_for(conn, player_id, cols, fits.scale)
+    try:
+        r = _read_ratings_for(conn, player_id, spec[1], fits.scale)
+    except sqlite3.Error:
+        logger.warning("the ratings band could not read ratings", exc_info=True)
+        return _no("no_fit")
     if r is None:
         return _no("no_ratings")
     e, half = expected_range(fit, r, player_id, window)
     mult = spec[2]
-    low = max(0.0, e - half)
-    return {"shown": True, "reason": None, "value": e * mult, "low": low * mult, "high": (e + half) * mult}
+    high, low, value = e + half, e - half, e
+    if spec[0] in _RATE_STATS:                                    # a rate is never under zero (a difference, K-BB%, can be)
+        value, low = max(0.0, e), max(0.0, low)
+    return {"shown": True, "reason": None, "value": value * mult, "low": low * mult, "high": high * mult}
 
 
 def _read_ratings_for(conn: sqlite3.Connection, player_id: int, cols: Sequence[str], scale: str) -> Optional[list[float]]:
