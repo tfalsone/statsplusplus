@@ -186,7 +186,8 @@ def _stored_hitter_inputs(
 
 
 def stored_outcome_display(conn: sqlite3.Connection, ctx: Optional[EvaluationContext],
-                           player_id: int) -> Optional[dict[str, Any]]:
+                           player_id: int, *, view: Any = None,
+                           view_loaded: bool = False) -> Optional[dict[str, Any]]:
     """Career Outcome panel payload for a stored prospect, else None.
 
     Read from the stored outcome view (``player_outcome_view``, finalization §5m): the panel was computed by the batch
@@ -194,9 +195,10 @@ def stored_outcome_display(conn: sqlite3.Connection, ctx: Optional[EvaluationCon
     no distribution is rebuilt here. The position-average marker comes from the league context. None (no panel) for
     established players and for leagues or rows from before the view.
     """
-    from statsplusplus.data.evaluation_store import get_outcome_view
+    from statsplusplus.data.evaluation_store import _VIEW_COLS, get_outcome_view
     from statsplusplus.evaluation.service import position_average_war
-    view = get_outcome_view(conn, player_id)
+    if not view_loaded and view is None:
+        view = get_outcome_view(conn, player_id, cols=_VIEW_COLS)
     if view is None:
         return None
     out = dict(view.panel)
@@ -210,10 +212,11 @@ def stored_outcome_display(conn: sqlite3.Connection, ctx: Optional[EvaluationCon
 ODDS_REFRESH_NOTE = "Run a refresh to compute odds"
 
 
-def odds_refresh_note(conn: sqlite3.Connection, player_id: int) -> Optional[str]:
+def odds_refresh_note(conn: sqlite3.Connection, player_id: int, *, view: Any = None,
+                      view_loaded: bool = False) -> Optional[str]:
     """``ODDS_REFRESH_NOTE`` for a graded prospect (a stored FV) with no stored outcome view (a league evaluated before
     finalization §5m), else None."""
-    from statsplusplus.data.evaluation_store import get_outcome_view
+    from statsplusplus.data.evaluation_store import _VIEW_COLS, get_outcome_view
     try:
         pe = conn.execute(
             "SELECT fv FROM player_evaluation WHERE player_id=? ORDER BY eval_date DESC LIMIT 1",
@@ -222,4 +225,6 @@ def odds_refresh_note(conn: sqlite3.Connection, player_id: int) -> Optional[str]
         return None
     if pe is None or pe[0] is None:
         return None
-    return ODDS_REFRESH_NOTE if get_outcome_view(conn, player_id) is None else None
+    if not view_loaded and view is None:
+        view = get_outcome_view(conn, player_id, cols=_VIEW_COLS)
+    return ODDS_REFRESH_NOTE if view is None else None

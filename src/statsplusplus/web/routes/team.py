@@ -120,7 +120,6 @@ def team(tid: int):
 def team_minors_all(tid: int):
     """All minor leaguers across all levels for a given MLB org."""
     import queries
-    from web_league_context import get_db
 
     cfg = get_cfg()
     name = cfg.team_names_map.get(tid)
@@ -128,25 +127,7 @@ def team_minors_all(tid: int):
         return "Team not found", 404
 
     roster = queries.get_org_minor_league_roster(tid)
-    conn = get_db()
-    lmap = cfg.level_map
-    aff_rows = conn.execute("""
-        SELECT DISTINCT t.team_id, t.name, p.level
-        FROM teams t
-        JOIN players p ON p.team_id = t.team_id
-        WHERE t.parent_team_id = ? AND p.level != '1'
-        GROUP BY t.team_id
-        ORDER BY p.level
-    """, (tid,)).fetchall()
-    affiliates = [
-        {
-            "team_id": a["team_id"],
-            "name": a["name"],
-            "level": lmap.get(str(a["level"]), str(a["level"])),
-            "level_num": a["level"],
-        }
-        for a in aff_rows
-    ]
+    affiliates = queries.get_affiliates(tid)
 
     return render_template(
         "team_minors_all.html",

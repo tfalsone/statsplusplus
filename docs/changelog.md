@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 153 — Batted-ball card: the contact fingerprint (`#145`, card 3 of 3)
+## Session 154 — Batted-ball card: the contact fingerprint (`#145`, card 3 of 3)
 
 The last piece of the card the owner chose: a map of where the balls land, on the left of the ribbon and gauge. Display only: nothing feeds FV, composite or surplus, and no stored value changes.
 
@@ -17,6 +17,14 @@ The last piece of the card the owner chose: a map of where the balls land, on th
 - **Review round 2.** A cell where the league has fewer than 3 balls says "too few league balls here" instead of "0.0% of the league's balls". The disclosure row reads "Middle half of his balls on the map". `contact_quality.ContactModel` gains `bin_value(b)` and `bin_counts()`, so the card no longer reads the model's private `_value` or its `cells`. While the first reply is on its way (a cold league model takes about a second) the card keeps about 380 px of empty space, so Percentile Rankings below does not jump; an empty or failed reply gives the space back. The 390 px tail of the height test now asserts the map is stacked above the ribbon and gauge and nothing is wider than the card. Merged with card 2's round 2 (label contrast, the barrel strip from the ribbon's edge, the plainer legend, the gauge tooltip above the pointer).
 - **Merged with card 2's round 3:** black or white ribbon labels (the tint sweep test), the gauge tooltip under the gauge, the shorter ribbon legend; the screenshots re-taken.
 - Evidence: `docs/screenshots/145-batted-ball-fingerprint/`. The 390 px shots are the real page, which overflows at that width (`#141`); they do not show a fit.
+
+---
+
+## Session 153 — N+1 & duplicate query fixes across minors, draft pool, and team routes (`#142`, slice 2d)
+
+- **`web/promotion_readiness.py` & `web/team_queries.py`.** Added optional `thresholds` and `ctx` kwargs (preserving 3-arg non-Flask compat), `LeagueCache`-backed `_calibrate_thresholds` caching (normalizing empty 0-byte SQLite WAL files so read-only requests hit cache), `prepare_readiness_context` to preload settings/state/averages and reuse per-player info/stats across readiness + demotion calls without redundant `SELECT role FROM players`; `/team/1/minors` warm queries drop from 607 to 79 (-87.0%) with byte-identical HTML.
+- **`evaluation_store.py`, `prospect_valuation.py`, `evaluation/service.py`, `web/queries.py`.** Added `outcome_view_cols(conn)` and optional `cols` in `get_outcome_view`, plumbed optional `view`/`view_loaded` into `stored_outcome_display` and `odds_refresh_note` (skipping `detail`), and batch-loaded views once via `store.get_outcome_views` in `get_draft_pool` (0 `PRAGMA table_info(player_outcome_view)` per player).
+- **`src/statsplusplus/web/routes/team.py` & `web/team_queries.py`.** Added request-scoped `g` memoization for `get_payroll_summary` and `_league_pos_rankings`, removed the extra `cv_conn` in `get_payroll_summary` (reusing `get_db()`), cached `_path_war_by_season` per `pid` in `get_depth_chart`, and reused `queries.get_affiliates` (with `level_num`) in `team_minors_all`; `/team/1` warm queries drop from 450 to 244 (-45.8%). Tests: `tests/web/test_slice2d_queries.py`.
 
 ---
 

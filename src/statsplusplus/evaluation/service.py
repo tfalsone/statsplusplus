@@ -151,21 +151,23 @@ def payroll_adjusted_performance(ctx: EvaluationContext, war: Optional[float], s
 def outcome_display(conn: Any, ctx: EvaluationContext, player_id: int, *, fv: Any, age: Any, level: Any,
                     bucket: Any, ovr: Any = None, pot: Any = None, def_rating: Any = None,
                     offensive_grade: Any = None, offensive_ceiling: Any = None, defensive_value: Any = None,
-                    durability_score: Any = None) -> Optional[dict[str, Any]]:
+                    durability_score: Any = None, view: Any = None,
+                    view_loaded: bool = False) -> Optional[dict[str, Any]]:
     """Outcome odds for display from the stored evaluation (``stored_outcome_display``): the Career Outcome panel
     payload stored with the player's outcome view (``player_outcome_view``, finalization §5m; no distribution is
     rebuilt at page time), plus the position-average marker; None (no panel) otherwise. A league evaluated before the
     view existed shows the refresh note until its next refresh. The remaining arguments are accepted for the callers'
     signature and ignored."""
     from statsplusplus.data.prospect_valuation import stored_outcome_display
-    return stored_outcome_display(conn, ctx, player_id)
+    return stored_outcome_display(conn, ctx, player_id, view=view, view_loaded=view_loaded)
 
 
-def odds_refresh_note(conn: Any, player_id: int) -> Optional[str]:
+def odds_refresh_note(conn: Any, player_id: int, *, view: Any = None,
+                      view_loaded: bool = False) -> Optional[str]:
     """"Run a refresh to compute odds" where a prospect graded from a distribution has no stored outcome view, else
     None (``prospect_valuation.odds_refresh_note``)."""
     from statsplusplus.data.prospect_valuation import odds_refresh_note as _note
-    return _note(conn, player_id)
+    return _note(conn, player_id, view=view, view_loaded=view_loaded)
 
 
 def outcome_chart(view: Any, fv_continuous: float) -> dict[str, Any]:

@@ -1,7 +1,7 @@
 # Player Evaluation Model — Findings & User Guide
 
 > **Status:** Living · **Owns:** model accuracy, empirical WAR drivers (`src/statsplusplus/evaluation/`)
-> **Writing standard:** prose · **Last verified against code:** Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18`, review polish — surplus rankings updated; FV/WAR accuracy tables unchanged); Session 126 (PAP scale for thousands-denominated leagues in evaluation/service.py and named PAP constants in evaluation/surplus.py — display only, no accuracy change)
+> **Writing standard:** prose · **Last verified against code:** Session 153 (optional `view`/`view_loaded` pass-through kwargs in `evaluation/service.{outcome_display,odds_refresh_note}`, `#142` slice 2d — display plumbing only, no accuracy change); Session 131 (scarcity calibration/smoothing and guaranteed-year scarcity exclusion, `#18`, review polish — surplus rankings updated; FV/WAR accuracy tables unchanged); Session 126 (PAP scale for thousands-denominated leagues in evaluation/service.py and named PAP constants in evaluation/surplus.py — display only, no accuracy change)
 > **Scope note:** The **Model Accuracy** tables are the Session 122 release-gate measurement (old `f38bd0c` vs
 > new `6cf46b1`, finalization STATUS §5n / §5o). The empirical WAR-driver findings, defense/aging insights and
 > calibration architecture below date from Session 79 and remain broadly valid. For current pipeline
