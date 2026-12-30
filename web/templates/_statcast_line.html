@@ -1,0 +1,27 @@
+{# The player page's one Statcast line (#145), the last row of the season's Stats panel on the Overview: what kind of contact he makes, how good it is
+   and (a hitter) how his results compare with it, and a link to the Statcast tab. Rendered only when the player's newest season has the minimum of
+   batted balls (the route's `show_statcast_line`), in the panel of the side his role says (a two-way player gets that side's words; for a position
+   player that is the hitting panel, which a two-way page shows after the switch to hitting).
+   The row is a one-cell grid holding two things in the same cell: a sizer (aria-hidden, invisible) carrying the LONGEST phrase of each kind the
+   headline can have for that side (`words`, from `batted_ball_profile.longest_words`, the same font and layout as the real words), and the live
+   row that web/static/statcast_overview.js fills. The row's height is therefore the sizer's at every width, the live words cannot be taller than it
+   (a test fits every combination of real phrases at 1240 px and 390 px), and nothing below moves when they arrive or when the window is resized.
+   While the reply is on the way the whole row is invisible (`sc-wait`); the script removes it when the reply is empty, so far or slow (4 s), and a
+   stylesheet rule collapses it after 6 s if the script never ran. Styles: `.sc-line` in style.css. #}
+{% macro statcast_line(p, pit, words) %}
+<div class="sc-line sc-wait" id="sc-line" aria-busy="true" data-endpoint="{{ url_for('api.api_player_batted_balls', pid=p.player_id, brief=1) }}">
+  <p class="sc-line-sizer" aria-hidden="true">
+    <span class="sc-line-what"><strong class="sc-line-type">{{ words.type }}</strong>
+      <span class="sc-line-q">{{ words.quality }}</span>
+      {% if words.chip %}<span class="sc-line-chip">{{ words.chip }}</span>{% endif %}</span>
+    <span class="sc-line-link">See Statcast</span>
+  </p>
+  <p class="sc-line-live">
+    <span class="sc-line-what"><strong class="sc-line-type" data-t="type"></strong>
+      <span class="sc-line-q" data-t="q"></span>
+      {% if not pit %}<span class="sc-line-chip" data-t="chip"></span>{% endif %}</span>
+    <a class="sc-line-link" href="{{ url_for('player.statcast', pid=p.player_id) }}" aria-label="See Statcast for {{ p.name }}">See Statcast</a>
+  </p>
+</div>
+<script src="{{ url_for('static', filename='statcast_overview.js') }}" defer></script>
+{% endmacro %}

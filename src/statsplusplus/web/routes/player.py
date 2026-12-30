@@ -24,14 +24,14 @@ def _has_recent_form(pid: int) -> bool:
     return plate_appearance_reader.has_plate_appearances(conn, pid, side)
 
 
-def _has_batted_balls(pid: int) -> bool:
-    """Whether the batted-ball card's shell goes on the page: the player has aggregate rows on his side (a primary-key lookup per league season). The card
-    itself decides, from the route's data, whether there is anything to show."""
+def _statcast_flags(pid: int) -> tuple[bool, bool]:
+    """(the Statcast tab and the card's shell go on the page: the player has aggregate rows on his side; the stats panel gets its one Statcast line:
+    his newest season has the minimum of batted balls). One read for both (``batted_ball_profile.page_flags``). The card and the line decide, from
+    the route's data, whether there is anything to show; a player below the minimum gets no line at all, so nothing is held and nothing is taken back."""
     from statsplusplus.data import batted_ball_profile
     from web_league_context import get_db
 
-    conn = get_db()
-    return bool(batted_ball_profile.seasons_of(conn, pid, batted_ball_profile.side_of(conn, pid)))
+    return batted_ball_profile.page_flags(get_db(), pid)
 
 
 @bp.route("/player/<int:pid>")
@@ -44,12 +44,13 @@ def player(pid: int):
 def statcast(pid: int):
     """The player's Statcast tab (#145): the same header and tab bar as the player page, and under it the batted-ball card with the six-class
     map. A player with no batted-ball rows has no such tab: he is sent to the player page."""
-    if not _has_batted_balls(pid):
+    flags = _statcast_flags(pid)
+    if not flags[0]:
         return redirect(url_for("player.player", pid=pid))
-    return _render(pid, statcast_page=True)
+    return _render(pid, statcast_page=True, flags=flags)
 
 
-def _render(pid: int, statcast_page: bool):
+def _render(pid: int, statcast_page: bool, flags: tuple[bool, bool] | None = None):
     import queries
 
     p = queries.get_player(pid)
@@ -82,5 +83,9 @@ def _render(pid: int, statcast_page: bool):
             bc.append({"label": _aff_label, "url": f"/team/{actual_tid}"})
     bc.append({"label": p["name"], "url": f"/player/{pid}"})
 
+    has_rows, has_line = flags if flags is not None else _statcast_flags(pid)
+    from statsplusplus.data import batted_ball_profile
+    words = {side: batted_ball_profile.longest_words(side) for side in ("batter", "pitcher")}
     return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc, statcast_page=statcast_page,
-                           show_recent_form=_has_recent_form(pid) and not statcast_page, show_batted_balls=_has_batted_balls(pid))
+                           show_recent_form=_has_recent_form(pid) and not statcast_page, show_batted_balls=has_rows,
+                           show_statcast_line=not statcast_page and has_line, statcast_words=words)

@@ -183,7 +183,7 @@ def _server_env(data_dir: str) -> dict[str, str]:
 
 def build_fixture(data_dir: str) -> None:
     # The fixture also gets plate appearances, so the player page's Recent form panel is on the page the sweep looks at, and their
-    # batted-ball aggregate, so the Statcast tab (/player/100/statcast) and the player page's teaser are too.
+    # batted-ball aggregate, so the Statcast tab (/player/100/statcast) and the player page's Statcast line are too.
     code = ("from _fixture_league import build_fixture, seed_plate_appearances; "
             "from statsplusplus.config.league_context import get_data_dir; "
             "from statsplusplus.data import batted_ball_aggregate as bba; "
