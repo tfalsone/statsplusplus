@@ -3,7 +3,7 @@
 ``profile(conn, league_dir, player_id, side, season)`` gives one JSON-ready dict for one player and season: what kind of contact he
 makes (the share of ground balls, line drives, fly balls and popups, against the league's), how good it is (his expected wOBA
 value on contact against the league's), and, for a hitter only, whether his results are in line with his contact (what his contact produced
-against what it should have: ahead of it, behind it or in line, never "luck"). For a pitcher it is the balls he allowed, the directions flip
+against what it should have: ahead of it, behind it or in line, never a verdict of chance). For a pitcher it is the balls he allowed, the directions flip
 (a lower value is better) and there is no such verdict: the evidence for one is not there (``docs/system_overview.md``, "Results against contact").
 
 It reads ``batted_ball_season`` and ``batted_ball_league_season`` (built by ``batted_ball_aggregate``), his own balls (one indexed
@@ -150,7 +150,7 @@ def _league_values(lg: dict[str, Any]) -> dict[str, Any]:
             "gb": pct(lg["lg_gb"]), "ld": pct(lg["lg_ld"]), "fb": pct(lg["lg_fb"]), "pu": pct(lg["lg_pu"]), "sprint": lg["lg_sprint"]}
 
 
-def _his_rows(conn: sqlite3.Connection, pid: int, side: str, season: int) -> list[tuple[float, float, int, int, str]]:
+def _his_rows(conn: sqlite3.Connection, pid: int, side: str, season: int) -> list[tuple[float, float, int, int, Optional[str]]]:
     """His batted balls (exit velocity, launch angle, result code, sacrifice flag, date) for the season: one indexed lookup of his own rows."""
     col = "batter_id" if side == "batter" else "pitcher_id"                # a fixed column name, never the caller's input
     out = []
@@ -166,12 +166,22 @@ def outcome_of(result: int, sac: int) -> str:
     return _RESULT_OUTCOME.get(result) or ("f" if (result == 5 and sac) else "o")
 
 
-def statcast(rows: list[tuple[float, float, int, int, str]], lg_shares: Optional[list[float]], pit: bool) -> dict[str, Any]:
+def _mmdd(date: Any) -> int:
+    """Month and day of an ISO date as MMDD (813 for August 13), 0 when the stored date is missing or not a date: the page then says no date."""
+    try:
+        return int(date[5:7]) * 100 + int(date[8:10])
+    except (TypeError, ValueError):
+        return 0
+
+
+def statcast(rows: list[tuple[float, float, int, int, Optional[str]]], lg_shares: Optional[list[float]]) -> dict[str, Any]:
     """The Statcast map's data from his batted balls: each ball's class (``ball_classes``, computed here, never stored), the tally by
     result, his share of balls in each class beside the league's (``lg``, None without a league), and either the balls themselves
-    (``balls``: whole exit velocity and angle, result letter, month and day as MMDD, class index) or, over ``MAX_DOTS`` balls, the
-    counts per contact-model bin per result (``cells``: bin, then a count for each of ``OUTCOMES``). ``regions`` is the class table's
-    painted regions, the same for every league."""
+    (``balls``: whole exit velocity and angle, result letter, month and day as MMDD (0 when the date is missing), class index) or, over
+    ``MAX_DOTS`` balls, the counts per contact-model bin per result (``cells``: bin, then a count for each of ``OUTCOMES``). The class
+    of a ball is worked out from its exact values; the dot is sent (and drawn) at whole numbers, so a dot within half a mph or half a
+    degree of a class edge can sit on the neighbouring colour while its class in the tooltip and the key is the exact one. ``regions``
+    is the class table's painted regions, the same for every league (about 3 KB of a reply of 15 to 30 KB)."""
     n = len(rows)
     counts = [0] * len(bc.KEYS)
     tally: dict[str, int] = {}
@@ -183,7 +193,7 @@ def statcast(rows: list[tuple[float, float, int, int, str]], lg_shares: Optional
         counts[k] += 1
         tally[o] = tally.get(o, 0) + 1
         if n <= MAX_DOTS:
-            balls.append([round(ev), round(la), o, int(date[5:7]) * 100 + int(date[8:10]), k])
+            balls.append([round(ev), round(la), o, _mmdd(date), k])
         else:
             cells.setdefault(cq.bin_of(ev, la), [0] * len(OUTCOMES))[OUTCOMES.index(o)] += 1
     classes = [{"key": key, "name": name, "desc": desc, "n": counts[i], "share": round(counts[i] / n, 4) if n else 0.0,
@@ -347,7 +357,7 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
     rows = _his_rows(conn, pid, side, season)
     balls = [(r[0], r[1]) for r in rows]
     lg_shares = reader.league_class_shares(conn, season)
-    sc = statcast(rows, lg_shares, pit) if rows and lg_shares is not None else None
+    sc = statcast(rows, lg_shares) if rows and lg_shares is not None else None
     tints = _tints(conn, league_dir, balls, side, season) if gate else {k: None for k, _ in _CLASS_NAMES}
     tips = {k: f"{name} balls: {mix[k]:.0f}% of {who}" + (f" (league {lmix[k]:.0f}%)." if lmix[k] is not None else ".") for k, name in _CLASS_NAMES}
     # Barrels are the Barrel class of the Statcast map (ball_classes), counted from his own balls, so the ribbon, the key and the numbers

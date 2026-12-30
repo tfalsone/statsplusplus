@@ -35,8 +35,8 @@ HITTER_BB = [
     ("Sweet-spot %", "sweet", 1, "high", "Share of his batted balls hit at a launch angle of 8 to 32 degrees."),
     ("Barrel %", "barrel", 1, "high", "Share of his batted balls that are barrels: the best 7% of the league's batted balls by expected wOBA."),
     ("xwOBA on contact", "xw", 3, "high", "What his contact should have produced (expected wOBA, xwOBA), from exit velocity and launch angle."),
-    (GAP, "gap", 3, "neutral", "What he produced on contact minus what his contact should have produced. Above 0 = running lucky; "
-                               "below 0 = running unlucky."),
+    (GAP, "gap", 3, "neutral", "What he produced on contact minus what his contact should have produced. Above 0 = results ahead of his "
+                               "contact; below 0 = results behind it."),
     ("Ground-ball %", "gb", 1, "neutral", "Share of his batted balls hit at a launch angle under 10 degrees."),
     ("Fly-ball %", "fb", 1, "neutral", "Share of his batted balls hit at a launch angle of 25 to under 50 degrees."),
     ("Sprint speed", "sprint", 1, "high", "Average sprint speed on his batted balls."),

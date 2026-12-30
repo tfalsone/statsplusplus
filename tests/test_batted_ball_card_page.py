@@ -94,8 +94,8 @@ def test_the_new_ui_files_use_no_inline_script_scoped_styles_tokens_and_textcont
         for part in sel.split(","):
             assert part.strip().startswith(".bbc"), part
     # the only fixed colours are the data-viz ones: label white or black (picked per tint for contrast) and the barrels' gold;
-    # luck has no good or bad colour, only neutral tones
-    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#000", "#f5c542"}    # labels white or black, gold barrels
+    # the results gap has no good or bad colour, only neutral tones
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#000", "#d42f2b", "#f5c542"}    # labels white or black, the Barrel class red on the ribbon's strip, gold on the grid map's zone
 
 
 def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_sweep():
@@ -106,7 +106,7 @@ def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_s
         value = re.search(re.escape(theirs) + r":\s*([^;]+);", rf).group(1).strip()
         assert re.search(re.escape(mine) + r":\s*" + re.escape(value) + ";", css), (mine, value)
     assert "240 -" not in css and "calc(240" not in css                         # the old 240-to-0 hue sweep through green is gone
-    assert "#2ecc71" not in css and "#b88ad0" not in css and "#9b59b6" not in css  # luck has no good or bad colour
+    assert "#2ecc71" not in css and "#b88ad0" not in css and "#9b59b6" not in css  # the results gap has no good or bad colour
     assert not re.search(r"rgb\(|hsl\((?!calc|\d)", css.replace("rgba(", "").replace("hsl(215", "").replace("hsl(calc", ""))
     js = (STATIC / "batted_balls.js").read_text()
     assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "{{" not in js and "document.write" not in js
@@ -130,3 +130,8 @@ def test_the_statcast_files_follow_the_same_rules_no_inline_script_scoped_styles
         assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "{{" not in js and "document.write" not in js and "eval(" not in js, name
     # the one place the map sets a style from data is a width, a left edge and an opacity through the CSS object model, never markup
     assert "setAttribute('style'" not in (STATIC / "statcast_map.js").read_text()
+
+
+def test_the_ribbons_barrel_strip_is_the_barrel_classs_red_not_the_old_gold():
+    css = (STATIC / "batted_balls.css").read_text()
+    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: #d42f2b; \}", css) and "bbc-barrel { fill: #f5c542" not in css

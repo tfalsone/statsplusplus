@@ -46,9 +46,13 @@ def main() -> int:
         weights = {k: float(block[k]) for k in ("ubb", "hbp", "b1", "b2", "b3", "hr")}
     rows = [{"exit_velo": r[0], "launch_angle": r[1], "result": r[2], "sac": r[3], "batter": r[4], "pitcher": r[5]} for r in conn.execute(
         "SELECT exit_velo, launch_angle, result, sac, batter_id, pitcher_id FROM plate_appearances "
-        "WHERE year = ? AND game_type = 0 AND exit_velo > 0", (season,))]
+        "WHERE year = ? AND game_type = 0 AND exit_velo IS NOT NULL AND launch_angle IS NOT NULL AND result IN (%s)"
+        % ",".join(str(c) for c in sorted(cq.IN_PLAY)), (season,))]       # the aggregate's own filter, then cq.is_batted
     rows = [r for r in rows if cq.is_batted(r)]
     n = len(rows)
+    if not n:
+        print(f"season {season}: no batted balls")
+        return 2
     for r in rows:
         r["k"] = bc.classify(r["exit_velo"], r["launch_angle"])
     print(f"season {season}: {n} batted balls")
@@ -68,6 +72,9 @@ def main() -> int:
         for r in rows:
             per.setdefault(r[side], []).append(r["k"] == "barrel")
         sh = [sum(v) / len(v) for v in per.values() if len(v) >= a.min_balls]
+        if not sh:
+            print(f"{side}s with {a.min_balls}+ balls: none")
+            continue
         print(f"{side}s with {a.min_balls}+ balls ({len(sh)}): barrel share p10 {pct(sh, .1):.1%}, median {pct(sh, .5):.1%}, p90 {pct(sh, .9):.1%}, p99 {pct(sh, .99):.1%}, max {max(sh):.1%}")
     print(f"league barrel share {barrel:.1%}; flag above {bc.BARREL_SHARE_FLAG:.0%}: {'FLAGGED, goes to the owner' if barrel > bc.BARREL_SHARE_FLAG else 'not flagged'}")
     return 1 if barrel > bc.BARREL_SHARE_FLAG else 0

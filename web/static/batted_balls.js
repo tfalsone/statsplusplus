@@ -111,7 +111,7 @@
 
   /* ---------------------------------------------------------------- the results-against-contact gauge */
   function gauge(d) {
-    var L = d.results, span = L.span, pit = d.side === 'pitcher', svg = svgEl('svg', { viewBox: '0 0 300 86', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true', 'class': 'bbc-gauge' });
+    var L = d.results, span = L.span, svg = svgEl('svg', { viewBox: '0 0 300 86', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true', 'class': 'bbc-gauge' });
     function xOf(v) { return 150 + Math.max(-1, Math.min(1, v / span)) * 142; }
     var top = Math.max.apply(null, L.hist.concat([1])), bw = 284 / L.hist.length;
     var Y = 61;                         /* the track's centre: the "produced" label above the bars, "deserved" under the ring */
@@ -123,10 +123,9 @@
     svg.appendChild(svgEl('rect', { x: 8, y: Y - 3, width: 284, height: 6, rx: 3, 'class': 'bbc-track' }));
     svg.appendChild(svgEl('rect', { x: z0.toFixed(1), y: Y - 3, width: (z1 - z0).toFixed(1), height: 6, 'class': 'bbc-even' }));
     var kind = L.kind || 'even', cx = xOf(L.score), c0 = xOf(0);
-    var whose = pit ? 'the contact he allows' : 'his contact';
     svg.appendChild(svgEl('line', { x1: c0.toFixed(1), y1: Y, x2: cx.toFixed(1), y2: Y, 'class': 'bbc-link ' + kind }));
     svg.appendChild(svgEl('circle', { cx: c0.toFixed(1), cy: Y, r: 7, 'class': 'bbc-ring',
-      'data-tip': 'Contact quality: what ' + whose + ' should have ' + (pit ? 'allowed' : 'produced') + ', ' + L.expected.toFixed(3) + '.' }));
+      'data-tip': 'Contact quality: what his contact should have produced, ' + L.expected.toFixed(3) + '.' }));
     svg.appendChild(svgEl('circle', { cx: cx.toFixed(1), cy: Y, r: 6.5, 'class': 'bbc-dot ' + kind, 'data-tip': L.tip }));
     var px = Math.max(26, Math.min(274, cx));
     svg.appendChild(svgEl('line', { x1: cx.toFixed(1), y1: 15, x2: cx.toFixed(1), y2: Y - 8, 'class': 'bbc-lead' }));
