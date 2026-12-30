@@ -12,6 +12,7 @@ that time reads only the player's own rows. And xwOBA is offered only when the l
 
 from __future__ import annotations
 
+import logging
 import math
 import sqlite3
 from collections.abc import Mapping, Sequence
@@ -20,6 +21,7 @@ from typing import Any, Optional
 
 from statsplusplus import contact_quality as cq
 from statsplusplus import rolling_stats as rs
+from statsplusplus.data import expected_form
 from statsplusplus.data import pitcher_outs
 from statsplusplus.data import plate_appearance_reader as reader
 
@@ -101,6 +103,28 @@ _BASIS = "Every plate appearance in the league this season so far, counted the w
 _BASIS_FIP = "The league's earned run average this season so far: FIP is set so the league averages it."
 _BASIS_CONTACT = ("Every plate appearance in the league this season so far, counted the same way: each ball in play at its "
                   "modelled value, everything else as it happened.")
+
+
+logger = logging.getLogger(__name__)
+EXPECTED_NOTE = ("The grey band is where players with his ratings usually land, worked out from this league's own players: about "
+                 "two windows in three end up inside it. It is a rule of thumb and says nothing about the colour, which "
+                 "compares with the league average.")
+
+
+def _expected(conn: sqlite3.Connection, league_dir: Path, player_id: int, side: str, stat: str, window: int, season: int,
+              enough: bool) -> dict[str, Any]:
+    """The ratings band for the chosen stat and window (``expected_form.expectation``), with its plain note when it is shown.
+    Display only and never needed: a fault in the fit costs the band, not the panel."""
+    if not enough:
+        out = {"shown": False, "reason": "short_series", "value": None, "low": None, "high": None}
+    else:
+        try:
+            out = expected_form.expectation(conn, league_dir, player_id, side, stat, window, season)
+        except (ValueError, ArithmeticError):
+            logger.warning("the ratings band could not be worked out for player %s (%s)", player_id, stat, exc_info=True)
+            out = {"shown": False, "reason": "no_fit", "value": None, "low": None, "high": None}
+    out["note"] = EXPECTED_NOTE if out["shown"] else None
+    return out
 
 
 class BadRequest(ValueError):
@@ -351,6 +375,7 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         # The one reference the sentence, the value's colour and the line's colours all use is ``league`` below; ``band`` is
         # how far from it counts as above or below. It is None where there is no verdict (a window under 50, no league average).
         "band": band(stat, window, side) if standing is not None else None,
+        "expected": _expected(conn, league_dir, player_id, side, stat, window, season, res.enough),
         "league": reference,
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_FIP if stat == "fip" else _BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,

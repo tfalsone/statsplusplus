@@ -58,6 +58,7 @@ BAND_STATS: dict[str, dict[str, tuple[str, tuple[str, ...], float]]] = {
 }
 REASONS = {
     "short_window": "A window under 50 is too short to draw a band.",
+    "short_series": "He has fewer plate appearances than the window.",
     "not_offered": "This stat has no band.",
     "no_ratings": "No ratings stored for this player.",
     "no_fit": "Too few players to fit the league's ratings.",
