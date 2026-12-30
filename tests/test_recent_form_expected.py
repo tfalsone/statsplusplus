@@ -81,7 +81,10 @@ def test_the_band_never_changes_the_leagues_colour_the_verdict_or_any_other_fiel
     a, b = dict(with_band), dict(without)
     a.pop("expected")
     b.pop("expected")
+    axis_a, axis_b = a.pop("axis"), b.pop("axis")
     assert a == b                                           # standing, band, league, points, cards: all identical
+    assert axis_a["plain"] == axis_b["plain"] and axis_a["windows"] == axis_b["windows"]      # the band only widens the shown range
+    assert axis_a["lo"] <= axis_b["lo"] and axis_a["hi"] >= axis_b["hi"]
 
 
 def test_a_pitchers_reply_has_a_band_for_every_stat_of_his_menu_including_the_default(tmp_path):
