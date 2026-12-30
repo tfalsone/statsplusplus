@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 159 (review round 2: `scripts/research/class_shares.py` reuses the reader's own batted-ball filter and season; review round 1: `scripts/research/class_shares.py` reads the aggregate's own batted-ball filter and says so when a side has no hitter or pitcher over the minimum; `scripts/research/class_shares.py`, the league's share of batted balls in each of the six classes and the barrel-sanity flag, `#145` Statcast slice 1); Session 156 (latest-`eval_date` scoping via `evaluation_store.latest_{prospect,surplus}_date` across `web/queries.py` and `web/team_queries.py`, `#142` slice 2e); Session 153 (`evaluation_store.outcome_view_cols` / `get_outcome_view(cols=...)`, batched `get_draft_pool` views, request-memoized `get_payroll_summary` / `_league_pos_rankings`, per-pid `get_path` cache in `get_depth_chart`, and `get_affiliates` `level_num`, `#142` slice 2d); Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 160 (review round 2: `scripts/research/class_shares.py` reuses the reader's own batted-ball filter and season; review round 1: `scripts/research/class_shares.py` reads the aggregate's own batted-ball filter and says so when a side has no hitter or pitcher over the minimum; `scripts/research/class_shares.py`, the league's share of batted balls in each of the six classes and the barrel-sanity flag, `#145` Statcast slice 1); Session 156 (latest-`eval_date` scoping via `evaluation_store.latest_{prospect,surplus}_date` across `web/queries.py` and `web/team_queries.py`, `#142` slice 2e); Session 153 (`evaluation_store.outcome_view_cols` / `get_outcome_view(cols=...)`, batched `get_draft_pool` views, request-memoized `get_payroll_summary` / `_league_pos_rankings`, per-pid `get_path` cache in `get_depth_chart`, and `get_affiliates` `level_num`, `#142` slice 2d); Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1); Session 159 (`scripts/research/expected_band_coverage.py`: held-out coverage of the Recent form ratings band, `#145` slice 1); Session 156 (latest-`eval_date` scoping via `evaluation_store.latest_{prospect,surplus}_date` across `web/queries.py` and `web/team_queries.py`, `#142` slice 2e); Session 153 (`evaluation_store.outcome_view_cols` / `get_outcome_view(cols=...)`, batched `get_draft_pool` views, request-memoized `get_payroll_summary` / `_league_pos_rankings`, per-pid `get_path` cache in `get_depth_chart`, and `get_affiliates` `level_num`, `#142` slice 2d); Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -427,6 +427,18 @@ nothing is stored.
 
 ```bash
 python3 scripts/research/contact_quality_gate.py SAMPLE.csv --weights-json WEIGHTS.json
+```
+
+### `scripts/research/expected_band_coverage.py`
+
+Held-out coverage of the Recent form ratings band (`#145`), with the production module `data/expected_form.py`, on a COPY
+of a league directory (`league.db` and `config/`, read-only; never live data). For each stat that has a band it prints the
+league's out-of-fold R-squared and whether the gate (0.40) passed, how long the fit took, and the share of rolling values
+(windows of 50, 100 and 200 plate appearances or batters faced) that land inside the band, over players whose own season was
+not in the fold that made their line. The aim is about two in three. Writes nothing.
+
+```bash
+python3 scripts/research/expected_band_coverage.py PATH/TO/LEAGUE_COPY
 ```
 
 ### `scripts/research/eval_baseline.py`

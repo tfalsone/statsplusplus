@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 159 — Six classes of a batted ball and the results gauge, Statcast slice 1 (`#145`)
+## Session 160 — Six classes of a batted ball and the results gauge, Statcast slice 1 (`#145`)
 
 - **`src/statsplusplus/ball_classes.py`.** The six classes (Barrel, Solid contact, Flares and burners, Topped, Under, Weak) as one table with fixed regions; every number a named constant, documented against OOTP's exit-velocity scale; computed on demand, never stored. `scripts/research/class_shares.py` reports the league's class shares and the spread across hitters and pitchers, and flags a league whose barrel share is above 15%.
 - **`data/plate_appearance_reader.py` & `data/batted_ball_profile.py`.** `league_class_shares` (cached 60 seconds), and a `statcast` key in the batted-ball route: his balls (whole numbers, a dot each up to 700 balls, counts per contact-model bin above), each ball's class, his share and the league's per class, and the class regions. Barrels on the ribbon and in the numbers are the Barrel class.
