@@ -134,22 +134,22 @@ def test_show_the_numbers_opens_from_the_keyboard_and_holds_the_exact_figures_in
 def test_the_season_menu_changes_the_card_in_place_and_keeps_the_disclosure_open(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
-    sel = c.locator("select.bbc-season")
+    sel = c.locator("[data-bbc=season]")
     assert sel.is_visible() and sel.get_attribute("aria-label") == "Season" and sel.locator("option").all_inner_texts() == ["2033", "2032", "2031"]
     c.locator("summary").click()
     sel.focus()
     pg.keyboard.press("ArrowDown")                                                # a keyboard choice fires change
-    pg.wait_for_function("() => document.querySelector('.bbc-season').value === '2032' && !document.getElementById('batted-balls').hasAttribute('aria-busy')")
+    pg.wait_for_function("() => document.querySelector('#batted-balls [data-bbc=season]').value === '2032' && !document.getElementById('batted-balls').hasAttribute('aria-busy')")
     assert c.locator("figure[role=img]").count() == 2
     assert c.locator("details.bbc-nums").get_attribute("open") is not None
-    assert pg.evaluate("document.activeElement.className").startswith("pctile-year-select")
+    assert pg.evaluate("document.activeElement.getAttribute('data-bbc')") == "season"
     assert pg.errors == []
 
 
 def test_a_season_whose_contact_model_failed_has_no_gauge_and_no_quality_phrase(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
-    c.locator("select.bbc-season").select_option("2031")
+    c.locator("[data-bbc=season]").select_option("2031")
     pg.wait_for_function("() => document.querySelectorAll('#batted-balls figure[role=img]').length === 1")
     assert not any(p in c.locator(".bbc-head").inner_text() for p in bbp.PHRASES["quality"]["batter"].values())
     c.locator("summary").click()
@@ -201,14 +201,14 @@ def test_a_failed_season_change_keeps_the_card_says_so_and_try_again_works(ctx, 
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     pg.route(ROUTE, lambda route: route.fulfill(status=500, body="{}"))
-    c.locator("select.bbc-season").select_option("2032")
+    c.locator("[data-bbc=season]").select_option("2032")
     pg.wait_for_selector("#batted-balls .bbc-retry")
-    assert "Could not load 2032" in c.locator(".bbc-status").inner_text() and c.locator("select.bbc-season").input_value() == "2033"
+    assert "Could not load 2032" in c.locator(".bbc-status").inner_text() and c.locator("[data-bbc=season]").input_value() == "2033"
     assert c.locator(".bbc-head").count() == 1
     assert pg.evaluate("document.activeElement.className") == "bbc-retry"
     pg.unroute(ROUTE)
     pg.keyboard.press("Enter")
-    pg.wait_for_function("() => document.querySelector('.bbc-season').value === '2032' && document.querySelector('#batted-balls .bbc-status').hidden")
+    pg.wait_for_function("() => document.querySelector('#batted-balls [data-bbc=season]').value === '2032' && document.querySelector('#batted-balls .bbc-status').hidden")
     pg.errors.clear()                                                              # the failed request logs one console line, not a page error
 
 
@@ -282,12 +282,18 @@ def test_luck_is_not_coloured_as_good_or_bad_and_the_gauge_labels_deserved_and_p
 def test_barrels_are_a_strip_on_their_own_row_under_the_ribbon_and_cover_no_label(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
-    strip = c.locator("svg rect.bbc-barrel").bounding_box()
-    segs = [c.locator("svg rect.bbc-seg").nth(i).bounding_box() for i in range(c.locator("svg rect.bbc-seg").count())]
-    assert strip["y"] >= max(s["y"] + s["height"] for s in segs)
-    for i in range(c.locator("svg text.bbc-seglab").count()):
-        t = c.locator("svg text.bbc-seglab").nth(i).bounding_box()
-        assert strip["y"] >= t["y"] + t["height"] or strip["x"] >= t["x"] + t["width"] or strip["x"] + strip["width"] <= t["x"]
+    # every box in one evaluation, so a panel above that finishes loading in between cannot move the page under the measurement
+    m = pg.evaluate("""() => { const svg = document.querySelector('#batted-balls svg rect.bbc-barrel').ownerSVGElement;
+      const box = e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; };
+      return {strip: box(svg.querySelector('rect.bbc-barrel')), segs: [...svg.querySelectorAll('rect.bbc-seg')].map(box),
+              texts: [...svg.querySelectorAll('text')].map(box)}; }""")
+    strip = m["strip"]
+    assert strip["y"] >= max(s["y"] + s["h"] for s in m["segs"]) - 0.5
+    assert abs(strip["x"] - m["segs"][0]["x"]) < 0.5                                # on the ribbon's own scale, from its left edge
+    for t in m["texts"]:
+        if t["y"] + t["h"] <= strip["y"] or t["y"] >= strip["y"] + strip["h"]:
+            continue
+        assert strip["x"] >= t["x"] + t["w"] or strip["x"] + strip["w"] <= t["x"], "the strip covers a label"
     assert "barrels" in c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
 
 
@@ -295,12 +301,12 @@ def test_after_try_again_succeeds_the_focus_is_back_on_the_season_menu(ctx, base
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     pg.route(ROUTE, lambda route: route.fulfill(status=500, body="{}"))
-    c.locator("select.bbc-season").select_option("2032")
+    c.locator("[data-bbc=season]").select_option("2032")
     pg.wait_for_selector("#batted-balls .bbc-retry")
     pg.unroute(ROUTE)
     pg.keyboard.press("Enter")
-    pg.wait_for_function("() => document.querySelector('.bbc-season').value === '2032' && document.querySelector('#batted-balls .bbc-status').hidden")
-    assert pg.evaluate("document.activeElement.className").startswith("pctile-year-select")
+    pg.wait_for_function("() => document.querySelector('#batted-balls [data-bbc=season]').value === '2032' && document.querySelector('#batted-balls .bbc-status').hidden")
+    assert pg.evaluate("document.activeElement.getAttribute('data-bbc')") == "season"
     pg.errors.clear()
 
 
@@ -322,7 +328,7 @@ def test_the_legend_is_one_short_sentence_per_figure(ctx, base_url):
         c = card(pg)
         text = c.locator(".bbc-legend").inner_text()
         sentences = [s for s in text.split(". ") if s.strip()]
-        assert len(sentences) == 2 and all(len(s) <= 90 for s in sentences), sentences
+        assert len(sentences) == 2 and all(len(s) <= 135 for s in sentences), sentences
 
 
 def test_a_new_season_is_announced_politely(ctx, base_url):
@@ -330,5 +336,124 @@ def test_a_new_season_is_announced_politely(ctx, base_url):
     c = card(pg)
     live = c.locator("[data-bbc=live]")
     assert live.get_attribute("aria-live") == "polite" and live.text_content() == ""
-    c.locator("select.bbc-season").select_option("2032")
+    c.locator("[data-bbc=season]").select_option("2032")
     pg.wait_for_function("() => document.querySelector('[data-bbc=live]').textContent === 'Showing 2032.'")
+
+
+# --- review round 2: contrast, barrels at the low end, the legend's words, the gauge tooltip, the even band
+
+
+def _with_payload(pg, change):
+    """Serve the card's real payload through ``change`` (a function of the parsed JSON)."""
+    import json as _json
+
+    def handle(route):
+        r = route.fetch()
+        d = r.json()
+        change(d)
+        route.fulfill(status=200, content_type="application/json", body=_json.dumps(d))
+    pg.route(ROUTE, handle)
+
+
+CONTRAST = """() => {
+  function rgb(c) { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1);
+    const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; }
+  function lum(c) { return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]); }
+  function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+  function ratio(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function over(top, base) { const a = top[3]; return [0, 1, 2].map(i => top[i] * a + base[i] * (1 - a)); }
+  const root = document.getElementById('batted-balls'), panel = rgb(getComputedStyle(root).backgroundColor);
+  const out = [];
+  const labs = [...root.querySelectorAll('svg text.bbc-seglab')], segs = [...root.querySelectorAll('svg rect.bbc-seg')];
+  labs.forEach(t => {
+    const tb = t.getBBox(), cx = tb.x + tb.width / 2;
+    const seg = segs.find(r => { const b = r.getBBox(); return cx >= b.x && cx <= b.x + b.width; });
+    out.push({what: t.textContent, ratio: ratio(rgb(getComputedStyle(t).fill), over(rgb(getComputedStyle(seg).fill), panel)), t: seg.style.getPropertyValue('--t')});
+  });
+  const chip = root.querySelector('.bbc-chip');
+  if (chip) { out.push({what: 'chip', ratio: ratio(rgb(getComputedStyle(chip).color), over(rgb(getComputedStyle(chip).backgroundColor), panel))}); }
+  return out; }"""
+
+
+@pytest.mark.parametrize("tint", [0.0, 1.0, 0.5, None, "mixed"])
+def test_every_ribbon_label_and_the_chip_read_at_4_5_to_1_or_better_at_the_tint_extremes(ctx, base_url, tint):
+    pg = ctx.new_page()
+    pg.errors = []
+
+    def change(d):
+        if d.get("mix"):
+            for i, k in enumerate(("gb", "ld", "fb", "pu")):
+                d["mix"]["tint"][k] = (0.0, 1.0, 0.5, None)[i] if tint == "mixed" else tint
+            d["mix"]["shares"] = {"gb": 30.0, "ld": 25.0, "fb": 25.0, "pu": 20.0}       # every kind wide enough for its label
+    _with_payload(pg, change)
+    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    card(pg)
+    pairs = pg.evaluate(CONTRAST)
+    assert len([p for p in pairs if p["what"] != "chip"]) == 4 and any(p["what"] == "chip" for p in pairs)
+    assert all(p["ratio"] >= 4.5 for p in pairs), pairs
+
+
+@pytest.mark.parametrize("value,expect_bar,word", [(0.0, False, "no barrels"), (0.6, False, "barrels under 1%"), (6.0, True, "barrels")])
+def test_a_barrel_rate_of_zero_or_under_one_percent_is_said_not_drawn_as_a_sliver(ctx, base_url, value, expect_bar, word):
+    pg = ctx.new_page()
+    pg.errors = []
+
+    def change(d):
+        if d.get("mix") and d["mix"].get("barrel"):
+            d["mix"]["barrel"]["value"] = value
+    _with_payload(pg, change)
+    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    c = card(pg)
+    assert (c.locator("svg rect.bbc-barrel").count() == 1) is expect_bar
+    assert word in c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
+    assert c.locator("svg line.bbc-brltick").count() == 1                            # the league's tick is always there
+
+
+def test_the_legend_says_red_is_better_and_what_gold_and_its_tick_are(ctx, base_url):
+    for pid in (100, 101):
+        pg = open_page(ctx, base_url, pid)
+        c = card(pg)
+        text = c.locator(".bbc-legend").inner_text()
+        assert "gold is barrels, the tick is the league" in text and "for a pitcher" not in text
+        if pid == 101:
+            assert "fewer or softer hits allowed" in text
+
+
+def test_the_gauge_tooltip_covers_neither_deserved_nor_lucky(ctx, base_url):
+    for pid in (100, 101):
+        pg = open_page(ctx, base_url, pid)
+        c = card(pg)
+        for sel in ("svg circle.bbc-ring", "svg circle.bbc-dot"):
+            m = c.locator(sel)
+            m.scroll_into_view_if_needed()
+            b = m.bounding_box()
+            pg.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+            tip = c.locator(".bbc-tip").bounding_box()
+            for word in ("deserved", "lucky"):
+                w = c.locator("svg text", has_text=word).filter(has_not_text="unlucky").first.bounding_box() if word == "lucky" \
+                    else c.locator("svg text", has_text=word).first.bounding_box()
+                apart = tip["x"] + tip["width"] <= w["x"] or w["x"] + w["width"] <= tip["x"] or tip["y"] + tip["height"] <= w["y"] or w["y"] + w["height"] <= tip["y"]
+                assert apart, (pid, sel, word, tip, w)
+
+
+def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, base_url):
+    tips = {}
+    for pid in (100, 101):
+        for season in ("2033", "2032"):
+            d = ctx.request.get(f"{base_url}/api/player/{pid}/batted-balls?season={season}").json()
+            if d.get("luck"):
+                tips[(pid, season)] = (d["luck"]["kind"], d["luck"]["tip"])
+    even = [t for k, t in tips.values() if k == "even"]
+    outside = [t for k, t in tips.values() if k != "even"]
+    assert even and outside, tips
+    assert all("luckier" not in t.lower() for t in even) and all("luckier than" in t.lower() for t in outside)
+    assert set(even).isdisjoint(outside)
+    # and the card puts exactly that string on the dot
+    (pid, season), (kind, tip) = next(iter(tips.items()))
+    pg = open_page(ctx, base_url, pid)
+    c = card(pg)
+    if season != "2033":
+        c.locator("[data-bbc=season]").select_option(season)
+        pg.wait_for_function("(s) => document.querySelector('#batted-balls [data-bbc=season]').value === s", arg=season)
+        pg.wait_for_function("() => !document.getElementById('batted-balls').hasAttribute('aria-busy')")
+    assert c.locator("svg circle.bbc-dot").get_attribute("data-tip") == tip

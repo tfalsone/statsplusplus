@@ -47,9 +47,12 @@ LUCK_SD_PER_BALL = 0.58
 TINT_SPAN = 0.12               # the value gap per ball at which a kind of contact is fully red or fully blue
 MIN_CLASS_BALLS = 5            # a kind of his contact is tinted only from this many balls
 # The league's luck: the players with at least MIN_BATTED_BALLS balls on his side that season, as HIST_BINS bars from -HIST_SPAN to
-# +HIST_SPAN. A score past the span is drawn in the end bar and counted in the payload's ``overflow`` (low and high).
+# +HIST_SPAN. A score exactly on -HIST_SPAN or +HIST_SPAN is inside (the end bar); only a score beyond it is counted in the payload's
+# ``overflow`` (low and high), and it is drawn in the end bar too.
 HIST_BINS, HIST_SPAN = 24, 0.08
-_EPS_DP = 6                    # comparisons against a band are on values rounded to this many places, so 0.058 is not 0.05799...
+# The verdicts (type, quality, luck) compare values rounded to this many places, so 0.058 is not 0.05799...; the standing sentence's
+# percentile ("Luckier than N%") compares the unrounded scores, which only decides ties between players a millionth apart.
+_EPS_DP = 6
 _PITCHER_ROLES = (11, 12, 13)
 _CLASS_NAMES = (("gb", "Ground"), ("ld", "Line"), ("fb", "Fly"), ("pu", "Pop"))
 
@@ -115,7 +118,9 @@ def luck_key(gap: float, bip: int, side: str) -> Optional[str]:
 
 # ---------------------------------------------------------------- the figures
 def figures(t: dict[str, Any]) -> dict[str, Any]:
-    """Every figure of one player's season totals; None where the denominator is missing (a failed gate has no model figures)."""
+    """Every figure of one player's season totals; None where the denominator is missing (a failed gate has no model figures).
+
+    ``sum_ev`` and the counts are NOT NULL in ``batted_ball_season`` (and ``hard_ev_cut`` in the league row), so they need no guard."""
     bip = t["bip"]
     xw = t["sum_xwoba"] / t["xwoba_bip"] if t["sum_xwoba"] is not None and t["xwoba_bip"] else None
     woba = t["sum_woba"] / t["woba_bip"] if t["sum_woba"] is not None and t["woba_bip"] and xw is not None else None
@@ -171,13 +176,13 @@ def _tints(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, seas
 
 
 def histogram(scores: list[float]) -> tuple[list[int], dict[str, int]]:
-    """HIST_BINS bars from -HIST_SPAN to +HIST_SPAN; a score past the span goes in the end bar and is counted as overflow."""
+    """HIST_BINS bars from -HIST_SPAN to +HIST_SPAN, both ends inside; a score beyond the span goes in the end bar and is counted as overflow."""
     bars = [0] * HIST_BINS
     overflow = {"low": 0, "high": 0}
     for s in scores:
         if s < -HIST_SPAN:
             overflow["low"] += 1
-        elif s >= HIST_SPAN:
+        elif s > HIST_SPAN:
             overflow["high"] += 1
         c = max(-HIST_SPAN, min(HIST_SPAN, s))
         bars[min(HIST_BINS - 1, int(round((c + HIST_SPAN) / (2 * HIST_SPAN) * HIST_BINS, 9)))] += 1
@@ -185,7 +190,8 @@ def histogram(scores: list[float]) -> tuple[list[int], dict[str, int]]:
 
 
 _LUCK_CACHE: dict[tuple[Any, ...], tuple[list[int], list[float], dict[str, int]]] = {}
-_LUCK_CACHE_MAX = 64
+_LUCK_CACHE_MAX = 64           # emptied whole when full: a handful of leagues, seasons and sides is far below this
+# No lock: two requests that miss at once both read the season and store the same value; the last write wins and nothing is lost.
 
 
 def clear_histogram_cache() -> None:
@@ -195,7 +201,8 @@ def clear_histogram_cache() -> None:
 def league_luck(conn: sqlite3.Connection, side: str, season: int, source_sig: str) -> tuple[list[int], list[float], dict[str, int]]:
     """The league's players' luck scores (produced minus expected, flipped for a pitcher so that high is lucky), pooled over every
     player with at least MIN_BATTED_BALLS balls on this side that season: (bars, sorted scores, overflow). Kept per database file,
-    season and side and the season's ``source_sig``, so it is read again only when the season is rebuilt (never cached in memory)."""
+    season and side and the season's ``source_sig`` in ``_LUCK_CACHE`` (in memory, per process), so it is read again only when the season
+    is rebuilt. An in-memory database (no file) is never cached."""
     path = reader._db_file(conn)
     key = (path, season, side, source_sig)
     if path is not None and key in _LUCK_CACHE:
