@@ -70,7 +70,7 @@ def test_the_band_is_a_wash_between_two_edges_with_a_centre_line_a_label_and_one
     assert page.locator("#recent-form .rf-band-fill").count() == 1
     assert page.locator("#recent-form .rf-band-edge").count() == 2
     assert page.locator("#recent-form .rf-band-centre").count() == 1
-    assert page.inner_text("#recent-form .rf-band-lab") == "Ratings"
+    assert page.text_content("#recent-form .rf-band-lab") == "Ratings"
     assert page.locator("#recent-form .rf-explain").count() == 1
     assert page.inner_text("#recent-form .rf-explain-t") == LEGEND
     assert page.inner_text("#recent-form [data-rf=band-toggle]") == "Hide"
@@ -107,7 +107,7 @@ def test_the_centre_line_is_always_in_view_and_the_band_is_cut_at_the_plot_edge(
 def test_the_label_keeps_clear_of_the_league_label(page, base_url):
     open_panel(page, base_url)
     league_y = float(page.get_attribute("#recent-form .rf-lglab >> nth=0", "y"))
-    league = float("0" + page.inner_text("#recent-form .rf-lglab >> nth=1"))           # the league's value, read off the chart
+    league = float("0" + page.text_content("#recent-form .rf-lglab >> nth=1"))           # the league's value, read off the chart
     with_band(page, value=league, low=league - 0.03, high=league + 0.03)             # a band centred on the league line
     open_panel(page, base_url)
     y = float(page.get_attribute("#recent-form .rf-band-lab", "y"))
