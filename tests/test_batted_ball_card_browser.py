@@ -392,7 +392,7 @@ def test_the_legend_is_one_short_sentence_per_figure(ctx, base_url):
         text = c.locator(".bbc-legend").inner_text()
         sentences = [s for s in text.split(". ") if s.strip()]
         assert len(sentences) == 3 and sentences[0].startswith("Map:") and len(sentences[0]) <= 145, sentences      # the pitcher wording asked for is 141
-        assert all(len(s) <= 135 for s in sentences[1:]), sentences
+        assert all(len(s) <= 110 for s in sentences[1:]), sentences
 
 
 def test_a_new_season_is_announced_politely(ctx, base_url):
@@ -461,27 +461,40 @@ CONTRAST = """() => {
     const seg = segs.find(r => { const b = r.getBBox(); return cx >= b.x && cx <= b.x + b.width; });
     out.push({what: t.textContent, ratio: ratio(rgb(getComputedStyle(t).fill), over(rgb(getComputedStyle(seg).fill), panel)), t: seg.style.getPropertyValue('--t')});
   });
+  root.querySelectorAll('.bbc-q, .bbc-n, .bbc-legend, .bbc-nums summary, .bbc-dl dt, .bbc-dl dd, .bbc-dl dd small, svg text:not(.bbc-seglab)').forEach(e => {
+    out.push({what: 'text', cls: e.getAttribute('class') || e.tagName, ratio: ratio(rgb(getComputedStyle(e).color === 'rgba(0, 0, 0, 0)' || e instanceof SVGElement
+      ? getComputedStyle(e).fill : getComputedStyle(e).color), panel)});
+  });
   const chip = root.querySelector('.bbc-chip');
   if (chip) { out.push({what: 'chip', ratio: ratio(rgb(getComputedStyle(chip).color), over(rgb(getComputedStyle(chip).backgroundColor), panel))}); }
   return out; }"""
 
 
-@pytest.mark.parametrize("tint", [0.0, 1.0, 0.5, None, "mixed"])
-def test_every_ribbon_label_and_the_chip_read_at_4_5_to_1_or_better_at_the_tint_extremes(ctx, base_url, tint):
+SWEEP = [round(0.05 * i, 2) for i in range(21)] + [None]                        # the whole tint scale, then the untinted slates
+
+
+@pytest.mark.parametrize("tint", SWEEP)
+def test_every_label_and_text_on_the_card_reads_at_4_5_to_1_or_better_across_the_whole_tint_scale(ctx, base_url, tint):
+    """The label colour checked is the one the card's script picked, against its own segment's computed colour; the headline
+    phrase sweeps with it (tone = tint), and the chip, legend, count and disclosure text are checked against the panel."""
     pg = ctx.new_page()
     pg.errors = []
 
     def change(d):
         if d.get("mix"):
-            for i, k in enumerate(("gb", "ld", "fb", "pu")):
-                d["mix"]["tint"][k] = (0.0, 1.0, 0.5, None)[i] if tint == "mixed" else tint
+            for k in ("gb", "ld", "fb", "pu"):
+                d["mix"]["tint"][k] = tint
             d["mix"]["shares"] = {"gb": 30.0, "ld": 25.0, "fb": 25.0, "pu": 20.0}       # every kind wide enough for its label
+            if tint is not None and d["headline"].get("quality"):
+                d["headline"]["tone"] = round(tint * 100)
     _with_payload(pg, change)
     pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
-    card(pg)
+    c = card(pg)
+    c.locator("summary").click()
     pairs = pg.evaluate(CONTRAST)
-    assert len([p for p in pairs if p["what"] != "chip"]) == 4 and any(p["what"] == "chip" for p in pairs)
-    assert all(p["ratio"] >= 4.5 for p in pairs), pairs
+    labels = [p for p in pairs if p["what"] not in ("chip", "text")]
+    assert len(labels) == 4 and any(p["what"] == "chip" for p in pairs) and len([p for p in pairs if p["what"] == "text"]) >= 6
+    assert all(p["ratio"] >= 4.5 for p in pairs), [p for p in pairs if p["ratio"] < 4.5]
 
 
 @pytest.mark.parametrize("value,expect_bar,word", [(0.0, False, "no barrels"), (0.6, False, "barrels under 1%"), (6.0, True, "barrels")])
@@ -504,13 +517,12 @@ def test_the_legend_says_red_is_better_and_what_gold_and_its_tick_are(ctx, base_
     for pid in (100, 101):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
-        text = c.locator(".bbc-legend").inner_text()
-        assert "gold is barrels, the tick is the league" in text and "for a pitcher" not in text
-        if pid == 101:
-            assert "fewer or softer hits allowed" in text
+        ribbon = [x for x in c.locator(".bbc-legend").inner_text().split(". ") if x.startswith("Ribbon:")][0]
+        assert "gold barrels (tick: the league)" in ribbon and ";" not in ribbon and len(ribbon) <= 110, ribbon
+        assert ("softer hits allowed" in ribbon) is (pid == 101) and "for a pitcher" not in ribbon
 
 
-def test_the_gauge_tooltip_covers_neither_deserved_nor_lucky(ctx, base_url):
+def test_the_gauge_tooltip_covers_none_of_the_gauges_words(ctx, base_url):
     for pid in (100, 101):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
@@ -519,12 +531,15 @@ def test_the_gauge_tooltip_covers_neither_deserved_nor_lucky(ctx, base_url):
             m.scroll_into_view_if_needed()
             b = m.bounding_box()
             pg.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
-            tip = c.locator(".bbc-tip").bounding_box()
-            for word in ("deserved", "lucky"):
-                w = c.locator("svg text", has_text=word).filter(has_not_text="unlucky").first.bounding_box() if word == "lucky" \
-                    else c.locator("svg text", has_text=word).first.bounding_box()
-                apart = tip["x"] + tip["width"] <= w["x"] or w["x"] + w["width"] <= tip["x"] or tip["y"] + tip["height"] <= w["y"] or w["y"] + w["height"] <= tip["y"]
-                assert apart, (pid, sel, word, tip, w)
+            boxes = pg.evaluate("""() => { const r = e => { const b = e.getBoundingClientRect(); return {x: b.x, y: b.y, w: b.width, h: b.height}; };
+              const g = document.querySelector('#batted-balls svg.bbc-gauge');
+              return {tip: r(document.querySelector('#batted-balls .bbc-tip')),
+                      words: [...g.querySelectorAll('text')].map(t => Object.assign(r(t), {word: t.textContent}))}; }""")
+            tip = boxes["tip"]
+            assert {w["word"] for w in boxes["words"]} >= {"produced", "deserved", "unlucky", "lucky"}
+            for w in boxes["words"]:
+                apart = tip["x"] + tip["w"] <= w["x"] or w["x"] + w["w"] <= tip["x"] or tip["y"] + tip["h"] <= w["y"] or w["y"] + w["h"] <= tip["y"]
+                assert apart, (pid, sel, w["word"], tip, w)
 
 
 def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, base_url):

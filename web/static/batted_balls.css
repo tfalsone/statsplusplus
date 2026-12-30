@@ -28,9 +28,9 @@
 .bbc .bbc-fig { margin: 0 auto 10px; max-width: 380px; }
 .bbc .bbc-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
 .bbc svg text { font: inherit; font-size: 11px; fill: var(--text-dim); pointer-events: none; }
-/* a ribbon label is white or near-black, whichever reads better on its own segment's colour (the script picks it: 4.5:1 or more) */
+/* a ribbon label is white or black, whichever reads better on its own segment's colour (the script picks it) */
 .bbc svg .bbc-seglab { fill: #fff; }
-.bbc svg .bbc-seglab.dark { fill: #111; }
+.bbc svg .bbc-seglab.dark { fill: #000; }
 .bbc svg .bbc-seg { fill: color-mix(in srgb, var(--bbc-better) clamp(0%, calc((var(--t) - 0.5) * 200%), 100%),
   color-mix(in srgb, var(--bbc-worse) clamp(0%, calc((0.5 - var(--t)) * 200%), 100%), var(--bbc-mid))); }
 .bbc svg .bbc-seg.plain { fill: var(--bbc-gb); }
