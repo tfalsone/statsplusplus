@@ -83,7 +83,7 @@ def batter_probs(r):
 
 
 def pitcher_probs(r):
-    return {"k": p_k(r["stf"]), "bb": 0.14 - 0.002 * (r["ctrl"] - 20), "hr": 0.03, "d": 0.04, "s": 0.15}
+    return {"k": p_k(r["stf"]), "bb": 0.14 - 0.002 * (r["ctrl"] - 20), "hr": 0.05 - 0.0006 * (r["mov"] - 20), "d": 0.04, "s": 0.15}
 
 
 def truth_of(p):
@@ -94,27 +94,32 @@ def truth_of(p):
     ab = 1 - bb_all
     return {"k": k, "bb": bb_all, "kbb": k - bb_all,
             "woba": W["ubb"] * bb_all + W["b1"] * s + W["b2"] * d + W["hr"] * hr,
-            "ops": (bb_all + s + d + hr) + (s + 2 * d + 4 * hr) / ab}
+            "ops": (bb_all + s + d + hr) + (s + 2 * d + 4 * hr) / ab,
+            "fip": (13 * hr + 3 * bb_all - 2 * k) / ((k + inplay - s - d - hr) / 3)}   # FIP over his innings (strikeouts and ground outs are his outs), before the constant
 
 
 def make_rich_league(tmp_path, *, n=150, seed=11, side="batter", talent_sd=0.0, hr_talent_sd=0.0, game_effect=0.0, contact=False,
-                     weights=True, scale="20-80"):
-    """Returns ``(league dir, {player id: (ratings dict, chances without the hidden talent)})``."""
+                     weights=True, scale="20-80", drift=0.0, lines=False):
+    """Returns ``(league dir, {player id: (ratings dict, chances without the hidden talent)})``. ``drift`` moves every player's
+    strikeout chance down by that much in the first half of his games and up by it in the second (a band for the whole season
+    cannot hold his rolling values then); ``lines`` (a pitcher league) stores the league's pitching lines for FIP's constant."""
     d, conn = _start(tmp_path, scale, weights)
     rng = random.Random(seed)
     rows, pa_id, info = [], 1, {}
+    count = {"bf": 0, "k": 0, "bb": 0, "hr": 0, "hits": 0}
     for i in range(n):
         pid = 100 + i
-        r = {t: rng.randint(20, 80) for t in ("cntct", "gap", "pow", "eye", "ks", "stf", "ctrl")}
+        r = {t: rng.randint(20, 80) for t in ("cntct", "gap", "pow", "eye", "ks", "stf", "mov", "ctrl")}
         probs = batter_probs(r) if side == "batter" else pitcher_probs(r)
         info[pid] = (r, probs)
         conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (?,?,?,?,?,?,?)",
                      (pid, f"P{pid}", 27, 1, "1", 8 if side == "batter" else 1, 0 if side == "batter" else 11))
-        conn.execute("INSERT INTO ratings (player_id, snapshot_date, cntct, gap, pow, eye, ks, stf, ctrl) VALUES (?,?,?,?,?,?,?,?,?)",
-                     (pid, "2034-09-30", r["cntct"], r["gap"], r["pow"], r["eye"], r["ks"], r["stf"], r["ctrl"]))
+        conn.execute("INSERT INTO ratings (player_id, snapshot_date, cntct, gap, pow, eye, ks, stf, mov, ctrl) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (pid, "2034-09-30", r["cntct"], r["gap"], r["pow"], r["eye"], r["ks"], r["stf"], r["mov"], r["ctrl"]))
         talent_k, talent_hr = rng.gauss(0, talent_sd), rng.gauss(0, hr_talent_sd)
         for g in range(GAMES):
-            pk = min(0.95, max(0.01, probs["k"] + talent_k + rng.uniform(-game_effect, game_effect)))
+            pk = min(0.95, max(0.01, probs["k"] + talent_k + rng.uniform(-game_effect, game_effect) + (drift if g >= GAMES // 2 else -drift)))
+            inn, outs = 1, 0                                  # the half-inning he is in and its outs before this plate appearance
             for _ in range(PER_GAME):
                 ev, la = 0.0, 0
                 if rng.random() < pk:
@@ -124,8 +129,10 @@ def make_rich_league(tmp_path, *, n=150, seed=11, side="batter", talent_sd=0.0, 
                 else:
                     phr = max(0.0, probs["hr"] + talent_hr)
                     if contact:                                   # the hit follows how hard and at what angle the ball was hit
-                        ev = round(min(115.0, max(40.0, rng.gauss(60 + 0.8 * (r["pow"] - 20) + 0.3 * (r["cntct"] - 20), 9))), 1)
-                        la = int(min(70, max(-60, rng.gauss(12 + 0.1 * (r["gap"] - 50), 18))))
+                        hard = r["pow"] if side == "batter" else 100 - r["mov"]          # a pitcher with little movement is hit hard
+                        well = r["cntct"] if side == "batter" else 50
+                        ev = round(min(115.0, max(40.0, rng.gauss(60 + 0.8 * (hard - 20) + 0.3 * (well - 20), 9))), 1)
+                        la = int(min(70, max(-60, rng.gauss(12 + 0.1 * ((r["gap"] if side == "batter" else 50) - 50), 18))))
                         p_hr = 0.6 if (ev > 98 and 18 < la < 36) else 0.02
                         p_hit = 0.55 if (ev > 82 and 4 < la < 22) else 0.12
                         u = rng.random()
@@ -134,12 +141,26 @@ def make_rich_league(tmp_path, *, n=150, seed=11, side="batter", talent_sd=0.0, 
                         u = rng.random()
                         res = HR if u < phr else D if u < phr + probs["d"] else S if u < phr + probs["d"] + probs["s"] else GO
                 batter, pitcher = (pid, 9000) if side == "batter" else (8000, pid)
-                rows.append((pa_id, SEASON, _day(g), 1905, pid * 1000 + g, 0, batter, pitcher, 1, 1, 0, res, 0, 0, 255, ev, la,
+                rows.append((pa_id, SEASON, _day(g), 1905, pid * 1000 + g, 0, batter, pitcher, 1, inn, outs, res, 0, 0, 255, ev, la,
                              28 if ev else 0))
+                if res in (K_, GO):                               # a strikeout or a ground-ball out is an out (no air outs here)
+                    outs += 1
+                    if outs == 3:
+                        inn, outs = inn + 1, 0
                 pa_id += 1
+                count["bf"] += 1
+                count["k"] += res == K_
+                count["bb"] += res == BB
+                count["hr"] += res == HR
+                count["hits"] += res in (S, D, HR)
     conn.executemany(INSERT_PA, rows)
     conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (9000, 'Pit', 27, 2, '1', 1, 11)")
     conn.execute("INSERT INTO players (player_id, name, age, team_id, level, pos, role) VALUES (8000, 'Bat', 27, 2, '1', 8, 0)")
+    if lines:                                                         # the league's stored pitching lines: an ERA of 4.20 over its outs
+        outs = count["bf"] - count["bb"] - count["hits"]
+        conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, outs, er, hra, bb, hp, k, bf) "
+                     "VALUES (900, ?, 1, 1, ?, ?, ?, ?, 0, ?, ?)",
+                     (SEASON, outs, round(4.2 * outs / 27), count["hr"], count["bb"], count["k"], count["bf"]))
     conn.commit()
     conn.close()
     return d, info

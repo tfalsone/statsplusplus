@@ -560,7 +560,7 @@ def test_the_route_carries_the_ratings_band_block_for_every_stat_and_window(rout
     for q in ("", "?window=25&stat=k_pct", "?window=100&stat=ops", "?window=50&stat=xwoba"):
         j = route_client.get(f"/api/player/{HITTER}/recent-form{q}").get_json()
         e = j["expected"]
-        assert set(e) == {"shown", "reason", "value", "low", "high", "note"}
+        assert set(e) == {"shown", "reason", "value", "low", "high", "weak", "note", "weak_note", "reason_text"}
         assert e["shown"] is False and e["reason"]               # the fixture league is far too small to fit; the panel is whole
         assert j["available"] is True
 
