@@ -441,7 +441,7 @@ def test_his_balls_are_the_models_bins_and_the_ones_outside_the_window_are_off_t
     lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
     for e, j, _his, n, v in fp["cells"]:
         if n:
-            assert n == lc.model.cells[(e, j)][0] and v == pytest.approx(round(1000 * lc.model._value((e, j))), abs=1)
+            assert n == lc.model.bin_counts()[(e, j)] and v == pytest.approx(round(1000 * lc.model.bin_value((e, j))), abs=1)
     assert fp["grid"] == {"e0": 10, "e1": 23, "j0": -5, "j1": 10} and fp["cut"] == pytest.approx(
         conn.execute("SELECT hard_ev_cut FROM batted_ball_league_season WHERE year = 2034").fetchone()[0])
     item = next(n for n in out["numbers"] if n["label"] == "Balls off the map")
@@ -463,8 +463,8 @@ def test_the_wash_is_centred_on_the_leagues_value_per_ball(built):
     conn, league = built
     fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
     lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
-    n = sum(c[0] for c in lc.model.cells.values())
-    mean = sum(c[0] * lc.model._value(b) for b, c in lc.model.cells.items()) / n
+    n = sum(lc.model.bin_counts().values())
+    mean = sum(c * lc.model.bin_value(b) for b, c in lc.model.bin_counts().items()) / n
     assert fp["v_mid"] == round(1000 * mean) and fp["v_lo"] < fp["v_mid"] < fp["v_hi"]
 
 
@@ -473,8 +473,8 @@ def test_the_barrel_zone_is_the_cells_at_or_above_the_barrel_cut(built):
     fp = bbp.profile(conn, league, HITTER, "batter")["fingerprint"]
     cut = conn.execute("SELECT barrel_value_cut FROM batted_ball_league_season WHERE year = 2034").fetchone()[0]
     lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
-    expect = sorted([e, j] for (e, j), (n, _t) in lc.model.cells.items()
-                    if n >= bbp.FP_MIN_LEAGUE_CELL and IN_WINDOW(e, j) and lc.model._value((e, j)) >= cut)
+    expect = sorted([e, j] for (e, j), n in lc.model.bin_counts().items()
+                    if n >= bbp.FP_MIN_LEAGUE_CELL and IN_WINDOW(e, j) and lc.model.bin_value((e, j)) >= cut)
     assert fp["barrel"] == expect and expect
 
 
@@ -499,7 +499,7 @@ def test_under_fifty_balls_has_no_fingerprint(built):
 def test_the_numbers_give_the_middle_half_on_each_axis_for_him_and_for_the_league(built):
     conn, league = built
     out = bbp.profile(conn, league, HITTER, "batter")
-    item = next(n for n in out["numbers"] if n["label"] == "Middle half of his balls")
+    item = next(n for n in out["numbers"] if n["label"] == "Middle half of his balls on the map")
     fp = out["fingerprint"]
     assert item["value"] == fp["his_mid"] and item["league"] == fp["lg_mid"] and "mph" in item["league"]
     ev = [c for c in fp["cells"] if c[2]]
@@ -507,7 +507,7 @@ def test_the_numbers_give_the_middle_half_on_each_axis_for_him_and_for_the_leagu
     inside = sum(c[2] for c in ev if lo <= 5 * c[0] and 5 * c[0] + 5 <= hi)
     assert inside >= 0.5 * sum(c[2] for c in ev)                                  # at least half of his balls are inside the exit velocity range
     p = bbp.profile(conn, league, PITCHER, "pitcher")
-    assert "Middle half of the balls allowed" in [n["label"] for n in p["numbers"]]
+    assert "Middle half of the balls allowed on the map" in [n["label"] for n in p["numbers"]]
 
 
 def test_the_middle_half_is_the_bin_edges_around_the_quartiles_and_the_top_bin_is_open():
@@ -556,3 +556,9 @@ def test_the_luck_cache_is_emptied_when_it_reaches_64_entries(league):
     bbp.league_luck(conn, "batter", HAND_YEAR, "one-more")
     assert len(bbp._LUCK_CACHE) == 1 and any(k[-1] == "one-more" for k in bbp._LUCK_CACHE)
     conn.close()
+
+
+def test_the_contact_model_exposes_its_bins_and_their_values():
+    m = cq.ContactModel(league_mean=0.42, n=5, cells={(18, 2): (4, 2.0), (10, -1): (1, 0.1)})
+    assert m.bin_counts() == {(18, 2): 4, (10, -1): 1}
+    assert m.bin_value((18, 2)) == m._value((18, 2))

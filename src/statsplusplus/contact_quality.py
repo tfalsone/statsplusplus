@@ -79,6 +79,14 @@ class ContactModel:
         n, total = self.cells.get(b, (0, 0.0))
         return (total + K * self._prior(b)) / (n + K)
 
+    def bin_value(self, b: Bin) -> float:
+        """The model's expected wOBA value of a ball in bin ``b`` (shrunk toward its neighbours), for readers that draw the bins."""
+        return self._value(b)
+
+    def bin_counts(self) -> dict[Bin, int]:
+        """The league's balls in each bin the model was fit on (a copy)."""
+        return {b: n for b, (n, _) in self.cells.items()}
+
     def predict(self, exit_velo: float, launch_angle: float) -> float:
         """Expected wOBA value of a ball hit this hard at this angle."""
         return self._value(bin_of(exit_velo, launch_angle))

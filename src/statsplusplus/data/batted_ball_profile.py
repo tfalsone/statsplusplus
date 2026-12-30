@@ -273,9 +273,10 @@ def _fingerprint(balls: list[tuple[float, float]], lc: Optional[reader.LeagueCon
     if model is not None:
         lg_counts: dict[Cell, float] = {}
         values = []
-        for (e, j), (n, _total) in model.cells.items():
+        counts = model.bin_counts()
+        for (e, j), n in counts.items():
             if _in_window(e, j) and n >= FP_MIN_LEAGUE_CELL:
-                v = model._value((e, j))
+                v = model.bin_value((e, j))
                 values.append(v)
                 cells.setdefault((e, j), [0, 0, 0])[1:] = [n, round(1000 * v)]
                 lg_counts[(e, j)] = float(n)
@@ -284,8 +285,8 @@ def _fingerprint(balls: list[tuple[float, float]], lc: Optional[reader.LeagueCon
         out["barrel"].sort()
         out["lg_mid"] = _middle(lg_counts)
         out["lg_core"] = sorted([e, j] for e, j in core(lg_counts))
-        n_all = sum(c[0] for c in model.cells.values())
-        mean = sum(c[0] * model._value(b) for b, c in model.cells.items()) / n_all
+        n_all = sum(counts.values())
+        mean = sum(n * model.bin_value(b) for b, n in counts.items()) / n_all
         out["v_lo"], out["v_mid"], out["v_hi"] = round(1000 * min(values)), round(1000 * mean), round(1000 * max(values))
         out["lg_total"] = model.n
     out["cells"] = [[e, j, *v] for (e, j), v in sorted(cells.items())]
@@ -368,7 +369,7 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
     if gate and f["barrel"] is not None:
         out.append({"label": "Barrels", "value": f"{_fmt(f['barrel'], 1)}%", "league": _lg(lgv['barrel'], 1, "%"), "tip": "Barrel rate"})
     if fp["his_mid"]:
-        out.append({"label": f"Middle half of {'the balls allowed' if pit else 'his balls'}", "value": fp["his_mid"], "league": fp["lg_mid"],
+        out.append({"label": f"Middle half of {'the balls allowed' if pit else 'his balls'} on the map", "value": fp["his_mid"], "league": fp["lg_mid"],
                     "tip": "The exit velocity and launch angle range holding the middle half of the balls on the map, on each axis"})
     if fp["off_map"]:
         out.append({"label": "Balls off the map", "value": f"{fp['off_map']}",

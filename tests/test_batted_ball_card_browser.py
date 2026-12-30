@@ -282,7 +282,10 @@ def test_the_whole_card_stays_within_480_px_on_a_desktop_and_stacks_when_narrow(
     assert box[0]["x"] + box[0]["width"] <= box[1]["x"] + 1                        # side by side
     pg.set_viewport_size({"width": 390, "height": 800})
     pg.wait_for_timeout(200)
-    assert pg.evaluate("document.querySelector('.bbc-figs').getBoundingClientRect().width") > 0
+    m = pg.evaluate("""() => { const root = document.getElementById('batted-balls'), b = e => e.getBoundingClientRect();
+      const fp = b(root.querySelector('figure.bbc-fp')), col = b(root.querySelector('.bbc-col'));
+      return {body: b(root.querySelector('[data-bbc=body]')).width, fpBottom: fp.bottom, colTop: col.top, overflow: root.scrollWidth - root.clientWidth}; }""")
+    assert m["body"] < 520 and m["fpBottom"] <= m["colTop"] + 1 and m["overflow"] <= 1, m        # at 390 px: stacked, nothing wider than the card
 
 
 def test_the_disclosure_holds_the_middle_half_of_his_balls(ctx, base_url):
@@ -290,7 +293,7 @@ def test_the_disclosure_holds_the_middle_half_of_his_balls(ctx, base_url):
     c = card(pg)
     c.locator("summary").click()
     text = c.locator(".bbc-dl").inner_text()
-    assert "Middle half of his balls" in text and "mph" in text and "degrees" in text
+    assert "Middle half of his balls on the map" in text and "mph" in text and "degrees" in text
 
 
 # --- review round 1: a grey-centred red and blue scale, neutral luck, barrels on their own row, focus, tooltips, legend, live region
@@ -545,3 +548,35 @@ def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, bas
         pg.wait_for_function("(s) => document.querySelector('#batted-balls [data-bbc=season]').value === s", arg=season)
         pg.wait_for_function("() => !document.getElementById('batted-balls').hasAttribute('aria-busy')")
     assert c.locator("svg circle.bbc-dot").get_attribute("data-tip") == tip
+
+
+# --- review round 2 (card 3): thin league cells, the space kept while the card loads
+
+
+def test_a_cell_where_the_league_has_too_few_balls_says_so(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    tips = c.locator("figure.bbc-fp svg rect.bbc-cell").evaluate_all("els => els.map(e => e.getAttribute('data-tip'))")
+    thin = [t for t in tips if "too few league balls here" in t]
+    assert thin and not [t for t in tips if "0.0% of the league" in t]
+
+
+def test_the_card_keeps_its_space_while_it_loads_and_gives_it_back_when_there_is_nothing(ctx, base_url):
+    import time
+    pg = ctx.new_page()
+    pg.errors = []
+    seen = {}
+
+    def slow(route):
+        time.sleep(0.8)
+        route.continue_()
+    pg.route(ROUTE, slow)
+    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg.wait_for_selector("#batted-balls.bbc-wait")
+    seen["waiting"] = pg.evaluate("document.getElementById('batted-balls').getBoundingClientRect().height")
+    card(pg)
+    assert seen["waiting"] >= 300 and pg.locator("#batted-balls.bbc-wait").count() == 0
+    pg2 = ctx.new_page()
+    pg2.route(ROUTE, lambda route: route.fulfill(status=200, content_type="application/json", body='{"show": false}'))
+    pg2.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg2.wait_for_function("() => document.getElementById('batted-balls').hidden && !document.getElementById('batted-balls').classList.contains('bbc-wait')")

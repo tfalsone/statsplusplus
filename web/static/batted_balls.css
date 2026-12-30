@@ -9,6 +9,9 @@
   --bbc-better: hsl(0, 70%, 65%); --bbc-worse: hsl(240, 70%, 65%); --bbc-better-text: hsl(0, 70%, 70%); --bbc-worse-text: hsl(240, 70%, 73%);
   --bbc-mid: hsl(215, 6%, 40%); }
 .bbc[hidden], .bbc [hidden] { display: none; }
+/* while the first reply is on its way the card keeps about its own height, empty, so Percentile Rankings below does not jump */
+.bbc.bbc-wait { min-height: 380px; }
+.bbc.bbc-wait > * { visibility: hidden; }
 .bbc.panel { overflow: visible; }
 .bbc h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
 .bbc .bbc-n { font-size: 11px; font-weight: 400; color: var(--text-dim); margin-left: 8px; text-transform: none; letter-spacing: 0; }

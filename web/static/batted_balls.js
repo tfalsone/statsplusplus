@@ -165,7 +165,8 @@
     mine += ' (' + (100 * c[2] / d.bip).toFixed(1) + '%)';
     if (!F.league) { return head + mine; }
     var lg = F.lg_total ? (100 * c[3] / F.lg_total).toFixed(1) + '% of the league\u2019s balls' : '';
-    return head + mine + '. League: ' + lg + (c[3] ? ', worth ' + (c[4] / 1000).toFixed(3) + ' wOBA per ball.' : '.');
+    if (!c[3]) { return head + mine + '. League: too few league balls here.'; }        /* under FP_MIN_LEAGUE_CELL, so no value either */
+    return head + mine + '. League: ' + lg + ', worth ' + (c[4] / 1000).toFixed(3) + ' wOBA per ball.';
   }
 
   function fingerprint(d) {
@@ -279,6 +280,7 @@
 
   function render(d) {
     state.data = d;
+    root.classList.remove('bbc-wait');
     if (!d || !d.show) { root.hidden = true; return; }
     root.hidden = false;
     ui.title.textContent = d.title;
@@ -339,6 +341,11 @@
 
   function load(season, retried) {
     var mine = ++state.seq;
+    if (!state.data) {                  /* the first load (a cold league model takes about a second): keep the card's space so the
+                                           panels below do not jump when it arrives; an empty or failed reply gives it back */
+      root.hidden = false;
+      root.classList.add('bbc-wait');
+    }
     root.setAttribute('aria-busy', 'true');
     setStatus('');
     fetch(endpoint + (season ? '?season=' + encodeURIComponent(season) : ''), { headers: { Accept: 'application/json' } })
@@ -351,7 +358,7 @@
       })
       .catch(function () {
         if (mine !== state.seq) { return; }
-        if (!state.data || !state.data.show) { root.hidden = true; return; }       /* a first load that fails shows nothing, quietly */
+        if (!state.data || !state.data.show) { root.classList.remove('bbc-wait'); root.hidden = true; return; }   /* a failed first load: nothing, quietly */
         ui.season.value = String(state.data.season);
         setStatus('Could not load ' + season + '. The card still shows ' + state.data.season + '.', season);
       })
