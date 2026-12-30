@@ -405,21 +405,23 @@
       (isWeak(ex) ? '; ratings explain little of this stat.' : '.');
   }
 
-  /* No band for a stat that could have one: one quiet line under the chart, the reason in its tooltip and in text for a screen
-     reader. Nothing for the reasons the panel already shows (a short window, too few plate appearances) or that pass (a fit
-     still being built). */
+  /* No band for a stat that could have one: one quiet line under the chart. Nothing for the reasons the panel already shows (a
+     short window, too few plate appearances) or that pass (a fit still being built). The reason is said once to each reader:
+     a mouse reader gets it as the visible sentence's hover title, on a span hidden from screen readers; a screen reader reads
+     the sentence and the reason from one visually hidden span (a title would otherwise be read again as a description). */
   var QUIET_REASONS = { short_window: true, short_series: true, building: true };
 
   function noBandLine(data) {
     var e = data.expected;
     if (!e || e.shown === true || !e.reason || QUIET_REASONS[e.reason]) { return null; }
     /* a player with no stored ratings is his own case, not the league's */
-    var row = make('p', 'rf-noband', e.reason === 'no_ratings' ? 'No ratings band for this player.' : 'No ratings band for this stat in this league.');
+    var text = e.reason === 'no_ratings' ? 'No ratings band for this player.' : 'No ratings band for this stat in this league.';
+    var row = make('p', 'rf-noband'), seen = make('span', 'rf-noband-t', text);
     row.setAttribute('data-rf', 'noband');
-    if (e.reason_text) {
-      row.title = e.reason_text;
-      row.appendChild(make('span', 'rf-sr', ' ' + e.reason_text));
-    }
+    seen.setAttribute('aria-hidden', 'true');
+    if (e.reason_text) { seen.title = e.reason_text; }
+    row.appendChild(seen);
+    row.appendChild(make('span', 'rf-sr', e.reason_text ? text + ' ' + e.reason_text : text));
     return row;
   }
 
@@ -591,7 +593,7 @@
       tip.appendChild(make('div', 'rf-t-d', data.unit + ' ' + Math.max(1, p.pa - data.window + 1) + '\u2013' + p.pa));
       if (ex && !state.bandHidden) {
         tip.appendChild(make('div', 'rf-t-d rf-t-x', 'Expected from his ratings: ' + fmt(data, ex.value) + ' (usual range ' + bandRange(data, ex) + ')'));
-        if (isWeak(ex)) { tip.appendChild(make('div', 'rf-t-d rf-t-x', ex.weak_note || 'Ratings explain little of this stat, so the usual range is wide.')); }
+        if (isWeak(ex) && ex.weak_note) { tip.appendChild(make('div', 'rf-t-d rf-t-x', ex.weak_note)); }   /* the server's sentence, one copy */
       }
       var tw = tip.offsetWidth, th = tip.offsetHeight, py = y(p.v);
       tip.style.left = Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px';

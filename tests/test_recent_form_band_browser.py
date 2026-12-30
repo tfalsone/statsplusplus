@@ -95,15 +95,20 @@ def test_no_band_and_no_legend_when_the_reply_has_none_to_draw(page, base_url):
 
 # --- no band for this stat in this league: one quiet line with the reason in its tooltip
 
-@pytest.mark.parametrize("reason", ["poor_coverage", "too_wide", "no_fip", "missing_ratings", "no_fit", "not_offered"])
+@pytest.mark.parametrize("reason", ["poor_coverage", "no_contact_model", "no_fip", "missing_ratings", "no_fit", "not_offered"])
 def test_a_hidden_band_says_so_in_one_quiet_line_with_the_reason_in_its_tooltip(page, base_url, reason):
     with_band(page, no_band(reason, "The reason in a sentence."))
     open_panel(page, base_url)
     line = page.locator("#recent-form [data-rf=noband]")
     assert line.count() == 1
     assert page.text_content("#recent-form .rf-noband").startswith("No ratings band for this stat in this league.")
-    assert page.get_attribute("#recent-form .rf-noband", "title") == "The reason in a sentence."
-    assert page.text_content("#recent-form .rf-noband .rf-sr").strip() == "The reason in a sentence."    # read out, not only hovered
+    assert page.get_attribute("#recent-form .rf-noband-t", "title") == "The reason in a sentence."
+    assert page.get_attribute("#recent-form .rf-noband-t", "aria-hidden") == "true"      # the title copy is not read out
+    assert page.get_attribute("#recent-form .rf-noband", "title") is None
+    # a screen reader hears the sentence and the reason once, from the one hidden span
+    assert page.text_content("#recent-form .rf-noband .rf-sr") == "No ratings band for this stat in this league. The reason in a sentence."
+    assert page.evaluate("""() => { const sr = document.querySelector('#recent-form .rf-noband .rf-sr').getBoundingClientRect();
+        return sr.width <= 1 && sr.height <= 1; }""")
     assert page.is_visible("#recent-form .rf-noband") and page.locator("#recent-form .rf-band").count() == 0
     panel = rgb(style(page, "#recent-form", "backgroundColor"))
     assert contrast(rgb(style(page, "#recent-form .rf-noband", "color")), panel) >= 4.5
@@ -114,7 +119,7 @@ def test_a_player_without_ratings_is_told_it_is_his_case_not_the_leagues(page, b
     with_band(page, no_band("no_ratings", "No ratings stored for this player."))
     open_panel(page, base_url)
     assert page.text_content("#recent-form .rf-noband").startswith("No ratings band for this player.")
-    assert page.get_attribute("#recent-form .rf-noband", "title") == "No ratings stored for this player."
+    assert page.get_attribute("#recent-form .rf-noband-t", "title") == "No ratings stored for this player."
 
 
 @pytest.mark.parametrize("reason", ["short_window", "short_series", "building"])
@@ -164,6 +169,38 @@ def test_a_weak_band_says_so_to_a_screen_reader_in_the_hover_line_and_in_the_not
     assert "Ratings explain little of this stat, so the usual range is wide." in page.inner_text("#recent-form .rf-tip")
     page.click("#recent-form [data-rf=info]")
     assert "Ratings explain little of this stat" in page.inner_text("#recent-form [data-rf=note]")
+
+
+def test_hide_and_show_take_a_weak_band_its_swatch_and_its_hover_sentence_away_and_back(page, base_url):
+    with_band(page, WEAK)
+    open_panel(page, base_url)
+    toggle = "#recent-form [data-rf=band-toggle]"
+    assert page.inner_text(toggle) == "Hide" and page.get_attribute(toggle, "aria-label") == "Hide the ratings band"
+    page.click(toggle)
+    assert page.locator("#recent-form .rf-band-weak").count() == 0
+    assert not page.is_visible("#recent-form .rf-sw-weak")
+    assert page.inner_text(toggle) == "Show" and page.get_attribute(toggle, "aria-label") == "Show the ratings band"
+    assert "explain little" not in page.get_attribute("#recent-form [data-rf=chart]", "aria-label")
+    hover_chart(page, 0.5)
+    assert "explain little" not in page.inner_text("#recent-form .rf-tip")
+    page.mouse.move(2, 2)
+    page.click(toggle)
+    assert page.locator("#recent-form .rf-band-weak").count() == 1 and page.is_visible("#recent-form .rf-sw-weak")
+    assert page.inner_text(toggle) == "Hide"
+    hover_chart(page, 0.5)
+    assert "Ratings explain little of this stat, so the usual range is wide." in page.inner_text("#recent-form .rf-tip")
+    assert page.errors == []
+
+
+def test_the_weak_hover_sentence_is_the_servers_own_and_absent_without_it(page, base_url):
+    with_band(page, dict(WEAK, weak_note="A sentence from the server."))
+    open_panel(page, base_url)
+    hover_chart(page, 0.5)
+    assert "A sentence from the server." in page.inner_text("#recent-form .rf-tip")
+    with_band(page, dict(WEAK, weak_note=None))
+    open_panel(page, base_url)
+    hover_chart(page, 0.5)
+    assert "explain little" not in page.inner_text("#recent-form .rf-tip")      # no copy of the text in the page's own script
 
 
 def test_a_strong_band_does_not_say_weak_anywhere(page, base_url):

@@ -128,7 +128,8 @@
 .rf .rf-band-weak .rf-band-edge { stroke-dasharray: 4 3; }
 .rf .rf-sw-weak { background: color-mix(in srgb, var(--text-dim) 8%, transparent); border-top-style: dashed; border-bottom-style: dashed; }
 /* no band for this stat in this league: one quiet line, the reason in its tooltip (and in text for a screen reader) */
-.rf .rf-noband { margin: 4px 0 0; font-size: 11px; color: var(--text-dim); cursor: help; }
+.rf .rf-noband { margin: 4px 0 0; font-size: 11px; color: var(--text-dim); }
+.rf .rf-noband-t { cursor: help; }
 .rf .rf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* the league label, moved off its line for the band's label, is joined to it by a short leader */
 .rf .rf-lg-leader { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: .7; }
