@@ -61,6 +61,7 @@ statsplusplus/
 │   │   ├── refresh.py                  # API → DB pipeline
 │   │   ├── plate_appearance_reader.py  # Read-only loaders for rolling_stats: a player's season of plate_appearances, the league's wOBA calibration
 │   │   ├── pitcher_outs.py             # Outs made per plate appearance (derived from the outs before each) and the league's FIP constant, for a pitcher's FIP (display only, #145)
+│   │   ├── expected_form.py            # The Recent form ratings band: a league-internal fit from current ratings to a stat's season rate, its game-clustered spread and out-of-fold gate (display only, #145)
 │   │   ├── recent_form.py              # One player's Recent form panel data (current/season/league values, trend, offered chips) for /api/player/<pid>/recent-form (#145)
 │   │   ├── atbats_ingest.py            # /atbats plate appearances → plate_appearances (display only; runs as a detached background step after a refresh, with its own lock)
 │   │   ├── batted_ball_aggregate.py    # Per-season batted-ball aggregate from plate_appearances → batted_ball_season + batted_ball_league_season (counts and sums, league-relative thresholds; built after the ingest)
