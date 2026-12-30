@@ -1,5 +1,5 @@
 /* Batted-ball card on the Statcast tab (#145). Fills #batted-balls from /api/player/<pid>/batted-balls: a headline (what kind of contact,
- * how good it is, and a verdict on how his results compare with it), the contact ribbon (ground balls, line drives, fly balls and popups against the league's) and
+ * how good it is, and a verdict on how his results compare with it), the Statcast map with its keys (statcast_map.js) and
  * the results gauge (what his contact produced against what it should have, against the league's hitters; none for a pitcher). The exact figures are only in a
  * collapsed "Show the numbers" disclosure; the figures answer the pointer only (a tooltip on hover, nothing on touch or keys) and each
  * is a role="img" with a text summary. The card stays hidden until the first reply has something to show, and a season change patches
@@ -11,7 +11,6 @@
   'use strict';
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
-  var KINDS = ['gb', 'ld', 'fb', 'pu'];
   var root = document.getElementById('batted-balls');
   if (!root) { return; }
   var endpoint = root.getAttribute('data-endpoint');
@@ -40,31 +39,6 @@
 
   function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
-  /* WCAG relative luminance of a CSS colour as the browser computes it (a 1-pixel canvas reads any colour syntax, color-mix too) */
-  var probe = document.createElement('canvas').getContext('2d');
-  function luminance(css) {
-    probe.clearRect(0, 0, 1, 1);
-    probe.fillStyle = '#000';
-    probe.fillStyle = css;
-    probe.fillRect(0, 0, 1, 1);
-    var d = probe.getImageData(0, 0, 1, 1).data;
-    function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
-    return 0.2126 * ch(d[0]) + 0.7152 * ch(d[1]) + 0.0722 * ch(d[2]);
-  }
-
-  /* each ribbon label takes white or black, whichever has the higher contrast on its segment's computed colour. The two cross at a
-     luminance of about 0.18, where both are about 4.58:1, so the better of the two is never under 4.5:1 (a near-black such as #111
-     is not enough: it leaves a band of reds near 4.3:1). The browser test sweeps the whole tint scale to hold this. */
-  function pickLabels(scope) {
-    var labs = scope.querySelectorAll('text.bbc-seglab');
-    for (var i = 0; i < labs.length; i += 1) {
-      var seg = scope.querySelector('rect.bbc-seg.k-' + labs[i].getAttribute('data-k'));
-      var L = luminance(getComputedStyle(seg).fill);
-      var onWhite = 1.05 / (L + 0.05), onDark = (L + 0.05) / 0.05;                     /* black has a luminance of 0 */
-      labs[i].setAttribute('class', onDark > onWhite ? 'bbc-seglab dark' : 'bbc-seglab');
-    }
-  }
-
   /* ---------------------------------------------------------------- the headline */
   function headline(d) {
     var h = make('p', 'bbc-head');
@@ -76,37 +50,6 @@
     }
     if (d.results && d.results.kind) { h.appendChild(make('span', 'bbc-chip ' + d.results.kind, d.results.word)); }
     return h;
-  }
-
-  /* ---------------------------------------------------------------- the contact ribbon */
-  function ribbon(d) {
-    var W = 300, svg = svgEl('svg', { viewBox: '0 0 300 ' + (d.mix.barrel ? 70 : 52), preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
-    var x = 0, cum = 0, shares = d.mix.shares, lg = d.mix.league;
-    KINDS.forEach(function (k, i) {
-      var w = shares[k] / 100 * W;
-      var r = svgEl('rect', { x: x.toFixed(1), y: 14, width: Math.max(w - 1, 0).toFixed(1), height: 26, 'class': 'bbc-seg k-' + k, 'data-tip': d.mix.tips[k] });
-      if (d.mix.tint[k] === null || d.mix.tint[k] === undefined) { r.setAttribute('class', 'bbc-seg plain k-' + k); } else { r.style.setProperty('--t', String(d.mix.tint[k])); }
-      svg.appendChild(r);
-      if (w >= 24) {
-        var t = svgEl('text', { x: (x + w / 2).toFixed(1), y: 31, 'text-anchor': 'middle', 'class': 'bbc-seglab', 'data-k': k });
-        t.textContent = d.mix.names[k];
-        svg.appendChild(t);
-      }
-      x += w;
-      cum += lg[k] / 100 * W;
-      if (i < KINDS.length - 1) { svg.appendChild(svgEl('path', { d: 'M' + cum.toFixed(1) + ' 42l-4 7h8z', 'class': 'bbc-lgtri' })); }
-    });
-    if (d.mix.barrel) {   /* its own row under the ribbon, on the ribbon's scale from its left edge, so it never covers a label */
-      var v = d.mix.barrel.value, bw = v / 100 * W, lx = d.mix.barrel.league / 100 * W;
-      if (v >= 1) {                     /* under 1% a bar would be a sliver: say it instead */
-        svg.appendChild(svgEl('rect', { x: 0, y: 56, width: bw.toFixed(1), height: 6, rx: 1.5, 'class': 'bbc-barrel', 'data-tip': d.mix.barrel.tip }));
-      }
-      svg.appendChild(svgEl('line', { x1: lx.toFixed(1), y1: 53, x2: lx.toFixed(1), y2: 65, 'class': 'bbc-brltick', 'data-tip': d.mix.barrel.tip }));
-      var lab = svgEl('text', { x: (Math.max(v >= 1 ? bw : 0, lx) + 6).toFixed(1), y: 63 });
-      lab.textContent = v <= 0 ? 'no barrels' : (v < 1 ? 'barrels under 1%' : 'barrels');
-      svg.appendChild(lab);
-    }
-    return svg;
   }
 
   /* ---------------------------------------------------------------- the results-against-contact gauge */
@@ -232,32 +175,27 @@
     ui.body.appendChild(headline(d));
     var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col');
     var hasMap = !!(window.StatcastMap && window.StatcastMap.has(d));
-    if (hasMap) {                       /* the six-class map and its result key (statcast_map.js); its class key sits beside the ribbon */
+    if (hasMap) {                       /* the six-class map (statcast_map.js); beside it, one column: the gauge, the class key, the result key, the legend, the numbers */
       var mp = window.StatcastMap.mount(d, make, svgEl);
       mp.className += ' bbc-fp';
       grid.appendChild(mp);
     }
-    col.appendChild(figure(ribbon(d), d.summary));
     if (d.results) { col.appendChild(figure(gauge(d), d.results.tip + ' ' + d.results.word + '.')); }
-    if (hasMap) { col.appendChild(grid.firstChild.ckey); }
+    if (hasMap) { col.appendChild(grid.firstChild.ckey); col.appendChild(grid.firstChild.okey); }
+    var words = legend(d);
+    if (words) { col.appendChild(make('p', 'bbc-legend', words)); }      /* a season with no balls of his own to map and no gauge has no figure to explain */
+    col.appendChild(numbers(d));
     grid.appendChild(col);
     if (!hasMap) { grid.className += ' single'; }
     ui.body.appendChild(grid);
-    ui.body.appendChild(make('p', 'bbc-legend', legend(d)));
-    ui.body.appendChild(numbers(d));
-    pickLabels(ui.body);                /* after the ribbon is in the page, so its segments have computed colours */
   }
 
   /* one short sentence per figure; the colour language is said once here */
   function legend(d) {
-    var pit = d.side === 'pitcher', tinted = KINDS.some(function (k) { return d.mix.tint[k] !== null && d.mix.tint[k] !== undefined; });
     var parts = [];
     if (window.StatcastMap && window.StatcastMap.has(d)) {
       parts.push('Map: the colours are kinds of contact, not good or bad; bars are his share, ticks the league\u2019s' + (d.statcast.cells ? '; darker means more balls.' : '.'));
     }
-    parts.push((tinted
-      ? 'Ribbon: ' + (pit ? 'red means softer hits allowed, blue harder' : 'red is better, blue worse') + ', triangles the league'
-      : 'Ribbon: triangles mark the league\u2019s mix') + (d.mix.barrel ? ', the red strip barrels.' : '.'));
     if (d.results) { parts.push('Gauge: grey bars are the league\u2019s hitters.'); }
     return parts.join(' ');
   }

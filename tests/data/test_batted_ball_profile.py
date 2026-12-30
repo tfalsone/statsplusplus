@@ -71,28 +71,15 @@ def built(league):
     conn.close()
 
 
-# --- the cached contact model carries the league's value per kind of ball (no database column)
+# --- the cached contact model is the model and its gate only: the ribbon's per-kind value is gone with the ribbon
 
 
-def test_the_cached_model_knows_the_leagues_value_per_launch_class(built):
+def test_the_cached_model_carries_no_value_per_launch_class_any_more(built):
     conn, league = built
-    woba = reader.load_league_woba(league)
-    reader.clear_contact_cache()
-    lc = reader.league_contact_model(conn, woba, 2034)
-    assert lc.usable and set(lc.class_values) == {"gb", "ld", "fb", "pu"}
-    balls = [r for r in reader.load_batted_balls(conn, 2034) if cq.is_batted(r)]
-    for k in lc.class_values:
-        mine = [lc.model.predict(r["exit_velo"], r["launch_angle"]) for r in balls if bba.launch_class(r["launch_angle"]) == k]
-        assert lc.class_values[k] == pytest.approx(sum(mine) / len(mine))
-
-
-def test_a_league_whose_gate_failed_has_no_class_values(league):
-    seed(league, rows(2034, n=400))
-    conn = get_connection(league)
     reader.clear_contact_cache()
     lc = reader.league_contact_model(conn, reader.load_league_woba(league), 2034)
-    assert lc is not None and not lc.usable and lc.class_values is None
-    conn.close()
+    assert lc.usable and not hasattr(lc, "class_values")
+    assert not hasattr(reader, "_class_values")
 
 
 # --- the words: one table, league-relative bands
@@ -148,11 +135,11 @@ def test_no_aggregate_tables_or_no_rows_is_an_empty_payload_and_no_warning(leagu
     conn = get_connection(league)
     conn.execute("DROP TABLE batted_ball_season")
     with caplog.at_level("DEBUG"):
-        assert bbp.profile(conn, league, HITTER, "batter") == {"show": False}
+        assert bbp.profile(conn, HITTER, "batter") == {"show": False}
     conn.close()
     conn = get_connection(league)
     init_schema(league)
-    assert bbp.profile(conn, league, HITTER, "batter") == {"show": False}          # tables, but no rows
+    assert bbp.profile(conn, HITTER, "batter") == {"show": False}          # tables, but no rows
     assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
     conn.close()
 
@@ -163,21 +150,23 @@ def test_a_player_with_fewer_than_fifty_batted_balls_gets_a_so_far_state_and_no_
     conn.execute("INSERT INTO batted_ball_season (year, player_id, side, pa, bip, sum_ev, hard_n, sweet_n, gb_n, ld_n, fb_n, pu_n) "
                  "VALUES (2034, ?, 'batter', 60, 49, 4000.0, 10, 20, 20, 10, 15, 4)", (seed_pid,))
     conn.commit()
-    out = bbp.profile(conn, league, seed_pid, "batter")
+    out = bbp.profile(conn, seed_pid, "batter")
     assert out["show"] and out["state"] == "sofar" and out["bip"] == 49 and out["min"] == 50
     assert set(out) <= {"show", "state", "side", "season", "seasons", "bip", "min", "title", "gate"}
 
 
 def test_a_hitters_payload_matches_his_balls_and_the_league(built):
     conn, league = built
-    out = bbp.profile(conn, league, HITTER, "batter")
+    out = bbp.profile(conn, HITTER, "batter")
     mine = [r for r in rows(2034) if r["batter_id"] == HITTER and cq.is_batted(r)]
     n = len(mine)
     assert out["state"] == "ok" and out["season"] == 2034 and out["seasons"] == [2034, 2033] and out["bip"] == n and out["title"] == "Batted balls"
     lg = dict(conn.execute("SELECT * FROM batted_ball_league_season WHERE year = 2034").fetchone())
     gb = 100 * sum(r["launch_angle"] < 10 for r in mine) / n
-    assert out["mix"]["shares"]["gb"] == pytest.approx(gb, abs=0.06)
-    assert out["mix"]["league"]["gb"] == pytest.approx(100 * lg["lg_gb"], abs=0.06)
+    his = {k: 100 * sum(bba.launch_class(r["launch_angle"]) == k for r in mine) / n for k in ("gb", "ld", "fb", "pu")}
+    assert his["gb"] == pytest.approx(gb)
+    league_mix = {k: 100 * lg["lg_" + k] for k in his}
+    assert out["headline"]["type"] == bbp.PHRASES["type"]["batter"][bbp.type_key(his, league_mix, "batter")]      # the type is still read from the shares
     assert out["headline"]["type"] in bbp.PHRASES["type"]["batter"].values() and out["headline"]["quality"] in bbp.PHRASES["quality"]["batter"].values()
     xw, woba = out["results"]["expected"], out["results"]["produced"]
     assert out["results"]["gap"] == pytest.approx(woba - xw, abs=0.0006)
@@ -185,50 +174,43 @@ def test_a_hitters_payload_matches_his_balls_and_the_league(built):
     assert sum(out["results"]["hist"]) > 0 and "luck" not in out
     labels = [n_["label"] for n_ in out["numbers"]]
     assert "How hard he hits it" in labels and "Sprint speed" in labels
-    assert out["gate"] is True and out["mix"]["barrel"]["value"] >= 0 and out["summary"]
+    assert out["gate"] is True and "Barrels" in labels
 
 
 def test_a_pitchers_payload_is_the_balls_he_allowed_and_has_no_sprint_speed(built):
     conn, league = built
-    out = bbp.profile(conn, league, PITCHER, "pitcher")
+    out = bbp.profile(conn, PITCHER, "pitcher")
     assert out["title"] == "Batted balls allowed" and out["side"] == "pitcher"
     assert out["headline"]["type"] in bbp.PHRASES["type"]["pitcher"].values()
     assert "Sprint speed" not in [n["label"] for n in out["numbers"]]
     assert out["results"] is None and "luck" not in out          # a pitcher has no verdict against his contact and no gauge
 
 
-def test_the_ribbon_tint_is_his_value_per_kind_against_the_leagues_and_flips_for_a_pitcher(built):
+def test_the_payload_has_no_ribbon_no_barrel_strip_and_no_summary_that_only_labelled_them(built):
     conn, league = built
-    h, p = bbp.profile(conn, league, HITTER, "batter"), bbp.profile(conn, league, PITCHER, "pitcher")
-    woba = reader.load_league_woba(league)
-    lc = reader.league_contact_model(conn, woba, 2034)
-    balls = [r for r in rows(2034) if r["batter_id"] == HITTER and cq.is_batted(r)]
-    for k, t in h["mix"]["tint"].items():
-        mine = [lc.model.predict(r["exit_velo"], r["launch_angle"]) for r in balls if bba.launch_class(r["launch_angle"]) == k]
-        if len(mine) < bbp.MIN_CLASS_BALLS:
-            assert t is None
-        else:
-            d = sum(mine) / len(mine) - lc.class_values[k]
-            assert t == pytest.approx(0.5 + max(-1, min(1, d / bbp.TINT_SPAN)) * 0.5, abs=0.002)
-    assert all(t is None or 0 <= t <= 1 for t in p["mix"]["tint"].values())
+    h, p = bbp.profile(conn, HITTER, "batter"), bbp.profile(conn, PITCHER, "pitcher")
+    keys = {"show", "side", "season", "seasons", "bip", "min", "title", "gate", "state", "headline", "results", "numbers", "statcast"}
+    assert set(h) == keys and set(p) == keys
+    assert not {"mix", "summary"} & (set(h) | set(p))
+    assert h["results"] is not None and p["results"] is None
 
 
 def test_a_season_whose_gate_failed_leaves_out_every_expected_figure(league):
     seed(league, rows(2034, n=600, hitter_share=3))
     conn = get_connection(league)
     bba.refresh(conn, league)
-    out = bbp.profile(conn, league, HITTER, "batter")
+    out = bbp.profile(conn, HITTER, "batter")
     assert out["state"] == "ok" and out["gate"] is False and out["results"] is None
-    assert out["headline"]["quality"] is None and set(out["mix"]["tint"].values()) == {None}
-    assert out["mix"]["barrel"] is not None, "barrels are a class of ball, which needs no contact model"
+    assert out["headline"]["quality"] is None and "mix" not in out
+    assert "Barrels" in [n["label"] for n in out["numbers"]], "barrels are a class of ball, which needs no contact model"
     assert not [n for n in out["numbers"] if "should have" in n["label"]]
     conn.close()
 
 
 def test_the_season_asked_for_is_used_and_an_unknown_one_is_empty(built):
     conn, league = built
-    assert bbp.profile(conn, league, HITTER, "batter", 2033)["season"] == 2033
-    assert bbp.profile(conn, league, HITTER, "batter", 1999) == {"show": False}
+    assert bbp.profile(conn, HITTER, "batter", 2033)["season"] == 2033
+    assert bbp.profile(conn, HITTER, "batter", 1999) == {"show": False}
 
 
 
@@ -259,8 +241,8 @@ def hand_league(league_dir, players, side="batter", gate=1, sig="sig-1", **lg_ov
 
 def test_fifty_batted_balls_is_enough_and_forty_nine_is_so_far(league):
     conn = hand_league(league, [(1, 50, 0.38, 0.38), (2, 49, 0.38, 0.38)])
-    assert bbp.profile(conn, league, 1, "batter")["state"] == "ok"
-    assert bbp.profile(conn, league, 2, "batter")["state"] == "sofar"
+    assert bbp.profile(conn, 1, "batter")["state"] == "ok"
+    assert bbp.profile(conn, 2, "batter")["state"] == "sofar"
     conn.close()
 
 
@@ -317,10 +299,10 @@ def test_a_pitcher_has_no_verdict_against_his_contact_and_no_gauge_data(league):
     conn = hand_league(league, [(11, 200, 0.380, 0.320), (12, 200, 0.380, 0.360), (13, 200, 0.380, 0.380), (14, 200, 0.380, 0.420)],
                        side="pitcher")
     bbp.clear_histogram_cache()
-    out = bbp.profile(conn, league, 11, "pitcher")
+    out = bbp.profile(conn, 11, "pitcher")
     assert out["results"] is None and "luck" not in out
-    assert "lucky" not in json.dumps(out).lower() and "produced" not in out["summary"]
-    assert out["headline"]["type"] and out["mix"]["shares"]          # type and strength of contact are still there
+    assert "lucky" not in json.dumps(out).lower() and "produced" not in json.dumps(out["headline"]).lower()
+    assert out["headline"]["type"] and out["headline"]["quality"]          # type and strength of contact are still there
     conn.close()
 
 
@@ -330,12 +312,12 @@ def test_the_league_histogram_is_read_once_per_league_season_and_side_until_the_
     calls = []
     real = bba.season_totals_by_player
     monkeypatch.setattr(bba, "season_totals_by_player", lambda *a, **k: calls.append(a) or real(*a, **k))
-    bbp.profile(conn, league, 1, "batter")
-    bbp.profile(conn, league, 2, "batter")
+    bbp.profile(conn, 1, "batter")
+    bbp.profile(conn, 2, "batter")
     assert len(calls) == 1
     conn.close()
     conn = hand_league(league, [(1, 100, 0.38, 0.40), (2, 100, 0.38, 0.36)], sig="sig-2")       # a rebuilt season: read again
-    bbp.profile(conn, league, 1, "batter")
+    bbp.profile(conn, 1, "batter")
     assert len(calls) == 2
     conn.close()
 
@@ -343,22 +325,14 @@ def test_the_league_histogram_is_read_once_per_league_season_and_side_until_the_
 def test_null_league_values_leave_the_league_figure_blank_and_never_raise(league):
     conn = hand_league(league, [(1, 100, 0.38, 0.40)], lg_ev=None, lg_sweet=None, lg_sprint=None, lg_gb=None, lg_ld=None, lg_fb=None,
                        lg_pu=None, lg_barrel=None, lg_xwoba_con=None, lg_woba_con=None)
-    out = bbp.profile(conn, league, 1, "batter")
+    out = bbp.profile(conn, 1, "batter")
     assert out["state"] == "ok" and out["headline"]["type"] == "Balanced hitter"
     by = {n["label"]: n for n in out["numbers"]}
     assert by["How hard he hits it"]["league"] == "" and by["Balls at the best angle"]["league"] == "" and by["Sprint speed"]["league"] == ""
-    assert by["Ground balls"]["league"] == "" and out["mix"]["league"]["gb"] is None and "league" not in out["mix"]["tips"]["gb"]
-    assert out["mix"]["barrel"] is None and out["headline"]["quality"] is None
+    assert by["Ground balls"]["league"] == "" and out["headline"]["quality"] is None
     assert by["What the contact should have produced"]["league"] == "" and by["What it produced"]["league"] == ""
     json.dumps(out)
     conn.close()
-
-
-def test_the_tint_is_the_gap_per_ball_over_the_span_from_hand_numbers():
-    assert bbp.tint(0.400, 0.340, "batter") == 0.75             # 0.06 better per ball, half of TINT_SPAN: three quarters of the way to red
-    assert bbp.tint(0.400, 0.340, "pitcher") == 0.25            # the same balls allowed are worse for a pitcher
-    assert bbp.tint(0.340, 0.340, "batter") == 0.5
-    assert bbp.tint(0.700, 0.340, "batter") == 1.0 and bbp.tint(0.000, 0.340, "batter") == 0.0      # clamped
 
 
 def test_the_seasons_of_a_player_are_primary_key_lookups_not_a_table_scan(built):
@@ -370,14 +344,14 @@ def test_the_seasons_of_a_player_are_primary_key_lookups_not_a_table_scan(built)
 
 def test_the_payload_size_is_pinned_to_the_measured_size(built):
     conn, league = built
-    out = bbp.profile(conn, league, HITTER, "batter")
+    out = bbp.profile(conn, HITTER, "batter")
     size = len(json.dumps({k: v for k, v in out.items() if k not in ("fingerprint", "statcast")}))
-    assert 2400 <= size <= 3600, size                            # the card without either map: about 3.3 KB on this fixture
+    assert 1400 <= size <= 2300, size                            # the card without the map: about 1.8 KB on this fixture (3.3 KB with the ribbon and the barrels strip)
 
 
 def test_the_hard_hit_figure_carries_the_cut_as_a_note_and_no_league_figure(built):
     conn, league = built
-    item = next(n for n in bbp.profile(conn, league, HITTER, "batter")["numbers"] if n["label"] == "Balls in the league's hardest quarter")
+    item = next(n for n in bbp.profile(conn, HITTER, "batter")["numbers"] if n["label"] == "Balls in the league's hardest quarter")
     assert item["note"].endswith("+ mph") and "league" not in item
 
 
@@ -390,13 +364,13 @@ def test_where_a_hitters_results_sit_against_his_contact_is_said_in_one_plain_se
 
 def test_the_payload_is_pinned_to_the_measured_size_with_the_map(built):
     conn, league = built
-    sizes = [len(json.dumps(bbp.profile(conn, league, pid, side))) for pid, side in ((HITTER, "batter"), (PITCHER, "pitcher"))]
-    assert all(14000 <= n <= 20000 for n in sizes), sizes      # measured 19,386 and 18,802 bytes on this fixture: 600 dots and the class regions
+    sizes = [len(json.dumps(bbp.profile(conn, pid, side))) for pid, side in ((HITTER, "batter"), (PITCHER, "pitcher"))]
+    assert all(16000 <= n <= 19000 for n in sizes), sizes      # measured 18,359 and 17,893 bytes on this fixture (19,386 and 18,802 with the ribbon and the strip): 600 dots and the class regions
 
 
 def test_the_old_grid_map_is_gone_from_the_payload_and_the_numbers(built):
     conn, league = built
-    d = bbp.profile(conn, league, HITTER, "batter")
+    d = bbp.profile(conn, HITTER, "batter")
     assert "fingerprint" not in d
     labels = " ".join(n["label"] for n in d["numbers"])
     assert "on the map" not in labels and "off the map" not in labels
@@ -405,11 +379,11 @@ def test_the_old_grid_map_is_gone_from_the_payload_and_the_numbers(built):
 def test_outside_the_band_a_hitter_behind_his_contact_is_told_how_far_and_inside_it_nothing_is_said(league):
     conn = hand_league(league, [(1, 400, 0.380, 0.330), (2, 400, 0.380, 0.370), (3, 400, 0.380, 0.400), (4, 400, 0.380, 0.420)])
     bbp.clear_histogram_cache()
-    out = bbp.profile(conn, league, 1, "batter")["results"]
+    out = bbp.profile(conn, 1, "batter")["results"]
     assert out["kind"] == "behind" and out["word"] == "Results behind contact"
     assert out["tip"].endswith(" Further behind his contact than 75% of the league's hitters.")
     assert "his contact should have produced" in out["tip"]
-    assert "further" not in bbp.profile(conn, league, 2, "batter")["results"]["tip"].lower()        # -0.010 at 400 balls (band 0.029)
+    assert "further" not in bbp.profile(conn, 2, "batter")["results"]["tip"].lower()        # -0.010 at 400 balls (band 0.029)
     conn.close()
 
 
