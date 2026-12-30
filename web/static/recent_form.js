@@ -30,7 +30,8 @@
   var ctl = { win: null, unit: null, stat: null };           /* the title's parts, built on the first reply */
   /* sel: what the title shows (the choice, as soon as it is made). confirmed: the last choice a reply came back for.
      data: the last good reply (the menus read it, also while the body shows an error). menu: the open menu, if any. */
-  var state = { sel: null, confirmed: null, failed: null, failedRemember: false, pending: {}, data: null, seq: 0, noteOpen: false, menu: null };
+  var state = { sel: null, confirmed: null, failed: null, failedRemember: false, pending: {}, data: null, seq: 0, noteOpen: false, menu: null,
+                bandHidden: false };
 
   /* What the reader chose before: a window and a stat, either of which may be absent (a stat picked on a first visit
      remembers no window, so the player's own default still applies). */
@@ -40,12 +41,15 @@
       if (saved) {
         return {
           window: WINDOWS.indexOf(saved.window) !== -1 ? saved.window : null,
-          stat: typeof saved.stat === 'string' ? saved.stat : null
+          stat: typeof saved.stat === 'string' ? saved.stat : null,
+          band: saved.band === 'hide' || saved.band === 'show' ? saved.band : null     /* only a choice the reader made */
         };
       }
     } catch (e) { /* private mode or bad JSON: nothing remembered */ }
-    return { window: null, stat: null };
+    return { window: null, stat: null, band: null };
   }
+
+  state.bandHidden = readRaw().band === 'hide';              /* the band is on unless this reader hid it */
 
   function readSaved() {
     var raw = readRaw();
@@ -54,11 +58,14 @@
 
   /* Remember one choice: part is {window: n} or {stat: key}. The other field is left exactly as stored. */
   function save(part) {
-    var raw = readRaw();
+    var raw = readRaw(), out;
     if (part.window !== undefined) { raw.window = part.window; }
     if (part.stat !== undefined) { raw.stat = part.stat; }
+    if (part.band !== undefined) { raw.band = part.band; }
+    out = { window: raw.window, stat: raw.stat };
+    if (raw.band !== null) { out.band = raw.band; }                /* absent until the reader picks Hide or Show: the default is never stored */
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ window: raw.window, stat: raw.stat }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(out));
     } catch (e) { /* storage unavailable: the choice just is not remembered */ }
   }
 
@@ -373,7 +380,96 @@
     var text = s.label + ' over the last ' + data.window + ' ' + data.unit_name + ', from ' + fmt(data, first.v) + ' to ' + fmt(data, last.v) +
       '. Now ' + fmt(data, data.current) + ', season ' + fmt(data, data.season_value);
     if (data.league !== null) { text += ', league average ' + fmt(data, data.league); }
-    return text + '.' + (data.standing_text ? ' ' + data.standing_text + '.' : '');
+    text += '.' + (data.standing_text ? ' ' + data.standing_text + '.' : '');
+    var ex = bandOn(data);
+    if (ex && !state.bandHidden) { text += ' ' + bandText(data, ex); }
+    return text;
+  }
+
+  /* ---------- the ratings band (#145): where players with his ratings usually land ---------- */
+
+  /* The reply's band, or null when there is none to draw: not shown (a short window, a stat or a league whose ratings explain
+     too little, no ratings) or without numbers. The server decides; nothing here re-derives it. */
+  function bandOf(data) {
+    var e = data.expected;
+    if (!e || e.shown !== true || typeof e.value !== 'number' || typeof e.low !== 'number' || typeof e.high !== 'number') { return null; }
+    return e;
+  }
+
+  function bandText(data, ex) {
+    return 'His ratings expect about ' + fmt(data, ex.value) + ', usually between ' + fmt(data, ex.low) + ' and ' + fmt(data, ex.high) + '.';
+  }
+
+  function bandRange(data, ex) { return fmt(data, ex.low) + '\u2013' + fmt(data, ex.high); }
+
+  /* The band shows only when the reply has one and the reader has not hidden it. A hidden band takes nothing with it into the
+     chart: the y range, the figure's text and the hover line are the plain chart's. */
+  function bandOn(data) { return state.bandHidden ? null : bandOf(data); }
+
+  /* The right-edge labels. "Ratings" stays on its own line, at its centre line (kept inside the plot); the "Lg avg" block (two
+     lines: the name and the value) is what moves when the two lines are close, below or above the "Ratings" label, inside the
+     plot, with a short leader to its dashed line. Returns the baselines: ``band`` and ``lg`` (the league block's first line, or
+     null without a league value). */
+  function labelPlacement(ye, ly, top, bottom) {
+    var band = Math.min(bottom - 3, Math.max(top + 9, ye + 3));
+    if (ly === null) { return { band: band, lg: null }; }
+    var wanted = ly - 1, tries = [wanted, ly >= ye ? band + 15 : band - 24, ly >= ye ? band - 24 : band + 15], i, lg;
+    function clash(y) { return y + 13 > band - 10 && y - 9 < band + 3; }
+    for (i = 0; i < tries.length; i += 1) {
+      lg = Math.min(bottom - 13, Math.max(top + 9, tries[i]));
+      if (!clash(lg)) { break; }
+    }
+    return { band: band, lg: lg };
+  }
+
+  function drawBand(svg, ex, g) {
+    var top = Math.max(g.T, g.y(ex.high)), bottom = Math.min(g.T + g.ph, g.y(ex.low)), ye = g.y(ex.value);
+    var band = svgEl('g', { 'class': 'rf-band', 'aria-hidden': 'true' });
+    band.appendChild(svgEl('rect', { 'class': 'rf-band-fill', x: g.L, y: top, width: g.W - g.R - g.L, height: Math.max(1, bottom - top) }));
+    if (g.y(ex.high) >= g.T) { band.appendChild(svgEl('line', { 'class': 'rf-band-edge', x1: g.L, x2: g.W - g.R, y1: top, y2: top })); }
+    if (g.y(ex.low) <= g.T + g.ph) { band.appendChild(svgEl('line', { 'class': 'rf-band-edge', x1: g.L, x2: g.W - g.R, y1: bottom, y2: bottom })); }
+    band.appendChild(svgEl('line', { 'class': 'rf-band-centre', x1: g.L, x2: g.W - g.R, y1: ye, y2: ye }));
+    var label = svgEl('text', { 'class': 'rf-band-lab', x: g.W - g.R + 7, y: g.labelY });
+    label.textContent = 'Ratings';
+    band.appendChild(label);
+    svg.appendChild(band);
+  }
+
+  /* the one line under the chart: what the shaded band is, and the reader's Hide or Show */
+  function bandLegend(data) {
+    var row = make('p', 'rf-explain'), text = make('span', 'rf-explain-t', 'Shaded: where players with his ratings usually land.');
+    var swatch = make('span', 'rf-sw');
+    swatch.setAttribute('aria-hidden', 'true');
+    var btn = make('button', 'rf-band-toggle', state.bandHidden ? 'Show' : 'Hide');
+    btn.type = 'button';
+    btn.setAttribute('data-rf', 'band-toggle');
+    btn.setAttribute('aria-label', (state.bandHidden ? 'Show' : 'Hide') + ' the ratings band');
+    btn.addEventListener('click', function () {
+      state.bandHidden = !state.bandHidden;
+      save({ band: state.bandHidden ? 'hide' : 'show' });
+      applyBand(data);
+    });
+    row.appendChild(swatch);
+    row.appendChild(text);
+    row.appendChild(btn);
+    return row;
+  }
+
+  /* Hide or Show patches only the chart and the legend row: the chart is drawn again (the y range follows the band: the centre
+     line is in the range only while it is shown), in a fresh element in the same place; the title, the summary and the button
+     (which keeps focus) stay. */
+  function applyBand(data) {
+    root.classList.toggle('rf-band-off', state.bandHidden);
+    var btn = root.querySelector('[data-rf="band-toggle"]'), old = root.querySelector('[data-rf="chart"]');
+    if (btn) {
+      btn.textContent = state.bandHidden ? 'Show' : 'Hide';
+      btn.setAttribute('aria-label', (state.bandHidden ? 'Show' : 'Hide') + ' the ratings band');
+    }
+    if (old) {
+      var fresh = chart(data);
+      old.replaceWith(fresh);
+      drawChart(fresh, data);
+    }
   }
 
   function chart(data) {
@@ -391,6 +487,8 @@
     /* a point can have no value (a FIP window with too few outs): the line has a gap there and nothing is drawn or hovered */
     var vals = pts.map(function (p) { return p.v; }).filter(function (v) { return v !== null; });
     if (data.league !== null) { vals.push(data.league); }
+    var ex = bandOn(data);
+    if (ex) { vals.push(ex.value); }                           /* the centre line is always in view; the band is cut at the plot's edge */
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.1 || 0.01;
     lo -= pad; hi += pad;
     var nt = niceTicks(lo, hi);
@@ -404,6 +502,9 @@
     var defs = svgEl('defs');
     defs.appendChild(gradient(data, lo, hi, T, T + ph));
     svg.appendChild(defs);
+    var ly = data.league !== null ? y(data.league) : null;
+    var places = labelPlacement(ex ? y(ex.value) : (ly === null ? 0 : ly), ly, T, T + ph);       /* the league label moves only for the band's */
+    if (ex) { drawBand(svg, ex, { y: y, L: L, W: W, R: R, T: T, ph: ph, labelY: places.band }); }   /* under the grid and the line */
     nt.ticks.forEach(function (v) {
       svg.appendChild(svgEl('line', { 'class': 'rf-grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }));
       var t = svgEl('text', { x: L - 9, y: y(v) + 3.5, 'text-anchor': 'end' });
@@ -415,9 +516,12 @@
     title.textContent = name;
     svg.appendChild(title);
     if (data.league !== null) {
-      var ly = y(data.league);
+      var lgY = ex ? places.lg : ly - 1;
       svg.appendChild(svgEl('line', { 'class': 'rf-league-line', x1: L, x2: W - R + 4, y1: ly, y2: ly }));
-      var a = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: ly - 1 }), b = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: ly + 10 });
+      if (Math.abs(lgY - (ly - 1)) > 3) {                      /* the label moved off its line for the band's: a short leader joins them */
+        svg.appendChild(svgEl('line', { 'class': 'rf-lg-leader', x1: W - R + 5, x2: W - R + 5, y1: ly, y2: lgY - 4 }));
+      }
+      var a = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: lgY }), b = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: lgY + 10 });
       a.textContent = 'Lg avg';
       b.textContent = fmt(data, data.league);
       svg.appendChild(a);
@@ -456,8 +560,14 @@
       /* a hitter's point is "Last PA: Aug 13th"; a pitcher's window ends on a batter in some outing: "Through Aug 13" */
       tip.appendChild(make('div', 'rf-t-m', data.unit === 'BF' ? 'Through ' + dateShort(p.d) : 'Last ' + data.unit + ': ' + dateText(p.d)));
       tip.appendChild(make('div', 'rf-t-d', data.unit + ' ' + Math.max(1, p.pa - data.window + 1) + '\u2013' + p.pa));
-      var tw = tip.offsetWidth;
+      if (ex && !state.bandHidden) {
+        tip.appendChild(make('div', 'rf-t-d rf-t-x', 'Expected from his ratings: ' + fmt(data, ex.value) + ' (usual range ' + bandRange(data, ex) + ')'));
+      }
+      var tw = tip.offsetWidth, th = tip.offsetHeight, py = y(p.v);
       tip.style.left = Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px';
+      /* out of the way of the point it describes: a point in the upper half gets the tooltip along the bottom of the plot, one in
+         the lower half along the top (the taller hover line would otherwise sit on the line near its latest points) */
+      tip.style.top = (py < T + ph / 2 ? Math.max(6, H - th - 6) : 6) + 'px';
     }
     function hide() {
       guide.setAttribute('visibility', 'hidden');
@@ -519,17 +629,20 @@
     } else if (valued(data) > 0) {
       box = chart(data);
       frag.appendChild(box);
+      if (bandOf(data)) { frag.appendChild(bandLegend(data)); }
     } else {                                                    /* every point in this window lacks a value: say so, draw nothing */
       frag.appendChild(make('p', 'rf-state', data.stat === 'fip' ? 'Too few outs for FIP in this window' : 'Nothing to show for this window.'));
     }
     ui.body.textContent = '';
     ui.body.appendChild(frag);
     if (box) { drawChart(box, data); }
+    root.classList.toggle('rf-band-off', state.bandHidden);
   }
 
   function renderNote(data) {
     var s = statOf(data, data.stat);
-    ui.note.textContent = (s ? s.tip : '') + ' ' + data.standing_note;
+    var ex = bandOf(data);
+    ui.note.textContent = (s ? s.tip : '') + ' ' + data.standing_note + (ex && ex.note ? ' ' + ex.note : '');
     ui.note.hidden = !state.noteOpen;
     ui.info.setAttribute('aria-expanded', String(state.noteOpen));
   }

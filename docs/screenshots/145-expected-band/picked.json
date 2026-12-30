@@ -1,0 +1,12 @@
+{
+ "hitters": {
+  "inline": -0.01,
+  "above": 1.86,
+  "below": -1.82
+ },
+ "pitchers": {
+  "inline": 0.0,
+  "above": 1.82,
+  "below": -1.78
+ }
+}
