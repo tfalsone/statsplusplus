@@ -1,4 +1,4 @@
-"""tests/test_batted_ball_card_page.py: the batted-ball card's shell on the Statcast tab, and its teaser on the player page (#145).
+"""tests/test_batted_ball_card_page.py: the batted-ball card's shell on the Statcast tab, and the one Statcast line in the player page's stats panel (#145).
 
 The page is built by the real app against the Advanced tab's fixture leagues (one with aggregates, one without). What the browser does with
 the script is in tests/test_batted_ball_card_browser.py (Playwright, skipped where it is not installed); here the shell, its gate, its place on
@@ -41,10 +41,10 @@ def test_a_player_with_aggregate_rows_gets_the_hidden_shell_with_its_endpoint(cl
     assert "/static/batted_balls.js" in html and "/static/batted_balls.css" in html
 
 
-def test_the_teaser_sits_between_recent_form_and_the_percentile_rankings_and_the_card_is_not_on_the_player_page(client_a):
+def test_the_line_sits_in_the_stats_panel_above_recent_form_and_the_card_is_not_on_the_player_page(client_a):
     html = page(client_a, 100, tab=False)
-    assert html.index('id="recent-form"') < html.index('id="sc-teaser"') < html.index("Percentile Rankings")
-    assert 'id="batted-balls"' not in html
+    assert html.index("snapshot-table") < html.index('id="sc-line"') < html.index('id="recent-form"') < html.index("Percentile Rankings")
+    assert 'id="batted-balls"' not in html and "sc-teaser" not in html
 
 
 def test_a_pitcher_gets_the_shell_too(client_a):
@@ -57,12 +57,12 @@ def test_a_pitcher_gets_the_shell_too(client_a):
     conn.commit()
     conn.close()
     assert 'id="batted-balls"' in page(client_a, 101)
-    assert 'id="sc-teaser"' in page(client_a, 101, tab=False)
+    assert 'id="sc-line"' in page(client_a, 101, tab=False)
 
 
-def test_a_league_without_aggregates_gets_no_shell_and_no_teaser(client_b):
+def test_a_league_without_aggregates_gets_no_shell_and_no_line(client_b):
     html = page(client_b, 100, tab=False)
-    assert 'id="batted-balls"' not in html and "batted_balls.js" not in html and 'id="sc-teaser"' not in html
+    assert 'id="batted-balls"' not in html and "batted_balls.js" not in html and 'id="sc-line"' not in html
 
 
 def test_a_player_with_no_rows_gets_no_shell(client_a):
@@ -75,7 +75,7 @@ def test_a_player_with_no_rows_gets_no_shell(client_a):
     conn.commit()
     conn.close()
     html = page(client_a, 102, tab=False)
-    assert 'id="batted-balls"' not in html and 'id="sc-teaser"' not in html
+    assert 'id="batted-balls"' not in html and 'id="sc-line"' not in html
 
 
 def _strip(css: str) -> str:
@@ -115,7 +115,7 @@ def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_s
 
 
 def test_the_statcast_files_follow_the_same_rules_no_inline_script_scoped_styles_no_markup_from_data():
-    for name in ("_statcast.html", "_statcast_teaser.html"):
+    for name in ("_statcast.html", "_statcast_line.html"):
         html = (_ROOT / "web" / "templates" / name).read_text()
         for body in re.findall(r"<script(?![^>]*\bsrc=)(?![^>]*application/json)[^>]*>(.*?)</script>", html, re.S):
             assert not body.strip(), f"inline executable script in {name}"
@@ -126,7 +126,7 @@ def test_the_statcast_files_follow_the_same_rules_no_inline_script_scoped_styles
             continue
         for part in sel.split(","):
             assert part.strip().startswith((".sc-", ".bbc")), part
-    for name in ("statcast_map.js", "statcast_teaser.js"):
+    for name in ("statcast_map.js", "statcast_overview.js"):
         js = (STATIC / name).read_text()
         assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "{{" not in js and "document.write" not in js and "eval(" not in js, name
     # the one place the map sets a style from data is a width, a left edge and an opacity through the CSS object model, never markup
@@ -141,3 +141,21 @@ def test_the_barrel_red_is_written_once_in_a_token_and_the_map_palette_uses_it()
     assert "--bbc-class-barrel" in src and "e8322c" not in src and "d42f2b" not in src, "the docstring names the token, not a value"
     for path in list(STATIC.glob("*.css")) + list(STATIC.glob("*.js")):
         assert "d42f2b" not in path.read_text(), path.name           # the earlier value is nowhere
+
+
+def test_the_overview_line_has_its_own_rules_scoped_to_sc_line_with_the_recent_form_panels_text_colours():
+    """The headline's phrase colours are the Recent form panel's (the same grey-centred red and blue text); the rules live in the stylesheet
+    every page loads, scoped to ``.sc-line``, so the Overview needs no extra file and no ``.bbc`` rules."""
+    css = (STATIC / "style.css").read_text()
+    rf = (STATIC / "recent_form.css").read_text()
+    block = "\n".join(re.findall(r"[^{}\n]*\.sc-line[^{}]*\{[^}]*\}", _strip(css)))
+    assert block, "the .sc-line rules are in style.css"
+    for mine, theirs in (("--sc-line-better", "--rf-hot-text"), ("--sc-line-worse", "--rf-cold-text")):
+        value = re.search(re.escape(theirs) + r":\s*([^;]+);", rf).group(1).strip()
+        assert re.search(re.escape(mine) + r":\s*" + re.escape(value) + ";", block), (mine, value)
+    for sel in re.findall(r"([^{}]+)\{", block):
+        for part in sel.split(","):
+            assert ".sc-line" in part, part
+    assert "#" not in re.sub(r"var\(--[a-z-]+\)", "", re.sub(r"/\*.*?\*/", "", block)).replace("#sc-line", ""), "no fixed colours: design tokens only"
+    assert ".sc-teaser" not in css and ".sc-teaser" not in (STATIC / "statcast.css").read_text()
+    assert not (STATIC / "statcast_teaser.js").exists() and not (_ROOT / "web" / "templates" / "_statcast_teaser.html").exists()

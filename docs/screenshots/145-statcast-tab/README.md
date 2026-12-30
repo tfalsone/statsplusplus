@@ -9,9 +9,8 @@ Taken from this branch's real app (`src/serve.py`) on a snapshot copy of a leagu
 | `3-key-outs-hidden`, `4-key-only-home-runs`, `5-key-show-all` | The result key: one result deselected, only one selected, everything reselected |
 | `6-bins-outs-hidden` | Over 700 balls: bins shaded by the selected results only |
 | `7-hover-dot`, `8-hover-class-key`, `9-numbers-open` | Hover tooltips and "Show the numbers" |
-| `10-player-page-*-teaser` | The player page after the move: Recent form and the one-line teaser |
 
-Shots 1 to 6 and 10 exist at 1240 px (`-desktop`, cropped to the card except 2 and 10) and at the real 390 px viewport (`-narrow`); 7, 8 and 9 (hover tooltips and the open disclosure) and 2 exist at 1240 px only.
+Shots 1 to 6 exist at 1240 px (`-desktop`, cropped to the card except 2) and at the real 390 px viewport (`-narrow`); 7, 8 and 9 (hover tooltips and the open disclosure) and 2 exist at 1240 px only.
 
 **390 px and issue #141.** The page is wider than the viewport at 390 px (scroll width 844) on every page of the app, because of the header; it is not caused by this tab. The card fits inside its own column (`cardOverflow` 0 in every case). The tab bar is 342 px wide, inside the 390 px window, with 576 px of tabs in it: it scrolls inside itself, and the current tab (Statcast) is centred in the bar (`scrollLeft` 137); at 1240 px the bar is 1192 px and nothing overflows. The numbers are in `shots/_measurements.json`. The narrow shots are the real page, not clipped.
 
