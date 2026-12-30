@@ -292,7 +292,7 @@ def test_ratings_that_explain_nothing_still_get_a_band_flagged_weak(tmp_path):
     fit = ef.league_fits(conn, d, SEASON, "batter").fits["k_pct"]
     conn.close()
     assert fit.r2 < ef.WEAK_R2 and fit.usable                      # the coverage gate passes: the band is not worse for a weak stat
-    assert all(ef.COVERAGE_LOW <= share <= ef.COVERAGE_HIGH for _, share, _ in fit.judged)
+    assert all(ef.COVERAGE_LOW <= share <= ef.COVERAGE_HIGH for _, share, _, _ in fit.judged)
 
 
 def test_ratings_that_explain_the_stat_are_not_weak_and_hold_their_coverage(tmp_path):
@@ -614,8 +614,8 @@ def test_the_held_out_coverage_is_counted_by_hand_on_a_tiny_league():
     got = ef._coverage("k", [flat] * 5, {7: ([0.0], one_in_four), 8: ([0.0], all_strikeouts)})
     # a window of 50 holds 13 games (52 batters); a value is taken after every second game: games 14, 16, 18 and 20, four a player.
     # His windows are all .25, the expected value: inside. The other's are all 1.0: outside, the band's half width is sqrt(.01 / 52).
-    assert got[0] == (50, 0.5, 8)
-    assert got[1] == (100, 0.0, 0) and got[2] == (200, 0.0, 0)                       # 25 games would be needed for 100: neither has them
+    assert got[0] == (50, 0.5, 8, 2)                                                  # eight values, from two players
+    assert got[1] == (100, 0.0, 0, 0) and got[2] == (200, 0.0, 0, 0)                 # 25 games would be needed for 100: neither has them
 
 
 def test_clusters_come_in_game_order_whatever_order_the_rows_were_stored_in(tmp_path):
@@ -635,7 +635,7 @@ def test_a_band_that_does_not_hold_its_coverage_is_not_shown(tmp_path):
     conn = get_connection(d)
     fit = ef.league_fits(conn, d, SEASON, "batter").fits["k_pct"]
     conn.close()
-    assert any(share < ef.COVERAGE_LOW for _, share, _ in fit.judged) and not fit.usable
+    assert any(share < ef.COVERAGE_LOW for _, share, _, _ in fit.judged) and not fit.usable
     r = ask(d, next(iter(info)))
     assert r["shown"] is False and r["reason"] == "poor_coverage"
 
@@ -648,17 +648,89 @@ def test_the_coverage_gate_is_a_range_not_a_floor(tmp_path, monkeypatch):
 
 def test_a_stat_with_too_few_held_out_values_is_not_judged_and_two_judged_windows_are_needed(tmp_path, monkeypatch):
     d, info = make_rich_league(tmp_path, n=100, seed=4)
-    monkeypatch.setattr(ef, "MIN_POINTS", 10 ** 9)
+    monkeypatch.setattr(ef, "MIN_JUDGED_PLAYERS", 10 ** 9)
     assert ask(d, next(iter(info)))["reason"] == "no_fit"                       # nothing could be judged: not stable
 
 
-def test_a_band_wider_than_the_leagues_own_spread_of_rolling_values_is_hidden(tmp_path, monkeypatch):
-    d, info = make_rich_league(tmp_path, n=100, seed=4)
-    r = ask(d, next(iter(info)), "woba")
-    assert r["shown"] is True                                                    # by default no band is wider than twice the spread
+def test_no_band_is_hidden_for_being_wide_an_honest_band_stays_under_twice_the_leagues_spread(rich_pitchers):
+    # half^2 = v / n + tau^2 and tau^2 is the players' spread less what the ratings explain and less the season's sampling, so a
+    # typical band is never as wide as twice the league's own spread of rolling values at the same window: no such rule is kept.
+    d, info = rich_pitchers
+    assert "too_wide" not in ef.REASONS and not hasattr(ef, "TOO_WIDE")
     conn = get_connection(d)
-    fit = ef.league_fits(conn, d, SEASON, "batter").fits["woba"]
+    fits = ef.league_fits(conn, d, SEASON, "pitcher").fits
     conn.close()
-    assert fit.spread(100) > fit.spread(400) > math.sqrt(fit.var_obs)           # a longer window spreads less, never below the players' own spread
-    monkeypatch.setattr(ef, "TOO_WIDE", 0.5)
-    assert ask(d, next(iter(info)), "woba")["reason"] == "too_wide"
+    for key, fit in fits.items():
+        m = fit.full
+        for w in (50, 100, 200):
+            units = w * fit.per_pa
+            half = math.sqrt(m.unit_variance(m.mean) / units + m.tau2)
+            assert 2 * half < 2 * fit.spread(units), (key, w)
+            assert fit.spread(units) > math.sqrt(fit.var_obs)                    # a window spreads more than whole seasons do
+
+
+def hand_fit(shares, r2=0.6, players=200):
+    """A fit whose held-out coverage at 50, 100 and 200 is ``shares``; everything else is a flat, finite map."""
+    flat = ef._Map(beta=(0.25,), tau2=0.001, va=0.2, vb=0.0, mean=0.25)
+    return ef.StatFit("k", ("ks",), (flat,) * ef.FOLDS, flat, frozenset(), r2, 1.0,
+                      coverage=tuple((w, s, 5000, players) for w, s in zip((50, 100, 200), shares)))
+
+
+@pytest.mark.parametrize("share,ok", [(0.62, True), (0.6199, False), (0.74, True), (0.7401, False), (0.68, True)])
+def test_the_gate_accepts_62_to_74_percent_at_every_judged_window_and_nothing_outside(share, ok):
+    assert ef.COVERAGE_LOW == 0.62 and ef.COVERAGE_HIGH == 0.74
+    assert hand_fit((0.68, share, 0.68)).usable is ok
+
+
+def test_the_case_that_set_the_range_a_strong_stat_at_64_8_percent_is_shown_and_not_weak():
+    fit = hand_fit((0.663, 0.656, 0.648), r2=0.72)      # held-out coverage that a 65-71% gate hid
+    assert fit.usable and not fit.weak
+
+
+def test_a_hand_built_weak_stat_that_holds_its_coverage_is_shown_flagged_weak():
+    fit = hand_fit((0.678, 0.680, 0.678), r2=0.34)
+    assert fit.usable and fit.weak
+    assert not hand_fit((0.678, 0.680, 0.678), r2=0.40).weak                 # the floor itself is not weak
+
+
+def test_a_window_is_judged_by_its_players_not_its_overlapping_values():
+    assert len(hand_fit((0.68, 0.68, 0.68), players=ef.MIN_JUDGED_PLAYERS).judged) == 3
+    few = hand_fit((0.68, 0.68, 0.68), players=ef.MIN_JUDGED_PLAYERS - 1)     # thousands of values, from too few players
+    assert few.judged == () and not few.stable and not few.usable
+
+
+def test_the_coverage_of_fip_skips_a_window_with_fewer_outs_than_the_chart_draws_fip_for():
+    from statsplusplus import rolling_stats as rs
+    flat = ef._Map(beta=(4.0,), tau2=0.0, va=50.0, vb=0.0, mean=4.0)
+
+    def games(outs):                                   # 25 games of 4 batters faced, each with this many outs and one strikeout
+        return [[4.0, 4.0, 0, 0, 1.0, 0, 0, 0, 0, 0, 0, float(outs)] for _ in range(25)]
+    # a window of 50 holds 13 games: 13 outs when each game has one, 0 when none has any
+    enough = ef._coverage("fip", [flat] * 5, {1: ([0.0], games(1))})
+    none = ef._coverage("fip", [flat] * 5, {1: ([0.0], games(0))})
+    assert 13 >= rs.MIN_FIP_OUTS and enough[0][2] > 0
+    assert none[0][2] == 0                             # no outs: no FIP, as on the chart
+    short = [[4.0, 4.0, 0, 0, 1.0, 0, 0, 0, 0, 0, 0, 0.5] for _ in range(25)]       # 6.5 outs over 13 games: under the chart's 12
+    assert ef._coverage("fip", [flat] * 5, {1: ([0.0], short)})[0][2] == 0
+
+
+def test_the_fip_core_uses_the_charts_own_weights(monkeypatch):
+    from statsplusplus import rolling_stats as rs
+    tot = [10, 8, 3, 5, 2, 1, 0, 1, 3.0, 3.3, 1, 30]
+    monkeypatch.setattr(rs, "FIP_WEIGHTS", (10, 1, -1))
+    assert ef.season_value("fip", tot) == pytest.approx((10 * 1 + 1 * 1 - 1 * 2) / 10)
+
+
+def test_new_pitching_lines_move_the_pitcher_signature_and_not_the_hitter_one(rich_pitchers):
+    d, _ = rich_pitchers
+    conn = get_connection(d)
+    before_p, before_b = ef._signature(conn, d, SEASON, "pitcher"), ef._signature(conn, d, SEASON, "batter")
+    conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, outs, er, hra, bb, hp, k, bf) "
+                 "VALUES (901, ?, 1, 1, 30, 9, 1, 2, 0, 5, 40)", (SEASON,))
+    try:
+        assert ef._signature(conn, d, SEASON, "pitcher") != before_p
+        assert ef._signature(conn, d, SEASON, "batter") == before_b
+    finally:
+        conn.execute("DELETE FROM pitching_stats WHERE player_id = 901")
+        conn.commit()
+        conn.close()

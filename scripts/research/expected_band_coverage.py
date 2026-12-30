@@ -7,8 +7,8 @@ the out-of-fold R-squared, whether the band is flagged weak, the gate's verdict 
 and then the same coverage counted again from the stored plate appearances exactly as the chart draws them (rolling values of 50,
 100 and 200 plate appearances or batters faced, one per game day for a hitter and every fifth batter for a pitcher, for players
 whose own season was not in the fold that made their line, so it is held-out data; the aim is about two in three), the band's
-half width for a typical player at 100, and how wide the band is against the league's own spread of rolling values (the hide
-rule is a ratio over 2). A pitcher's FIP is also checked as the chart draws it, from the innings his outs make.
+half width for a typical player at 100, and how wide the band is against the league's own spread of rolling values (a
+diagnostic: no rule hides a band by it). A pitcher's FIP is also checked as the chart draws it, from the innings his outs make.
 """
 import sqlite3
 import sys
@@ -45,7 +45,7 @@ def main(league_dir: Path) -> None:
             half = {w: (m.unit_variance(m.mean) / (w * fit.per_pa) + m.tau2) ** 0.5 for w in WINDOWS}
             ratio = {w: 2 * half[w] / fit.spread(w * fit.per_pa) for w in WINDOWS}
             verdict = fits.why.get(key, "shown") + (" (weak)" if fit.weak else "")
-            own = "  ".join(f"w{w}: {s:.3f} (n={n})" for w, s, n in fit.coverage)
+            own = "  ".join(f"w{w}: {s:.3f} (n={n}, {p} players)" for w, s, n, p in fit.coverage)
             print(f"  {key:11s} R2 {fit.r2:.2f}  {verdict}  players {len(fit.members)}\n"
                   f"      module held-out coverage  {own}\n"
                   f"      typical half width at 50/100/200  {half[50]:.4f} / {half[100]:.4f} / {half[200]:.4f}   "
@@ -95,7 +95,7 @@ def main(league_dir: Path) -> None:
                             hit[w][0] += abs(val - exp) <= hw
                         if made and opref[end] - opref[end - w] >= rs.MIN_FIP_OUTS:         # FIP as the chart draws it, over the window's innings
                             innings = (opref[end] - opref[end - w]) / 3.0
-                            shown_fip = (13 * tot[ef._HR] + 3 * (tot[ef._BB] + tot[ef._HBP]) - 2 * tot[ef._K]) / innings + fit.affine[1]
+                            shown_fip = (rs.FIP_WEIGHTS[0] * tot[ef._HR] + rs.FIP_WEIGHTS[1] * (tot[ef._BB] + tot[ef._HBP]) + rs.FIP_WEIGHTS[2] * tot[ef._K]) / innings + fit.affine[1]
                             fip_hit[w][1] += 1
                             fip_hit[w][0] += abs(shown_fip - (exp * fit.affine[0] + fit.affine[1])) <= hw * fit.affine[0]
             cov = "  ".join(f"w{w}: {h[0] / h[1]:.3f} (n={h[1]})" for w, h in hit.items() if h[1])
