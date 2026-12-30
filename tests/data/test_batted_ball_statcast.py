@@ -59,7 +59,7 @@ def test_up_to_the_cap_every_ball_is_a_dot_and_over_it_the_balls_come_as_counts_
 
 def test_the_region_table_is_in_the_reply_and_is_the_class_tables(built):
     conn, league = built
-    out = bbp.profile(conn, league, HITTER, "batter")["statcast"]
+    out = bbp.profile(conn, HITTER, "batter")["statcast"]
     assert out["regions"] == bc.region_columns() and out["ev_step"] == bc.EV_STEP
     assert 1000 < len(json.dumps(out["regions"])) < 2000                # measured 1,625 bytes: a constant table sent in every reply
 
@@ -67,7 +67,7 @@ def test_the_region_table_is_in_the_reply_and_is_the_class_tables(built):
 def test_a_profile_has_his_balls_his_classes_and_the_leagues_class_shares(built):
     conn, league = built
     reader.clear_contact_cache()
-    d = bbp.profile(conn, league, HITTER, "batter")
+    d = bbp.profile(conn, HITTER, "batter")
     sc = d["statcast"]
     mine = [r for r in rows(2034) if r["batter_id"] == HITTER and r["launch_angle"] is not None]
     assert len(sc["balls"]) == d["bip"] == len(mine)
@@ -79,22 +79,24 @@ def test_a_profile_has_his_balls_his_classes_and_the_leagues_class_shares(built)
     assert sum(sc["tally"].values()) == len(mine)
 
 
-def test_barrels_on_the_ribbon_and_in_the_numbers_are_the_barrel_class_counted_from_the_raw_balls(built):
+def test_barrels_in_the_numbers_are_the_barrel_class_counted_from_the_raw_balls(built):
     conn, league = built
-    d = bbp.profile(conn, league, HITTER, "batter")
+    d = bbp.profile(conn, HITTER, "batter")
     mine = [r for r in rows(2034) if r["batter_id"] == HITTER and cq.is_batted(r)]
     every = [r for r in rows(2034) if cq.is_batted(r)]
     his = 100 * sum(bc.classify(r["exit_velo"], r["launch_angle"]) == "barrel" for r in mine) / len(mine)
     lg = 100 * sum(bc.classify(r["exit_velo"], r["launch_angle"]) == "barrel" for r in every) / len(every)
     assert 0 < his < 100 and 0 < lg < 100
-    assert d["mix"]["barrel"]["value"] == pytest.approx(his, abs=0.05) and d["mix"]["barrel"]["league"] == pytest.approx(lg, abs=0.05)
     row = next(n for n in d["numbers"] if n["label"] == "Barrels")
     assert row["value"] == f"{his:.1f}%" and row["league"] == f"{lg:.1f}%"
+    barrel = d["statcast"]["classes"][0]          # the class key's Barrel row carries the same share and the league's, so no second barrel figure is sent
+    assert barrel["key"] == "barrel" and 100 * barrel["share"] == pytest.approx(his, abs=0.05) and 100 * barrel["lg"] == pytest.approx(lg, abs=0.05)
+    assert "mix" not in d
 
 
 def test_a_pitchers_statcast_is_the_balls_he_allowed_and_has_no_verdict(built):
     conn, league = built
-    d = bbp.profile(conn, league, PITCHER, "pitcher")
+    d = bbp.profile(conn, PITCHER, "pitcher")
     assert d["statcast"] is not None and d["results"] is None
     assert len(d["statcast"]["balls"]) == d["bip"]
 
@@ -104,8 +106,8 @@ def test_a_season_with_aggregates_but_no_plate_appearances_has_no_map_and_no_bar
     conn.execute("DELETE FROM plate_appearances WHERE year = 2033")
     conn.commit()
     reader.clear_contact_cache()
-    d = bbp.profile(conn, league, HITTER, "batter", 2033)
-    assert d["state"] == "ok" and d["statcast"] is None and d["mix"]["barrel"] is None
+    d = bbp.profile(conn, HITTER, "batter", 2033)
+    assert d["state"] == "ok" and d["statcast"] is None and "mix" not in d
     assert "Barrels" not in [n["label"] for n in d["numbers"]]
 
 
@@ -180,7 +182,7 @@ def test_a_reply_for_a_season_over_the_cap_stays_small(league):
     from statsplusplus.data import batted_ball_aggregate as bba
     conn = get_connection(league)
     bba.refresh(conn, league)
-    d = bbp.profile(conn, league, HITTER, "batter")
+    d = bbp.profile(conn, HITTER, "batter")
     assert d["statcast"]["balls"] is None and d["statcast"]["cells"]
     assert len(json.dumps(d["statcast"])) < 16000
     conn.close()

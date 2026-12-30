@@ -108,16 +108,22 @@ def card(pg):
     return pg.locator("#batted-balls")
 
 
-def test_a_hitters_card_has_the_headline_the_ribbon_and_the_gauge_and_no_numbers_up_front(ctx, base_url):
+def test_a_hitters_card_has_the_headline_the_map_and_the_gauge_and_no_ribbon_no_strip_and_no_numbers_up_front(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     assert c.locator("#bbc-title").text_content() == "Batted balls"
     head = c.locator(".bbc-head").inner_text()
     assert any(p in head for p in bbp.PHRASES["type"]["batter"].values())
     figures = c.locator("figure[role=img]")
-    assert figures.count() == 3 and all(figures.nth(i).get_attribute("aria-label") for i in range(3))
+    assert figures.count() == 2 and all(figures.nth(i).get_attribute("aria-label") for i in range(2))
     assert "exit velocity and launch angle" in figures.nth(0).get_attribute("aria-label")
-    assert "hitter" in figures.nth(1).get_attribute("aria-label")
+    assert "should have produced" in figures.nth(1).get_attribute("aria-label")
+    # the contact ribbon (ground, line, fly, pop) and the barrels strip are gone: the class key under the map has the shares and the barrels
+    assert c.locator("svg rect.bbc-seg, svg text.bbc-seglab, svg path.bbc-lgtri, svg rect.bbc-barrel, svg line.bbc-brltick").count() == 0
+    text = c.inner_text()
+    assert not any(w in text for w in ("Ribbon", "Ground", "Line", "Pop", "triangles", "red strip"))
+    keyed = c.locator(".sc-ckey li").all_inner_texts()
+    assert len(keyed) == 6 and keyed[0].startswith("Barrel") and c.locator(".sc-ckey li .sc-lgtick").count() == 6
     assert c.locator("details.bbc-nums").get_attribute("open") is None and not c.locator(".bbc-dl").is_visible()
     assert pg.errors == []
 
@@ -144,7 +150,7 @@ def test_the_season_menu_changes_the_card_in_place_and_keeps_the_disclosure_open
     sel.focus()
     pg.keyboard.press("ArrowDown")                                                # a keyboard choice fires change
     pg.wait_for_function("() => document.querySelector('#batted-balls [data-bbc=season]').value === '2032' && !document.getElementById('batted-balls').hasAttribute('aria-busy')")
-    assert c.locator("figure[role=img]").count() == 3
+    assert c.locator("figure[role=img]").count() == 2
     assert c.locator("details.bbc-nums").get_attribute("open") is not None
     assert pg.evaluate("document.activeElement.getAttribute('data-bbc')") == "season"
     assert pg.errors == []
@@ -154,7 +160,7 @@ def test_a_season_whose_contact_model_failed_has_no_gauge_no_league_shading_and_
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     c.locator("[data-bbc=season]").select_option("2031")
-    pg.wait_for_function("() => document.querySelectorAll('#batted-balls figure[role=img]').length === 2")
+    pg.wait_for_function("() => document.querySelectorAll('#batted-balls figure[role=img]').length === 1")
     assert not any(p in c.locator(".bbc-head").inner_text() for p in bbp.PHRASES["quality"]["batter"].values())
     assert c.locator("svg.sc-map").count() == 1 and c.locator("svg.sc-map .sc-region").count() == 6      # the map needs no contact model
     assert c.locator(".sc-ckey li").count() == 6
@@ -190,12 +196,12 @@ def test_a_player_with_no_rows_has_no_card_and_no_error(ctx, base_url):
 def test_hovering_a_figure_shows_a_tooltip_with_the_numbers_and_leaving_hides_it(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
-    seg = c.locator("svg rect.bbc-seg").first
-    seg.scroll_into_view_if_needed()
-    box = seg.bounding_box()
-    pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    ring = c.locator("svg circle.bbc-ring")
+    ring.scroll_into_view_if_needed()
+    rb = ring.bounding_box()
+    pg.mouse.move(rb["x"] + rb["width"] / 2, rb["y"] + rb["height"] / 2)
     tip = c.locator(".bbc-tip")
-    assert tip.is_visible() and "of his batted balls (league" in tip.inner_text() and tip.get_attribute("aria-hidden") == "true"
+    assert tip.is_visible() and "what his contact should have produced" in tip.inner_text() and tip.get_attribute("aria-hidden") == "true"
     pg.mouse.move(5, 5)
     assert not tip.is_visible()
     marker = c.locator("svg circle.bbc-dot")
@@ -256,7 +262,7 @@ def test_the_card_reads_at_least_10_px_and_does_not_overflow_its_panel(ctx, base
     assert r["smallest"] >= 10 and r["overflow"] <= 1, r
 
 
-def test_the_map_sits_beside_the_ribbon_on_a_desktop_and_stacks_above_it_when_narrow(ctx, base_url):
+def test_the_map_sits_beside_the_gauge_and_class_key_on_a_desktop_and_stacks_above_them_when_narrow(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     assert pg.viewport_size["width"] >= 1000
@@ -270,7 +276,26 @@ def test_the_map_sits_beside_the_ribbon_on_a_desktop_and_stacks_above_it_when_na
     assert m["body"] < 520 and m["fpBottom"] <= m["colTop"] + 1 and m["overflow"] <= 1, m        # at 390 px: stacked, nothing wider than the card
 
 
-# --- a grey-centred red and blue scale, the results gap neutral, barrels on their own row, focus, tooltips, legend, live region
+@pytest.mark.parametrize("pid", [100, 101])
+def test_the_trimmed_card_has_one_column_beside_the_map_and_is_at_most_740_px_tall_on_a_desktop(ctx, base_url, pid):
+    """Map on the left; on the right the gauge (a hitter), the class key, the result key, the legend and the numbers. The map itself is
+    about 610 px tall, so the card cannot be much shorter without a smaller map; it was 854 px (a hitter) and 820 px (a pitcher) with the
+    ribbon, the barrels strip and the result key under the map."""
+    pg = open_page(ctx, base_url, pid)
+    c = card(pg)
+    m = pg.evaluate("""() => { const b = e => e.getBoundingClientRect(), root = document.getElementById('batted-balls'), q = s => root.querySelector(s);
+      const col = q('.bbc-col'), fp = b(q('.bbc-fp')), c = b(col), head = b(q('.bbc-head'));
+      const inCol = s => !!col.querySelector(s);
+      return {card: b(root).height, mapH: fp.height, colH: c.height, headBottom: head.bottom, figsTop: Math.min(fp.top, c.top),
+              inCol: ['.sc-ckey', '.sc-okey', '.bbc-legend', '.bbc-nums'].map(inCol), gauge: inCol('svg.bbc-gauge'), underMap: !!q('.bbc-fp .sc-okey')}; }""")
+    assert m["card"] <= 740, m
+    assert all(m["inCol"]) and m["gauge"] is (pid == 100) and not m["underMap"], m           # no key left under the map
+    assert abs(m["figsTop"] - m["headBottom"]) <= 16, m                                      # the figures start right under the headline
+    assert m["colH"] <= m["mapH"] + 1, m                                                     # the column is never taller than the map while the numbers are closed
+    assert c.locator("details.bbc-nums").get_attribute("open") is None
+
+
+# --- a grey-centred red and blue scale, the results gap neutral, focus, tooltips, legend, live region
 
 
 def _rgb(pg, js):
@@ -281,27 +306,19 @@ def _rgb(pg, js):
       return out; }""", js)
 
 
-def test_the_ribbon_and_the_quality_phrase_are_grey_at_average_red_when_better_and_blue_when_worse_never_green(ctx, base_url):
+def test_the_quality_phrase_is_grey_at_average_red_when_better_and_blue_when_worse_never_green(ctx, base_url):
     for pid in (100, 101):
         pg = open_page(ctx, base_url, pid)
         card(pg)
-        segs = _rgb(pg, "#batted-balls svg rect.bbc-seg")
-        assert segs
-        for s in segs:
-            r, g, b = s["rgb"]
-            assert not (g > r + 8 and g > b + 8), s                                 # no green, olive or teal anywhere on the sweep
-            if s["t"] == s["t"] and s["t"] >= 0.6:
-                assert r > b + 20 and r > g + 10, s
-            elif s["t"] == s["t"] and s["t"] <= 0.4:
-                assert b > r + 20 and b > g, s
         q = _rgb(pg, "#batted-balls .bbc-q")
+        assert q
         for s in q:
             r, g, b = s["rgb"]
-            assert not (g > r + 8 and g > b + 8), s
-        mid = pg.evaluate("""() => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); e.setAttribute('class', 'bbc-seg');
-            e.style.setProperty('--t', '0.5'); document.querySelector('#batted-balls svg').appendChild(e); const c = getComputedStyle(e).fill; e.remove();
-            const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); }""")
-        assert max(mid) - min(mid) <= 24, mid                                           # average is grey
+            assert not (g > r + 8 and g > b + 8), s                                 # no green, olive or teal anywhere on the scale
+            if s["t"] == s["t"] and s["t"] >= 0.8:
+                assert r > b, s
+            elif s["t"] == s["t"] and s["t"] <= 0.2:
+                assert b > r, s
 
 
 def test_results_against_contact_is_not_coloured_as_good_or_bad_and_the_gauge_labels_contact_quality_and_results(ctx, base_url):
@@ -319,22 +336,23 @@ def test_results_against_contact_is_not_coloured_as_good_or_bad_and_the_gauge_la
         assert not [w for w in words if "luck" in w.lower()]
 
 
-def test_barrels_are_a_strip_on_their_own_row_under_the_ribbon_and_cover_no_label(ctx, base_url):
+def test_barrels_live_in_the_class_key_with_the_league_tick_and_the_key_fits_the_card_at_390_px(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
-    # every box in one evaluation, so a panel above that finishes loading in between cannot move the page under the measurement
-    m = pg.evaluate("""() => { const svg = document.querySelector('#batted-balls svg rect.bbc-barrel').ownerSVGElement;
-      const box = e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; };
-      return {strip: box(svg.querySelector('rect.bbc-barrel')), segs: [...svg.querySelectorAll('rect.bbc-seg')].map(box),
-              texts: [...svg.querySelectorAll('text')].map(box)}; }""")
-    strip = m["strip"]
-    assert strip["y"] >= max(s["y"] + s["h"] for s in m["segs"]) - 0.5
-    assert abs(strip["x"] - m["segs"][0]["x"]) < 0.5                                # on the ribbon's own scale, from its left edge
-    for t in m["texts"]:
-        if t["y"] + t["h"] <= strip["y"] or t["y"] >= strip["y"] + strip["h"]:
-            continue
-        assert strip["x"] >= t["x"] + t["w"] or strip["x"] + strip["w"] <= t["x"], "the strip covers a label"
-    assert "barrels" in c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
+    first = c.locator(".sc-ckey li").first
+    assert first.locator(".sc-cn").inner_text() == "Barrel" and first.locator(".sc-lgtick").count() == 1
+    assert first.locator(".sc-cv").inner_text().endswith("%")
+    assert c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)").count("barrels") == 0
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(200)
+    m = pg.evaluate("""() => { const root = document.getElementById('batted-balls'), b = e => e.getBoundingClientRect();
+      const card = b(root), key = root.querySelector('.sc-ckey'), kb = b(key), rows = [...key.querySelectorAll('li')].map(b), map = b(root.querySelector('.bbc-fp'));
+      return {visible: kb.width > 0 && kb.height > 0, rows: rows.length, lefts: [...new Set(rows.map(r => Math.round(r.left)))], tops: rows.map(r => Math.round(r.top)),
+              keyRight: kb.right, cardRight: card.right, keyLeft: kb.left, cardLeft: card.left, keyTop: kb.top, mapBottom: map.bottom, overflow: root.scrollWidth - root.clientWidth}; }""")
+    assert m["visible"] and m["rows"] == 6 and len(m["lefts"]) == 1, m                                  # one column: every row starts at the same left edge
+    assert m["tops"] == sorted(m["tops"]) and len(set(m["tops"])) == 6, m                                # one under the other
+    assert m["keyLeft"] >= m["cardLeft"] - 1 and m["keyRight"] <= m["cardRight"] + 1 and m["overflow"] <= 1, m     # inside the card, nothing wider than it
+    assert m["keyTop"] >= m["mapBottom"] - 1, m                                                          # under the map at 390 px
 
 
 def test_after_try_again_succeeds_the_focus_is_back_on_the_season_menu(ctx, base_url):
@@ -362,14 +380,16 @@ def test_the_gauge_tooltips_say_his_contact_for_a_hitter_and_the_contact_he_allo
             assert words in c.locator(".bbc-tip").inner_text(), (pid, sel)
 
 
-def test_the_legend_is_one_short_sentence_per_figure(ctx, base_url):
+def test_the_legend_is_one_short_sentence_per_remaining_figure(ctx, base_url):
     for pid in (100, 101):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         text = c.locator(".bbc-legend").inner_text()
         sentences = [s for s in text.split(". ") if s.strip()]
-        assert len(sentences) == (3 if pid == 100 else 2) and sentences[0].startswith("Map:") and len(sentences[0]) <= 165, sentences      # the pitcher wording asked for is 161
+        assert len(sentences) == (2 if pid == 100 else 1) and sentences[0].startswith("Map:") and len(sentences[0]) <= 165, sentences      # the pitcher wording asked for is 161
         assert all(len(s) <= 110 for s in sentences[1:]), sentences
+        assert (len(sentences) == 2) is (pid == 100) and (pid != 100 or sentences[1].startswith("Gauge:"))
+        assert "Ribbon" not in text and "strip" not in text
 
 
 def test_a_new_season_is_announced_politely(ctx, base_url):
@@ -381,7 +401,7 @@ def test_a_new_season_is_announced_politely(ctx, base_url):
     pg.wait_for_function("() => document.querySelector('[data-bbc=live]').textContent === 'Showing 2032.'")
 
 
-def test_below_520_px_of_card_width_the_map_sits_above_the_ribbon_and_gauge(ctx, base_url):
+def test_below_520_px_of_card_width_the_map_sits_above_the_gauge_and_class_key(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
 
@@ -397,7 +417,7 @@ def test_below_520_px_of_card_width_the_map_sits_above_the_ribbon_and_gauge(ctx,
     assert body >= 520 and fp["x"] + fp["width"] <= col["x"] + 1, (body, fp, col)        # side by side
 
 
-# --- review round 2: contrast, barrels at the low end, the legend's words, the gauge tooltip, the even band
+# --- review round 2: contrast, the legend's words, the gauge tooltip, the even band
 
 
 def _with_payload(pg, change):
@@ -421,13 +441,7 @@ CONTRAST = """() => {
   function over(top, base) { const a = top[3]; return [0, 1, 2].map(i => top[i] * a + base[i] * (1 - a)); }
   const root = document.getElementById('batted-balls'), panel = rgb(getComputedStyle(root).backgroundColor);
   const out = [];
-  const labs = [...root.querySelectorAll('svg text.bbc-seglab')], segs = [...root.querySelectorAll('svg rect.bbc-seg')];
-  labs.forEach(t => {
-    const tb = t.getBBox(), cx = tb.x + tb.width / 2;
-    const seg = segs.find(r => { const b = r.getBBox(); return cx >= b.x && cx <= b.x + b.width; });
-    out.push({what: t.textContent, ratio: ratio(rgb(getComputedStyle(t).fill), over(rgb(getComputedStyle(seg).fill), panel)), t: seg.style.getPropertyValue('--t')});
-  });
-  root.querySelectorAll('.bbc-q, .bbc-n, .bbc-legend, .bbc-nums summary, .bbc-dl dt, .bbc-dl dd, .bbc-dl dd small, svg text:not(.bbc-seglab)').forEach(e => {
+  root.querySelectorAll('.bbc-q, .bbc-n, .bbc-legend, .bbc-nums summary, .bbc-dl dt, .bbc-dl dd, .bbc-dl dd small, svg text').forEach(e => {
     out.push({what: 'text', cls: e.getAttribute('class') || e.tagName, ratio: ratio(rgb(getComputedStyle(e).color === 'rgba(0, 0, 0, 0)' || e instanceof SVGElement
       ? getComputedStyle(e).fill : getComputedStyle(e).color), panel)});
   });
@@ -436,56 +450,26 @@ CONTRAST = """() => {
   return out; }"""
 
 
-SWEEP = [round(0.05 * i, 2) for i in range(21)] + [None]                        # the whole tint scale, then the untinted slates
+SWEEP = [round(0.05 * i, 2) for i in range(21)] + [None]                        # the whole tone scale of the headline's quality phrase, then no tone
 
 
 @pytest.mark.parametrize("tint", SWEEP)
-def test_every_label_and_text_on_the_card_reads_at_4_5_to_1_or_better_across_the_whole_tint_scale(ctx, base_url, tint):
-    """The label colour checked is the one the card's script picked, against its own segment's computed colour; the headline
-    phrase sweeps with it (tone = tint), and the chip, legend, count and disclosure text are checked against the panel."""
+def test_every_text_on_the_card_reads_at_4_5_to_1_or_better_across_the_whole_tone_scale(ctx, base_url, tint):
+    """The quality phrase sweeps the whole red to blue scale (tone = tint); the chip, legend, count, gauge words and disclosure text
+    are checked against the panel."""
     pg = ctx.new_page()
     pg.errors = []
 
     def change(d):
-        if d.get("mix"):
-            for k in ("gb", "ld", "fb", "pu"):
-                d["mix"]["tint"][k] = tint
-            d["mix"]["shares"] = {"gb": 30.0, "ld": 25.0, "fb": 25.0, "pu": 20.0}       # every kind wide enough for its label
-            if tint is not None and d["headline"].get("quality"):
-                d["headline"]["tone"] = round(tint * 100)
+        if tint is not None and d.get("headline", {}).get("quality"):
+            d["headline"]["tone"] = round(tint * 100)
     _with_payload(pg, change)
     pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
     c = card(pg)
     c.locator("summary").click()
     pairs = pg.evaluate(CONTRAST)
-    labels = [p for p in pairs if p["what"] not in ("chip", "text")]
-    assert len(labels) == 4 and any(p["what"] == "chip" for p in pairs) and len([p for p in pairs if p["what"] == "text"]) >= 6
+    assert any(p["what"] == "chip" for p in pairs) and len([p for p in pairs if p["what"] == "text"]) >= 6
     assert all(p["ratio"] >= 4.5 for p in pairs), [p for p in pairs if p["ratio"] < 4.5]
-
-
-@pytest.mark.parametrize("value,expect_bar,word", [(0.0, False, "no barrels"), (0.6, False, "barrels under 1%"), (6.0, True, "barrels")])
-def test_a_barrel_rate_of_zero_or_under_one_percent_is_said_not_drawn_as_a_sliver(ctx, base_url, value, expect_bar, word):
-    pg = ctx.new_page()
-    pg.errors = []
-
-    def change(d):
-        if d.get("mix") and d["mix"].get("barrel"):
-            d["mix"]["barrel"]["value"] = value
-    _with_payload(pg, change)
-    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
-    c = card(pg)
-    assert (c.locator("svg rect.bbc-barrel").count() == 1) is expect_bar
-    assert word in c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
-    assert c.locator("svg line.bbc-brltick").count() == 1                            # the league's tick is always there
-
-
-def test_the_legend_says_red_is_better_and_what_the_barrel_strip_is(ctx, base_url):
-    for pid in (100, 101):
-        pg = open_page(ctx, base_url, pid)
-        c = card(pg)
-        ribbon = [x for x in c.locator(".bbc-legend").inner_text().split(". ") if x.startswith("Ribbon:")][0]
-        assert "the red strip barrels" in ribbon and ";" not in ribbon and len(ribbon) <= 110, ribbon
-        assert ("softer hits allowed" in ribbon) is (pid == 101) and "for a pitcher" not in ribbon
 
 
 def test_the_gauge_tooltip_covers_none_of_the_gauges_words(ctx, base_url):

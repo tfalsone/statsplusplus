@@ -36,7 +36,7 @@ def test_a_hitter_gets_his_newest_season_and_the_card_data(client_a):
     sc = d["statcast"]
     assert [c["key"] for c in sc["classes"]] == ["barrel", "solid", "flare", "topped", "under", "weak"] and (len(sc["balls"]) if sc["balls"] else sum(sum(c[2:]) for c in sc["cells"])) == d["bip"]
     assert all(len(b) == 5 and isinstance(b[0], int) and isinstance(b[1], int) for b in (sc["balls"] or [])) and sc["regions"]
-    assert set(d["mix"]["shares"]) == {"gb", "ld", "fb", "pu"} and d["summary"]
+    assert not {"mix", "summary"} & set(d), "the ribbon and the barrel strip are gone, and so is what only fed them"
 
 
 def test_a_pitcher_gets_the_balls_he_allowed(client_a):

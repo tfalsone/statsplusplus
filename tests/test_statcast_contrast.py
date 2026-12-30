@@ -144,9 +144,9 @@ def test_the_map_has_no_text_over_a_class_colour():
     assert "['in the air', CX, -4" in js and "['on the ground', CX, CY + R + 14" in js and "pt(MAXV, 0)[0] + 4" in js
 
 
-def test_the_map_and_the_ribbons_strip_share_the_one_barrel_token():
+def test_the_map_and_the_class_key_share_the_one_barrel_token_and_the_strip_is_gone():
     assert re.search(r"--sc-c0:\s*var\(--bbc-class-barrel\)", CSS) and "e8322c" not in CSS.lower()
-    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: var\(--bbc-class-barrel\); \}", CARD)
+    assert ".bbc-barrel" not in CARD and ".bbc-barrel" not in CSS
 
 
 def test_a_white_home_run_on_topped_is_read_by_its_dark_outline_which_the_stylesheet_gives_every_dot():
