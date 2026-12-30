@@ -19,9 +19,22 @@ The fit is a rule of thumb, league-internal (no external tables), made once per 
 * the gate is EMPIRICAL COVERAGE, not how much the ratings explain: the band is honest whenever its width already includes what
   the ratings leave unexplained, so a stat gets one when, on held-out rolling values (players out of the fold that made their
   line), the +/-1 band holds between ``COVERAGE_LOW`` and ``COVERAGE_HIGH`` of them at each window of 50, 100 and 200 that has
-  ``MIN_POINTS`` values, and the fit is stable. A stat whose out-of-fold R-squared is under ``WEAK_R2`` still gets its band, flagged
-  ``weak`` (the ratings explain little, so the usual range is wide; the panel draws it lighter, dashed and says so). A band wider than
-  ``TOO_WIDE`` times the league's own spread of rolling values at that window is hidden (``too_wide``).
+  ``MIN_JUDGED_PLAYERS`` players giving values, and the fit is stable. A stat whose out-of-fold R-squared is under ``WEAK_R2`` still gets its band, flagged
+  ``weak`` (the ratings explain little, so the usual range is wide; the panel draws it lighter, dashed and says so).
+  What the gate does and does not catch: ``tau^2`` is fit by moments (the players' leftover spread after the ratings and the
+  sampling), so at the season's own sample size a band covers about 68% BY CONSTRUCTION, however little the ratings explain. The
+  gate therefore checks what the construction does not promise: that the band still holds at rolling windows of 50, 100 and 200
+  (a stat whose rate drifts through the season, or whose games are more alike than the variance line says, fails it). It does
+  not reject a stat the ratings barely explain; that is what ``weak`` is for.
+  A window is judged on whole games: each rolling value is the shortest run of a player's games, ending after a game, holding
+  at least the window's plate appearances (a starter's "50" holds 50 to about 75 batters faced), and its band is worked out for
+  the plate appearances that run actually holds. ``scripts/research/expected_band_coverage.py`` also counts coverage on the
+  chart's exact windows. A window is judged when at least ``MIN_JUDGED_PLAYERS`` players give it a value (the values of one
+  player overlap, so players, not values, are what the share is known from), and a FIP value needs ``rs.MIN_FIP_OUTS`` outs,
+  as the chart's does.
+  There is no "too wide" rule: half^2 is v / n + tau^2, and tau^2 is the players' spread less what the ratings explain and less
+  the season's sampling, so for a typical player the half width stays under the league's own spread (SD) of rolling values at
+  the same window: the full band stays under twice it (1.15 to 1.88 times on two leagues), and a rule at twice it cannot fire.
 
 Limits: depends on the league's ratings scale (a coarse 20-80 export explains less than a 1-100 one) and on whether stored
 ratings are the scouted or the game's own values for players off the user's team (the data does not say). Ratings written after
@@ -50,8 +63,7 @@ WEAK_R2 = 0.40               # under this out-of-fold R-squared the band is flag
 COVERAGE_LOW, COVERAGE_HIGH = 0.62, 0.74     # the held-out share of rolling values inside the +/-1 band the gate accepts (the target is about 0.68;
 #                                              neighbouring windows are almost the same values, so the share itself is only known to about +/-2 points)
 COVERAGE_WINDOWS = (50, 100, 200)
-MIN_POINTS = 500             # held-out rolling values a window needs to be judged
-TOO_WIDE = 2.0               # a band (high minus low) wider than this times the league's spread of rolling values is hidden
+MIN_JUDGED_PLAYERS = 60      # held-out players with at least one rolling value that a window needs to be judged (= MIN_POOL)
 MIN_WINDOW = 50              # under this the panel gives no verdict, and no band either
 MIN_PA, MIN_BF = 300, 200    # a player's season counts toward the fit from here
 MIN_POOL = 60                # players a fit needs
@@ -83,7 +95,6 @@ REASONS = {
     "no_weights": "The league has no wOBA calibration.",
     "no_fip": "The league has no pitching lines to put FIP on the earned run average scale.",
     "poor_coverage": "In this league the ratings band does not hold the share of rolling values it should for this stat.",
-    "too_wide": "The usual range for this stat is wider than the league's own spread, so it says nothing.",
 }
 WEAK_NOTE = "Ratings explain little of this stat, so the usual range is wide."
 _COLUMNS = frozenset(c for side in BAND_STATS.values() for _, cols, _ in side.values() for c in cols)
@@ -156,8 +167,9 @@ def _num_den(stat: str, v: Sequence[float]) -> tuple[float, float]:
         return v[_BB], v[_PA]
     if stat == "kbb":
         return v[_K] - v[_BB], v[_PA]
-    if stat == "fip":                                # FIP's weights (13, 3, -2) over innings, as the chart's FIP counts them; the constant is added later
-        return 13 * v[_HR] + 3 * (v[_BB] + v[_HBP]) - 2 * v[_K], v[_OUTS] / 3.0
+    if stat == "fip":                                # FIP's weights over innings, as the chart's FIP counts them; the constant is added later
+        hr, walks, ks = rs.FIP_WEIGHTS
+        return hr * v[_HR] + walks * (v[_BB] + v[_HBP]) + ks * v[_K], v[_OUTS] / 3.0
     raise KeyError(stat)
 
 
@@ -234,7 +246,7 @@ class StatFit:
     per_pa: float            # median denominator units per plate appearance (wOBA's is under 1)
     var_obs: float = 0.0     # (weighted) variance of the players' season values: the league's own spread, before any sampling
     unit_var: float = 0.0    # mean per-unit sampling variance: a window of n units adds unit_var / n to var_obs
-    coverage: tuple[tuple[int, float, int], ...] = ()      # (window, share of held-out rolling values inside the band, how many)
+    coverage: tuple[tuple[int, float, int, int], ...] = ()  # (window, share of held-out rolling values inside the band, how many values, from how many players)
     affine: tuple[float, float] = (1.0, 0.0)               # value = expected * affine[0] + affine[1] (FIP: plus the league's constant)
 
     @property
@@ -244,8 +256,8 @@ class StatFit:
         return self.r2 < WEAK_R2
 
     @property
-    def judged(self) -> tuple[tuple[int, float, int], ...]:
-        return tuple(c for c in self.coverage if c[2] >= MIN_POINTS)
+    def judged(self) -> tuple[tuple[int, float, int, int], ...]:
+        return tuple(c for c in self.coverage if c[3] >= MIN_JUDGED_PLAYERS)
 
     @property
     def stable(self) -> bool:
@@ -256,10 +268,11 @@ class StatFit:
     @property
     def usable(self) -> bool:
         """The coverage gate: the band holds COVERAGE_LOW to COVERAGE_HIGH of held-out rolling values at every window judged."""
-        return self.stable and all(COVERAGE_LOW <= share <= COVERAGE_HIGH for _, share, _ in self.judged)
+        return self.stable and all(COVERAGE_LOW <= share <= COVERAGE_HIGH for _, share, _, _ in self.judged)
 
     def spread(self, units: float) -> float:
-        """The league's own spread of rolling values over ``units`` (in the stat's internal units)."""
+        """The league's own spread of rolling values over ``units`` (in the stat's internal units). A diagnostic only (the
+        research script prints the band against it); nothing is hidden by it."""
         return math.sqrt(self.var_obs + self.unit_var / max(units, 1.0))
 
     def map_for(self, player_id: int) -> _Map:
@@ -346,15 +359,17 @@ COVERAGE_STRIDE = 2          # a rolling value is taken after every second game:
 
 
 def _coverage(stat: str, folds: Sequence[_Map], pool: Mapping[int, tuple[list[float], list[list[float]]]]
-              ) -> tuple[tuple[int, float, int], ...]:
+              ) -> tuple[tuple[int, float, int, int], ...]:
     """Held-out coverage of the +/-1 band: for each window of COVERAGE_WINDOWS plate appearances (batters faced), every
     player's rolling values (the shortest run of his games, ending on each game, that holds the window) against the band of
-    the fold that did not contain him, worked out for the plate appearances that run actually holds. ``(window, share inside,
-    how many values)``. The clusters must be in game order."""
+    the fold that did not contain him, worked out for the plate appearances that run actually holds. A FIP value needs
+    ``rs.MIN_FIP_OUTS`` outs, as the chart's does. ``(window, share inside, how many values, from how many players)``. The
+    clusters must be in game order."""
     out = []
     for w in COVERAGE_WINDOWS:
-        inside = points = 0
+        inside = points = players = 0
         for pid, (ratings, clusters) in pool.items():
+            before = points
             m = folds[pid % FOLDS]
             e = _predict(m.beta, ratings)
             prefix = [[0.0] * _NV]
@@ -367,12 +382,15 @@ def _coverage(stat: str, folds: Sequence[_Map], pool: Mapping[int, tuple[list[fl
                 if prefix[end][_PA] - prefix[start][_PA] < w or end % COVERAGE_STRIDE:
                     continue
                 tot = [a - b for a, b in zip(prefix[end], prefix[start])]
+                if stat == "fip" and tot[_OUTS] < rs.MIN_FIP_OUTS:     # the chart draws no FIP over so few outs
+                    continue
                 v, units = season_value(stat, tot), unit_size(stat, tot)
                 if v is None or not units:
                     continue
                 points += 1
                 inside += abs(v - e) <= math.sqrt(m.unit_variance(e) / units + m.tau2)
-        out.append((w, inside / points if points else 0.0, points))
+            players += points > before
+        out.append((w, inside / points if points else 0.0, points, players))
     return tuple(out)
 
 
@@ -544,8 +562,9 @@ def clear_cache() -> None:
 
 
 def _signature(conn: sqlite3.Connection, league_dir: Path, season: int, side: str) -> tuple[Any, ...]:
-    """New or changed plate appearances, ratings, wOBA weights or ratings scale move it. Cheap: counts and sums, no per-row read
-    in Python, and the weights and scale are a small file read."""
+    """New or changed plate appearances, ratings, wOBA weights, ratings scale or (for pitchers) the stored pitching lines that
+    FIP's constant comes from move it. Cheap: counts and sums, no per-row read in Python, and the weights and scale are a small
+    file read."""
     pa = conn.execute("SELECT COUNT(*), MAX(pa_id), SUM(result), SUM(sac), SUM(COALESCE(exit_velo, 0)) FROM plate_appearances "
                       "WHERE year = ? AND game_type = ?", (season, reader.REGULAR_SEASON)).fetchone()
     cols = sorted(_ratings_columns(conn))
@@ -553,7 +572,15 @@ def _signature(conn: sqlite3.Connection, league_dir: Path, season: int, side: st
     rt = conn.execute(f"SELECT COUNT(*), MAX(snapshot_date), {sums} FROM latest_ratings").fetchone()
     w = reader.load_league_woba(Path(league_dir))
     weights = None if w is None else (tuple(sorted(w.weights.items())), w.lg_woba)
-    return (side, tuple(pa), tuple(rt), weights, LeagueConfig(base_dir=Path(league_dir)).ratings_scale)
+    lines: tuple[Any, ...] = ()
+    if side == "pitcher":                                         # FIP's constant comes from the league's stored pitching lines
+        try:
+            lines = tuple(conn.execute("SELECT COUNT(*), SUM(er), SUM(outs), SUM(hra), SUM(bb), SUM(hp), SUM(k) FROM mlb_pitching_stats "
+                                       "WHERE year = ? AND split_id = 1", (season,)).fetchone())
+        except sqlite3.OperationalError as exc:
+            if "no such" not in str(exc):
+                raise
+    return (side, tuple(pa), tuple(rt), weights, LeagueConfig(base_dir=Path(league_dir)).ratings_scale, lines)
 
 
 def _failed(side: str) -> LeagueFits:
@@ -675,8 +702,8 @@ def expectation(conn: sqlite3.Connection, league_dir: Path, player_id: int, side
     """``{"shown", "reason", "value", "low", "high", "weak"}`` for the panel's own units (a rate in percentage points).
 
     ``shown`` is False with a ``reason`` (a key of ``REASONS``) when there is no band to draw: the stat has none, the window
-    is under MIN_WINDOW, the league's band does not hold its coverage (``poor_coverage``), is too wide to say anything
-    (``too_wide``) or is still being built (``building``), or the player has no ratings. ``weak`` is True for a band that is
+    is under MIN_WINDOW, the league's band does not hold its coverage (``poor_coverage``) or is still being built
+    (``building``), or the player has no ratings. ``weak`` is True for a band that is
     drawn although the ratings explain little of the stat (the usual range is wide). A database or fit fault is a ``no_fit``,
     never an exception.
     """
@@ -699,8 +726,6 @@ def expectation(conn: sqlite3.Connection, league_dir: Path, player_id: int, side
     if r is None:
         return _no("no_ratings")
     e, half = expected_range(fit, r, player_id, window)
-    if 2 * half > TOO_WIDE * fit.spread(window * fit.per_pa):     # wider than the league's own spread of rolling values: it says nothing
-        return _no("too_wide")
     mult, shift = spec[2] * fit.affine[0], fit.affine[1]
     high, low, value = e + half, e - half, e
     if spec[0] in _RATE_STATS:                                    # a rate is never under zero (a difference, K-BB%, can be)
