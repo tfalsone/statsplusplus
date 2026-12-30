@@ -1,0 +1,24 @@
+/* MOCKUP (#145): the radial map's styles, appended to the card's stylesheet by serve_radial.py. The outcome colours are Baseball
+   Savant's (single orange, double purple, triple amber, home run magenta, out grey, sacrifice fly brown); the zones are one teal
+   that gets stronger with the league's damage (the same for a pitcher); gold is barrels, as on the ribbon. */
+.bbc .bbc-fp svg.rad { height: 262px; width: auto; max-width: 100%; margin: 0 auto; }
+.bbc svg.rad .rad-disc { fill: var(--text); fill-opacity: .05; }
+.bbc svg.rad .rad-zone { fill: hsl(180, 55%, 45%); fill-opacity: calc(.05 + .7 * var(--d)); stroke: hsl(180, 55%, 45%);
+  stroke-opacity: calc(.05 + .7 * var(--d)); stroke-width: .5; }
+.bbc svg.rad .rad-cell { fill: var(--text); fill-opacity: 0; stroke: var(--text); stroke-opacity: .06; stroke-width: .4; }
+.bbc svg.rad .rad-cell.more, .bbc svg rect.rad-cell.more { fill: hsl(180, 60%, 50%); fill-opacity: calc(.18 + .72 * var(--m)); }
+.bbc svg.rad .rad-cell.less, .bbc svg rect.rad-cell.less { fill: var(--text-dim); fill-opacity: calc(.12 + .25 * var(--m)); }
+.bbc svg rect.rad-cell { stroke: var(--text); stroke-opacity: .3; fill: var(--text); fill-opacity: .04; }
+.bbc svg.rad .rad-guide { stroke: var(--text-dim); stroke-opacity: .5; stroke-width: .7; }
+.bbc svg.rad .rad-plate { fill: var(--text-dim); }
+.bbc svg.rad .rad-word, .bbc svg.rad .rad-key { font-size: 9.5px; fill: var(--text-dim); }
+.bbc svg.rad .rad-dot { stroke: #1b1b1b; stroke-width: .6; }
+.bbc svg.rad .rad-dot.many { stroke-width: .3; fill-opacity: .85; }
+.bbc svg.rad-R3 .rad-dot.many { fill-opacity: .6; stroke: none; }
+.bbc svg.rad .o-s { fill: #ff6a13; } .bbc svg.rad .o-d { fill: #7c5cf0; } .bbc svg.rad .o-t { fill: #ffb000; }
+.bbc svg.rad .o-h { fill: #e0258c; } .bbc svg.rad .o-o { fill: #bdbdbd; } .bbc svg.rad .o-f { fill: #b5651d; }
+.bbc svg.rad .rad-brl { fill: none; stroke: #f5c542; stroke-width: 1.4; }
+.bbc svg.rad .rad-core { fill: none; stroke: #fff; stroke-width: 1.4; }
+.bbc svg.rad .rad-lgcore { fill: none; stroke: var(--text); stroke-opacity: .75; stroke-width: 1; stroke-dasharray: 3 2; }
+.bbc svg.rad .rad-ring { fill: none; stroke: var(--text); stroke-opacity: .7; stroke-width: 1; stroke-dasharray: 1 2.5; }
+.bbc svg.rad [data-tip]:hover { stroke: var(--text); stroke-width: 1; }
