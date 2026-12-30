@@ -1,8 +1,8 @@
-/* Batted-ball card on the player page (#145). Every class is prefixed bbc-; colours are the :root tokens in style.css. Quality is a
+/* Batted-ball card on the Statcast tab (#145). Every class is prefixed bbc-; colours are the :root tokens in style.css. Quality is a
    grey-centred scale, the Recent form panel's: grey at the league's level, toward red when better and toward blue when worse (a pitcher's
    is flipped by the data), from --t (0 worse, 0.5 average, 1 better) set by the script. --bbc-better and --bbc-worse are the same values as
    recent_form.css's --rf-hot-* and --rf-cold-* (a test keeps them equal). The results gap is not quality: ahead of his contact is not "better", so the chip and the
-   gauge are neutral and told apart by shape and words (a hollow ring for what the contact deserved, a dot for what it produced, both
+   gauge are neutral and told apart by shape and words (a hollow ring for what the contact should have produced, a dot for what it produced, both
    labelled on the graphic). The four contact kinds without a model are one slate hue in four lightnesses, each labelled. The figures
    are plain SVG whose type is 11 drawing units in a 300-unit drawing, capped at 380 px wide. */
 .bbc { position: relative; --bbc-gb: hsl(215, 18%, 34%); --bbc-ld: hsl(215, 18%, 48%); --bbc-fb: hsl(215, 18%, 62%); --bbc-pu: hsl(215, 18%, 78%);
@@ -36,7 +36,7 @@
 .bbc svg .bbc-seg.plain { fill: var(--bbc-gb); }
 .bbc svg .bbc-seg.k-ld.plain { fill: var(--bbc-ld); } .bbc svg .bbc-seg.k-fb.plain { fill: var(--bbc-fb); } .bbc svg .bbc-seg.k-pu.plain { fill: var(--bbc-pu); }
 .bbc svg .bbc-lgtri { fill: var(--text); fill-opacity: .85; }
-.bbc svg .bbc-barrel { fill: #d42f2b; }          /* the Barrel class colour of the Statcast map, so the colour means one thing */
+.bbc svg .bbc-barrel { fill: #e8322c; }          /* the Barrel class colour of the Statcast map, so the colour means one thing */
 .bbc svg .bbc-brltick { stroke: var(--text); stroke-width: 1.5; }
 .bbc svg .bbc-bar { fill: var(--text); fill-opacity: .12; }
 .bbc svg .bbc-track { fill: var(--text); fill-opacity: .08; }
@@ -65,21 +65,11 @@
   color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px; }
 .bbc[aria-busy="true"] .bbc-fig { opacity: .6; }
 
-/* the contact fingerprint (exit velocity by launch angle) beside the ribbon and gauge; under 520 px of card body it stacks, the map on
-   top. A container rule on the card's own body, so it follows the card's width and not the window's. */
+/* the Statcast map (statcast.css) beside the ribbon, gauge and class key; under 520 px of card body it stacks, the map on top. A
+   container rule on the card's own body, so it follows the card's width and not the window's. */
 .bbc [data-bbc="body"] { container-type: inline-size; }
 .bbc .bbc-figs { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 16px; align-items: center; }
 @container (max-width: 519.98px) { .bbc .bbc-figs { grid-template-columns: minmax(0, 1fr); } }
 .bbc .bbc-figs.single { grid-template-columns: minmax(0, 1fr); }
 .bbc .bbc-figs .bbc-fig { max-width: 380px; width: 100%; }
 .bbc .bbc-figs .bbc-col { min-width: 0; }
-.bbc svg .bbc-wash { fill: color-mix(in srgb, var(--bbc-better) clamp(0%, calc((var(--t) - 0.5) * 200%), 100%),
-  color-mix(in srgb, var(--bbc-worse) clamp(0%, calc((0.5 - var(--t)) * 200%), 100%), var(--bbc-mid))); fill-opacity: .55; }
-.bbc svg .bbc-sweet { fill: var(--text); fill-opacity: .04; }
-.bbc svg .bbc-cut { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 1 3; stroke-opacity: .7; }
-.bbc svg .bbc-bub { fill: var(--text); fill-opacity: .55; }
-.bbc svg .bbc-core { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; }
-.bbc svg .bbc-lgcore { fill: none; stroke: var(--text); stroke-opacity: .7; stroke-width: 1.2; stroke-dasharray: 4 3; }
-.bbc svg .bbc-brl { fill: none; stroke: #f5c542; stroke-width: 1.6; }
-.bbc svg .bbc-cell { fill: transparent; }
-.bbc svg .bbc-cell:hover { stroke: var(--text); stroke-width: 1; }

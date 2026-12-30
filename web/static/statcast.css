@@ -1,13 +1,14 @@
 /* The Statcast tab (#145): the six-class map, its two keys, the page frame and the player page's teaser. Every class is prefixed sc-.
-   Colours. The six class colours are Baseball Savant's (Barrel red, Solid contact pink, Flares and burners yellow, Topped light blue, Under
-   medium blue, Weak tan), given as the opaque colours drawn on the card's dark surface: each is at least 3:1 against --surface (a test reads
-   them from this file). They name a kind of contact, not good or bad, and exist only inside the map and its key, and as the ribbon's barrel
-   strip, so a colour means one thing on the page. The ribbon's own red (better) and blue (worse) are a judgement against the league and are
-   told apart from them by the legend. Result dots: a dark outline on every dot (3:1 or more against every class colour; a test), fills
-   chosen apart from the class colours (delta E 25 or more for the hits; outs are neutral grey on purpose, the quiet majority), a home run
-   white, a sacrifice fly a ring. The map's words are outside the disc, on the surface. */
-.sc-page, .bbc { --sc-c0: #d42f2b; --sc-c1: #996079; --sc-c2: #9d8644; --sc-c3: #688aa8; --sc-c4: #4574ae; --sc-c5: #8b8579;
-  --sc-ink: #0b1020; --sc-o-s: #38d27f; --sc-o-d: #9b7bff; --sc-o-t: #00cfe8; --sc-o-h: #ffffff; --sc-o-o: #9aa3b2; --sc-o-f: #0b1020; }
+   Colours. The six class colours are Baseball Savant's, in the owner's words: Barrel bright red, Solid contact orange-pink, Flares and burners
+   light orange-yellow, Topped light blue, Under medium blue, Weak beige-tan. They are opaque, each 3.7:1 or more against the card's surface,
+   and name a kind of contact, not good or bad; they exist only inside the map and its key, and as the ribbon's barrel strip, so a colour
+   means one thing on the page. The ribbon's own red (better) and blue (worse) are a judgement against the league, told apart by the legend.
+   Result dots: a hit is a bright fill with a dark outline (the outline is 4:1 or more against every class colour), a home run white, a
+   triple magenta, a sacrifice fly a dark ring; an out is a dark fill with a pale outline, so it stands apart from every class colour by its
+   fill (3:1 or more). Hit fills are told from every class colour by delta E 25 or more. A test reads every colour from this file. The map's
+   words are outside the disc, on the surface. */
+.sc-page, .bbc { --sc-c0: #e8322c; --sc-c1: #f4846f; --sc-c2: #f7c948; --sc-c3: #9fd0ee; --sc-c4: #4f86c6; --sc-c5: #d9c7a0;
+  --sc-ink: #0b1020; --sc-o-s: #2ecc71; --sc-o-d: #8e6bff; --sc-o-t: #ff4fd8; --sc-o-h: #ffffff; --sc-o-o: #1f2937; --sc-o-oline: #cfd3da; --sc-o-f: #0b1020; }
 .sc-page { max-width: 1060px; margin: 0 auto; }
 .sc-page .bbc.panel { max-width: 100%; }
 @container (min-width: 520px) { .sc-page .bbc .bbc-figs { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 4px 28px; align-items: start; } }
@@ -31,7 +32,7 @@
 .bbc svg.sc-map .sc-dot { stroke: var(--sc-ink); stroke-width: .8; }
 .bbc svg.sc-map .sc-dot.many { stroke-width: .5; }
 .bbc svg.sc-map .sc-dot.o-s { fill: var(--sc-o-s); } .bbc svg.sc-map .sc-dot.o-d { fill: var(--sc-o-d); } .bbc svg.sc-map .sc-dot.o-t { fill: var(--sc-o-t); }
-.bbc svg.sc-map .sc-dot.o-h { fill: var(--sc-o-h); } .bbc svg.sc-map .sc-dot.o-o { fill: var(--sc-o-o); }
+.bbc svg.sc-map .sc-dot.o-h { fill: var(--sc-o-h); } .bbc svg.sc-map .sc-dot.o-o { fill: var(--sc-o-o); stroke: var(--sc-o-oline); stroke-width: .6; }
 .bbc svg.sc-map .sc-dot.o-f { fill: none; stroke: var(--sc-o-f); stroke-width: 1.5; }
 .bbc svg.sc-map .sc-dot.off { fill: var(--text-dim); fill-opacity: .25; stroke: none; }
 .bbc svg.sc-map .sc-dot.o-f.off { fill: none; stroke: var(--text-dim); stroke-opacity: .35; stroke-width: .8; }
@@ -49,9 +50,10 @@
 .bbc .sc-chip-n { font-weight: 400; font-variant-numeric: tabular-nums; }
 .bbc .sc-chip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .bbc .sc-all { border-style: solid; background: transparent; }
+.bbc .sc-chip[hidden], .bbc .sc-all[hidden] { display: none; }          /* hidden does not depend on the order of the stylesheets */
 .bbc .sc-sw circle { stroke: var(--sc-ink); stroke-width: .8; }
 .bbc .sc-sw circle.o-s { fill: var(--sc-o-s); } .bbc .sc-sw circle.o-d { fill: var(--sc-o-d); } .bbc .sc-sw circle.o-t { fill: var(--sc-o-t); }
-.bbc .sc-sw circle.o-h { fill: var(--sc-o-h); } .bbc .sc-sw circle.o-o { fill: var(--sc-o-o); } .bbc .sc-sw circle.o-f { fill: none; stroke: var(--text); stroke-width: 1.4; }
+.bbc .sc-sw circle.o-h { fill: var(--sc-o-h); } .bbc .sc-sw circle.o-o { fill: var(--sc-o-o); stroke: var(--sc-o-oline); } .bbc .sc-sw circle.o-f { fill: none; stroke: var(--text); stroke-width: 1.4; }
 .bbc .sc-live { margin: 0; font-size: 11px; color: var(--text-dim); }
 
 /* the class key: a swatch, the name, his share as a bar with a tick at the league's, and the number */
@@ -74,3 +76,4 @@
 .sc-teaser .sc-t-n { color: var(--text-dim); }
 .sc-teaser .sc-t-link { color: var(--green); }
 .sc-teaser[hidden] { display: none; }
+.sc-teaser.sc-wait { visibility: hidden; }          /* the teaser holds its height while its reply is on the way, so what is below does not jump */

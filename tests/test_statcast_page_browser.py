@@ -229,19 +229,115 @@ def test_the_text_of_the_new_parts_is_4_5_to_1_or_better_on_what_it_sits_on(ctx,
     assert worst and all(w["ratio"] >= 4.5 for w in worst), [w for w in worst if w["ratio"] < 4.5]
 
 
-def test_at_390_px_the_card_stacks_inside_itself_and_the_tab_bar_scrolls_inside_itself(ctx, base_url):
+def test_at_390_px_the_card_stacks_inside_itself_and_the_tab_bar_scrolls_inside_itself_with_statcast_in_view(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     pg.set_viewport_size({"width": 390, "height": 800})
-    pg.wait_for_timeout(250)
+    pg.wait_for_timeout(300)
     m = pg.evaluate("""() => { const root = document.getElementById('batted-balls'), r = e => e.getBoundingClientRect();
-      const bar = document.querySelector('.tab-bar-scroll'), rb = r(root);
+      const bar = document.querySelector('.tab-bar-scroll'), cur = bar.querySelector('.tab.active'), rb = r(root), rbar = r(bar), rc = r(cur);
       const inside = [...root.querySelectorAll('svg.sc-map, .sc-okey, .sc-ckey, .bbc-fig')].every(e => r(e).right <= rb.right + 1 && r(e).left >= rb.left - 1);
-      return {cardOverflow: root.scrollWidth - root.clientWidth, inside, barOverflowX: getComputedStyle(bar).overflowX, barRight: r(bar).right, vw: window.innerWidth,
-              barScrolls: bar.scrollWidth >= bar.clientWidth}; }""")
-    assert m["cardOverflow"] <= 1 and m["inside"] and m["barOverflowX"] == "auto" and m["barScrolls"], m
-    # the page itself is wider than 390 px for a reason that is not this tab (the header, issue #141); the bar does not add to it
+      return {cardOverflow: root.scrollWidth - root.clientWidth, inside, barOverflowX: getComputedStyle(bar).overflowX, barClient: bar.clientWidth, barScroll: bar.scrollWidth,
+              barScrollLeft: bar.scrollLeft, vw: window.innerWidth, curInView: rc.left >= rbar.left - 1 && rc.right <= rbar.right + 1,
+              curLabel: cur.textContent}; }""")
+    assert m["cardOverflow"] <= 1 and m["inside"] and m["barOverflowX"] == "auto", m
+    assert m["barClient"] <= m["vw"], m                              # the bar is no wider than the window ...
+    assert m["barScroll"] > m["barClient"], m                        # ... and its tabs overflow it, so it scrolls inside itself
+    assert m["curLabel"] == "Statcast" and m["curInView"] and m["barScrollLeft"] > 0, m      # the current tab was scrolled into view in the bar
     assert pg.errors == []
+
+
+def test_a_tab_has_a_focus_ring_inside_the_bar_so_the_bars_scrolling_does_not_clip_it(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    pg.locator(".tab-bar-scroll a.tab", has_text="Overview").focus()
+    pg.keyboard.press("Tab")
+    st = pg.evaluate("() => { const e = document.activeElement, s = getComputedStyle(e); return {tab: e.classList.contains('tab'), offset: s.outlineOffset, width: s.outlineWidth, style: s.outlineStyle}; }")
+    assert st["tab"] and st["offset"] == "-2px" and st["style"] == "solid" and st["width"] == "2px", st
+
+
+def test_the_result_key_keeps_the_focus_when_show_all_hides_itself(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    pick_season(pg, 2031)
+    chip(pg, "o").click()
+    c.locator(".sc-all").focus()
+    pg.keyboard.press("Enter")
+    assert c.locator(".sc-all").is_hidden()
+    active = pg.evaluate("() => { const e = document.activeElement; return {tag: e.tagName, chip: e.classList.contains('sc-chip'), inKey: !!e.closest('.sc-okey')}; }")
+    assert active == {"tag": "BUTTON", "chip": True, "inKey": True}, active          # not the body
+    pg.keyboard.press("Space")                                                        # and it is still operable from there
+    assert pg.locator('#batted-balls .sc-chip[aria-pressed="false"]').count() == 1
+
+
+def test_the_class_key_has_the_leagues_share_in_text_for_a_screen_reader(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    classes = payload(ctx, base_url, 100, 2033)["statcast"]["classes"]
+    rows = c.locator(".sc-ckey li")
+    for i, cl in enumerate(classes):
+        sr = rows.nth(i).locator(".bbc-sr")
+        assert sr.count() == 1 and sr.text_content().startswith("league ")
+        want = f"{100 * cl['lg']:.1f}%" if cl["lg"] < 0.1 else f"{int(100 * cl['lg'] + 0.5)}%"       # the script rounds half up
+        assert sr.text_content() == "league " + want
+        box = sr.bounding_box()
+        assert box is None or (box["width"] <= 1.5 and box["height"] <= 1.5)          # visually hidden
+
+
+def test_a_hidden_show_all_is_not_displayed_whatever_the_order_of_the_stylesheets(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    assert pg.evaluate("getComputedStyle(document.querySelector('#batted-balls .sc-all')).display") == "none"
+
+
+def test_the_teaser_holds_its_height_so_percentile_rankings_does_not_jump_and_the_tab_and_teaser_agree(ctx, base_url):
+    pg = ctx.new_page()
+    held: list = []
+    pg.route("**/api/player/100/batted-balls*", lambda route: held.append(route))          # the reply is held until the test lets it go
+    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg.wait_for_selector("#sc-teaser.sc-wait", state="attached")
+    pg.wait_for_selector("#recent-form:not([hidden]) svg", state="attached")          # the other panels have settled: only the teaser is pending
+    pg.wait_for_timeout(300)
+    h0 = pg.evaluate("document.getElementById('sc-teaser').getBoundingClientRect().height")
+    top0 = pg.evaluate("[...document.querySelectorAll('h2')].find(h => h.textContent.includes('Percentile Rankings')).getBoundingClientRect().top + window.scrollY")
+    assert h0 >= 40, h0
+    pg.wait_for_function("() => true")
+    assert held, "the teaser asked for its reply"
+    held[0].continue_()
+    pg.wait_for_selector("#sc-teaser:not(.sc-wait)")
+    top1 = pg.evaluate("[...document.querySelectorAll('h2')].find(h => h.textContent.includes('Percentile Rankings')).getBoundingClientRect().top + window.scrollY")
+    assert abs(top1 - top0) <= 4, (top0, top1)
+    # a player under 50 batted balls has the tab (the gate is any batted-ball row) and the teaser says so, not nothing
+    pg2 = ctx.new_page()
+    pg2.goto(f"{base_url}/player/200", wait_until="domcontentloaded")
+    pg2.wait_for_selector("#sc-teaser:not(.sc-wait):not([hidden])")
+    assert "Too few batted balls" in pg2.locator("#sc-teaser").inner_text() and pg2.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
+    # a failed reply gives the height back (nothing is shown, the tab is one click away)
+    pg3 = ctx.new_page()
+    pg3.route("**/api/player/100/batted-balls*", lambda route: route.fulfill(status=500, body="{}"))
+    pg3.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg3.wait_for_selector("#sc-teaser[hidden]", state="attached")
+    assert pg3.locator("#sc-teaser").is_hidden() and pg3.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
+
+
+def test_a_missing_date_leaves_the_date_out_of_the_tooltip(ctx, base_url):
+    pg = ctx.new_page()
+    pg.errors = []
+
+    def nodate(route):
+        import json as _json
+        resp = route.fetch()
+        d = _json.loads(resp.body())
+        if d.get("statcast") and d["statcast"].get("balls"):
+            for b in d["statcast"]["balls"]:
+                b[3] = 0
+        route.fulfill(response=resp, body=_json.dumps(d))
+    pg.route("**/api/player/100/batted-balls?season=2031", nodate)
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
+    pg.wait_for_selector("#batted-balls svg.sc-map")
+    pick_season(pg, 2031)
+    tips = pg.locator("#batted-balls svg.sc-map circle.sc-dot").evaluate_all("els => els.map(e => e.getAttribute('data-tip'))")
+    assert tips and all(" degrees." in t and "undefined" not in t and "NaN" not in t for t in tips)
 
 
 def test_the_player_page_keeps_recent_form_and_a_teaser_that_opens_the_statcast_tab(ctx, base_url):

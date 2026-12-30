@@ -217,15 +217,30 @@ def test_a_failed_season_change_keeps_the_card_says_so_and_try_again_works(ctx, 
     pg.errors.clear()                                                              # the failed request logs one console line, not a page error
 
 
-def test_a_first_load_that_fails_leaves_the_card_hidden_without_an_error_message(ctx, base_url):
+def test_a_first_load_that_fails_says_so_on_the_tab_and_try_again_brings_the_card_back(ctx, base_url):
     pg = ctx.new_page()
     pg.errors = []
     pg.on("pageerror", lambda e: pg.errors.append(str(e)) if "renderMyPicks" not in str(getattr(e, "stack", "")) else None)
     pg.on("console", lambda m: pg.errors.append("console: " + m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
     pg.route(ROUTE, lambda route: route.fulfill(status=500, body="{}"))
-    pg.goto(f"{base_url}/player/100", wait_until="load")
-    pg.wait_for_timeout(500)
-    assert pg.locator("#batted-balls").is_hidden() and pg.locator("#batted-balls .bbc-status").is_hidden() and pg.errors == []
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="load")
+    pg.wait_for_selector("#batted-balls .bbc-retry")
+    assert pg.locator("#batted-balls").is_visible() and "Could not load the Statcast data." in pg.locator("#batted-balls .bbc-status").inner_text()
+    assert pg.evaluate("document.activeElement.className") == "bbc-retry"
+    pg.unroute(ROUTE)
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector("#batted-balls .bbc-head")
+    assert pg.locator("#batted-balls .bbc-status").is_hidden() and pg.evaluate("!!document.activeElement.closest('#batted-balls')")
+    assert pg.errors == []
+
+
+def test_a_reply_with_nothing_to_show_says_so_on_the_tab_in_one_plain_line(ctx, base_url):
+    pg = ctx.new_page()
+    pg.route(ROUTE, lambda route: route.fulfill(status=200, content_type="application/json", body='{"show": false}'))
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
+    pg.wait_for_selector("#batted-balls .bbc-sofar")
+    assert pg.locator("#batted-balls").is_visible() and pg.locator("#batted-balls .bbc-sofar").inner_text() == "No Statcast data for this player yet."
+    assert pg.locator("#batted-balls .bbc-head").count() == 0 and pg.locator("#batted-balls svg").count() == 0
 
 
 def test_the_card_reads_at_least_10_px_and_does_not_overflow_its_panel(ctx, base_url):
@@ -517,7 +532,7 @@ def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, bas
 # --- review round 2 (card 3): thin league cells, the space kept while the card loads
 
 
-def test_the_card_keeps_its_space_while_it_loads_and_gives_it_back_when_there_is_nothing(ctx, base_url):
+def test_the_card_keeps_its_space_while_it_loads_and_then_shows_the_card_or_one_plain_line(ctx, base_url):
     import time
     pg = ctx.new_page()
     pg.errors = []
@@ -535,4 +550,5 @@ def test_the_card_keeps_its_space_while_it_loads_and_gives_it_back_when_there_is
     pg2 = ctx.new_page()
     pg2.route(ROUTE, lambda route: route.fulfill(status=200, content_type="application/json", body='{"show": false}'))
     pg2.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
-    pg2.wait_for_function("() => document.getElementById('batted-balls').hidden && !document.getElementById('batted-balls').classList.contains('bbc-wait')")
+    pg2.wait_for_selector("#batted-balls .bbc-sofar")
+    assert pg2.locator("#batted-balls.bbc-wait").count() == 0 and "No Statcast data" in pg2.locator("#batted-balls").inner_text()

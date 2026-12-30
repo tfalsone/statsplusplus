@@ -204,10 +204,22 @@
     sel.hidden = d.seasons.length < 2;
   }
 
+  /* The card is the whole Statcast tab, so when it has nothing to show it says so in one plain line (and a failed first load offers Try again)
+     instead of leaving an empty page. */
+  function say(text) {
+    root.classList.remove('bbc-wait');
+    root.hidden = false;
+    ui.title.textContent = 'Statcast';
+    ui.n.textContent = '';
+    ui.season.hidden = true;
+    clear(ui.body);
+    if (text) { ui.body.appendChild(make('p', 'bbc-sofar', text)); }
+  }
+
   function render(d) {
     state.data = d;
     root.classList.remove('bbc-wait');
-    if (!d || !d.show) { root.hidden = true; return; }
+    if (!d || !d.show) { say('No Statcast data for this player yet.'); return; }
     root.hidden = false;
     ui.title.textContent = d.title;
     ui.n.textContent = d.bip + ' batted balls' + (d.side === 'pitcher' ? ' allowed' : '');
@@ -218,7 +230,7 @@
       return;
     }
     ui.body.appendChild(headline(d));
-    var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col'), pit = d.side === 'pitcher';
+    var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col');
     var hasMap = !!(window.StatcastMap && window.StatcastMap.has(d));
     if (hasMap) {                       /* the six-class map and its result key (statcast_map.js); its class key sits beside the ribbon */
       var mp = window.StatcastMap.mount(d, make, svgEl);
@@ -277,11 +289,11 @@
         if (mine !== state.seq) { return; }
         render(d);
         if (season && ui.live) { ui.live.textContent = 'Showing ' + d.season + '.'; }      /* a change the user made, said once, politely */
-        if (retried) { ui.season.focus(); }                                                  /* Try again is gone: back to the menu */
+        if (retried) { (ui.season.hidden ? ui.body : ui.season).focus(); }                  /* Try again is gone: back to the menu (or the card's body) */
       })
       .catch(function () {
         if (mine !== state.seq) { return; }
-        if (!state.data || !state.data.show) { root.classList.remove('bbc-wait'); root.hidden = true; return; }   /* a failed first load: nothing, quietly */
+        if (!state.data || !state.data.show) { say(''); setStatus('Could not load the Statcast data.', null); return; }      /* a failed first load: say so, and retry */
         ui.season.value = String(state.data.season);
         setStatus('Could not load ' + season + '. The card still shows ' + state.data.season + '.', season);
       })
@@ -289,6 +301,7 @@
   }
 
   ui.season.addEventListener('change', function () { load(ui.season.value); });
+  ui.body.setAttribute('tabindex', '-1');         /* focus lands here after a retry of the first load, when there is no season menu */
   hookTip();
   load(null);
 })();

@@ -1,4 +1,4 @@
-"""tests/test_statcast_contrast.py: the Statcast tab's colours read well on the card's dark surface (#145 Statcast slice 2).
+"""tests/test_statcast_contrast.py: the Statcast tab's colours read well on the card's dark surface and are the owner's palette (#145).
 
 Pure: reads the colours from web/static/statcast.css and style.css. WCAG 2.1: a graphic needed to read the map is 3:1 against what it sits on
 (1.4.11); text is 4.5:1 (1.4.3). The class colours are opaque, so what is checked is what is drawn.
@@ -6,6 +6,7 @@ Pure: reads the colours from web/static/statcast.css and style.css. WCAG 2.1: a 
 
 from __future__ import annotations
 
+import colorsys
 import math
 import re
 from pathlib import Path
@@ -51,6 +52,12 @@ def lab(h: str) -> tuple[float, float, float]:
     return 116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))
 
 
+def hls(h: str) -> tuple[float, float, float]:
+    """(hue in degrees, lightness, saturation) of a colour."""
+    hh, ll, ss = colorsys.rgb_to_hls(*rgb(h))
+    return hh * 360, ll, ss
+
+
 SURFACE = var(STYLE, "--surface")
 BG = var(STYLE, "--bg")
 TEXT = var(STYLE, "--text")
@@ -58,11 +65,40 @@ TEXT_DIM = var(STYLE, "--text-dim")
 CLASSES = {n: var(CSS, f"--sc-c{i}") for i, n in enumerate(("barrel", "solid", "flare", "topped", "under", "weak"))}
 INK = var(CSS, "--sc-ink")
 HITS = {n: var(CSS, f"--sc-o-{k}") for n, k in (("single", "s"), ("double", "d"), ("triple", "t"), ("home run", "h"))}
+OUT, OUT_LINE = var(CSS, "--sc-o-o"), var(CSS, "--sc-o-oline")
 
 
 @pytest.mark.parametrize("name", list(CLASSES))
-def test_every_class_colour_is_3_to_1_against_the_card_surface(name):
-    assert ratio(CLASSES[name], SURFACE) >= 3.0, (name, ratio(CLASSES[name], SURFACE))
+def test_every_class_colour_is_3_to_1_against_the_card_surface_with_room_to_spare(name):
+    assert ratio(CLASSES[name], SURFACE) >= 3.5, (name, ratio(CLASSES[name], SURFACE))
+
+
+# The owner's words for the six colours: Barrel bright red, Solid contact orange/pink, Flares and burners light orange/yellow, Topped light
+# blue, Under medium blue, Weak beige/tan. Hue in degrees, lightness 0 to 1, saturation 0 to 1.
+FAMILIES = {
+    "barrel": {"hue": (350, 12), "light": (0.45, 0.65), "sat": (0.7, 1.0)},         # bright, saturated red
+    "solid": {"hue": (0, 25), "light": (0.6, 0.75), "sat": (0.6, 1.0)},              # orange-pink: a salmon
+    "flare": {"hue": (38, 52), "light": (0.6, 0.75), "sat": (0.8, 1.0)},             # light orange-yellow
+    "topped": {"hue": (195, 215), "light": (0.75, 0.85), "sat": (0.5, 1.0)},         # light blue
+    "under": {"hue": (205, 225), "light": (0.4, 0.6), "sat": (0.4, 0.7)},            # medium blue
+    "weak": {"hue": (35, 50), "light": (0.7, 0.8), "sat": (0.3, 0.6)},               # beige-tan: pale and muted
+}
+
+
+@pytest.mark.parametrize("name", list(CLASSES))
+def test_each_class_colour_is_in_the_owners_colour_family(name):
+    hue, light, sat = hls(CLASSES[name])
+    f = FAMILIES[name]
+    lo, hi = f["hue"]
+    in_hue = (lo <= hue <= hi) if lo <= hi else (hue >= lo or hue <= hi)
+    assert in_hue and f["light"][0] <= light <= f["light"][1] and f["sat"][0] <= sat <= f["sat"][1], (name, CLASSES[name], round(hue), round(light, 2), round(sat, 2))
+
+
+def test_the_six_class_colours_are_told_apart_from_each_other():
+    names = list(CLASSES)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            assert math.dist(lab(CLASSES[a]), lab(CLASSES[b])) >= 20, (a, b)
 
 
 @pytest.mark.parametrize("name", list(CLASSES))
@@ -88,6 +124,12 @@ def test_the_hits_are_told_from_one_another():
             assert math.dist(lab(HITS[a]), lab(HITS[b])) >= 25, (a, b)
 
 
+@pytest.mark.parametrize("name", list(CLASSES))
+def test_an_out_is_3_to_1_against_every_class_colour_by_its_dark_fill_and_has_a_pale_outline(name):
+    assert ratio(OUT, CLASSES[name]) >= 3.0, (name, ratio(OUT, CLASSES[name]))
+    assert ratio(OUT_LINE, OUT) >= 3.0
+
+
 def test_the_text_on_the_card_is_4_5_to_1_on_its_surface_and_the_dim_text_too():
     assert ratio(TEXT, SURFACE) >= 4.5 and ratio(TEXT_DIM, SURFACE) >= 4.5
     assert ratio(TEXT, BG) >= 4.5 and ratio(TEXT_DIM, BG) >= 4.5      # the key's buttons sit on --bg
@@ -100,5 +142,7 @@ def test_the_map_has_no_text_over_a_class_colour():
     assert "['in the air', CX, -4" in js and "['on the ground', CX, CY + R + 14" in js and "pt(MAXV, 0)[0] + 4" in js
 
 
-def test_the_ribbons_barrel_strip_is_the_barrel_class_colour():
+def test_the_ribbons_barrel_strip_is_the_barrel_class_colour_in_both_stylesheets():
     assert re.search(r"\.sc-page \.bbc svg \.bbc-barrel \{ fill: var\(--sc-c0\); \}", CSS)
+    card = (STATIC / "batted_balls.css").read_text()
+    assert re.search(rf"\.bbc svg \.bbc-barrel \{{ fill: {re.escape(CLASSES['barrel'])}; \}}", card)

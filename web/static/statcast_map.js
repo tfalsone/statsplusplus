@@ -26,7 +26,7 @@
   }
   function pct(x) { return (100 * x).toFixed(x < 0.1 ? 1 : 0) + '%'; }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-  function day(mmdd) { return MONTHS[Math.floor(mmdd / 100) - 1] + ' ' + (mmdd % 100); }
+  function day(mmdd) { return mmdd > 0 ? MONTHS[Math.floor(mmdd / 100) - 1] + ' ' + (mmdd % 100) : ''; }
   function binLo(e) { return e <= 8 ? 0 : 5 * e; }       /* the model's lowest bin holds every ball under 45 mph */
   function binHi(e) { return Math.min(5 * e + 5, MAXV); }
 
@@ -76,7 +76,7 @@
         var r = n <= 200 ? 3 : (n <= 400 ? 2.4 : 2);
         S.balls.slice().sort(function (a, b) { return DRAW.indexOf(a[2]) - DRAW.indexOf(b[2]); }).forEach(function (b) {
           var p = pt(b[0], b[1]);
-          var tip = cap(NAMES[b[2]]) + (pit ? ' allowed' : '') + ': ' + b[0] + ' mph at ' + b[1] + ' degrees, ' + day(b[3]) + '. ' + S.classes[b[4]].name + '.';
+          var tip = cap(NAMES[b[2]]) + (pit ? ' allowed' : '') + ': ' + b[0] + ' mph at ' + b[1] + ' degrees' + (b[3] > 0 ? ', ' + day(b[3]) : '') + '. ' + S.classes[b[4]].name + '.';
           var c = svgEl('circle', { cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: b[2] === 'o' ? r * 0.85 : r, 'class': 'sc-dot o-' + b[2] + (n > 200 ? ' many' : ''), 'data-tip': tip });
           svg.appendChild(c);
           items.push({ o: b[2], el: c, tip: tip });
@@ -147,7 +147,12 @@
         btns[k] = b;
         keyBox.appendChild(b);
       });
-      all.addEventListener('click', function () { ORDER.forEach(function (k) { if (btns[k]) { sel[k] = true; } }); apply(); });
+      all.addEventListener('click', function () {
+        ORDER.forEach(function (k) { if (btns[k]) { sel[k] = true; } });
+        var first = keyBox.querySelector('.sc-chip[data-o]');
+        if (first && document.activeElement === all) { first.focus(); }       /* the button being pressed is about to be hidden: keep the focus in the key */
+        apply();
+      });
       keyBox.appendChild(all);
       wrap.appendChild(keyBox);
       wrap.appendChild(live);
@@ -176,6 +181,7 @@
         li.appendChild(make('span', 'sc-cn', c.name));
         li.appendChild(bar);
         li.appendChild(make('span', 'sc-cv', pct(c.share)));
+        if (c.lg !== null && c.lg !== undefined) { li.appendChild(make('span', 'bbc-sr', 'league ' + pct(c.lg))); }
         li.setAttribute('data-tip', c.name + ': ' + c.desc + '. ' + pct(c.share) + ' of ' + (pit ? 'the balls he allowed' : 'his balls') +
           (c.lg !== null && c.lg !== undefined ? ', the league ' + pct(c.lg) + '.' : '.'));
         ck.appendChild(li);
@@ -186,3 +192,16 @@
     }
   };
 })();
+
+/* the tab bar scrolls inside itself when it is wider than the page: bring the current tab (Statcast) into view in the bar, without moving the page */
+(function () {
+  'use strict';
+  var bar = document.querySelector('.tab-bar-scroll'), cur = bar && bar.querySelector('.tab.active');
+  if (!bar || !cur) { return; }
+  function show() {
+    var left = cur.offsetLeft - Math.max(0, (bar.clientWidth - cur.offsetWidth) / 2);
+    if (bar.scrollWidth > bar.clientWidth) { bar.scrollLeft = left; }
+  }
+  show();
+  window.addEventListener('resize', show);
+}());
