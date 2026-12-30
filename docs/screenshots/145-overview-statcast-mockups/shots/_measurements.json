@@ -1,0 +1,175 @@
+{
+ "errors": [],
+ "today-hitter-desktop": {
+  "teaser": 1,
+  "pageHeight": 1635
+ },
+ "A-hitter-desktop": {
+  "built": true,
+  "panel": "Stats",
+  "panelHeight": 169,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1635
+ },
+ "B-hitter-desktop": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 503,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1635
+ },
+ "C-hitter-desktop": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 556,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1674
+ },
+ "today-pitcher-desktop": {
+  "teaser": 1,
+  "pageHeight": 1350
+ },
+ "A-pitcher-desktop": {
+  "built": true,
+  "panel": "Stats",
+  "panelHeight": 149,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1350
+ },
+ "B-pitcher-desktop": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 538,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1350
+ },
+ "C-pitcher-desktop": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 612,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1399
+ },
+ "B-under-50-hitter-desktop": {
+  "built": false,
+  "why": "sofar",
+  "panelHeight": 398,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true
+ },
+ "B-under-50-pitcher-desktop": {
+  "built": false,
+  "why": "sofar",
+  "panelHeight": 454,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true
+ },
+ "B-no-statcast-data-desktop": {
+  "built": false,
+  "why": "no data",
+  "panelHeight": 397,
+  "panelWidth": 588,
+  "overflow": 0,
+  "teaserHidden": true
+ },
+ "today-hitter-narrow": {
+  "teaser": 1,
+  "pageHeight": 1956
+ },
+ "A-hitter-narrow": {
+  "built": true,
+  "panel": "Stats",
+  "panelHeight": 169,
+  "panelWidth": 468,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1935
+ },
+ "B-hitter-narrow": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 503,
+  "panelWidth": 468,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1967
+ },
+ "C-hitter-narrow": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 556,
+  "panelWidth": 468,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 2021
+ },
+ "today-pitcher-narrow": {
+  "teaser": 1,
+  "pageHeight": 1681
+ },
+ "A-pitcher-narrow": {
+  "built": true,
+  "panel": "Stats",
+  "panelHeight": 149,
+  "panelWidth": 465,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1629
+ },
+ "B-pitcher-narrow": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 538,
+  "panelWidth": 465,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1672
+ },
+ "C-pitcher-narrow": {
+  "built": true,
+  "panel": "Percentile Rankings",
+  "panelHeight": 612,
+  "panelWidth": 465,
+  "overflow": 0,
+  "teaserHidden": true,
+  "pageHeight": 1746
+ },
+ "B-under-50-hitter-narrow": {
+  "built": false,
+  "why": "sofar",
+  "panelHeight": 432,
+  "panelWidth": 456,
+  "overflow": 0,
+  "teaserHidden": true
+ },
+ "B-under-50-pitcher-narrow": {
+  "built": false,
+  "why": "sofar",
+  "panelHeight": 475,
+  "panelWidth": 472,
+  "overflow": 0,
+  "teaserHidden": true
+ },
+ "B-no-statcast-data-narrow": {
+  "built": false,
+  "why": "no data",
+  "panelHeight": 397,
+  "panelWidth": 468,
+  "overflow": 0,
+  "teaserHidden": true
+ }
+}
