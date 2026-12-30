@@ -26,8 +26,8 @@ def test_league_get_skips_scatter_and_shell_clean(tmp_path: Path, monkeypatch: p
         with app.test_client() as client: resp = client.get("/league")
         assert resp.status_code == 200 and calls == [0]; html = resp.get_data(as_text=True)
     finally: remove_fixture("_sc_spy")
-    panel = re.search(r'<div[^>]*id="tab-advanced"[^>]*data-lazy-tab="advanced"[^>]*>(.*?)\n</div>', html, re.S)
-    assert panel is not None and all(tok in panel.group(1) for tok in ('id="advanced-status" data-lt-body', 'id="advanced-content" class="panel lt-hidden"', '<button type="button" id="adv-bat"', 'aria-pressed="true"', '<button type="button" id="adv-pit"', 'aria-pressed="false"', 'id="adv-x" aria-label=', 'id="adv-y" aria-label=', '<button type="button" class="btn btn-sm" id="adv-add"', '<button type="button" class="btn btn-sm" id="adv-rm"'))
+    panel = re.search(r'<div[^>]*id="tab-advanced"[^>]*data-lazy-tab="advanced"[^>]*>(.*?)<style>', html, re.S)
+    assert panel is not None and all(tok in panel.group(1) for tok in ('id="advanced-status" data-lt-body', 'id="advanced-content" class="lt-hidden"', '<h2>Advanced Stats</h2>', '<button type="button" id="adv-bat"', 'aria-pressed="true"', '<button type="button" id="adv-pit"', 'aria-pressed="false"', '<label for="adv-x"', '<label for="adv-y"', '<button type="button" class="btn btn-sm" id="adv-add"', '<button type="button" class="btn btn-sm" id="adv-rm"', '<button type="button" class="adv-poschip lt-adv-chip"'))
     src, css = _TPL.read_text(encoding="utf-8"), _CSS.read_text(encoding="utf-8")
     assert "scatter|tojson" not in src and "LeagueTabs.register('advanced'" in src
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
@@ -88,23 +88,28 @@ def _wire_errs(page, errors: list[str]) -> None:
 def test_browser_scatter_lazy_retry_cache_empty_sides_and_narrow(_live_pw) -> None:
     browser, base = _live_pw
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}); page, calls, errors = ctx.new_page(), [], []; _wire_errs(page, errors)
-    seq = [None, _BOTH, _NO_HIT, _NO_PIT, _EMPTY]
+    seq = [None, _BOTH, _NO_HIT, _NO_PIT, {**_EMPTY, "bb": {"seasons": [2033, 2032], "season": 2033, "has_data": False, "keys": [], "bip_floor": 10, "bip_default": 50, "bip_max": 200, "bip_step": 5}}]
     page.route("**/api/league/scatter", lambda r: (calls.append(1), r.fulfill(status=500, body="err") if seq[min(len(calls) - 1, 4)] is None else r.fulfill(status=200, content_type="application/json", body=json.dumps(seq[min(len(calls) - 1, 4)]))))
+    page.route("**/api/league/advanced*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({**_BOTH, "bb": {"seasons": [2033, 2032], "season": 2032, "has_data": True, "keys": [], "bip_floor": 10, "bip_default": 50, "bip_max": 200, "bip_step": 5}})))
     page.goto(f"{base}/league", wait_until="load"); assert len(calls) == 0 and "lt-hidden" in (page.get_attribute("#advanced-content", "class") or "")
     page.click("#t-advanced"); page.wait_for_selector('#advanced-status .lt-error[role="alert"] .lt-retry'); assert "lt-hidden" in (page.get_attribute("#advanced-content", "class") or "")
     page.click("#advanced-status .lt-retry"); page.wait_for_selector("#adv-chart circle.advdot")
     assert page.evaluate("document.activeElement.id") == "tab-advanced" and len(calls) == 2 and "lt-hidden" not in (page.get_attribute("#advanced-content", "class") or "")
+    assert page.get_attribute("#adv-wrap", "tabindex") is None and page.get_attribute("#adv-wrap", "role") is None
     page.focus("#adv-pit"); page.keyboard.press("Enter"); assert page.get_attribute("#adv-pit", "aria-pressed") == "true" and page.get_attribute("#adv-bat", "aria-pressed") == "false"
     page.click("#t-overview"); page.click("#t-advanced"); assert len(calls) == 2 and page.locator("#adv-chart circle.advdot").count() == 1
     page.evaluate("LeagueTabs.reload('advanced')"); page.wait_for_function("document.getElementById('adv-note').textContent.includes('No qualifying hitters')")
-    assert page.locator("#adv-chart circle.advdot").count() == 0; page.click("#adv-pit"); assert page.locator("#adv-chart circle.advdot").count() == 1
+    page.click("#adv-add"); assert page.locator("#adv-chart circle.advdot").count() == 0; page.click("#adv-pit"); assert page.locator("#adv-chart circle.advdot").count() == 1
     page.evaluate("LeagueTabs.reload('advanced')"); page.wait_for_selector("#adv-chart circle.advdot")
     page.click("#adv-pit"); page.wait_for_function("document.getElementById('adv-note').textContent.includes('No qualifying pitchers')"); assert page.locator("#adv-chart circle.advdot").count() == 0
-    page.evaluate("LeagueTabs.reload('advanced')"); page.wait_for_selector('#advanced-status .lt-empty a.lt-cta[href="/settings"]'); assert "lt-hidden" in (page.get_attribute("#advanced-content", "class") or "")
+    page.evaluate("LeagueTabs.reload('advanced')"); page.wait_for_selector('#advanced-status .lt-empty a.lt-cta[href="/settings"]')
+    assert "lt-hidden" in (page.get_attribute("#advanced-content", "class") or "") and page.is_visible("#adv-season-bar")
+    page.click("#advs-prev"); page.wait_for_selector("#adv-chart circle.advdot"); assert "lt-hidden" not in (page.get_attribute("#advanced-content", "class") or "")
     ctx_n = browser.new_context(viewport={"width": 390, "height": 844}); pn = ctx_n.new_page(); _wire_errs(pn, errors)
     pn.route("**/api/league/scatter", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(_BOTH)))
     pn.goto(f"{base}/league#advanced", wait_until="load"); pn.wait_for_selector("#adv-chart circle.advdot")
-    assert pn.evaluate("['main','.lt-tablist-wrap','#tab-advanced','#advanced-content'].every(s => document.querySelector(s).getBoundingClientRect().width <= 390)") and not errors
+    assert pn.get_attribute("#adv-wrap", "tabindex") == "0" and pn.get_attribute("#adv-wrap", "role") == "region" and pn.get_attribute("#adv-wrap", "aria-label") == "Advanced stats chart"
+    assert pn.evaluate("['main','.lt-tablist-wrap','#tab-advanced','#tab-advanced .panel'].every(s => document.querySelector(s).getBoundingClientRect().width <= 390)") and not errors
     ctx_n.close(); ctx.close()
 
 @pytest.mark.real_web

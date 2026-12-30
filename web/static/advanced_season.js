@@ -86,10 +86,15 @@
     var i = seasons.indexOf(shown);
     if (i >= 0 && seasons[i + step] != null) go(seasons[i + step], btn);
   }
-  function init(data) {
+  function cancel() {
     ticket++; busy = false;
     bar.removeAttribute('aria-busy');
     say('');
+    bar.hidden = true;
+    setButtons();
+  }
+  function init(data) {
+    cancel();
     var bb = data && data.bb;
     seasons = (bb && Array.isArray(bb.seasons)) ? bb.seasons.slice() : [];
     shown = (bb && bb.season != null) ? bb.season : (seasons.length ? seasons[0] : null);
@@ -102,6 +107,6 @@
   }
   prev.addEventListener('click', function () { press(prev, 1); });
   next.addEventListener('click', function () { press(next, -1); });
-  window.AdvSeason = { init: init };
+  window.AdvSeason = { init: init, cancel: cancel };
   if (window.AdvChart && window.AdvChart.loaded) init(window.AdvChart.data);
 })();
