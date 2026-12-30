@@ -1,37 +1,12 @@
 {
  "hitters": {
-  "inline": [
-   35538,
-   "Ryan J. Lane",
-   0.01
-  ],
-  "above": [
-   49851,
-   "D'Block Dragon",
-   3.88
-  ],
-  "below": [
-   36807,
-   "Dylan Humphrey",
-   -3.2
-  ]
+  "inline": -0.01,
+  "above": 1.86,
+  "below": -1.82
  },
  "pitchers": {
-  "inline": [
-   44077,
-   "Hans Crouse",
-   -0.01
-  ],
-  "above": [
-   46792,
-   "Corbin Coe",
-   3.1
-  ],
-  "below": [
-   30704,
-   "Dane Darnell",
-   -2.61
-  ]
- },
- "hidden_stat_pitcher": 44388
+  "inline": 0.0,
+  "above": 1.82,
+  "below": -1.78
+ }
 }
