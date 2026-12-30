@@ -503,6 +503,19 @@
     }
   }
 
+  /* One y range per player and stat (#145): the reply's `axis` holds the 50, 100 and 200 windows' lines, the league value and
+     their bands, so switching between them does not rescale the chart and the band visibly widens as the window shrinks. A
+     hidden band takes its part away (`axis.plain`, the lines and the league value only). A window the range was not made from
+     (25, or one he is not offered) uses it when its own values fit inside, else fits itself. Null: fit to this window. */
+  function fixedRange(data, vals) {
+    var a = data.axis;
+    if (!a || typeof a.lo !== 'number' || !a.plain) { return null; }
+    var r = state.bandHidden ? a.plain : { lo: a.lo, hi: a.hi };
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    if ((a.windows || []).indexOf(data.window) >= 0) { return { lo: Math.min(r.lo, lo), hi: Math.max(r.hi, hi) }; }
+    return lo >= r.lo && hi <= r.hi ? r : null;
+  }
+
   function chart(data) {
     var box = make('div', 'rf-chart');
     box.setAttribute('role', 'img');
@@ -520,7 +533,8 @@
     if (data.league !== null) { vals.push(data.league); }
     var ex = bandOn(data);
     if (ex) { vals.push(ex.value); }                           /* the centre line is always in view; the band is cut at the plot's edge */
-    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.1 || 0.01;
+    var range = fixedRange(data, vals);
+    var lo = range ? range.lo : Math.min.apply(null, vals), hi = range ? range.hi : Math.max.apply(null, vals), pad = (hi - lo) * 0.1 || 0.01;
     lo -= pad; hi += pad;
     var nt = niceTicks(lo, hi);
     function y(v) { return T + ph * (1 - (v - lo) / (hi - lo)); }

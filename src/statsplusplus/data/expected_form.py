@@ -65,6 +65,7 @@ COVERAGE_LOW, COVERAGE_HIGH = 0.62, 0.74     # the held-out share of rolling val
 COVERAGE_WINDOWS = (50, 100, 200)
 MIN_JUDGED_PLAYERS = 60      # held-out players with at least one rolling value that a window needs to be judged (= MIN_POOL)
 MIN_WINDOW = 50              # under this the panel gives no verdict, and no band either
+BAND_Z = 1.0                 # the drawn band is expected +/- BAND_Z x the spread; only the drawing reads it (the coverage gate is at +/-1)
 MIN_PA, MIN_BF = 300, 200    # a player's season counts toward the fit from here
 MIN_POOL = 60                # players a fit needs
 FOLDS = 5
@@ -727,7 +728,8 @@ def expectation(conn: sqlite3.Connection, league_dir: Path, player_id: int, side
         return _no("no_ratings")
     e, half = expected_range(fit, r, player_id, window)
     mult, shift = spec[2] * fit.affine[0], fit.affine[1]
-    high, low, value = e + half, e - half, e
+    drawn = BAND_Z * half                                         # the band drawn; the fit, the spread and the coverage gate stay at +/-1
+    high, low, value = e + drawn, e - drawn, e
     if spec[0] in _RATE_STATS:                                    # a rate is never under zero (a difference, K-BB%, can be)
         value, low = max(0.0, e), max(0.0, low)
     return {"shown": True, "reason": None, "value": value * mult + shift, "low": low * mult + shift, "high": high * mult + shift,

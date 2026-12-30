@@ -29,12 +29,18 @@ BAND = {"shown": True, "reason": None, "value": 0.320, "low": 0.280, "high": 0.3
 LEGEND = "Shaded: where players with his ratings usually land."
 
 
-def with_band(pg, block=None, **override):
-    """Give every reply of the panel's route a hand-set ``expected`` block (the real reply otherwise)."""
+KEEP = object()
+
+
+def with_band(pg, block=None, axis=KEEP, **override):
+    """Give every reply of the panel's route a hand-set ``expected`` block (the real reply otherwise); ``axis`` replaces the
+    reply's one y range (None: no range, the chart fits itself to the window as it did before #145's fixed axis)."""
     def handler(route):
         resp = route.fetch()
         data = resp.json()
         data["expected"] = block if block is not None else dict(BAND, **override)
+        if axis is not KEEP:
+            data["axis"] = axis
         route.fulfill(response=resp, json=data)
     pg.route(ROUTE, handler)
 
@@ -245,7 +251,7 @@ def test_the_real_route_in_a_league_too_small_to_fit_shows_the_whole_panel_witho
 
 
 def test_the_centre_line_is_always_in_view_and_the_band_is_cut_at_the_plot_edge(page, base_url):
-    with_band(page, value=0.62, low=0.58, high=0.66)                  # far above anything this hitter did
+    with_band(page, axis=None, value=0.62, low=0.58, high=0.66)      # far above anything this hitter did; no fixed range
     open_panel(page, base_url)
     c = page.evaluate("""() => { const r = s => document.querySelector(s).getBoundingClientRect(), f = r('.rf-band-fill'),
         m = r('.rf-band-centre'), p = r('[data-rf=chart] svg'); return {top: f.top, bottom: f.bottom, mid: m.top, svgTop: p.top, svgBottom: p.bottom}; }""")
@@ -502,3 +508,92 @@ def test_the_hover_line_is_narrow_and_inside_the_chart_at_the_first_and_last_poi
     open_panel(pg, base_url, PITCHER)
     check_tip(pg, fraction)
     ctx.close()
+
+
+# --- one y range per player and stat (#145): switching windows does not rescale the chart
+
+def y_axis(pg):
+    """The y axis as drawn: each tick's label and its height in the plot, and where the league's dashed line sits."""
+    return pg.evaluate("""() => { const svg = document.querySelector('#recent-form [data-rf=chart] svg');
+        const t = [...svg.querySelectorAll(':scope > text:not(.rf-axtitle):not(.rf-lglab)')].map(e => e.textContent + '@' + e.getAttribute('y'));
+        const lg = svg.querySelector('.rf-league-line'); return t.concat(lg ? ['lg@' + lg.getAttribute('y1')] : []); }""")
+
+
+def band_px(pg):
+    return pg.evaluate("document.querySelector('#recent-form .rf-band-fill').getBoundingClientRect().height")
+
+
+def open_at(browser, base_url, window, handler):
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+    ctx.add_init_script(f"localStorage.setItem('{SAVED}', JSON.stringify({{window: {window}, stat: 'woba'}}))")
+    pg = ctx.new_page()
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+    pg.route(ROUTE, handler)
+    open_panel(pg, base_url)
+    return ctx, pg
+
+
+def stub(bands, axis):
+    """Each reply gets the band for its own window from ``bands`` and the one range ``axis``."""
+    def handler(route):
+        resp = route.fetch()
+        data = resp.json()
+        lo, hi = bands[data["window"]] if data["window"] in bands else (None, None)
+        data["expected"] = (dict(BAND, value=(lo + hi) / 2, low=lo, high=hi) if lo is not None else
+                            {"shown": False, "reason": "short_window", "value": None, "low": None, "high": None, "note": None,
+                             "weak": False, "weak_note": None, "reason_text": "Short."})
+        data["axis"] = axis
+        route.fulfill(response=resp, json=data)
+    return handler
+
+
+BANDS = {200: (0.300, 0.340), 100: (0.292, 0.348), 50: (0.280, 0.360)}
+WIDE = {"lo": 0.0, "hi": 0.9, "plain": {"lo": 0.05, "hi": 0.8}, "windows": [50, 100, 200]}
+
+
+def test_switching_banded_windows_keeps_one_y_range_and_the_band_widens(browser, base_url):
+    seen = {}
+    for w in (200, 100, 50):
+        ctx, pg = open_at(browser, base_url, w, stub(BANDS, WIDE))
+        if pg.evaluate("document.querySelector('#recent-form [data-rf=chart]') !== null") and \
+                pg.text_content("#recent-form [data-rf=win-btn]").strip().startswith(str(w)):
+            seen[w] = (y_axis(pg), band_px(pg))
+        assert pg.errors == []
+        ctx.close()
+    assert len(seen) >= 2, seen                                       # the fixture hitter draws at least two banded windows
+    assert len({tuple(t) for t, _ in seen.values()}) == 1             # one y range: the same ticks on every window
+    order = [seen[w][1] for w in (200, 100, 50) if w in seen]
+    assert order == sorted(order) and order[0] < order[-1]           # and the band is visibly wider as the window shrinks
+
+
+def test_a_hidden_band_leaves_the_plain_range_the_same_as_a_reply_with_no_band(browser, base_url):
+    narrow = {"lo": 0.0, "hi": 0.9, "plain": {"lo": 0.1, "hi": 0.6}, "windows": [50, 100, 200]}
+    ctx, pg = open_at(browser, base_url, 100, stub(BANDS, narrow))
+    shown = y_axis(pg)
+    pg.click("#recent-form [data-rf=band-toggle]")
+    hidden = y_axis(pg)
+    ctx.close()
+    ctx, pg = open_at(browser, base_url, 100, stub({}, dict(narrow, lo=0.1, hi=0.6)))       # no band at all, the same lines
+    plain = y_axis(pg)
+    ctx.close()
+    assert hidden == plain and hidden != shown                         # the band's part of the range goes with the band
+
+
+def test_a_window_the_range_was_not_made_from_uses_it_when_it_fits_and_fits_itself_when_not(browser, base_url):
+    only = dict(WIDE, windows=[200])                                   # as if 100 were not offered to him
+    ctx, pg = open_at(browser, base_url, 100, stub(BANDS, only))
+    fitted_inside = y_axis(pg)
+    ctx.close()
+    ctx, pg = open_at(browser, base_url, 100, stub(BANDS, WIDE))
+    banded = y_axis(pg)
+    ctx.close()
+    assert fitted_inside == banded                                     # its line fits inside the range: the same ticks
+    tight = {"lo": 0.30, "hi": 0.31, "plain": {"lo": 0.30, "hi": 0.31}, "windows": [200]}
+    ctx, pg = open_at(browser, base_url, 100, stub(BANDS, tight))
+    own = y_axis(pg)
+    ctx.close()
+    ctx, pg = open_at(browser, base_url, 100, stub(BANDS, None))
+    auto = y_axis(pg)
+    ctx.close()
+    assert own == auto                                                 # it does not fit: the window fits itself

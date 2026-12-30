@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
@@ -290,6 +291,75 @@ def _round(value: Optional[float]) -> Optional[float]:
     return None if value is None else round(value, 4)
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# one y range per player and stat (#145): switching windows does not rescale the chart
+# ---------------------------------------------------------------------------------------------------------------------
+
+AXIS_WINDOWS = (50, 100, 200)       # the windows with a ratings band; their lines and bands set the one range
+AXIS_CACHE_SIZE = 512
+_AXIS_CACHE: dict[tuple[Any, ...], dict[int, tuple[float, float]]] = {}      # the lines' extents per window; the bands are read fresh
+_AXIS_LOCK = threading.Lock()
+
+
+def clear_axis_cache() -> None:
+    with _AXIS_LOCK:
+        _AXIS_CACHE.clear()
+
+
+def _line_extent(res: rs.RollingResult, stat: str, side: str) -> Optional[tuple[float, float]]:
+    """The lowest and highest point the chart draws for this window (its thinned points, in panel units), or None."""
+    vals = [v for v in (_round(_scale(stat, p.value)) for p in _thin(_trend(res.points, side))) if v is not None]
+    return (min(vals), max(vals)) if vals else None
+
+
+def _axis_lines(conn: sqlite3.Connection, player_id: int, side: str, stat: str, season: int, series: rs.PaSeries,
+                windows: Sequence[Mapping[str, Any]], window: int, res: rs.RollingResult, rolled: Any,
+                weights: Optional[rs.LeagueWoba], fip: Optional[pitcher_outs.FipConstant],
+                model: Optional[cq.ContactModel]) -> dict[int, tuple[float, float]]:
+    """``{window: (lowest, highest point drawn)}`` for each of AXIS_WINDOWS that is offered to him and has a full window.
+    Kept per database file, player, stat, season and what the series and the league reference hold (his plate appearances
+    and the weights, FIP constant and contact model that turn them into values), so the extra windows are rolled once."""
+    offered = {x["n"] for x in windows if x["available"]}
+    last = series.rows[-1]
+    ref = (None if weights is None else (weights.lg_woba, tuple(sorted(weights.weights.items()))),
+           None if fip is None else fip.constant,
+           None if (model is None or stat != "xwoba") else (model.total_expected(), model.total_actual()))
+    path = reader._db_file(conn)
+    key = (path, player_id, side, stat, season, len(series.rows), last.get("pa_id"), last.get("date"), ref)
+    if path is not None:
+        with _AXIS_LOCK:
+            hit = _AXIS_CACHE.get(key)
+        if hit is not None:
+            return hit
+    lines: dict[int, tuple[float, float]] = {}
+    for w in AXIS_WINDOWS:
+        if w not in offered:
+            continue
+        r = res if w == window else rolled(stat, w)
+        ext = _line_extent(r, stat, side) if r.enough else None
+        if ext is not None:
+            lines[w] = ext
+    if path is not None:
+        with _AXIS_LOCK:
+            while len(_AXIS_CACHE) >= AXIS_CACHE_SIZE and key not in _AXIS_CACHE:
+                _AXIS_CACHE.pop(next(iter(_AXIS_CACHE)))
+            _AXIS_CACHE[key] = lines
+    return lines
+
+
+def _axis(lines: Mapping[int, tuple[float, float]], bands: Sequence[tuple[float, float, float]],
+          league: Optional[float]) -> Optional[dict[str, Any]]:
+    """The one y range for a player and stat: ``lo``/``hi`` hold every banded window's line (50, 100 and 200 that he has),
+    the league value and every band (edges and centre line); ``plain`` is the same without the bands (the range when the
+    reader hides the band, or when there is none). ``windows`` are the windows it was made from. None when no banded window
+    has a line. The page pads it as it pads an auto-fitted range."""
+    if not lines:
+        return None
+    plain = [v for lo_hi in lines.values() for v in lo_hi] + ([league] if league is not None else [])
+    full = plain + [v for b in bands for v in b]
+    return {"lo": min(full), "hi": max(full), "plain": {"lo": min(plain), "hi": max(plain)}, "windows": sorted(lines)}
+
+
 def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, window: Optional[int] = None,
                 stat: Optional[str] = None) -> dict[str, Any]:
     """The panel data for one player, or ``{"available": False}`` when there is nothing to show.
@@ -338,11 +408,12 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
 
     expected = _expected_from(model)
 
-    def rolled(key: str) -> rs.RollingResult:
-        return rs.rolling_stat(series, window, key, weights=weights, expected=expected if key == "xwoba" else None,
-                               fip_constant=fip.constant if fip is not None else None)
+    def rolled(key: str, w: Optional[int] = None) -> rs.RollingResult:
+        return rs.rolling_stat(series, window if w is None else w, key, weights=weights,
+                               expected=expected if key == "xwoba" else None, fip_constant=fip.constant if fip is not None else None)
 
     res = rolled(stat)
+    lines = _axis_lines(conn, player_id, side, stat, season, series, windows, window, res, rolled, weights, fip, model)
     cards = [_card(k, label, res if k == stat else rolled(k), side) for k, label, _ in offered]
     # The result mix and the model are separate in-memory caches, each good for CONTACT_TTL seconds from its own read, so
     # for up to that long the two can describe slightly different data. Both feed one number only for xwOBA.
@@ -357,6 +428,12 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
     standing, standing_text = _standing(stat, window, current, reference, res.higher_is_better, side)
     if stat == "fip" and res.enough and current is None:         # a window with fewer than rolling_stats.MIN_FIP_OUTS outs
         standing_text = NO_FIP_TEXT
+    block = _expected(conn, league_dir, player_id, side, stat, window, season, res.enough)
+    bands = []
+    for w in lines:                                               # every banded window's band, so the range holds them all
+        e = block if w == window else _expected(conn, league_dir, player_id, side, stat, w, season, True)
+        if e["shown"]:
+            bands.append((e["low"], e["value"], e["high"]))
     return {
         "available": True,
         "role": side,
@@ -384,7 +461,8 @@ def recent_form(conn: sqlite3.Connection, league_dir: Path, player_id: int, *, w
         # The one reference the sentence, the value's colour and the line's colours all use is ``league`` below; ``band`` is
         # how far from it counts as above or below. It is None where there is no verdict (a window under 50, no league average).
         "band": band(stat, window, side) if standing is not None else None,
-        "expected": _expected(conn, league_dir, player_id, side, stat, window, season, res.enough),
+        "expected": block,
+        "axis": _axis(lines, bands, reference),
         "league": reference,
         "league_label": rs.LEAGUE_SEASON_LABEL if league is not None else None,
         "league_basis": (_BASIS_FIP if stat == "fip" else _BASIS_CONTACT if stat == "xwoba" else _BASIS) if league is not None else None,
