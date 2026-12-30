@@ -205,6 +205,16 @@ def test_a_league_whose_export_has_no_values_for_a_needed_rating_shows_no_band(t
     assert ask(d, next(iter(truth)))["reason"] == "missing_ratings"
 
 
+def test_a_league_with_no_ratings_stored_at_all_shows_no_band_and_reads_nothing_else(tmp_path):
+    d, truth = make_league(tmp_path)
+    conn = get_connection(d)
+    conn.execute("DELETE FROM ratings")
+    conn.commit()
+    conn.close()
+    for stat in ("k_pct", "woba", "ops"):
+        assert ask(d, next(iter(truth)), stat=stat)["reason"] == "missing_ratings"
+
+
 def test_a_player_without_ratings_gets_no_band_and_a_league_too_small_to_fit_gets_none(tmp_path):
     d, truth = make_league(tmp_path)
     conn = get_connection(d)
