@@ -230,20 +230,24 @@ def test_the_text_of_the_new_parts_is_4_5_to_1_or_better_on_what_it_sits_on(ctx,
 
 
 def test_at_390_px_the_card_stacks_inside_itself_and_the_tab_bar_scrolls_inside_itself_with_statcast_in_view(ctx, base_url):
-    pg = open_page(ctx, base_url, 100)
+    pg = open_page(ctx, base_url, 100, width=390)
     c = card(pg)
-    pg.set_viewport_size({"width": 390, "height": 800})
     pg.wait_for_timeout(300)
     m = pg.evaluate("""() => { const root = document.getElementById('batted-balls'), r = e => e.getBoundingClientRect();
       const bar = document.querySelector('.tab-bar-scroll'), cur = bar.querySelector('.tab.active'), rb = r(root), rbar = r(bar), rc = r(cur);
       const inside = [...root.querySelectorAll('svg.sc-map, .sc-okey, .sc-ckey, .bbc-fig')].every(e => r(e).right <= rb.right + 1 && r(e).left >= rb.left - 1);
       return {cardOverflow: root.scrollWidth - root.clientWidth, inside, barOverflowX: getComputedStyle(bar).overflowX, barClient: bar.clientWidth, barScroll: bar.scrollWidth,
               barScrollLeft: bar.scrollLeft, vw: window.innerWidth, curInView: rc.left >= rbar.left - 1 && rc.right <= rbar.right + 1,
-              curLabel: cur.textContent}; }""")
+              curCentre: (rc.left + rc.right) / 2, barCentre: (rbar.left + rbar.right) / 2, curLabel: cur.textContent}; }""")
     assert m["cardOverflow"] <= 1 and m["inside"] and m["barOverflowX"] == "auto", m
     assert m["barClient"] <= m["vw"], m                              # the bar is no wider than the window ...
     assert m["barScroll"] > m["barClient"], m                        # ... and its tabs overflow it, so it scrolls inside itself
     assert m["curLabel"] == "Statcast" and m["curInView"] and m["barScrollLeft"] > 0, m      # the current tab was scrolled into view in the bar
+    assert abs(m["curCentre"] - m["barCentre"]) <= 2, m                                       # and centred in it (it can be: tabs are on both sides)
+    pg.evaluate("document.querySelector('.tab-bar-scroll').scrollLeft = 3")                   # a resize does not undo what the user does with the bar
+    pg.set_viewport_size({"width": 400, "height": 800})
+    pg.wait_for_timeout(300)
+    assert pg.evaluate("document.querySelector('.tab-bar-scroll').scrollLeft") == 3
     assert pg.errors == []
 
 
@@ -264,8 +268,9 @@ def test_the_result_key_keeps_the_focus_when_show_all_hides_itself(ctx, base_url
     c.locator(".sc-all").focus()
     pg.keyboard.press("Enter")
     assert c.locator(".sc-all").is_hidden()
-    active = pg.evaluate("() => { const e = document.activeElement; return {tag: e.tagName, chip: e.classList.contains('sc-chip'), inKey: !!e.closest('.sc-okey')}; }")
-    assert active == {"tag": "BUTTON", "chip": True, "inKey": True}, active          # not the body
+    first = pg.evaluate("document.querySelector('#batted-balls .sc-chip[data-o]').getAttribute('data-o')")
+    active = pg.evaluate("() => { const e = document.activeElement; return {tag: e.tagName, chip: e.classList.contains('sc-chip'), inKey: !!e.closest('.sc-okey'), o: e.getAttribute('data-o')}; }")
+    assert active == {"tag": "BUTTON", "chip": True, "inKey": True, "o": first}, (active, first)          # the FIRST result button, not the body
     pg.keyboard.press("Space")                                                        # and it is still operable from there
     assert pg.locator('#batted-balls .sc-chip[aria-pressed="false"]').count() == 1
 
@@ -367,3 +372,20 @@ def test_a_tab_link_from_the_statcast_page_opens_that_tab_on_the_player_page(ctx
     assert pg.locator(".tab-bar button.tab.active").get_attribute("data-tab") == "stats"
     pg.goto(f"{base_url}/player/100?tab=nonsense%22%5D", wait_until="domcontentloaded")
     assert pg.locator(".tab-bar button.tab.active").get_attribute("data-tab") == "overview"
+
+
+def test_the_bins_view_says_darker_means_more_balls_and_the_dots_view_does_not(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    assert "darker means more balls" in c.locator(".bbc-legend").inner_text()          # 2033 is over the cap: bins
+    pick_season(pg, 2031)
+    assert "darker" not in c.locator(".bbc-legend").inner_text()                       # 2031: a dot per ball
+
+
+def test_every_dot_has_its_dark_outline_so_a_white_home_run_on_topped_is_read(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    c = card(pg)
+    pick_season(pg, 2031)
+    st = c.locator("svg.sc-map circle.sc-dot.o-h").first.evaluate("e => { const s = getComputedStyle(e); return {stroke: s.stroke, width: parseFloat(s.strokeWidth), fill: s.fill}; }")
+    ink = pg.evaluate("getComputedStyle(document.querySelector('#batted-balls')).getPropertyValue('--sc-ink').trim()")
+    assert ink == "#0b1020" and st["width"] >= 0.5 and "11, 16, 32" in st["stroke"].replace("rgb(", "").replace(")", "") and st["fill"] == "rgb(255, 255, 255)", st

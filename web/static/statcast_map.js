@@ -193,15 +193,12 @@
   };
 })();
 
-/* the tab bar scrolls inside itself when it is wider than the page: bring the current tab (Statcast) into view in the bar, without moving the page */
+/* the tab bar scrolls inside itself when it is wider than the page: once, on load, bring the current tab (Statcast) to the middle of the bar, without moving the page */
 (function () {
   'use strict';
   var bar = document.querySelector('.tab-bar-scroll'), cur = bar && bar.querySelector('.tab.active');
   if (!bar || !cur) { return; }
-  function show() {
-    var left = cur.offsetLeft - Math.max(0, (bar.clientWidth - cur.offsetWidth) / 2);
-    if (bar.scrollWidth > bar.clientWidth) { bar.scrollLeft = left; }
-  }
-  show();
-  window.addEventListener('resize', show);
+  if (bar.scrollWidth <= bar.clientWidth) { return; }          /* nothing to scroll: it all fits */
+  var b = bar.getBoundingClientRect(), t = cur.getBoundingClientRect();
+  bar.scrollLeft += (t.left - b.left) - (bar.clientWidth - t.width) / 2;          /* once, from where the tab is now: centred where it can be, never reset by a resize */
 }());

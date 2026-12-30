@@ -1,19 +1,19 @@
 /* The Statcast tab (#145): the six-class map, its two keys, the page frame and the player page's teaser. Every class is prefixed sc-.
    Colours. The six class colours are Baseball Savant's, in the owner's words: Barrel bright red, Solid contact orange-pink, Flares and burners
-   light orange-yellow, Topped light blue, Under medium blue, Weak beige-tan. They are opaque, each 3.7:1 or more against the card's surface,
+   light orange-yellow, Topped light blue, Under medium blue, Weak beige-tan. They are opaque, each 3.7:1 or more against the card's surface (the least is Barrel's 3.73),
    and name a kind of contact, not good or bad; they exist only inside the map and its key, and as the ribbon's barrel strip, so a colour
    means one thing on the page. The ribbon's own red (better) and blue (worse) are a judgement against the league, told apart by the legend.
-   Result dots: a hit is a bright fill with a dark outline (the outline is 4:1 or more against every class colour), a home run white, a
+   Result dots: a hit is a bright fill with a dark outline (the outline is 4.4:1 or more against every class colour; the least is Barrel's 4.44). A white
+   home run on Topped is 1.6:1 by its fill and is read by that outline (0.8 units, 0.5 over 200 balls), which a test pins, a home run white, a
    triple magenta, a sacrifice fly a dark ring; an out is a dark fill with a pale outline, so it stands apart from every class colour by its
    fill (3:1 or more). Hit fills are told from every class colour by delta E 25 or more. A test reads every colour from this file. The map's
    words are outside the disc, on the surface. */
-.sc-page, .bbc { --sc-c0: #e8322c; --sc-c1: #f4846f; --sc-c2: #f7c948; --sc-c3: #9fd0ee; --sc-c4: #4f86c6; --sc-c5: #d9c7a0;
+.bbc { --sc-c0: var(--bbc-class-barrel); /* the Barrel red is one token, written in batted_balls.css */ --sc-c1: #f4846f; --sc-c2: #f7c948; --sc-c3: #9fd0ee; --sc-c4: #4f86c6; --sc-c5: #d9c7a0;
   --sc-ink: #0b1020; --sc-o-s: #2ecc71; --sc-o-d: #8e6bff; --sc-o-t: #ff4fd8; --sc-o-h: #ffffff; --sc-o-o: #1f2937; --sc-o-oline: #cfd3da; --sc-o-f: #0b1020; }
 .sc-page { max-width: 1060px; margin: 0 auto; }
 .sc-page .bbc.panel { max-width: 100%; }
 @container (min-width: 520px) { .sc-page .bbc .bbc-figs { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 4px 28px; align-items: start; } }
 .sc-page .bbc .bbc-figs .bbc-col .bbc-fig { max-width: 380px; }
-.sc-page .bbc svg .bbc-barrel { fill: var(--sc-c0); }
 .sc-side { margin: 10px 0 0; font-size: 12px; color: var(--text-dim); }
 .sc-side a { color: var(--green); }
 

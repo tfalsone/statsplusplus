@@ -91,8 +91,10 @@ def ctx(browser):
     c.close()
 
 
-def open_page(ctx, base_url, pid):
+def open_page(ctx, base_url, pid, width=None):
     pg = ctx.new_page()
+    if width:
+        pg.set_viewport_size({"width": width, "height": 800})          # before the page loads: the tab bar is scrolled once, on load
     pg.errors = []
     # the draft tab's own script (renderMyPicks) fails on a fixture league with no draft pool, with or without this card
     pg.on("pageerror", lambda e: pg.errors.append(str(e)) if "renderMyPicks" not in str(getattr(e, "stack", "")) else None)

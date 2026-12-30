@@ -62,15 +62,17 @@ SURFACE = var(STYLE, "--surface")
 BG = var(STYLE, "--bg")
 TEXT = var(STYLE, "--text")
 TEXT_DIM = var(STYLE, "--text-dim")
-CLASSES = {n: var(CSS, f"--sc-c{i}") for i, n in enumerate(("barrel", "solid", "flare", "topped", "under", "weak"))}
+CARD = (STATIC / "batted_balls.css").read_text()
+CLASSES = {n: var(CSS, f"--sc-c{i}") for i, n in enumerate(("barrel", "solid", "flare", "topped", "under", "weak")) if i}
+CLASSES = {"barrel": var(CARD, "--bbc-class-barrel"), **CLASSES}          # the Barrel red is one token, written in the card's stylesheet
 INK = var(CSS, "--sc-ink")
 HITS = {n: var(CSS, f"--sc-o-{k}") for n, k in (("single", "s"), ("double", "d"), ("triple", "t"), ("home run", "h"))}
 OUT, OUT_LINE = var(CSS, "--sc-o-o"), var(CSS, "--sc-o-oline")
 
 
 @pytest.mark.parametrize("name", list(CLASSES))
-def test_every_class_colour_is_3_to_1_against_the_card_surface_with_room_to_spare(name):
-    assert ratio(CLASSES[name], SURFACE) >= 3.5, (name, ratio(CLASSES[name], SURFACE))
+def test_every_class_colour_is_3_7_to_1_or_better_against_the_card_surface(name):
+    assert ratio(CLASSES[name], SURFACE) >= 3.7, (name, ratio(CLASSES[name], SURFACE))          # the least is Barrel's 3.73
 
 
 # The owner's words for the six colours: Barrel bright red, Solid contact orange/pink, Flares and burners light orange/yellow, Topped light
@@ -102,8 +104,8 @@ def test_the_six_class_colours_are_told_apart_from_each_other():
 
 
 @pytest.mark.parametrize("name", list(CLASSES))
-def test_the_dots_dark_outline_is_3_to_1_against_every_class_colour(name):
-    assert ratio(INK, CLASSES[name]) >= 3.0, (name, ratio(INK, CLASSES[name]))
+def test_the_dots_dark_outline_is_4_4_to_1_or_better_against_every_class_colour(name):
+    assert ratio(INK, CLASSES[name]) >= 4.4, (name, ratio(INK, CLASSES[name]))          # the least is Barrel's 4.44
 
 
 @pytest.mark.parametrize("hit", list(HITS))
@@ -142,7 +144,12 @@ def test_the_map_has_no_text_over_a_class_colour():
     assert "['in the air', CX, -4" in js and "['on the ground', CX, CY + R + 14" in js and "pt(MAXV, 0)[0] + 4" in js
 
 
-def test_the_ribbons_barrel_strip_is_the_barrel_class_colour_in_both_stylesheets():
-    assert re.search(r"\.sc-page \.bbc svg \.bbc-barrel \{ fill: var\(--sc-c0\); \}", CSS)
-    card = (STATIC / "batted_balls.css").read_text()
-    assert re.search(rf"\.bbc svg \.bbc-barrel \{{ fill: {re.escape(CLASSES['barrel'])}; \}}", card)
+def test_the_map_and_the_ribbons_strip_share_the_one_barrel_token():
+    assert re.search(r"--sc-c0:\s*var\(--bbc-class-barrel\)", CSS) and "e8322c" not in CSS.lower()
+    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: var\(--bbc-class-barrel\); \}", CARD)
+
+
+def test_a_white_home_run_on_topped_is_read_by_its_dark_outline_which_the_stylesheet_gives_every_dot():
+    assert ratio(HITS["home run"], CLASSES["topped"]) < 2.0                 # the fill alone does not carry it (1.6:1)
+    assert ratio(INK, CLASSES["topped"]) >= 4.4                              # the outline does
+    assert re.search(r"\.sc-dot \{ stroke: var\(--sc-ink\); stroke-width: \.8; \}", CSS) and re.search(r"\.sc-dot\.many \{ stroke-width: \.5; \}", CSS)

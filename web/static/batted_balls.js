@@ -253,7 +253,7 @@
     var pit = d.side === 'pitcher', tinted = KINDS.some(function (k) { return d.mix.tint[k] !== null && d.mix.tint[k] !== undefined; });
     var parts = [];
     if (window.StatcastMap && window.StatcastMap.has(d)) {
-      parts.push('Map: the colours are kinds of contact, not good or bad; bars are his share, ticks the league\u2019s.');
+      parts.push('Map: the colours are kinds of contact, not good or bad; bars are his share, ticks the league\u2019s' + (d.statcast.cells ? '; darker means more balls.' : '.'));
     }
     parts.push((tinted
       ? 'Ribbon: ' + (pit ? 'red means softer hits allowed, blue harder' : 'red is better, blue worse') + ', triangles the league'
