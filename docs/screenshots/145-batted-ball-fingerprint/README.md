@@ -2,7 +2,7 @@
 
 Real player page with the card, taken with Playwright (Chromium) against a preview server on a snapshot copy of league data (never live data). The
 set is the card-2 set (`../145-batted-ball-card/src/shots.py` takes it; `src/fingerprint_hover.py` here takes the two `2-...-hover-fingerprint-*`
-shots) re-taken with the fingerprint on the left of the ribbon and gauge.
+shots: `PREVIEW_URL=... HITTER=<id> PITCHER=<id> python fingerprint_hover.py <out dir>`) re-taken with the fingerprint on the left of the ribbon and gauge.
 
 **The 390 px shots are of the real page at a 390 px viewport, not clipped or restyled.** The player page's overview columns do not stack at that width
 and the page is wider than the viewport (issue #141), so the shots show the part of the card the viewport reaches after the page is scrolled sideways.
@@ -13,7 +13,7 @@ snapshot copy (a relabelled half season, and that with the contact-model figures
 appearances behind them, so `6-` has no fingerprint (no balls to bin); the browser test for a season whose gate failed, which does have balls, checks
 that the fingerprint then shows his bubbles and his outline only, with no league shading, no dashed outline and no "Shading" legend line.
 
-Card height on a desktop (1240 px wide window): 390 px (the limit asked for is about 480 px).
+Re-taken after review round 1: the map shows the contact model's own bins inside its window (balls outside it are counted in the disclosure as "Balls off the map", 26 of the hitter's 114 here, mostly pop-ups over 66 degrees and balls under 50 mph), both outlines hold the densest half of their raw balls by one rule, and the wash is the card's grey-centred red and blue around the league's value per ball. Card height on a desktop (1240 px wide window): 382 px for the hitter (the limit asked for is about 480 px).
 
 | File | Shows |
 |---|---|
