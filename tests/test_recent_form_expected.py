@@ -20,9 +20,9 @@ from statsplusplus.data import plate_appearance_reader as reader
 from statsplusplus.data import recent_form as rf
 from statsplusplus.data.db import get_connection
 
-from _expected_league import make_league
+from _expected_league import make_league, make_rich_league
 
-KEYS = {"shown", "reason", "value", "low", "high", "note"}
+KEYS = {"shown", "reason", "value", "low", "high", "weak", "note", "weak_note", "reason_text"}
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +62,8 @@ def test_a_hitters_reply_carries_the_band_for_the_stat_and_window_asked_for(tmp_
 def test_a_window_under_50_has_a_reason_and_no_numbers(tmp_path):
     d, truth = make_league(tmp_path)
     e = run(d, next(iter(truth)), window=25, stat="k_pct")["expected"]
-    assert e == {"shown": False, "reason": "short_window", "value": None, "low": None, "high": None, "note": None}
+    assert e == {"shown": False, "reason": "short_window", "value": None, "low": None, "high": None, "weak": False, "note": None,
+                 "weak_note": None, "reason_text": ef.REASONS["short_window"]}
 
 
 def test_the_band_never_changes_the_leagues_colour_the_verdict_or_any_other_field(tmp_path, monkeypatch):
@@ -83,20 +84,35 @@ def test_the_band_never_changes_the_leagues_colour_the_verdict_or_any_other_fiel
     assert a == b                                           # standing, band, league, points, cards: all identical
 
 
-def test_the_stats_without_a_band_say_so_and_pitchers_get_theirs(tmp_path):
-    d, truth = make_league(tmp_path, side="pitcher")
-    pid = next(iter(truth))
-    assert run(d, pid, window=100, stat="woba")["expected"]["reason"] == "not_offered"        # wOBA against has no band
-    kbb = run(d, pid, window=100, stat="k_minus_bb")["expected"]
-    assert kbb["shown"] and kbb["low"] < kbb["value"] < kbb["high"]
-    k = run(d, pid, window=100, stat="k_pct")["expected"]
-    assert k["shown"] and k["value"] > 0
+def test_a_pitchers_reply_has_a_band_for_every_stat_of_his_menu_including_the_default(tmp_path):
+    d, info = make_rich_league(tmp_path, n=130, side="pitcher", lines=True)
+    pid = next(iter(info))
+    opening = run(d, pid)                                                  # the panel opens on wOBA against for a pitcher
+    assert opening["stat"] == "woba" and opening["expected"]["shown"] is True
+    for stat in ("woba", "fip", "k_minus_bb", "k_pct", "bb_pct"):
+        e = run(d, pid, window=100, stat=stat)["expected"]
+        assert e["shown"] is True and e["low"] < e["value"] < e["high"], (stat, e)
+    fip = run(d, pid, window=100, stat="fip")["expected"]
+    assert 2.0 < fip["value"] < 7.0                                        # earned run average scale, not a per-batter rate
 
 
-def test_a_stat_the_leagues_fit_cannot_explain_has_no_band_and_says_why(tmp_path):
+def test_a_weak_band_is_shown_flagged_and_says_the_ratings_explain_little(tmp_path):
     d, truth = make_league(tmp_path, related=False)
-    e = run(d, next(iter(truth)), window=100, stat="k_pct")["expected"]
-    assert e["shown"] is False and e["reason"] == "weak" and e["note"] is None
+    j = run(d, next(iter(truth)), window=100, stat="k_pct")
+    e = j["expected"]
+    assert e["shown"] is True and e["weak"] is True and e["reason"] is None
+    assert e["weak_note"] == ef.WEAK_NOTE == "Ratings explain little of this stat, so the usual range is wide."
+    assert e["note"].endswith(ef.WEAK_NOTE) and e["note"].startswith(rf.EXPECTED_NOTE)
+    strong, _ = make_league(tmp_path / "s")
+    e2 = run(strong, 100, window=100, stat="k_pct")["expected"]
+    assert e2["shown"] is True and e2["weak"] is False and e2["weak_note"] is None and e2["note"] == rf.EXPECTED_NOTE
+
+
+def test_a_band_that_does_not_hold_its_coverage_has_no_band_and_a_plain_reason(tmp_path):
+    d, info = make_rich_league(tmp_path, n=120, seed=3, drift=0.12)
+    e = run(d, next(iter(info)), window=100, stat="k_pct")["expected"]
+    assert e["shown"] is False and e["reason"] == "poor_coverage" and e["note"] is None and e["weak"] is False
+    assert e["reason_text"] == ef.REASONS["poor_coverage"]
 
 
 def test_a_hitter_with_fewer_plate_appearances_than_the_window_has_no_band(tmp_path):
@@ -149,10 +165,11 @@ def test_the_window_is_judged_before_the_series_so_a_25_window_on_a_short_series
     assert run(d, 8, window=100, stat="k_pct")["expected"]["reason"] == "short_series"      # a window of 50 or more he has not reached
 
 
-def test_a_stat_without_a_band_says_so_whatever_the_window(tmp_path):
+def test_a_short_window_is_judged_before_a_missing_rating(tmp_path):
     d, truth = make_league(tmp_path, side="pitcher")
-    for window in (25, 100):
-        assert run(d, next(iter(truth)), window=window, stat="woba")["expected"]["reason"] == "not_offered"
+    assert run(d, next(iter(truth)), window=25, stat="woba")["expected"]["reason"] == "short_window"
+    e = run(d, next(iter(truth)), window=100, stat="woba")["expected"]                   # his league's export has no movement rating
+    assert e["reason"] == "missing_ratings" and e["reason_text"] == ef.REASONS["missing_ratings"]
 
 
 @pytest.mark.parametrize("fault", [sqlite3.OperationalError("no such table: latest_ratings"), sqlite3.DatabaseError("locked"), OSError("gone")])
@@ -174,6 +191,7 @@ def test_a_database_or_file_fault_in_the_fit_costs_the_block_and_not_the_reply(t
 
 def test_a_fit_still_being_built_is_passed_through_as_building_with_no_note(tmp_path, monkeypatch):
     d, truth = make_league(tmp_path)
-    monkeypatch.setattr(ef, "expectation", lambda *a, **k: {"shown": False, "reason": "building", "value": None, "low": None, "high": None})
+    monkeypatch.setattr(ef, "expectation", lambda *a, **k: {"shown": False, "reason": "building", "value": None, "low": None, "high": None, "weak": False})
     e = run(d, next(iter(truth)), window=100, stat="k_pct")["expected"]
-    assert e == {"shown": False, "reason": "building", "value": None, "low": None, "high": None, "note": None}
+    assert e == {"shown": False, "reason": "building", "value": None, "low": None, "high": None, "weak": False, "note": None,
+                 "weak_note": None, "reason_text": ef.REASONS["building"]}

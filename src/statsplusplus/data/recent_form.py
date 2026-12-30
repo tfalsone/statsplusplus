@@ -113,9 +113,10 @@ EXPECTED_NOTE = ("The grey band is where players with his ratings usually land, 
 
 def _expected(conn: sqlite3.Connection, league_dir: Path, player_id: int, side: str, stat: str, window: int, season: int,
               enough: bool) -> dict[str, Any]:
-    """The ratings band for the chosen stat and window (``expected_form.expectation``), with its plain note when it is shown.
+    """The ratings band for the chosen stat and window (``expected_form.expectation``), with its plain note when it is shown
+    (and, for a ``weak`` band, the sentence that the ratings explain little), or the plain ``reason_text`` when there is none.
     Display only and never needed: a fault in the fit costs the band, not the panel."""
-    none: dict[str, Any] = {"shown": False, "value": None, "low": None, "high": None}
+    none: dict[str, Any] = {"shown": False, "value": None, "low": None, "high": None, "weak": False}
     out: dict[str, Any]
     if stat not in expected_form.BAND_STATS.get(side, {}):         # a stat without a band is that, whatever the window
         out = dict(none, reason="not_offered")
@@ -128,8 +129,10 @@ def _expected(conn: sqlite3.Connection, league_dir: Path, player_id: int, side: 
             out = expected_form.expectation(conn, league_dir, player_id, side, stat, window, season)
         except (ValueError, ArithmeticError, sqlite3.Error, OSError):
             logger.warning("the ratings band could not be worked out for player %s (%s)", player_id, stat, exc_info=True)
-            out = {"shown": False, "reason": "no_fit", "value": None, "low": None, "high": None}
-    out["note"] = EXPECTED_NOTE if out["shown"] else None
+            out = dict(none, reason="no_fit")
+    out["note"] = (EXPECTED_NOTE + (" " + expected_form.WEAK_NOTE if out["weak"] else "")) if out["shown"] else None
+    out["weak_note"] = expected_form.WEAK_NOTE if out["shown"] and out["weak"] else None
+    out["reason_text"] = expected_form.REASONS.get(out["reason"]) if out["reason"] else None
     return out
 
 
