@@ -4,9 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 160, review round 2 — the Statcast tab (`#145`)
+
+- **Bins view.** The legend adds "darker means more balls" when a season is drawn as counts per bin.
+- **Tab bar.** The current tab is centred in the bar once, on load, from where it is (not from a stale offset); a resize no longer resets what the user did with the bar.
+- **Colour.** The Barrel red is one CSS token (`--bbc-class-barrel`) used by the ribbon's strip and the map; one contrast number is stated everywhere (class colours 3.7:1 or more against the card, the least Barrel's 3.73; the dot outline 4.4:1 or more, the least Barrel's 4.44); a white home run on Topped is read by its dark outline, pinned by a test.
+
+---
+
 ## Session 160, review round 1 — the Statcast tab (`#145`)
 
-- **Colours.** The class colours are now the owner's palette words (bright red, orange-pink, light orange-yellow, light blue, medium blue, beige-tan), each 3.5:1 or more against the card; an out is a dark dot with a pale outline (it was a grey that disappeared on the Weak tan); a triple is magenta. The ribbon's barrel strip is the same red. A test checks each colour's hue family, contrast and distance from the others.
+- **Colours.** The class colours are now the owner's palette words (bright red, orange-pink, light orange-yellow, light blue, medium blue, beige-tan), each 3.7:1 or more against the card (the least is Barrel's 3.73); an out is a dark dot with a pale outline (it was a grey that disappeared on the Weak tan); a triple is magenta. The ribbon's barrel strip is the same red. A test checks each colour's hue family, contrast and distance from the others.
 - **Focus.** Pressing "Show all" moves the focus to the first result button before it hides. A tab's focus ring is inside the tab, and the Statcast tab is scrolled into view inside the tab bar at narrow widths.
 - **Nothing to show.** The tab says "No Statcast data for this player yet." or, after a failed first load, "Could not load the Statcast data." with Try again. The teaser holds its height while its reply is on the way, says "too few batted balls" for a player under 50, and gives its height back when there is nothing.
 - **Class key.** The league's share is also in text for a screen reader.
