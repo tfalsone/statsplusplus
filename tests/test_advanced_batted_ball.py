@@ -461,8 +461,9 @@ def test_the_slider_limits_come_from_the_payload(client_a):
 def test_the_labels_say_what_they_are(client_a):
     data = advanced(client_a)
     assert HARD == "Hard-hit % (league's top quarter)" and HARD_ALLOWED == "Hard-hit % allowed (league's top quarter)"
-    assert GAP == "Luck gap (wOBA \u2212 xwOBA)"
-    assert "running lucky" in data["descriptions"][GAP] and "should have produced" in data["descriptions"][GAP]
+    assert GAP == "Results gap (wOBA \u2212 xwOBA)"
+    assert "ahead of his contact" in data["descriptions"][GAP] and "should have produced" in data["descriptions"][GAP]
+    assert "lucky" not in data["descriptions"][GAP].lower()
     assert "should have produced" in data["descriptions"]["xwOBA on contact"]
     assert "should have produced" in data["descriptions"]["xwOBA on contact allowed"]
     assert data["zero_axes"] == [GAP]
