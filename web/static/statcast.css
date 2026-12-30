@@ -1,4 +1,4 @@
-/* The Statcast tab (#145): the six-class map, its two keys, the page frame and the player page's teaser. Every class is prefixed sc-.
+/* The Statcast tab (#145): the six-class map, its two keys and the page frame. Every class is prefixed sc-.
    Colours. The six class colours are Baseball Savant's, in the owner's words: Barrel bright red, Solid contact orange-pink, Flares and burners
    light orange-yellow, Topped light blue, Under medium blue, Weak beige-tan. They are opaque, each 3.7:1 or more against the card's surface (the least is Barrel's 3.73),
    and name a kind of contact, not good or bad; they exist only inside the map and its key, so a colour
@@ -68,12 +68,3 @@
 .bbc .sc-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
 .bbc .sc-lgtick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); }
 .bbc .sc-cv { text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
-
-/* the player page's teaser under Recent form */
-.sc-teaser { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.sc-teaser h2 { margin: 0; }
-.sc-teaser .sc-t-what { font-weight: 700; }
-.sc-teaser .sc-t-n { color: var(--text-dim); }
-.sc-teaser .sc-t-link { color: var(--green); }
-.sc-teaser[hidden] { display: none; }
-.sc-teaser.sc-wait { visibility: hidden; }          /* the teaser holds its height while its reply is on the way, so what is below does not jump */
