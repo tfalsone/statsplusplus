@@ -279,7 +279,7 @@ def test_the_map_sits_beside_the_gauge_and_class_key_on_a_desktop_and_stacks_abo
 @pytest.mark.parametrize("pid", [100, 101])
 def test_the_trimmed_card_has_one_column_beside_the_map_and_is_at_most_740_px_tall_on_a_desktop(ctx, base_url, pid):
     """Map on the left; on the right the gauge (a hitter), the class key, the result key, the legend and the numbers. The map itself is
-    about 610 px tall, so the card cannot be much shorter without a smaller map; it was 838 px (a hitter) and 804 px (a pitcher) with the
+    about 610 px tall, so the card cannot be much shorter without a smaller map; it was 854 px (a hitter) and 820 px (a pitcher) with the
     ribbon, the barrels strip and the result key under the map."""
     pg = open_page(ctx, base_url, pid)
     c = card(pg)
@@ -336,7 +336,7 @@ def test_results_against_contact_is_not_coloured_as_good_or_bad_and_the_gauge_la
         assert not [w for w in words if "luck" in w.lower()]
 
 
-def test_barrels_live_in_the_class_key_with_the_league_tick_and_nowhere_else_on_the_card(ctx, base_url):
+def test_barrels_live_in_the_class_key_with_the_league_tick_and_the_key_fits_the_card_at_390_px(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     first = c.locator(".sc-ckey li").first
@@ -344,7 +344,15 @@ def test_barrels_live_in_the_class_key_with_the_league_tick_and_nowhere_else_on_
     assert first.locator(".sc-cv").inner_text().endswith("%")
     assert c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)").count("barrels") == 0
     pg.set_viewport_size({"width": 390, "height": 800})
-    assert c.locator("svg .bbc-barrel, svg .bbc-brltick").count() == 0
+    pg.wait_for_timeout(200)
+    m = pg.evaluate("""() => { const root = document.getElementById('batted-balls'), b = e => e.getBoundingClientRect();
+      const card = b(root), key = root.querySelector('.sc-ckey'), kb = b(key), rows = [...key.querySelectorAll('li')].map(b), map = b(root.querySelector('.bbc-fp'));
+      return {visible: kb.width > 0 && kb.height > 0, rows: rows.length, lefts: [...new Set(rows.map(r => Math.round(r.left)))], tops: rows.map(r => Math.round(r.top)),
+              keyRight: kb.right, cardRight: card.right, keyLeft: kb.left, cardLeft: card.left, keyTop: kb.top, mapBottom: map.bottom, overflow: root.scrollWidth - root.clientWidth}; }""")
+    assert m["visible"] and m["rows"] == 6 and len(m["lefts"]) == 1, m                                  # one column: every row starts at the same left edge
+    assert m["tops"] == sorted(m["tops"]) and len(set(m["tops"])) == 6, m                                # one under the other
+    assert m["keyLeft"] >= m["cardLeft"] - 1 and m["keyRight"] <= m["cardRight"] + 1 and m["overflow"] <= 1, m     # inside the card, nothing wider than it
+    assert m["keyTop"] >= m["mapBottom"] - 1, m                                                          # under the map at 390 px
 
 
 def test_after_try_again_succeeds_the_focus_is_back_on_the_season_menu(ctx, base_url):

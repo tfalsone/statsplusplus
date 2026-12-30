@@ -194,7 +194,7 @@
   function legend(d) {
     var parts = [];
     if (window.StatcastMap && window.StatcastMap.has(d)) {
-      parts.push('Map: the colours are kinds of contact, not good or bad; bars are his share, ticks the league\u2019s' + (d.statcast.cells ? '; darker means more balls.' : '.'));
+      parts.push('Map: the colours are kinds of contact, not good or bad; bars are the share of balls, ticks the league\u2019s' + (d.statcast.cells ? '; darker means more balls.' : '.'));
     }
     if (d.results) { parts.push('Gauge: grey bars are the league\u2019s hitters.'); }
     return parts.join(' ');

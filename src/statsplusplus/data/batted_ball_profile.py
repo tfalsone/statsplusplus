@@ -1,6 +1,6 @@
-"""The data behind the player page's batted-ball card (#145). Read-only: nothing is written anywhere.
+"""The data behind the Statcast tab's batted-ball card (#145). Read-only: nothing is written anywhere.
 
-``profile(conn, league_dir, player_id, side, season)`` gives one JSON-ready dict for one player and season: what kind of contact he
+``profile(conn, player_id, side, season)`` gives one JSON-ready dict for one player and season: what kind of contact he
 makes (the type: his share of ground balls, line drives and fly balls against the league's), how good it is (his expected wOBA
 value on contact against the league's), and, for a hitter only, whether his results are in line with his contact (what his contact produced
 against what it should have: ahead of it, behind it or in line, never a verdict of chance). For a pitcher it is the balls he allowed, the directions flip
