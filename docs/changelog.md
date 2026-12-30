@@ -4,6 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 166 — Recent form: one y range per player and stat (`#145`)
+
+- **Why.** The owner saw the ratings band shrink as the window went from 200 to 100 to 50. The band is right (its half width grows as one over the square root of the window: .047 / .066 / .092 for a hitter's wOBA); the chart's y axis was fitted to each window's own line, and the line's range grows about three times from 200 to 50 while the band grows about two times, so the band took a smaller share of the plot (.59 / .52 / .38 for that hitter).
+- **What the reader sees.** One y range per player and stat across the 50, 100 and 200 windows: switching between them no longer rescales the chart, and the band is visibly wider at 50 than at 200 (that hitter: .19 / .27 / .38 of the plot). The 25 window, which has no band, uses the same range when its line fits inside it and fits itself otherwise. Hiding the band takes its part of the range away, so a hidden band never stretches the axis.
+- **How.** `data/recent_form.py` adds `axis` (`lo`, `hi`, `plain`, `windows`) to `/api/player/<pid>/recent-form`, from the drawn lines of the banded windows he is offered, the league value and their bands; the extra windows' lines are rolled once and kept per database file, player, stat, season and series (bounded, 512); about 11 ms more uncached on a full season, none cached, about 90 bytes more. `recent_form.js` `fixedRange` draws from it.
+- **The band's width is not changed.** It stays ± 1 spread, with the same legend and "usual range" wording. `expected_form.BAND_Z = 1.0` now scales only the drawn `low` and `high` (the fit, the spread and the coverage gate stay at ± 1), so narrowing it later is one line; a test pins that 1.0 is today's band exactly.
+- **Evidence for the owner (not shipped).** `docs/screenshots/145-fixed-axis/`: a hitter and a starting pitcher (K%, strong, and wOBA against, weak) at 200 / 100 / 50 with the fixed axis at BAND_Z 1.0 (shipped) and at 0.674 (`MOCKUP-z0674`: the middle half, from a throwaway server with the constant patched), desktop and the real page in a 390 px window (which overflows: `#141`), the hitter before (auto axis), and `EVIDENCE.md` with the band's share of the plot before and after for three hitters and two pitchers.
+- **Tests.** `tests/test_recent_form_axis.py` (the same axis on every banded window holding each one's line and band, the 25 window's axis, no band: the plain range, a hitter offered fewer windows, the lines rolled once, BAND_Z 1.0 is today's band and scales only the drawing) and browser tests (one y range and a widening band across windows, a hidden band's range equals a reply with no band, a window the range was not made from).
+
+---
+
 ## Session 165 — Recent form: ratings bands for a pitcher's wOBA against, xwOBA against and FIP (`#145`)
 
 - **Why a pitcher saw no band.** The pitcher panel opens on wOBA against, and wOBA against, xwOBA against and FIP had no band: the gate hid any stat whose out-of-fold R-squared was under 0.40. A pitcher's K%, BB% and K-BB% already had one, for starters and relievers alike.
