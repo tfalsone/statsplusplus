@@ -157,7 +157,8 @@ def test_a_season_whose_contact_model_failed_has_no_gauge_no_league_shading_and_
     assert "Shading" not in c.locator(".bbc-legend").inner_text()
     c.locator("summary").click()
     text = c.locator(".bbc-dl").inner_text()
-    assert "Barrels" not in text and "should have" not in text and "How hard he hits it" in text
+    assert "Barrels" in text, "barrels are a class of ball and need no contact model"
+    assert "should have" not in text and "How hard he hits it" in text
 
 
 def test_a_pitchers_card_is_the_balls_he_allowed(ctx, base_url):
@@ -296,7 +297,7 @@ def test_the_disclosure_holds_the_middle_half_of_his_balls(ctx, base_url):
     assert "Middle half of his balls on the map" in text and "mph" in text and "degrees" in text
 
 
-# --- review round 1: a grey-centred red and blue scale, neutral luck, barrels on their own row, focus, tooltips, legend, live region
+# --- review round 1: a grey-centred red and blue scale, neutral results gap, barrels on their own row, focus, tooltips, legend, live region
 
 
 def _rgb(pg, js):
@@ -330,8 +331,10 @@ def test_the_ribbon_and_the_quality_phrase_are_grey_at_average_red_when_better_a
         assert max(mid) - min(mid) <= 24, mid                                           # average is grey
 
 
-def test_luck_is_not_coloured_as_good_or_bad_and_the_gauge_labels_deserved_and_produced(ctx, base_url):
-    for pid in (100, 101):
+def test_results_against_contact_is_not_coloured_as_good_or_bad_and_the_gauge_labels_contact_quality_and_results(ctx, base_url):
+    pg = open_page(ctx, base_url, 101)
+    assert card(pg).locator("svg.bbc-gauge").count() == 0 and card(pg).locator(".bbc-chip").count() == 0      # a pitcher has no verdict and no gauge
+    for pid in (100,):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         for sel in ("#batted-balls .bbc-chip", "#batted-balls svg circle.bbc-dot", "#batted-balls svg line.bbc-link"):
@@ -339,7 +342,8 @@ def test_luck_is_not_coloured_as_good_or_bad_and_the_gauge_labels_deserved_and_p
                 r, g, b = s["rgb"]
                 assert max(r, g, b) - min(r, g, b) <= 30, (sel, s)                     # a neutral tone, whatever the verdict
         words = c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
-        assert "deserved" in words and "produced" in words
+        assert "contact quality" in words and "results" in words and "behind" in words and "ahead" in words
+        assert not [w for w in words if "luck" in w.lower()]
 
 
 def test_barrels_are_a_strip_on_their_own_row_under_the_ribbon_and_cover_no_label(ctx, base_url):
@@ -374,7 +378,7 @@ def test_after_try_again_succeeds_the_focus_is_back_on_the_season_menu(ctx, base
 
 
 def test_the_gauge_tooltips_say_his_contact_for_a_hitter_and_the_contact_he_allows_for_a_pitcher(ctx, base_url):
-    for pid, words in ((100, "his contact"), (101, "the contact he allows")):
+    for pid, words in ((100, "his contact"),):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         for sel in ("svg circle.bbc-ring", "svg circle.bbc-dot"):
@@ -391,7 +395,7 @@ def test_the_legend_is_one_short_sentence_per_figure(ctx, base_url):
         c = card(pg)
         text = c.locator(".bbc-legend").inner_text()
         sentences = [s for s in text.split(". ") if s.strip()]
-        assert len(sentences) == 3 and sentences[0].startswith("Map:") and len(sentences[0]) <= 145, sentences      # the pitcher wording asked for is 141
+        assert len(sentences) == (3 if pid == 100 else 2) and sentences[0].startswith("Map:") and len(sentences[0]) <= 145, sentences      # the pitcher wording asked for is 141
         assert all(len(s) <= 110 for s in sentences[1:]), sentences
 
 
@@ -523,7 +527,7 @@ def test_the_legend_says_red_is_better_and_what_gold_and_its_tick_are(ctx, base_
 
 
 def test_the_gauge_tooltip_covers_none_of_the_gauges_words(ctx, base_url):
-    for pid in (100, 101):
+    for pid in (100,):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         for sel in ("svg circle.bbc-ring", "svg circle.bbc-dot"):
@@ -536,7 +540,7 @@ def test_the_gauge_tooltip_covers_none_of_the_gauges_words(ctx, base_url):
               return {tip: r(document.querySelector('#batted-balls .bbc-tip')),
                       words: [...g.querySelectorAll('text')].map(t => Object.assign(r(t), {word: t.textContent}))}; }""")
             tip = boxes["tip"]
-            assert {w["word"] for w in boxes["words"]} >= {"produced", "deserved", "unlucky", "lucky"}
+            assert {w["word"] for w in boxes["words"]} >= {"results", "contact quality", "behind", "ahead"}
             for w in boxes["words"]:
                 apart = tip["x"] + tip["w"] <= w["x"] or w["x"] + w["w"] <= tip["x"] or tip["y"] + tip["h"] <= w["y"] or w["y"] + w["h"] <= tip["y"]
                 assert apart, (pid, sel, w["word"], tip, w)
@@ -547,12 +551,12 @@ def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, bas
     for pid in (100, 101):
         for season in ("2033", "2032"):
             d = ctx.request.get(f"{base_url}/api/player/{pid}/batted-balls?season={season}").json()
-            if d.get("luck"):
-                tips[(pid, season)] = (d["luck"]["kind"], d["luck"]["tip"])
+            if d.get("results"):
+                tips[(pid, season)] = (d["results"]["kind"], d["results"]["tip"])
     even = [t for k, t in tips.values() if k == "even"]
     outside = [t for k, t in tips.values() if k != "even"]
     assert even and outside, tips
-    assert all("luckier" not in t.lower() for t in even) and all("luckier than" in t.lower() for t in outside)
+    assert all("further" not in t.lower() for t in even) and all("further " in t.lower() and " than " in t.lower() for t in outside)
     assert set(even).isdisjoint(outside)
     # and the card puts exactly that string on the dot
     (pid, season), (kind, tip) = next(iter(tips.items()))

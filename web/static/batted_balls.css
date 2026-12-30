@@ -1,7 +1,7 @@
 /* Batted-ball card on the player page (#145). Every class is prefixed bbc-; colours are the :root tokens in style.css. Quality is a
    grey-centred scale, the Recent form panel's: grey at the league's level, toward red when better and toward blue when worse (a pitcher's
    is flipped by the data), from --t (0 worse, 0.5 average, 1 better) set by the script. --bbc-better and --bbc-worse are the same values as
-   recent_form.css's --rf-hot-* and --rf-cold-* (a test keeps them equal). Luck is not quality: lucky is not "better", so the chip and the
+   recent_form.css's --rf-hot-* and --rf-cold-* (a test keeps them equal). The results gap is not quality: ahead of his contact is not "better", so the chip and the
    gauge are neutral and told apart by shape and words (a hollow ring for what the contact deserved, a dot for what it produced, both
    labelled on the graphic). The four contact kinds without a model are one slate hue in four lightnesses, each labelled. The figures
    are plain SVG whose type is 11 drawing units in a 300-unit drawing, capped at 380 px wide. */
