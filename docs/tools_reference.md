@@ -1,7 +1,7 @@
 # Tools Reference
 
 > **Status:** Living · **Owns:** CLI tools, importable query functions, data sources
-> **Writing standard:** prose · **Last verified against code:** Session 159 (`scripts/research/expected_band_coverage.py`: held-out coverage of the Recent form ratings band, `#145` slice 1); Session 156 (latest-`eval_date` scoping via `evaluation_store.latest_{prospect,surplus}_date` across `web/queries.py` and `web/team_queries.py`, `#142` slice 2e); Session 153 (`evaluation_store.outcome_view_cols` / `get_outcome_view(cols=...)`, batched `get_draft_pool` views, request-memoized `get_payroll_summary` / `_league_pos_rankings`, per-pid `get_path` cache in `get_depth_chart`, and `get_affiliates` `level_num`, `#142` slice 2d); Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
+> **Writing standard:** prose · **Last verified against code:** Session 161 (review round 2 of #197: `scripts/research/class_shares.py` reuses the reader's own batted-ball filter and season; `scripts/ui_check.py` visits `/player/100/statcast` and builds the fixture league's batted-ball aggregate, `#145` Statcast slice 2); Session 160 (review round 2: `scripts/research/class_shares.py` reuses the reader's own batted-ball filter and season; review round 1: `scripts/research/class_shares.py` reads the aggregate's own batted-ball filter and says so when a side has no hitter or pitcher over the minimum; `scripts/research/class_shares.py`, the league's share of batted balls in each of the six classes and the barrel-sanity flag, `#145` Statcast slice 1); Session 156 (latest-`eval_date` scoping via `evaluation_store.latest_{prospect,surplus}_date` across `web/queries.py` and `web/team_queries.py`, `#142` slice 2e); Session 153 (`evaluation_store.outcome_view_cols` / `get_outcome_view(cols=...)`, batched `get_draft_pool` views, request-memoized `get_payroll_summary` / `_league_pos_rankings`, per-pid `get_path` cache in `get_depth_chart`, and `get_affiliates` `level_num`, `#142` slice 2d); Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1); Session 159 (`scripts/research/expected_band_coverage.py`: held-out coverage of the Recent form ratings band, `#145` slice 1); Session 156 (latest-`eval_date` scoping via `evaluation_store.latest_{prospect,surplus}_date` across `web/queries.py` and `web/team_queries.py`, `#142` slice 2e); Session 153 (`evaluation_store.outcome_view_cols` / `get_outcome_view(cols=...)`, batched `get_draft_pool` views, request-memoized `get_payroll_summary` / `_league_pos_rankings`, per-pid `get_path` cache in `get_depth_chart`, and `get_affiliates` `level_num`, `#142` slice 2d); Session 149 (`scripts/ui_check.py`: the sweep fixture has plate appearances, `#145`); Session 144 (`web/queries.py` `get_scatter_data(yr=None, season=None)`, `#145`); Session 135 (`scripts/research/contact_quality_gate.py`, `#145` contact-quality follow-ups); Session 131 (`scripts/research/route_bench.py`, `#142` slice 2a, review fix round 1)
 
 Quick-reference catalog of all CLI tools, importable libraries, and data sources available
 in the EMLB analytics platform. Intended for agent context — keeps tool discovery out of
@@ -384,7 +384,7 @@ Playwright UI sweep (testing pipeline Stage 3, CI job `UI sweep (Playwright)`). 
 fixture league in a temp `STATSPP_DATA_DIR`, boots Flask on port 5055 (`UI_CHECK_PORT`),
 visits the smoke routes at 1280x800 and 390x844, and checks status, `console.error`,
 `pageerror`, failed `/static/*` requests, horizontal overflow (desktop and narrow;
-existing offenders are known issues, a new one fails) and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. The fixture league also gets plate appearances and the wOBA calibration (`tests/_fixture_league.py` `seed_plate_appearances`), so the player page's Recent form panel is on `/player/100` (`#145`). Playwright is
+existing offenders are known issues, a new one fails) and axe-core critical/serious violations against `tests/ui_axe_baseline.json`. The fixture league also gets plate appearances and the wOBA calibration (`tests/_fixture_league.py` `seed_plate_appearances`), so the player page's Recent form panel is on `/player/100` (`#145`); its batted-ball aggregate is built too, so the Statcast tab (`/player/100/statcast`) and the player page's teaser are on the sweep (`#145`). Playwright is
 not a project dependency: `pip install playwright && python -m playwright install chromium`.
 
 ```bash
@@ -395,6 +395,14 @@ python3 scripts/ui_check.py --skip                            # exit 0 (also UI_
 
 Re-record the baseline from CI output, not locally: geometry rules such as `target-size` differ between a local machine and CI. `UI_CHECK_SETTLE_MS` (default 1500) is the wait after load before axe; `UI_CHECK_AXE_DETAIL=1` prints affected selectors. `UI_CHECK_AXE_JS=<path to axe.min.js>` skips the `npm pack axe-core@<pin>` fetch. Never run it
 against a real league: it only uses the temp fixture.
+
+### `scripts/research/class_shares.py`
+
+The barrel-sanity gate for the Statcast page's six ball classes (`#145`). Read-only, on a copy of a league database that holds ingested `/atbats` rows (never the live one): prints a season's exit-velocity scale (it reads the same batted balls as the aggregate, and says so rather than failing when a season or a side has none), the share of batted balls in each class with its outcome mix and wOBA on contact (with `--weights-json`), the spread of the barrel share across hitters and pitchers with at least `--min-balls` balls, and flags a league whose barrel share is above `ball_classes.BARREL_SHARE_FLAG` (exit code 1: the owner calibrates the cutoff; nothing is tuned here).
+
+```bash
+python3 scripts/research/class_shares.py --db COPY/league.db --weights-json COPY/config/tool_weights.json --season 2034
+```
 
 ### `scripts/research/benchmark.py`
 

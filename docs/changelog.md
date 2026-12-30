@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 159 — Recent form: the ratings band (`#145`, slices 1 to 4)
+## Session 162 — Recent form: the ratings band (`#145`, slices 1 to 4)
 
 - **What the reader sees.** On the player page's Recent form chart, a light grey band with a thin centre line, labelled "Ratings", shows where a player with his ratings usually lands (about two windows in three end up inside it) beside the dashed league line. One legend line under the chart says so once, with a Hide / Show button (the band is on by default and only a choice the reader makes is remembered). The hover line adds "Expected from his ratings: .272 (usual range .210–.335)" and the figure's text label says the same in words. It is neutral grey, never red or blue, and it does not change the league-relative colour or the verdict. A hover line, now taller, sits along the bottom of the plot for a point in the upper half and along the top for one in the lower half, so it stays off the point it describes.
 - **Which stats.** A hitter's wOBA, xwOBA, OPS, K% and BB%; a pitcher's K%, BB% and K-BB%. Not a pitcher's wOBA against, xwOBA against or FIP (the ratings explain too little of them). A window under 50 has no band, as it has no verdict.
@@ -13,6 +13,45 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 - **UI (slice 3).** `recent_form.js` and `.css`: the band, its centre line and label, the legend, Hide / Show (patches only the chart and the legend row; a hidden band leaves the plain y range; keyboard operable; blocked storage tolerated), the tooltip line (wrapped at 230 px), the figure's text, the `?` note, the tooltip placement, and the labels ("Ratings" stays on its line; the league label moves with a leader).
 - **Evidence.** On held-out rolling values of two full-season leagues (one on each ratings scale) the band covers 65.3% to 69.1% at windows of 50, 100 and 200, for every offered stat (`scripts/research/expected_band_coverage.py`); out-of-fold R-squared 0.47 to 0.69 for hitter wOBA, 0.47 to 0.85 for the other offered stats, 0.24 to 0.44 for the three pitcher stats left out. `docs/screenshots/145-expected-band/`: a hitter in, above and below his band and a pitcher, a stat with no band, Hide, desktop, a forced 374 px column and the real page in a 390 px window (which overflows: known issue `#141`). axe: no violations on the panel in either state, desktop and narrow.
 - **Not done.** The band follows the current ratings for the whole season (they move far less than a window's sampling spread; stepping with the monthly snapshots predicted no better); no "in line with his ratings" sentence; no league-specific tuning of the 0.40 gate.
+
+---
+
+## Session 161, review round 2 — the Statcast tab (`#145`)
+
+- **Bins view.** The legend adds "darker means more balls" when a season is drawn as counts per bin.
+- **Tab bar.** The current tab is centred in the bar once, on load, from where it is (not from a stale offset); a resize no longer resets what the user did with the bar.
+- **Colour.** The Barrel red is one CSS token (`--bbc-class-barrel`) used by the ribbon's strip and the map; one contrast number is stated everywhere (class colours 3.7:1 or more against the card, the least Barrel's 3.73; the dot outline 4.4:1 or more, the least Barrel's 4.44); a white home run on Topped is read by its dark outline, pinned by a test.
+
+---
+
+## Session 161, review round 1 — the Statcast tab (`#145`)
+
+- **Colours.** The class colours are now the owner's palette words (bright red, orange-pink, light orange-yellow, light blue, medium blue, beige-tan), each 3.7:1 or more against the card (the least is Barrel's 3.73); an out is a dark dot with a pale outline (it was a grey that disappeared on the Weak tan); a triple is magenta. The ribbon's barrel strip is the same red. A test checks each colour's hue family, contrast and distance from the others.
+- **Focus.** Pressing "Show all" moves the focus to the first result button before it hides. A tab's focus ring is inside the tab, and the Statcast tab is scrolled into view inside the tab bar at narrow widths.
+- **Nothing to show.** The tab says "No Statcast data for this player yet." or, after a failed first load, "Could not load the Statcast data." with Try again. The teaser holds its height while its reply is on the way, says "too few batted balls" for a player under 50, and gives its height back when there is nothing.
+- **Class key.** The league's share is also in text for a screen reader.
+- **Removed.** The old grid map's styles in `batted_balls.css`.
+
+---
+
+## Session 161 — The Statcast tab (`#145`, Statcast slice 2)
+
+- **`/player/<pid>/statcast`.** The batted-ball card moves off the player page onto a Statcast tab (after Advanced), with the player page's header and tab bar. The player page keeps Recent form and a one-line Statcast teaser (`_statcast_teaser.html`, `statcast_teaser.js`, `?brief=1`); a player with no batted-ball rows has neither the tab nor the teaser, and the address redirects to the player page.
+- **The map.** A half disc of every ball behind six class colours (Barrel, Solid contact, Flares and burners, Topped, Under, Weak) from the server's one table, one dot per ball coloured by result (counts per bin above 700 balls), a result key of buttons (all start selected; pressing one greys its dots; Show all), and a class key with his share of balls as a bar and a tick at the league's. The grid map and its payload (`fingerprint`) are gone.
+- **Player tab bar.** `.tab-bar-scroll`: wider than the page it scrolls inside itself. The page's own overflow at 390 px is `#141`.
+- **Colour.** The class colours are opaque, each 3:1 or more against the card; the ribbon's barrel strip is the Barrel red; the ribbon's red and blue stay a judgement against the league; the legend says so once.
+
+---
+
+## Session 160 — Six classes of a batted ball and the results gauge, Statcast slice 1 (`#145`)
+
+- **`src/statsplusplus/ball_classes.py`.** The six classes (Barrel, Solid contact, Flares and burners, Topped, Under, Weak) as one table with fixed regions; every number a named constant, documented against OOTP's exit-velocity scale; computed on demand, never stored. `scripts/research/class_shares.py` reports the league's class shares and the spread across hitters and pitchers, and flags a league whose barrel share is above 15%.
+- **`data/plate_appearance_reader.py` & `data/batted_ball_profile.py`.** `league_class_shares` (cached 60 seconds), and a `statcast` key in the batted-ball route: his balls (whole numbers, a dot each up to 700 balls, counts per contact-model bin above), each ball's class, his share and the league's per class, and the class regions. Barrels on the ribbon and in the numbers are the Barrel class.
+- **Results against contact.** The gauge is renamed: "Results ahead of / behind / in line with contact" on a "behind, contact quality, ahead" track, payload key `results`; a pitcher has no gauge or verdict. The Advanced tab's gap description says "results ahead of his contact" and "behind it". Evidence note in `docs/system_overview.md`.
+- **Barrels.** The ribbon's barrel strip is the Barrel class's red (it was gold); the barrel figure on the ribbon and in the numbers is the Barrel class. The class regions, their deviations from the owner's ranges (flares and burners from 10 to 40 degrees; burners 0 to 10) and the half-cell offset of the painted grid are documented in `ball_classes.py`.
+- **Payload size.** The class regions table is a constant 1.6 KB (measured) in every reply; a reply is 15 to 30 KB with the balls.
+- **Two barrel measures, told apart.** The ribbon's strip and the "Barrels" figure in the numbers count the Barrel class (98+ mph at the best angle). The grid map's gold zone and the Advanced tab's barrel rate are the league's best 7% of balls by expected value (the contact model's top bins). They differ, so the two are labelled for what they are. The Barrel red is one CSS token, `--bbc-class-barrel`. The Advanced tab's axis "Luck gap (wOBA − xwOBA)" is now "Results gap (wOBA − xwOBA)".
+- **Migration note.** The gauge's old payload key of `/api/player/<pid>/batted-balls` is now `results`, and the old verdict phrases are gone.
 
 ---
 

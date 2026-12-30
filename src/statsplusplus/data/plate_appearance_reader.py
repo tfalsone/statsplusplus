@@ -149,6 +149,8 @@ def clear_contact_cache() -> None:
         _CONTACT_CACHE.clear()
     with _MIX_LOCK:
         _MIX_CACHE.clear()
+    with _CLASS_LOCK:
+        _CLASS_CACHE.clear()
 
 
 def has_plate_appearances(conn: sqlite3.Connection, player_id: int, side: str) -> bool:
@@ -193,6 +195,53 @@ def league_result_mix(conn: sqlite3.Connection, season: int, ttl: float = CONTAC
             _MIX_CACHE.pop(next(iter(_MIX_CACHE)))
         _MIX_CACHE[key] = (_now(), value)
         return value
+
+
+_CLASS_CACHE: dict[tuple[str, int], tuple[float, Optional[tuple[int, ...]]]] = {}
+_CLASS_LOCK = threading.Lock()
+
+
+def league_class_counts(conn: sqlite3.Connection, season: int, ttl: float = CONTACT_TTL) -> Optional[tuple[int, ...]]:
+    """The number of the league's regular-season batted balls in each of the six classes (``ball_classes.KEYS`` order) for a season, None
+    when the season has no batted balls. Every batted ball is classified once (one read, about 0.1 s on a full season) and the counts are kept
+    in memory per process for ``ttl`` seconds (an in-memory database is never cached). A tuple, so a caller cannot change what is cached.
+    Read-only."""
+    from statsplusplus import ball_classes as bc
+
+    path = _db_file(conn)
+
+    def read() -> Optional[tuple[int, ...]]:
+        counts = [0] * len(bc.KEYS)
+        for r in conn.execute("SELECT exit_velo, launch_angle, result, sac " + _BATTED_SQL, (season, REGULAR_SEASON)):
+            if cq.is_batted({"exit_velo": r[0], "launch_angle": r[1], "result": r[2], "sac": r[3]}):
+                counts[bc.class_index(r[0], r[1])] += 1
+        return tuple(counts) if sum(counts) else None
+
+    if path is None:
+        return read()
+    key = (path, season)
+    hit = _CLASS_CACHE.get(key)
+    if hit is not None and _now() - hit[0] < ttl:
+        return hit[1]
+    with _CLASS_LOCK:
+        hit = _CLASS_CACHE.get(key)
+        if hit is not None and _now() - hit[0] < ttl:
+            return hit[1]
+        value = read()
+        while len(_CLASS_CACHE) >= _CACHE_SIZE and key not in _CLASS_CACHE:
+            _CLASS_CACHE.pop(next(iter(_CLASS_CACHE)))
+        _CLASS_CACHE[key] = (_now(), value)
+        return value
+
+
+def league_class_shares(conn: sqlite3.Connection, season: int, ttl: float = CONTACT_TTL) -> Optional[tuple[float, ...]]:
+    """The share of the league's batted balls in each of the six classes (``ball_classes.KEYS`` order), the class key's league tick; None when the
+    season has no batted balls. From ``league_class_counts`` (same cache); a tuple."""
+    counts = league_class_counts(conn, season, ttl)
+    if counts is None:
+        return None
+    n = sum(counts)
+    return tuple(c / n for c in counts)
 
 
 def _stamp(conn: sqlite3.Connection, season: int) -> tuple[Any, ...]:

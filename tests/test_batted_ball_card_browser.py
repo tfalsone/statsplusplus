@@ -91,12 +91,15 @@ def ctx(browser):
     c.close()
 
 
-def open_page(ctx, base_url, pid):
+def open_page(ctx, base_url, pid, width=None):
     pg = ctx.new_page()
+    if width:
+        pg.set_viewport_size({"width": width, "height": 800})          # before the page loads: the tab bar is scrolled once, on load
     pg.errors = []
     # the draft tab's own script (renderMyPicks) fails on a fixture league with no draft pool, with or without this card
     pg.on("pageerror", lambda e: pg.errors.append(str(e)) if "renderMyPicks" not in str(getattr(e, "stack", "")) else None)
-    pg.goto(f"{base_url}/player/{pid}", wait_until="domcontentloaded")
+    pg.on("console", lambda m: pg.errors.append("console: " + m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+    pg.goto(f"{base_url}/player/{pid}/statcast", wait_until="domcontentloaded")
     return pg
 
 
@@ -153,11 +156,12 @@ def test_a_season_whose_contact_model_failed_has_no_gauge_no_league_shading_and_
     c.locator("[data-bbc=season]").select_option("2031")
     pg.wait_for_function("() => document.querySelectorAll('#batted-balls figure[role=img]').length === 2")
     assert not any(p in c.locator(".bbc-head").inner_text() for p in bbp.PHRASES["quality"]["batter"].values())
-    assert c.locator("svg rect.bbc-wash").count() == 0 and c.locator("svg path.bbc-lgcore").count() == 0 and c.locator("svg .bbc-bub").count() > 0
-    assert "Shading" not in c.locator(".bbc-legend").inner_text()
+    assert c.locator("svg.sc-map").count() == 1 and c.locator("svg.sc-map .sc-region").count() == 6      # the map needs no contact model
+    assert c.locator(".sc-ckey li").count() == 6
     c.locator("summary").click()
     text = c.locator(".bbc-dl").inner_text()
-    assert "Barrels" not in text and "should have" not in text and "How hard he hits it" in text
+    assert "Barrels" in text, "barrels are a class of ball and need no contact model"
+    assert "should have" not in text and "How hard he hits it" in text
 
 
 def test_a_pitchers_card_is_the_balls_he_allowed(ctx, base_url):
@@ -215,14 +219,30 @@ def test_a_failed_season_change_keeps_the_card_says_so_and_try_again_works(ctx, 
     pg.errors.clear()                                                              # the failed request logs one console line, not a page error
 
 
-def test_a_first_load_that_fails_leaves_the_card_hidden_without_an_error_message(ctx, base_url):
+def test_a_first_load_that_fails_says_so_on_the_tab_and_try_again_brings_the_card_back(ctx, base_url):
     pg = ctx.new_page()
     pg.errors = []
     pg.on("pageerror", lambda e: pg.errors.append(str(e)) if "renderMyPicks" not in str(getattr(e, "stack", "")) else None)
+    pg.on("console", lambda m: pg.errors.append("console: " + m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
     pg.route(ROUTE, lambda route: route.fulfill(status=500, body="{}"))
-    pg.goto(f"{base_url}/player/100", wait_until="load")
-    pg.wait_for_timeout(500)
-    assert pg.locator("#batted-balls").is_hidden() and pg.locator("#batted-balls .bbc-status").is_hidden() and pg.errors == []
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="load")
+    pg.wait_for_selector("#batted-balls .bbc-retry")
+    assert pg.locator("#batted-balls").is_visible() and "Could not load the Statcast data." in pg.locator("#batted-balls .bbc-status").inner_text()
+    assert pg.evaluate("document.activeElement.className") == "bbc-retry"
+    pg.unroute(ROUTE)
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector("#batted-balls .bbc-head")
+    assert pg.locator("#batted-balls .bbc-status").is_hidden() and pg.evaluate("!!document.activeElement.closest('#batted-balls')")
+    assert pg.errors == []
+
+
+def test_a_reply_with_nothing_to_show_says_so_on_the_tab_in_one_plain_line(ctx, base_url):
+    pg = ctx.new_page()
+    pg.route(ROUTE, lambda route: route.fulfill(status=200, content_type="application/json", body='{"show": false}'))
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
+    pg.wait_for_selector("#batted-balls .bbc-sofar")
+    assert pg.locator("#batted-balls").is_visible() and pg.locator("#batted-balls .bbc-sofar").inner_text() == "No Statcast data for this player yet."
+    assert pg.locator("#batted-balls .bbc-head").count() == 0 and pg.locator("#batted-balls svg").count() == 0
 
 
 def test_the_card_reads_at_least_10_px_and_does_not_overflow_its_panel(ctx, base_url):
@@ -236,67 +256,21 @@ def test_the_card_reads_at_least_10_px_and_does_not_overflow_its_panel(ctx, base
     assert r["smallest"] >= 10 and r["overflow"] <= 1, r
 
 
-def _wash(pg):
-    return pg.evaluate("""() => { const r = [...document.querySelectorAll('#batted-balls svg rect.bbc-wash')];
-      return r.map(e => [parseFloat(e.style.getPropertyValue('--t')), e.getAttribute('x'), e.getAttribute('y')]); }""")
-
-
-def test_the_fingerprint_has_a_tooltip_per_cell_the_words_and_one_legend(ctx, base_url):
-    pg = open_page(ctx, base_url, 100)
-    c = card(pg)
-    fp = c.locator("figure.bbc-fp")
-    assert fp.locator("svg text").evaluate_all("els => els.map(e => e.textContent)") == ["in the air", "on the ground", "harder \u2192"]
-    assert fp.locator("svg path.bbc-core").count() == 1 and fp.locator("svg path.bbc-lgcore").count() == 1
-    cell = fp.locator("svg rect.bbc-cell").nth(3)
-    cell.scroll_into_view_if_needed()
-    box = cell.bounding_box()
-    pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    tip = c.locator(".bbc-tip")
-    assert tip.is_visible() and "mph" in tip.inner_text() and "degrees" in tip.inner_text() and "League" in tip.inner_text()
-    assert c.locator(".bbc-legend").count() == 1 and "Map: red is better contact, blue is worse" in c.locator(".bbc-legend").inner_text()
-    tips = fp.locator("svg rect.bbc-cell").evaluate_all("els => els.map(e => e.getAttribute('data-tip'))")
-    assert any(t.startswith("115+ mph,") for t in tips) and not any(t.startswith("115 to 120") for t in tips)
-    assert pg.errors == []
-
-
-def test_a_pitchers_fingerprint_flips_the_shading_and_says_so_in_the_legend(ctx, base_url):
-    hit = open_page(ctx, base_url, 100)
-    card(hit)
-    pit = open_page(ctx, base_url, 101)
-    c = card(pit)
-    h, p = _wash(hit), _wash(pit)
-    assert h and p
-    assert max(t for t, _, _ in h) == 1 and min(t for t, _, _ in h) == 0           # the best cell is red (1) for a hitter
-    assert max(t for t, _, _ in p) == 1 and min(t for t, _, _ in p) == 0
-    top_h = [(x, y) for t, x, y in h if t == 1][0]
-    assert [t for t, x, y in p if (x, y) == top_h][0] == 0                         # the same region is blue (0) for a pitcher
-    assert "red is the contact a pitcher wants, blue is the contact he does not want" in c.locator(".bbc-legend").inner_text()
-
-
-def test_the_whole_card_stays_within_480_px_on_a_desktop_and_stacks_when_narrow(ctx, base_url):
+def test_the_map_sits_beside_the_ribbon_on_a_desktop_and_stacks_above_it_when_narrow(ctx, base_url):
     pg = open_page(ctx, base_url, 100)
     c = card(pg)
     assert pg.viewport_size["width"] >= 1000
-    assert c.bounding_box()["height"] <= 480, c.bounding_box()
-    box = c.locator("figure.bbc-fp").bounding_box(), c.locator(".bbc-col").bounding_box()
+    box = c.locator(".bbc-fp").bounding_box(), c.locator(".bbc-col").bounding_box()
     assert box[0]["x"] + box[0]["width"] <= box[1]["x"] + 1                        # side by side
     pg.set_viewport_size({"width": 390, "height": 800})
     pg.wait_for_timeout(200)
     m = pg.evaluate("""() => { const root = document.getElementById('batted-balls'), b = e => e.getBoundingClientRect();
-      const fp = b(root.querySelector('figure.bbc-fp')), col = b(root.querySelector('.bbc-col'));
+      const fp = b(root.querySelector('.bbc-fp')), col = b(root.querySelector('.bbc-col'));
       return {body: b(root.querySelector('[data-bbc=body]')).width, fpBottom: fp.bottom, colTop: col.top, overflow: root.scrollWidth - root.clientWidth}; }""")
     assert m["body"] < 520 and m["fpBottom"] <= m["colTop"] + 1 and m["overflow"] <= 1, m        # at 390 px: stacked, nothing wider than the card
 
 
-def test_the_disclosure_holds_the_middle_half_of_his_balls(ctx, base_url):
-    pg = open_page(ctx, base_url, 100)
-    c = card(pg)
-    c.locator("summary").click()
-    text = c.locator(".bbc-dl").inner_text()
-    assert "Middle half of his balls on the map" in text and "mph" in text and "degrees" in text
-
-
-# --- review round 1: a grey-centred red and blue scale, neutral luck, barrels on their own row, focus, tooltips, legend, live region
+# --- a grey-centred red and blue scale, the results gap neutral, barrels on their own row, focus, tooltips, legend, live region
 
 
 def _rgb(pg, js):
@@ -330,8 +304,10 @@ def test_the_ribbon_and_the_quality_phrase_are_grey_at_average_red_when_better_a
         assert max(mid) - min(mid) <= 24, mid                                           # average is grey
 
 
-def test_luck_is_not_coloured_as_good_or_bad_and_the_gauge_labels_deserved_and_produced(ctx, base_url):
-    for pid in (100, 101):
+def test_results_against_contact_is_not_coloured_as_good_or_bad_and_the_gauge_labels_contact_quality_and_results(ctx, base_url):
+    pg = open_page(ctx, base_url, 101)
+    assert card(pg).locator("svg.bbc-gauge").count() == 0 and card(pg).locator(".bbc-chip").count() == 0      # a pitcher has no verdict and no gauge
+    for pid in (100,):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         for sel in ("#batted-balls .bbc-chip", "#batted-balls svg circle.bbc-dot", "#batted-balls svg line.bbc-link"):
@@ -339,7 +315,8 @@ def test_luck_is_not_coloured_as_good_or_bad_and_the_gauge_labels_deserved_and_p
                 r, g, b = s["rgb"]
                 assert max(r, g, b) - min(r, g, b) <= 30, (sel, s)                     # a neutral tone, whatever the verdict
         words = c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
-        assert "deserved" in words and "produced" in words
+        assert "contact quality" in words and "results" in words and "behind" in words and "ahead" in words
+        assert not [w for w in words if "luck" in w.lower()]
 
 
 def test_barrels_are_a_strip_on_their_own_row_under_the_ribbon_and_cover_no_label(ctx, base_url):
@@ -374,7 +351,7 @@ def test_after_try_again_succeeds_the_focus_is_back_on_the_season_menu(ctx, base
 
 
 def test_the_gauge_tooltips_say_his_contact_for_a_hitter_and_the_contact_he_allows_for_a_pitcher(ctx, base_url):
-    for pid, words in ((100, "his contact"), (101, "the contact he allows")):
+    for pid, words in ((100, "his contact"),):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         for sel in ("svg circle.bbc-ring", "svg circle.bbc-dot"):
@@ -391,7 +368,7 @@ def test_the_legend_is_one_short_sentence_per_figure(ctx, base_url):
         c = card(pg)
         text = c.locator(".bbc-legend").inner_text()
         sentences = [s for s in text.split(". ") if s.strip()]
-        assert len(sentences) == 3 and sentences[0].startswith("Map:") and len(sentences[0]) <= 145, sentences      # the pitcher wording asked for is 141
+        assert len(sentences) == (3 if pid == 100 else 2) and sentences[0].startswith("Map:") and len(sentences[0]) <= 165, sentences      # the pitcher wording asked for is 161
         assert all(len(s) <= 110 for s in sentences[1:]), sentences
 
 
@@ -412,23 +389,12 @@ def test_below_520_px_of_card_width_the_map_sits_above_the_ribbon_and_gauge(ctx,
         pg.evaluate("(w) => { document.getElementById('batted-balls').style.width = w + 'px'; }", width)
         pg.wait_for_timeout(100)
         body = pg.evaluate("document.querySelector('#batted-balls [data-bbc=body]').getBoundingClientRect().width")
-        return body, c.locator("figure.bbc-fp").bounding_box(), c.locator(".bbc-col").bounding_box()
+        return body, c.locator(".bbc-fp").bounding_box(), c.locator(".bbc-col").bounding_box()
 
     body, fp, col = at(540)
     assert body < 520 and fp["y"] + fp["height"] <= col["y"] + 1, (body, fp, col)        # stacked: the map on top
     body, fp, col = at(600)
     assert body >= 520 and fp["x"] + fp["width"] <= col["x"] + 1, (body, fp, col)        # side by side
-
-
-def test_a_typical_hitters_map_shows_both_red_and_blue_and_no_green(ctx, base_url):
-    pg = open_page(ctx, base_url, 100)
-    card(pg)
-    cells = _rgb(pg, "#batted-balls svg rect.bbc-wash")
-    assert cells
-    red = [s for s in cells if s["rgb"][0] > s["rgb"][2] + 25]
-    blue = [s for s in cells if s["rgb"][2] > s["rgb"][0] + 25]
-    assert len(red) >= 5 and len(blue) >= 5, (len(red), len(blue))
-    assert not [s for s in cells if s["rgb"][1] > s["rgb"][0] + 8 and s["rgb"][1] > s["rgb"][2] + 8]
 
 
 # --- review round 2: contrast, barrels at the low end, the legend's words, the gauge tooltip, the even band
@@ -488,7 +454,7 @@ def test_every_label_and_text_on_the_card_reads_at_4_5_to_1_or_better_across_the
             if tint is not None and d["headline"].get("quality"):
                 d["headline"]["tone"] = round(tint * 100)
     _with_payload(pg, change)
-    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
     c = card(pg)
     c.locator("summary").click()
     pairs = pg.evaluate(CONTRAST)
@@ -506,24 +472,24 @@ def test_a_barrel_rate_of_zero_or_under_one_percent_is_said_not_drawn_as_a_slive
         if d.get("mix") and d["mix"].get("barrel"):
             d["mix"]["barrel"]["value"] = value
     _with_payload(pg, change)
-    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
     c = card(pg)
     assert (c.locator("svg rect.bbc-barrel").count() == 1) is expect_bar
     assert word in c.locator("svg text").evaluate_all("els => els.map(e => e.textContent)")
     assert c.locator("svg line.bbc-brltick").count() == 1                            # the league's tick is always there
 
 
-def test_the_legend_says_red_is_better_and_what_gold_and_its_tick_are(ctx, base_url):
+def test_the_legend_says_red_is_better_and_what_the_barrel_strip_is(ctx, base_url):
     for pid in (100, 101):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         ribbon = [x for x in c.locator(".bbc-legend").inner_text().split(". ") if x.startswith("Ribbon:")][0]
-        assert "gold barrels (tick: the league)" in ribbon and ";" not in ribbon and len(ribbon) <= 110, ribbon
+        assert "the red strip barrels" in ribbon and ";" not in ribbon and len(ribbon) <= 110, ribbon
         assert ("softer hits allowed" in ribbon) is (pid == 101) and "for a pitcher" not in ribbon
 
 
 def test_the_gauge_tooltip_covers_none_of_the_gauges_words(ctx, base_url):
-    for pid in (100, 101):
+    for pid in (100,):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         for sel in ("svg circle.bbc-ring", "svg circle.bbc-dot"):
@@ -536,7 +502,7 @@ def test_the_gauge_tooltip_covers_none_of_the_gauges_words(ctx, base_url):
               return {tip: r(document.querySelector('#batted-balls .bbc-tip')),
                       words: [...g.querySelectorAll('text')].map(t => Object.assign(r(t), {word: t.textContent}))}; }""")
             tip = boxes["tip"]
-            assert {w["word"] for w in boxes["words"]} >= {"produced", "deserved", "unlucky", "lucky"}
+            assert {w["word"] for w in boxes["words"]} >= {"results", "contact quality", "behind", "ahead"}
             for w in boxes["words"]:
                 apart = tip["x"] + tip["w"] <= w["x"] or w["x"] + w["w"] <= tip["x"] or tip["y"] + tip["h"] <= w["y"] or w["y"] + w["h"] <= tip["y"]
                 assert apart, (pid, sel, w["word"], tip, w)
@@ -547,12 +513,12 @@ def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, bas
     for pid in (100, 101):
         for season in ("2033", "2032"):
             d = ctx.request.get(f"{base_url}/api/player/{pid}/batted-balls?season={season}").json()
-            if d.get("luck"):
-                tips[(pid, season)] = (d["luck"]["kind"], d["luck"]["tip"])
+            if d.get("results"):
+                tips[(pid, season)] = (d["results"]["kind"], d["results"]["tip"])
     even = [t for k, t in tips.values() if k == "even"]
     outside = [t for k, t in tips.values() if k != "even"]
     assert even and outside, tips
-    assert all("luckier" not in t.lower() for t in even) and all("luckier than" in t.lower() for t in outside)
+    assert all("further" not in t.lower() for t in even) and all("further " in t.lower() and " than " in t.lower() for t in outside)
     assert set(even).isdisjoint(outside)
     # and the card puts exactly that string on the dot
     (pid, season), (kind, tip) = next(iter(tips.items()))
@@ -568,15 +534,7 @@ def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, bas
 # --- review round 2 (card 3): thin league cells, the space kept while the card loads
 
 
-def test_a_cell_where_the_league_has_too_few_balls_says_so(ctx, base_url):
-    pg = open_page(ctx, base_url, 100)
-    c = card(pg)
-    tips = c.locator("figure.bbc-fp svg rect.bbc-cell").evaluate_all("els => els.map(e => e.getAttribute('data-tip'))")
-    thin = [t for t in tips if "too few league balls here" in t]
-    assert thin and not [t for t in tips if "0.0% of the league" in t]
-
-
-def test_the_card_keeps_its_space_while_it_loads_and_gives_it_back_when_there_is_nothing(ctx, base_url):
+def test_the_card_keeps_its_space_while_it_loads_and_then_shows_the_card_or_one_plain_line(ctx, base_url):
     import time
     pg = ctx.new_page()
     pg.errors = []
@@ -586,12 +544,13 @@ def test_the_card_keeps_its_space_while_it_loads_and_gives_it_back_when_there_is
         time.sleep(0.8)
         route.continue_()
     pg.route(ROUTE, slow)
-    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
     pg.wait_for_selector("#batted-balls.bbc-wait")
     seen["waiting"] = pg.evaluate("document.getElementById('batted-balls').getBoundingClientRect().height")
     card(pg)
     assert seen["waiting"] >= 300 and pg.locator("#batted-balls.bbc-wait").count() == 0
     pg2 = ctx.new_page()
     pg2.route(ROUTE, lambda route: route.fulfill(status=200, content_type="application/json", body='{"show": false}'))
-    pg2.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
-    pg2.wait_for_function("() => document.getElementById('batted-balls').hidden && !document.getElementById('batted-balls').classList.contains('bbc-wait')")
+    pg2.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
+    pg2.wait_for_selector("#batted-balls .bbc-sofar")
+    assert pg2.locator("#batted-balls.bbc-wait").count() == 0 and "No Statcast data" in pg2.locator("#batted-balls").inner_text()
