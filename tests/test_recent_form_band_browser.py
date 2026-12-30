@@ -512,7 +512,7 @@ def test_the_hover_line_is_narrow_and_inside_the_chart_at_the_first_and_last_poi
 
 # --- one y range per player and stat (#145): switching windows does not rescale the chart
 
-def ticks(pg):
+def y_axis(pg):
     """The y axis as drawn: each tick's label and its height in the plot, and where the league's dashed line sits."""
     return pg.evaluate("""() => { const svg = document.querySelector('#recent-form [data-rf=chart] svg');
         const t = [...svg.querySelectorAll(':scope > text:not(.rf-axtitle):not(.rf-lglab)')].map(e => e.textContent + '@' + e.getAttribute('y'));
@@ -558,7 +558,7 @@ def test_switching_banded_windows_keeps_one_y_range_and_the_band_widens(browser,
         ctx, pg = open_at(browser, base_url, w, stub(BANDS, WIDE))
         if pg.evaluate("document.querySelector('#recent-form [data-rf=chart]') !== null") and \
                 pg.text_content("#recent-form [data-rf=win-btn]").strip().startswith(str(w)):
-            seen[w] = (ticks(pg), band_px(pg))
+            seen[w] = (y_axis(pg), band_px(pg))
         assert pg.errors == []
         ctx.close()
     assert len(seen) >= 2, seen                                       # the fixture hitter draws at least two banded windows
@@ -570,12 +570,12 @@ def test_switching_banded_windows_keeps_one_y_range_and_the_band_widens(browser,
 def test_a_hidden_band_leaves_the_plain_range_the_same_as_a_reply_with_no_band(browser, base_url):
     narrow = {"lo": 0.0, "hi": 0.9, "plain": {"lo": 0.1, "hi": 0.6}, "windows": [50, 100, 200]}
     ctx, pg = open_at(browser, base_url, 100, stub(BANDS, narrow))
-    shown = ticks(pg)
+    shown = y_axis(pg)
     pg.click("#recent-form [data-rf=band-toggle]")
-    hidden = ticks(pg)
+    hidden = y_axis(pg)
     ctx.close()
     ctx, pg = open_at(browser, base_url, 100, stub({}, dict(narrow, lo=0.1, hi=0.6)))       # no band at all, the same lines
-    plain = ticks(pg)
+    plain = y_axis(pg)
     ctx.close()
     assert hidden == plain and hidden != shown                         # the band's part of the range goes with the band
 
@@ -583,17 +583,17 @@ def test_a_hidden_band_leaves_the_plain_range_the_same_as_a_reply_with_no_band(b
 def test_a_window_the_range_was_not_made_from_uses_it_when_it_fits_and_fits_itself_when_not(browser, base_url):
     only = dict(WIDE, windows=[200])                                   # as if 100 were not offered to him
     ctx, pg = open_at(browser, base_url, 100, stub(BANDS, only))
-    fitted_inside = ticks(pg)
+    fitted_inside = y_axis(pg)
     ctx.close()
     ctx, pg = open_at(browser, base_url, 100, stub(BANDS, WIDE))
-    banded = ticks(pg)
+    banded = y_axis(pg)
     ctx.close()
     assert fitted_inside == banded                                     # its line fits inside the range: the same ticks
     tight = {"lo": 0.30, "hi": 0.31, "plain": {"lo": 0.30, "hi": 0.31}, "windows": [200]}
     ctx, pg = open_at(browser, base_url, 100, stub(BANDS, tight))
-    own = ticks(pg)
+    own = y_axis(pg)
     ctx.close()
     ctx, pg = open_at(browser, base_url, 100, stub(BANDS, None))
-    auto = ticks(pg)
+    auto = y_axis(pg)
     ctx.close()
     assert own == auto                                                 # it does not fit: the window fits itself
