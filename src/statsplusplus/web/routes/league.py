@@ -96,9 +96,6 @@ def league():
     # Head-to-head
     h2h = queries.get_head_to_head_matrix()
 
-    # Team scatter plot
-    scatter = queries.get_scatter_data()
-
     return render_template(
         "league.html",
         league_groups=league_groups,
@@ -114,6 +111,5 @@ def league():
         draft_depth=draft_depth,
         standings=standings,
         h2h=h2h,
-        scatter=scatter,
         num_teams=len(cfg.mlb_team_ids),
     )
