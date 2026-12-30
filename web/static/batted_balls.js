@@ -40,6 +40,30 @@
 
   function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
+  /* WCAG relative luminance of a CSS colour as the browser computes it (a 1-pixel canvas reads any colour syntax, color-mix too) */
+  var probe = document.createElement('canvas').getContext('2d');
+  function luminance(css) {
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillStyle = '#000';
+    probe.fillStyle = css;
+    probe.fillRect(0, 0, 1, 1);
+    var d = probe.getImageData(0, 0, 1, 1).data;
+    function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 0.2126 * ch(d[0]) + 0.7152 * ch(d[1]) + 0.0722 * ch(d[2]);
+  }
+
+  /* each ribbon label takes white or near-black (#111), whichever has the higher contrast on its segment's computed colour: one of
+     the two always clears 4.5:1, so no tint, grey or slate can make a label hard to read */
+  function pickLabels(scope) {
+    var labs = scope.querySelectorAll('text.bbc-seglab');
+    for (var i = 0; i < labs.length; i += 1) {
+      var seg = scope.querySelector('rect.bbc-seg.k-' + labs[i].getAttribute('data-k'));
+      var L = luminance(getComputedStyle(seg).fill);
+      var onWhite = 1.05 / (L + 0.05), onDark = (L + 0.05) / (0.0056 + 0.05);       /* #111 has a luminance of about 0.0056 */
+      labs[i].setAttribute('class', onDark > onWhite ? 'bbc-seglab dark' : 'bbc-seglab');
+    }
+  }
+
   /* ---------------------------------------------------------------- the headline */
   function headline(d) {
     var h = make('p', 'bbc-head');
@@ -63,7 +87,7 @@
       if (d.mix.tint[k] === null || d.mix.tint[k] === undefined) { r.setAttribute('class', 'bbc-seg plain k-' + k); } else { r.style.setProperty('--t', String(d.mix.tint[k])); }
       svg.appendChild(r);
       if (w >= 24) {
-        var t = svgEl('text', { x: (x + w / 2).toFixed(1), y: 31, 'text-anchor': 'middle', 'class': 'bbc-seglab' });
+        var t = svgEl('text', { x: (x + w / 2).toFixed(1), y: 31, 'text-anchor': 'middle', 'class': 'bbc-seglab', 'data-k': k });
         t.textContent = d.mix.names[k];
         svg.appendChild(t);
       }
@@ -71,20 +95,22 @@
       cum += lg[k] / 100 * W;
       if (i < KINDS.length - 1) { svg.appendChild(svgEl('path', { d: 'M' + cum.toFixed(1) + ' 42l-4 7h8z', 'class': 'bbc-lgtri' })); }
     });
-    if (d.mix.barrel) {                 /* its own row under the ribbon, on the ribbon's scale, so it never covers a label */
-      var lab = svgEl('text', { x: 0, y: 64 });
-      lab.textContent = 'barrels';
+    if (d.mix.barrel) {   /* its own row under the ribbon, on the ribbon's scale from its left edge, so it never covers a label */
+      var v = d.mix.barrel.value, bw = v / 100 * W, lx = d.mix.barrel.league / 100 * W;
+      if (v >= 1) {                     /* under 1% a bar would be a sliver: say it instead */
+        svg.appendChild(svgEl('rect', { x: 0, y: 56, width: bw.toFixed(1), height: 6, rx: 1.5, 'class': 'bbc-barrel', 'data-tip': d.mix.barrel.tip }));
+      }
+      svg.appendChild(svgEl('line', { x1: lx.toFixed(1), y1: 53, x2: lx.toFixed(1), y2: 65, 'class': 'bbc-brltick', 'data-tip': d.mix.barrel.tip }));
+      var lab = svgEl('text', { x: (Math.max(v >= 1 ? bw : 0, lx) + 6).toFixed(1), y: 63 });
+      lab.textContent = v <= 0 ? 'no barrels' : (v < 1 ? 'barrels under 1%' : 'barrels');
       svg.appendChild(lab);
-      var bx = 48, bw = Math.max(d.mix.barrel.value / 100 * W, 3), lx = bx + d.mix.barrel.league / 100 * W;
-      svg.appendChild(svgEl('rect', { x: bx, y: 56, width: bw.toFixed(1), height: 6, rx: 1.5, 'class': 'bbc-barrel', 'data-tip': d.mix.barrel.tip }));
-      svg.appendChild(svgEl('line', { x1: lx.toFixed(1), y1: 53, x2: lx.toFixed(1), y2: 65, 'class': 'bbc-brltick' }));
     }
     return svg;
   }
 
   /* ---------------------------------------------------------------- the luck gauge */
   function gauge(d) {
-    var L = d.luck, span = L.span, pit = d.side === 'pitcher', svg = svgEl('svg', { viewBox: '0 0 300 86', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
+    var L = d.luck, span = L.span, pit = d.side === 'pitcher', svg = svgEl('svg', { viewBox: '0 0 300 86', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true', 'class': 'bbc-gauge' });
     function xOf(v) { return 150 + Math.max(-1, Math.min(1, v / span)) * 142; }
     var top = Math.max.apply(null, L.hist.concat([1])), bw = 284 / L.hist.length;
     var Y = 61;                         /* the track's centre: the "produced" label above the bars, "deserved" under the ring */
@@ -232,7 +258,9 @@
       var r = root.getBoundingClientRect(), tw = tip.offsetWidth;
       var left = event.clientX - r.left + 12;
       tip.style.left = Math.max(0, left + tw > r.width ? r.width - tw - 4 : left) + 'px';
-      tip.style.top = (event.clientY - r.top + 14) + 'px';
+      /* over the gauge the tip sits above the pointer, so it never covers "deserved", "unlucky" or "lucky" under the track */
+      var above = t.ownerSVGElement && t.ownerSVGElement.getAttribute('class') === 'bbc-gauge';
+      tip.style.top = (above ? event.clientY - r.top - tip.offsetHeight - 14 : event.clientY - r.top + 14) + 'px';
     });
     ui.body.addEventListener('pointerleave', function () { tip.hidden = true; });
   }
@@ -276,6 +304,7 @@
     ui.body.appendChild(grid);
     ui.body.appendChild(make('p', 'bbc-legend', legend(d)));
     ui.body.appendChild(numbers(d));
+    pickLabels(ui.body);                /* after the ribbon is in the page, so its segments have computed colours */
   }
 
   /* one short sentence per figure */
@@ -288,9 +317,10 @@
                : 'Map: red is better contact, blue is worse; solid line his densest half, dashed the league\u2019s');
       parts.push(m + (F.barrel.length ? ', gold barrels.' : '.'));
     }
-    parts.push(tinted
-      ? 'Ribbon: red is better than the league' + (pit ? ' for a pitcher' : '') + ', blue is worse, triangles are its mix.'
-      : 'Ribbon: triangles are the league\u2019s mix.');
+    var gold = d.mix.barrel ? '; gold is barrels, the tick is the league' : '';
+    parts.push((tinted
+      ? 'Ribbon: red is better' + (pit ? ' (fewer or softer hits allowed)' : '') + ', blue is worse, triangles mark the league'
+      : 'Ribbon: triangles mark the league\u2019s mix') + gold + '.');
     if (d.luck) { parts.push('Gauge: grey bars are the league\u2019s ' + (pit ? 'pitchers' : 'hitters') + '.'); }
     return parts.join(' ');
   }

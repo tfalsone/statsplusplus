@@ -13,7 +13,7 @@ card, with whatever the page shows around it. They do not show the card fitting 
 season relabelled in the snapshot copy; the 2032 in `6-` is that with the contact-model figures removed, as the builder leaves a season whose gate failed.
 None of those numbers are real data for those years.
 
-Re-taken after review round 1 (grey-centred red and blue quality, neutral luck with "produced" and "deserved" on the gauge, barrels on their own row under the ribbon). Desktop card height: 380 px.
+Re-taken after review round 2 (labels and the chip at 4.5:1 or more, the barrel strip from the ribbon's left edge, the gauge tooltip above the pointer). Round 1 brought (grey-centred red and blue quality, neutral luck with "produced" and "deserved" on the gauge, barrels on their own row under the ribbon). Desktop card height: 380 px.
 
 | File | Shows |
 |---|---|
