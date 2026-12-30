@@ -517,12 +517,12 @@ def test_a_barrel_rate_of_zero_or_under_one_percent_is_said_not_drawn_as_a_slive
     assert c.locator("svg line.bbc-brltick").count() == 1                            # the league's tick is always there
 
 
-def test_the_legend_says_red_is_better_and_what_gold_and_its_tick_are(ctx, base_url):
+def test_the_legend_says_red_is_better_and_what_the_barrel_strip_and_its_tick_are(ctx, base_url):
     for pid in (100, 101):
         pg = open_page(ctx, base_url, pid)
         c = card(pg)
         ribbon = [x for x in c.locator(".bbc-legend").inner_text().split(". ") if x.startswith("Ribbon:")][0]
-        assert "gold barrels (tick: the league)" in ribbon and ";" not in ribbon and len(ribbon) <= 110, ribbon
+        assert "red barrels (tick: the league)" in ribbon and ";" not in ribbon and len(ribbon) <= 110, ribbon
         assert ("softer hits allowed" in ribbon) is (pid == 101) and "for a pitcher" not in ribbon
 
 
