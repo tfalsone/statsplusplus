@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_prospect_macros.html" as pm %}
+{% from "_statcast_line.html" import statcast_line %}
 
 {# Grade bar: label chip (darkened tier color) + current fill + potential fill #}
 {% macro grade(cur, fut=None) %}
@@ -254,6 +255,7 @@
     </tbody>
   </table>
   {% endif %}
+  {% if show_statcast_line and p.is_pitcher %}{{ statcast_line(p, true) }}{% endif %}
 </div>
 {% endif %}
 {% endmacro %}
@@ -295,6 +297,7 @@
     </tbody>
   </table>
   {% endif %}
+  {% if show_statcast_line and not p.is_pitcher %}{{ statcast_line(p, false) }}{% endif %}
 </div>
 {% endif %}
 {% endmacro %}
@@ -1120,7 +1123,6 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
       {{ scouting_panel() }}
       {{ stats_snapshot() }}
       {% if show_recent_form %}{% include "_recent_form.html" %}{% endif %}
-      {% if show_batted_balls %}{% include "_statcast_teaser.html" %}{% endif %}
       {{ percentile_panel() }}
       {{ fielding_pctile_panel() }}
     </div>

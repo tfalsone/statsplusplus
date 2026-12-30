@@ -8,6 +8,7 @@ or its Chromium, is not installed.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -295,36 +296,6 @@ def test_a_hidden_show_all_is_not_displayed_whatever_the_order_of_the_stylesheet
     assert pg.evaluate("getComputedStyle(document.querySelector('#batted-balls .sc-all')).display") == "none"
 
 
-def test_the_teaser_holds_its_height_so_percentile_rankings_does_not_jump_and_the_tab_and_teaser_agree(ctx, base_url):
-    pg = ctx.new_page()
-    held: list = []
-    pg.route("**/api/player/100/batted-balls*", lambda route: held.append(route))          # the reply is held until the test lets it go
-    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
-    pg.wait_for_selector("#sc-teaser.sc-wait", state="attached")
-    pg.wait_for_selector("#recent-form:not([hidden]) svg", state="attached")          # the other panels have settled: only the teaser is pending
-    pg.wait_for_timeout(300)
-    h0 = pg.evaluate("document.getElementById('sc-teaser').getBoundingClientRect().height")
-    top0 = pg.evaluate("[...document.querySelectorAll('h2')].find(h => h.textContent.includes('Percentile Rankings')).getBoundingClientRect().top + window.scrollY")
-    assert h0 >= 40, h0
-    pg.wait_for_function("() => true")
-    assert held, "the teaser asked for its reply"
-    held[0].continue_()
-    pg.wait_for_selector("#sc-teaser:not(.sc-wait)")
-    top1 = pg.evaluate("[...document.querySelectorAll('h2')].find(h => h.textContent.includes('Percentile Rankings')).getBoundingClientRect().top + window.scrollY")
-    assert abs(top1 - top0) <= 4, (top0, top1)
-    # a player under 50 batted balls has the tab (the gate is any batted-ball row) and the teaser says so, not nothing
-    pg2 = ctx.new_page()
-    pg2.goto(f"{base_url}/player/200", wait_until="domcontentloaded")
-    pg2.wait_for_selector("#sc-teaser:not(.sc-wait):not([hidden])")
-    assert "Too few batted balls" in pg2.locator("#sc-teaser").inner_text() and pg2.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
-    # a failed reply gives the height back (nothing is shown, the tab is one click away)
-    pg3 = ctx.new_page()
-    pg3.route("**/api/player/100/batted-balls*", lambda route: route.fulfill(status=500, body="{}"))
-    pg3.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
-    pg3.wait_for_selector("#sc-teaser[hidden]", state="attached")
-    assert pg3.locator("#sc-teaser").is_hidden() and pg3.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
-
-
 def test_a_missing_date_leaves_the_date_out_of_the_tooltip(ctx, base_url):
     pg = ctx.new_page()
     pg.errors = []
@@ -345,24 +316,145 @@ def test_a_missing_date_leaves_the_date_out_of_the_tooltip(ctx, base_url):
     assert tips and all(" degrees." in t and "undefined" not in t and "NaN" not in t for t in tips)
 
 
-def test_the_player_page_keeps_recent_form_and_a_teaser_that_opens_the_statcast_tab(ctx, base_url):
+# --- the Overview's one Statcast line, in the season's Stats panel (replaces the teaser panel)
+
+BRIEF = "**/api/player/*/batted-balls?brief=1*"
+PCT_TOP = "[...document.querySelectorAll('h2')].find(h => h.textContent.includes('Percentile Rankings')).getBoundingClientRect().top + window.scrollY"
+
+
+def overview(ctx, base_url, pid, width=None, hold=None):
     pg = ctx.new_page()
     pg.errors = []
+    if width:
+        pg.set_viewport_size({"width": width, "height": 900})
     pg.on("pageerror", lambda e: pg.errors.append(str(e)) if "renderMyPicks" not in str(getattr(e, "stack", "")) else None)
-    pg.goto(f"{base_url}/player/100", wait_until="domcontentloaded")
-    pg.wait_for_selector("#sc-teaser:not([hidden])")
-    t = pg.locator("#sc-teaser")
-    assert any(p in t.inner_text() for p in ("hitter", "Hitter")) and "batted balls" in t.inner_text()
-    assert pg.locator("#batted-balls").count() == 0 and pg.locator("#recent-form").count() == 1
-    assert pg.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
-    t.locator("a").click()
+    pg.on("console", lambda m: pg.errors.append("console: " + m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+    if hold is not None:
+        pg.route(BRIEF, lambda route: hold.append(route))                       # the reply is held until the test lets it go
+    pg.goto(f"{base_url}/player/{pid}", wait_until="domcontentloaded")
+    return pg
+
+
+def brief(ctx, base_url, pid):
+    return ctx.request.get(f"{base_url}/api/player/{pid}/batted-balls?brief=1").json()
+
+
+def test_a_hitters_stats_panel_has_one_line_with_his_words_the_results_chip_and_a_link_named_for_him(ctx, base_url):
+    pg = overview(ctx, base_url, 100)
+    pg.wait_for_selector("#sc-line:not(.sc-wait)")
+    line = pg.locator("#sc-line")
+    d = brief(ctx, base_url, 100)
+    words = line.locator("[data-t=type]").inner_text(), line.locator("[data-t=q]").inner_text(), line.locator("[data-t=chip]").inner_text()
+    assert words == (d["headline"]["type"], d["headline"]["quality"], d["results"]["word"])
+    assert pg.locator("#tab-overview .panel", has=pg.locator(".snapshot-table")).locator("#sc-line").count() == 1       # in the season's stats panel
+    link = pg.get_by_role("link", name=re.compile(r"^See Statcast for .+"))
+    assert link.count() == 1 and link.inner_text() == "See Statcast" and link.get_attribute("href") == "/player/100/statcast"
+    assert pg.locator("#sc-teaser, .sc-teaser").count() == 0 and not pg.locator("#tab-overview h2", has_text="Statcast").count()
+    assert pg.locator("#recent-form").count() == 1 and pg.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
+    assert pg.errors == []
+    link.click()
     pg.wait_for_url("**/player/100/statcast")
     card(pg)
     assert pg.locator(".tab-bar a.tab.active").text_content() == "Statcast"
     pg.locator(".tab-bar a.tab", has_text="Overview").click()
     pg.wait_for_url("**/player/100?tab=overview")
     assert pg.locator(".tab-bar button.tab.active").text_content() == "Overview"
+
+
+def test_a_pitchers_line_has_his_words_and_no_results_chip(ctx, base_url):
+    pg = overview(ctx, base_url, 101)
+    pg.wait_for_selector("#sc-line:not(.sc-wait)")
+    line = pg.locator("#sc-line")
+    d = brief(ctx, base_url, 101)
+    assert d["results"] is None
+    assert line.locator("[data-t=type]").inner_text() == d["headline"]["type"] and line.locator("[data-t=type]").inner_text().endswith("pitcher")
+    assert line.locator("[data-t=q]").inner_text() == d["headline"]["quality"]
+    assert line.locator("[data-t=chip]").count() == 0 or line.locator("[data-t=chip]").is_hidden()
+    assert pg.get_by_role("link", name=re.compile(r"^See Statcast for ")).get_attribute("href") == "/player/101/statcast"
     assert pg.errors == []
+
+
+@pytest.mark.parametrize("pid", [100, 101])
+@pytest.mark.parametrize("width", [None, 390])
+def test_the_line_holds_its_height_so_nothing_below_it_moves_when_the_words_arrive(ctx, base_url, pid, width):
+    held: list = []
+    pg = overview(ctx, base_url, pid, width, held)
+    pg.wait_for_selector("#sc-line.sc-wait", state="attached")
+    pg.wait_for_selector("#recent-form:not([hidden]) svg", state="attached")        # the other panels have settled: only the line is pending
+    pg.wait_for_timeout(300)
+    h0 = pg.evaluate("document.getElementById('sc-line').getBoundingClientRect().height")
+    top0 = pg.evaluate(PCT_TOP)
+    assert h0 >= 16 and pg.evaluate("getComputedStyle(document.getElementById('sc-line')).visibility") == "hidden", h0
+    assert held, "the line asked for its reply"
+    held[0].continue_()
+    pg.wait_for_selector("#sc-line:not(.sc-wait)")
+    pg.wait_for_timeout(200)
+    assert abs(pg.evaluate(PCT_TOP) - top0) <= 1, (top0, pg.evaluate(PCT_TOP))
+    assert pg.evaluate("getComputedStyle(document.getElementById('sc-line')).visibility") == "visible"
+
+
+def test_a_player_under_fifty_batted_balls_has_no_line_no_gap_and_still_the_tab(ctx, base_url):
+    pg = overview(ctx, base_url, 200)
+    pg.wait_for_selector("#tab-overview .snapshot-table")
+    pg.wait_for_timeout(600)
+    assert pg.locator("#sc-line, .sc-line").count() == 0 and pg.locator("#sc-teaser").count() == 0
+    panel = pg.locator("#tab-overview .panel", has=pg.locator(".snapshot-table")).first
+    assert panel.evaluate("p => p.lastElementChild.tagName") in ("TABLE", "DIV", "H2"), "nothing is left at the end of the panel"
+    assert pg.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
+    assert pg.errors == []
+
+
+@pytest.mark.parametrize("answer", [
+    lambda route: route.fulfill(status=500, body="{}"),
+    lambda route: route.fulfill(status=200, content_type="application/json", body='{"show": false}'),
+    lambda route: route.fulfill(status=200, content_type="application/json", body='{"show": true, "state": "sofar", "bip": 30, "min": 50}'),
+    lambda route: route.abort(),
+], ids=["failed", "nothing-to-show", "so-far", "aborted"])
+def test_when_there_is_nothing_to_show_the_line_is_removed_with_no_gap_and_no_error(ctx, base_url, answer):
+    held: list = []
+    pg = overview(ctx, base_url, 100, None, held)
+    pg.wait_for_selector("#sc-line.sc-wait", state="attached")
+    pg.wait_for_selector("#recent-form:not([hidden]) svg", state="attached")
+    pg.wait_for_timeout(300)
+    panel = pg.locator("#tab-overview .panel", has=pg.locator("#sc-line")).first
+    h_with = panel.evaluate("p => p.getBoundingClientRect().height")
+    row = pg.evaluate("document.getElementById('sc-line').getBoundingClientRect().height + parseFloat(getComputedStyle(document.getElementById('sc-line')).marginTop)")
+    answer(held[0])
+    pg.wait_for_selector("#sc-line", state="detached")
+    pg.wait_for_timeout(200)
+    assert pg.locator(".sc-line").count() == 0 and pg.get_by_role("link", name=re.compile("See Statcast for")).count() == 0
+    h_without = pg.locator("#tab-overview .panel", has=pg.locator(".snapshot-table")).first.evaluate("p => p.getBoundingClientRect().height")
+    assert abs((h_with - h_without) - row) <= 2, (h_with, h_without, row)           # the panel gave back exactly the row: no leftover padding or border
+    assert pg.errors == []
+    assert pg.locator(".tab-bar a.tab", has_text="Statcast").count() == 1
+
+
+LINE_CONTRAST = """() => {
+  function rgb(c) { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1);
+    const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; }
+  function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+  function lum(c) { return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]); }
+  function ratio(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function over(top, base) { const a = top[3]; return [0, 1, 2].map(i => top[i] * a + base[i] * (1 - a)); }
+  const line = document.getElementById('sc-line'), panel = rgb(getComputedStyle(line.closest('.panel')).backgroundColor), out = [];
+  const q = line.querySelector('[data-t=q]');
+  for (let i = 0; i <= 20; i += 1) {
+    q.style.setProperty('--t', String(i / 20));
+    out.push({what: 'phrase at ' + (i / 20), ratio: ratio(rgb(getComputedStyle(q).color), panel)});
+  }
+  line.querySelectorAll('[data-t=type]').forEach(e => out.push({what: 'type', ratio: ratio(rgb(getComputedStyle(e).color), panel)}));
+  const chip = line.querySelector('[data-t=chip]');
+  if (chip && !chip.hidden) { out.push({what: 'chip', ratio: ratio(rgb(getComputedStyle(chip).color), over(rgb(getComputedStyle(chip).backgroundColor), panel))}); }
+  out.push({what: 'link', ratio: ratio(rgb(getComputedStyle(line.querySelector('a')).color), panel)});
+  return out; }"""
+
+
+@pytest.mark.parametrize("pid", [100, 101])
+def test_every_colour_in_the_line_reads_at_4_5_to_1_or_better_across_the_whole_phrase_scale(ctx, base_url, pid):
+    pg = overview(ctx, base_url, pid)
+    pg.wait_for_selector("#sc-line:not(.sc-wait)")
+    pairs = pg.evaluate(LINE_CONTRAST)
+    assert len(pairs) >= 23 and all(p["ratio"] >= 4.5 for p in pairs), [p for p in pairs if p["ratio"] < 4.5]
 
 
 def test_a_tab_link_from_the_statcast_page_opens_that_tab_on_the_player_page(ctx, base_url):

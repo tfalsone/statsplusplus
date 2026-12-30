@@ -1749,3 +1749,17 @@ td.stat-bad  { color: var(--red); }
 .wn-ver { font-weight: 700; font-size: 13px; margin-bottom: 4px; color: var(--green); }
 .wn-entry ul { margin: 0; padding-left: 18px; }
 .wn-entry li { font-size: 13px; color: var(--text); margin: 4px 0; line-height: 1.45; }
+
+/* The Overview's one Statcast line (#145), the last row of the season's Stats panel: the words of what kind of contact he makes (type, strength, and a
+   hitter's results against contact) and a link to the Statcast tab. The phrase colours are the Recent form panel's grey-centred red and blue text
+   (a test keeps them equal to recent_form.css's --rf-hot-text and --rf-cold-text); the chip is neutral, as on the tab. The row is invisible and holds its
+   height while its reply is on the way (statcast_overview.js). */
+.sc-line { --sc-line-better: hsl(0, 70%, 70%); --sc-line-worse: hsl(240, 70%, 73%); display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 2px 12px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; }
+.sc-line.sc-wait { visibility: hidden; }
+.sc-line [hidden] { display: none; }
+.sc-line .sc-line-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.sc-line .sc-line-q { font-weight: 600; color: color-mix(in srgb, var(--sc-line-better) clamp(0%, calc((var(--t, 0.5) - 0.5) * 200%), 100%),
+  color-mix(in srgb, var(--sc-line-worse) clamp(0%, calc((0.5 - var(--t, 0.5)) * 200%), 100%), var(--text))); }
+.sc-line .sc-line-chip { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,0.08); color: var(--text); }
+.sc-line .sc-line-link { margin-left: auto; color: var(--green); white-space: nowrap; }

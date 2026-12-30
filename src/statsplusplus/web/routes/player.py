@@ -34,6 +34,21 @@ def _has_batted_balls(pid: int) -> bool:
     return bool(batted_ball_profile.seasons_of(conn, pid, batted_ball_profile.side_of(conn, pid)))
 
 
+def _has_statcast_line(pid: int) -> bool:
+    """Whether the stats panel gets its one Statcast line: his newest season on his side has the minimum of batted balls. A player below it (or
+    with no rows) gets no line at all, so nothing is held and nothing is taken back; the script still removes the line if its reply is empty."""
+    from statsplusplus.data import batted_ball_profile as bbp
+    from web_league_context import get_db
+
+    conn = get_db()
+    side = bbp.side_of(conn, pid)
+    seasons = bbp.seasons_of(conn, pid, side)
+    if not seasons:
+        return False
+    row = conn.execute("SELECT bip FROM batted_ball_season WHERE year = ? AND player_id = ? AND side = ?", (seasons[0], pid, side)).fetchone()
+    return bool(row and row[0] >= bbp.MIN_BATTED_BALLS)
+
+
 @bp.route("/player/<int:pid>")
 def player(pid: int):
     """Player detail page — ratings, stats, percentiles, scouting. The batted-ball views are on the Statcast tab (``statcast``)."""
@@ -83,4 +98,5 @@ def _render(pid: int, statcast_page: bool):
     bc.append({"label": p["name"], "url": f"/player/{pid}"})
 
     return render_template("player.html", p=p, my_abbr=my_abbr, breadcrumbs=bc, statcast_page=statcast_page,
-                           show_recent_form=_has_recent_form(pid) and not statcast_page, show_batted_balls=_has_batted_balls(pid))
+                           show_recent_form=_has_recent_form(pid) and not statcast_page, show_batted_balls=_has_batted_balls(pid),
+                           show_statcast_line=not statcast_page and _has_statcast_line(pid))

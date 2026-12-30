@@ -288,8 +288,8 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
 
 def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int] = None, brief: bool = False) -> dict[str, Any]:
     """The card's data; ``{"show": False}`` when the league has no aggregates, he has no rows, or the season is not one of his
-    (an unknown season is not an error: the card simply has nothing to show for it). ``brief`` stops at the headline (the player page's
-    one-line Statcast teaser needs no map or numbers): no ball is read."""
+    (an unknown season is not an error: the card simply has nothing to show for it). ``brief`` stops at the headline and, for a hitter, the
+    words of the results-against-contact verdict (the player page's one Statcast line needs no map, gauge or numbers): no ball is read."""
     seasons = seasons_of(conn, pid, side)
     if not seasons or (season is not None and season not in seasons):
         return {"show": False}
@@ -319,7 +319,11 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
         tone = round(50 + max(-1.0, min(1.0, (-d if pit else d) / (2 * QUALITY_BAND))) * 50)
     headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     if brief:
-        return {**base, "state": "ok", "headline": headline}
+        words = None
+        if not pit and gate and f["xw"] is not None and f["woba"] is not None:
+            kind = gap_key(f["woba"] - f["xw"], t["bip"])
+            words = {"kind": kind, "word": PHRASES["gap"][kind]}
+        return {**base, "state": "ok", "headline": headline, "results": words}
     rows = _his_rows(conn, pid, side, season)
     lg_shares = reader.league_class_shares(conn, season)
     sc = statcast(rows, lg_shares) if rows and lg_shares is not None else None
