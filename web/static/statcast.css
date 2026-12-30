@@ -1,0 +1,76 @@
+/* The Statcast tab (#145): the six-class map, its two keys, the page frame and the player page's teaser. Every class is prefixed sc-.
+   Colours. The six class colours are Baseball Savant's (Barrel red, Solid contact pink, Flares and burners yellow, Topped light blue, Under
+   medium blue, Weak tan), given as the opaque colours drawn on the card's dark surface: each is at least 3:1 against --surface (a test reads
+   them from this file). They name a kind of contact, not good or bad, and exist only inside the map and its key, and as the ribbon's barrel
+   strip, so a colour means one thing on the page. The ribbon's own red (better) and blue (worse) are a judgement against the league and are
+   told apart from them by the legend. Result dots: a dark outline on every dot (3:1 or more against every class colour; a test), fills
+   chosen apart from the class colours (delta E 25 or more for the hits; outs are neutral grey on purpose, the quiet majority), a home run
+   white, a sacrifice fly a ring. The map's words are outside the disc, on the surface. */
+.sc-page, .bbc { --sc-c0: #d42f2b; --sc-c1: #996079; --sc-c2: #9d8644; --sc-c3: #688aa8; --sc-c4: #4574ae; --sc-c5: #8b8579;
+  --sc-ink: #0b1020; --sc-o-s: #38d27f; --sc-o-d: #9b7bff; --sc-o-t: #00cfe8; --sc-o-h: #ffffff; --sc-o-o: #9aa3b2; --sc-o-f: #0b1020; }
+.sc-page { max-width: 1060px; margin: 0 auto; }
+.sc-page .bbc.panel { max-width: 100%; }
+@container (min-width: 520px) { .sc-page .bbc .bbc-figs { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 4px 28px; align-items: start; } }
+.sc-page .bbc .bbc-figs .bbc-col .bbc-fig { max-width: 380px; }
+.sc-page .bbc svg .bbc-barrel { fill: var(--sc-c0); }
+.sc-side { margin: 10px 0 0; font-size: 12px; color: var(--text-dim); }
+.sc-side a { color: var(--green); }
+
+/* the map */
+.bbc .sc-wrap { min-width: 0; }
+.bbc .sc-fig { max-width: 340px; margin: 0 auto 6px; }
+.bbc svg.sc-map { display: block; width: 100%; height: auto; overflow: visible; }
+.bbc svg.sc-map .sc-region { stroke: none; }
+.bbc svg.sc-map .sc-c0 { fill: var(--sc-c0); } .bbc svg.sc-map .sc-c1 { fill: var(--sc-c1); } .bbc svg.sc-map .sc-c2 { fill: var(--sc-c2); }
+.bbc svg.sc-map .sc-c3 { fill: var(--sc-c3); } .bbc svg.sc-map .sc-c4 { fill: var(--sc-c4); } .bbc svg.sc-map .sc-c5 { fill: var(--sc-c5); }
+.bbc svg.sc-map .sc-guide { stroke: var(--sc-ink); stroke-opacity: .55; stroke-width: .6; stroke-dasharray: 2 2; }
+.bbc svg.sc-map .sc-plate { fill: var(--text); }
+.bbc svg.sc-map text.sc-word { font-size: 8.5px; fill: var(--text-dim); }
+.bbc svg.sc-map [data-tip]:hover { stroke: var(--text); stroke-width: 1; }
+/* one dot per ball */
+.bbc svg.sc-map .sc-dot { stroke: var(--sc-ink); stroke-width: .8; }
+.bbc svg.sc-map .sc-dot.many { stroke-width: .5; }
+.bbc svg.sc-map .sc-dot.o-s { fill: var(--sc-o-s); } .bbc svg.sc-map .sc-dot.o-d { fill: var(--sc-o-d); } .bbc svg.sc-map .sc-dot.o-t { fill: var(--sc-o-t); }
+.bbc svg.sc-map .sc-dot.o-h { fill: var(--sc-o-h); } .bbc svg.sc-map .sc-dot.o-o { fill: var(--sc-o-o); }
+.bbc svg.sc-map .sc-dot.o-f { fill: none; stroke: var(--sc-o-f); stroke-width: 1.5; }
+.bbc svg.sc-map .sc-dot.off { fill: var(--text-dim); fill-opacity: .25; stroke: none; }
+.bbc svg.sc-map .sc-dot.o-f.off { fill: none; stroke: var(--text-dim); stroke-opacity: .35; stroke-width: .8; }
+/* over the dot cap: the balls counted in the contact model's bins, darker where more of the selected results landed */
+.bbc svg.sc-map .sc-cell { fill: var(--sc-ink); stroke: none; }
+
+/* the result key (buttons) */
+.bbc .sc-okey { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.bbc .sc-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; min-height: 28px; padding: 3px 10px; cursor: pointer;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 14px; }
+.bbc .sc-chip[aria-pressed="true"] { border-color: var(--text); background: color-mix(in srgb, var(--text) 14%, var(--bg)); font-weight: 600; }
+.bbc .sc-chip[aria-pressed="false"] { color: var(--text-dim); border-style: dashed; background: transparent; }
+.bbc .sc-chip[aria-pressed="false"] .sc-sw { opacity: .4; }
+.bbc .sc-chip[aria-pressed="false"] .sc-chip-name { text-decoration: line-through; }
+.bbc .sc-chip-n { font-weight: 400; font-variant-numeric: tabular-nums; }
+.bbc .sc-chip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.bbc .sc-all { border-style: solid; background: transparent; }
+.bbc .sc-sw circle { stroke: var(--sc-ink); stroke-width: .8; }
+.bbc .sc-sw circle.o-s { fill: var(--sc-o-s); } .bbc .sc-sw circle.o-d { fill: var(--sc-o-d); } .bbc .sc-sw circle.o-t { fill: var(--sc-o-t); }
+.bbc .sc-sw circle.o-h { fill: var(--sc-o-h); } .bbc .sc-sw circle.o-o { fill: var(--sc-o-o); } .bbc .sc-sw circle.o-f { fill: none; stroke: var(--text); stroke-width: 1.4; }
+.bbc .sc-live { margin: 0; font-size: 11px; color: var(--text-dim); }
+
+/* the class key: a swatch, the name, his share as a bar with a tick at the league's, and the number */
+.bbc .sc-ckey { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.bbc .sc-ci { display: grid; grid-template-columns: 12px minmax(0, 11em) minmax(40px, 1fr) 3.2em; align-items: center; gap: 8px; }
+.bbc .sc-cs { width: 12px; height: 12px; border-radius: 2px; }
+.bbc .sc-cs.sc-c0, .bbc .sc-fill.sc-c0 { background: var(--sc-c0); } .bbc .sc-cs.sc-c1, .bbc .sc-fill.sc-c1 { background: var(--sc-c1); }
+.bbc .sc-cs.sc-c2, .bbc .sc-fill.sc-c2 { background: var(--sc-c2); } .bbc .sc-cs.sc-c3, .bbc .sc-fill.sc-c3 { background: var(--sc-c3); }
+.bbc .sc-cs.sc-c4, .bbc .sc-fill.sc-c4 { background: var(--sc-c4); } .bbc .sc-cs.sc-c5, .bbc .sc-fill.sc-c5 { background: var(--sc-c5); }
+.bbc .sc-cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bbc .sc-bar { position: relative; height: 8px; background: color-mix(in srgb, var(--text) 10%, transparent); border-radius: 2px; }
+.bbc .sc-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
+.bbc .sc-lgtick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); }
+.bbc .sc-cv { text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+/* the player page's teaser under Recent form */
+.sc-teaser { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.sc-teaser h2 { margin: 0; }
+.sc-teaser .sc-t-what { font-weight: 700; }
+.sc-teaser .sc-t-n { color: var(--text-dim); }
+.sc-teaser .sc-t-link { color: var(--green); }
+.sc-teaser[hidden] { display: none; }

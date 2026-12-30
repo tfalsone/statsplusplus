@@ -59,7 +59,7 @@ def test_up_to_the_cap_every_ball_is_a_dot_and_over_it_the_balls_come_as_counts_
 def test_the_region_table_is_in_the_reply_and_is_the_class_tables(built):
     conn, league = built
     out = bbp.profile(conn, league, HITTER, "batter")["statcast"]
-    assert out["regions"] == bc.region_columns()
+    assert out["regions"] == bc.region_columns() and out["ev_step"] == bc.EV_STEP
     assert len(json.dumps(out["regions"])) < 6000                       # sent once per reply, small
 
 

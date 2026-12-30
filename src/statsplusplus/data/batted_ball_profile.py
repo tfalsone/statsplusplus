@@ -54,13 +54,6 @@ MIN_CLASS_BALLS = 5            # a kind of his contact is tinted only from this 
 # +HIST_SPAN. A score exactly on -HIST_SPAN or +HIST_SPAN is inside (the end bar); only a score beyond it is counted in the payload's
 # ``overflow`` (low and high), and it is drawn in the end bar too.
 HIST_BINS, HIST_SPAN = 24, 0.08
-# The contact fingerprint draws the contact model's own bins (contact_quality.bin_of: 5 mph by 6 degrees) inside a window: exit
-# velocity bins E0 to E1 (50 mph up; the model's top bin holds every ball from 115 mph, so that column reads "115+ mph") by launch-angle
-# bins J0 to J1 (-30 to 66 degrees), all inclusive. A ball whose bin is outside the window is left off the map (never clamped into an
-# edge cell) and counted in ``off_map``.
-E0, E1, J0, J1 = 10, 23, -5, 10
-FP_MIN_LEAGUE_CELL = 3         # a league cell with fewer balls than this has no quality worth showing
-CORE_SHARE = 0.5               # the outlines hold the densest half of the balls
 # The verdicts (type, quality, results against contact) compare values rounded to this many places, so 0.058 is not 0.05799...; the standing sentence's
 # percentile ("Further ahead of his contact than N%") compares the unrounded scores, which only decides ties between players a millionth apart.
 _EPS_DP = 6
@@ -196,7 +189,7 @@ def statcast(rows: list[tuple[float, float, int, int, str]], lg_shares: Optional
     classes = [{"key": key, "name": name, "desc": desc, "n": counts[i], "share": round(counts[i] / n, 4) if n else 0.0,
                 "lg": None if lg_shares is None else round(lg_shares[i], 4)} for i, (key, name, desc) in enumerate(bc.CLASSES)]
     return {"balls": balls if n <= MAX_DOTS else None, "cells": None if n <= MAX_DOTS else [[e, j, *c] for (e, j), c in sorted(cells.items())],
-            "tally": tally, "classes": classes, "regions": bc.region_columns(), "dots_cap": MAX_DOTS}
+            "tally": tally, "classes": classes, "regions": bc.region_columns(), "ev_step": bc.EV_STEP, "dots_cap": MAX_DOTS}
 
 
 def _his_class_values(balls: list[tuple[float, float]], model: cq.ContactModel) -> dict[str, tuple[int, float]]:
@@ -227,110 +220,6 @@ def _tints(conn: sqlite3.Connection, league_dir: Path, balls: list[tuple[float, 
     for k, (n, total) in _his_class_values(balls, lc.model).items():
         if n >= MIN_CLASS_BALLS:
             out[k] = tint(total / n, lc.class_values[k], side)
-    return out
-
-
-Cell = tuple[int, int]
-
-
-def smooth(counts: dict[Cell, float]) -> dict[Cell, float]:
-    """A 3 by 3 box blur (the total is kept), used only to rank cells by how dense their neighbourhood is."""
-    out: dict[Cell, float] = {}
-    for (e, j), n in counts.items():
-        for de in (-1, 0, 1):
-            for dj in (-1, 0, 1):
-                out[(e + de, j + dj)] = out.get((e + de, j + dj), 0.0) + n / 9.0
-    return out
-
-
-def core(raw: dict[Cell, float], share: float = CORE_SHARE) -> set[Cell]:
-    """The densest cells that together hold ``share`` of the raw balls: cells with balls, ranked by the blurred density (so a small
-    sample reads as a shape), added until their RAW count reaches the share. The same rule for him and for the league; it holds at
-    least the share and less than the share plus one cell."""
-    total = sum(raw.values())
-    dens = smooth(raw)
-    chosen: set[Cell] = set()
-    acc = 0.0
-    for cell in sorted((c for c, n in raw.items() if n > 0), key=lambda c: (-round(dens[c], 9), c)):      # rounded: the sum order must not break ties
-        if acc >= share * total:
-            break
-        chosen.add(cell)
-        acc += raw[cell]
-    return chosen
-
-
-def _in_window(e: int, j: int) -> bool:
-    return E0 <= e <= E1 and J0 <= j <= J1
-
-
-def _ev_range(lo: int, hi: int) -> str:
-    return f"{5 * lo}+ mph" if lo == E1 else (f"{5 * lo} to 115+ mph" if hi == E1 else f"{5 * lo} to {5 * hi + 5} mph")
-
-
-def _quartile_bins(weights: dict[int, float]) -> tuple[int, int]:
-    """The bins holding the 25th and the 75th percentile of the balls, given the balls in each bin."""
-    total, acc, lo, hi = sum(weights.values()), 0.0, None, None
-    for b in sorted(weights):
-        acc += weights[b]
-        if lo is None and acc >= 0.25 * total:
-            lo = b
-        if hi is None and acc >= 0.75 * total:
-            hi = b
-    return (lo if lo is not None else 0), (hi if hi is not None else 0)
-
-
-def _middle(counts: dict[Cell, float]) -> str:
-    """The middle half of the balls on each axis, from the lower edge of the bin holding the 25th percentile to the upper edge of the 75th:
-    '78 to 93 mph, 2 to 30 degrees'; the open top bin reads '115+ mph'. '' with no balls."""
-    if not counts:
-        return ""
-    by_e: dict[int, float] = {}
-    by_j: dict[int, float] = {}
-    for (e, j), n in counts.items():
-        by_e[e] = by_e.get(e, 0.0) + n
-        by_j[j] = by_j.get(j, 0.0) + n
-    (e0, e1), (j0, j1) = _quartile_bins(by_e), _quartile_bins(by_j)
-    return f"{_ev_range(e0, e1)}, {6 * j0} to {6 * j1 + 6} degrees"
-
-
-def _fingerprint(balls: list[tuple[float, float]], lc: Optional[reader.LeagueContact], barrel_cut: Optional[float], cut: float) -> dict[str, Any]:
-    """His balls on the contact model's bins inside the window and, when the model exists, the league's cells: [e, j, his balls, the
-    league's balls, the league's value per ball in thousandths]. ``his_core`` and ``lg_core`` are the densest cells holding half of each
-    (``core``, one rule); ``barrel`` is the league's barrel zone; ``v_lo``, ``v_mid`` (the league's value per ball over all its balls) and
-    ``v_hi`` scale the wash. Without the model (a failed gate) it has his cells and his core only."""
-    mine: dict[Cell, int] = {}
-    off = 0
-    for ev, la in balls:
-        b = cq.bin_of(ev, la)
-        if _in_window(*b):
-            mine[b] = mine.get(b, 0) + 1
-        else:
-            off += 1
-    raw = {b: float(n) for b, n in mine.items()}
-    model = lc.model if lc is not None else None
-    cells: dict[Cell, list[int]] = {b: [n, 0, 0] for b, n in mine.items()}
-    out: dict[str, Any] = {"grid": {"e0": E0, "e1": E1, "j0": J0, "j1": J1}, "cut": cut, "league": model is not None, "off_map": off,
-                           "his_core": sorted([e, j] for e, j in core(raw)), "lg_core": [], "barrel": [], "his_mid": _middle(raw), "lg_mid": ""}
-    if model is not None:
-        lg_counts: dict[Cell, float] = {}
-        values = []
-        counts = model.bin_counts()
-        for (e, j), n in counts.items():
-            if _in_window(e, j) and n >= FP_MIN_LEAGUE_CELL:
-                v = model.bin_value((e, j))
-                values.append(v)
-                cells.setdefault((e, j), [0, 0, 0])[1:] = [n, round(1000 * v)]
-                lg_counts[(e, j)] = float(n)
-                if barrel_cut is not None and v >= barrel_cut:
-                    out["barrel"].append([e, j])
-        out["barrel"].sort()
-        out["lg_mid"] = _middle(lg_counts)
-        out["lg_core"] = sorted([e, j] for e, j in core(lg_counts))
-        n_all = sum(counts.values())
-        mean = sum(n * model.bin_value(b) for b, n in counts.items()) / n_all
-        out["v_lo"], out["v_mid"], out["v_hi"] = round(1000 * min(values)), round(1000 * mean), round(1000 * max(values))
-        out["lg_total"] = model.n
-    out["cells"] = [[e, j, *v] for (e, j), v in sorted(cells.items())]
     return out
 
 
@@ -400,7 +289,7 @@ def _lg(v: Optional[float], dec: int, unit: str = "") -> str:
     return "" if v is None else f"{v:.{dec}f}{unit}"
 
 
-def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate: bool, fp: dict[str, Any]) -> list[dict[str, str]]:
+def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate: bool) -> list[dict[str, str]]:
     """The exact figures for the 'Show the numbers' disclosure, in plain labels (the standard name is the tooltip)."""
     pit = side == "pitcher"
     he = "they" if pit else "he"
@@ -409,12 +298,6 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
            {"label": "Balls at the best angle", "value": f"{_fmt(f['sweet'], 0)}%", "league": _lg(lgv['sweet'], 0, "%"), "tip": "Sweet-spot rate (8 to 32 degrees)"}]
     if f["barrel"] is not None:
         out.append({"label": "Barrels", "value": f"{_fmt(f['barrel'], 1)}%", "league": _lg(lgv['barrel'], 1, "%"), "tip": "Barrel rate: the Barrel class of the Statcast map"})
-    if fp["his_mid"]:
-        out.append({"label": f"Middle half of {'the balls allowed' if pit else 'his balls'} on the map", "value": fp["his_mid"], "league": fp["lg_mid"],
-                    "tip": "The exit velocity and launch angle range holding the middle half of the balls on the map, on each axis"})
-    if fp["off_map"]:
-        out.append({"label": "Balls off the map", "value": f"{fp['off_map']}",
-                    "tip": "Balls under 50 mph, or under -30 or over 66 degrees: counted, not drawn"})
     for k, name in (("gb", "Ground balls"), ("ld", "Line drives"), ("fb", "Fly balls"), ("pu", "Pop-ups")):
         out.append({"label": name, "value": f"{_fmt(f[k], 0)}%", "league": _lg(lgv[k], 0, "%"), "tip": "Share of batted balls"})
     if gate and f["xw"] is not None and f["woba"] is not None:
@@ -426,9 +309,10 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
     return out
 
 
-def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, season: Optional[int] = None) -> dict[str, Any]:
+def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, season: Optional[int] = None, brief: bool = False) -> dict[str, Any]:
     """The card's data; ``{"show": False}`` when the league has no aggregates, he has no rows, or the season is not one of his
-    (an unknown season is not an error: the card simply has nothing to show for it)."""
+    (an unknown season is not an error: the card simply has nothing to show for it). ``brief`` stops at the headline (the player page's
+    one-line Statcast teaser needs no map, ribbon or numbers): no ball is read."""
     seasons = seasons_of(conn, pid, side)
     if not seasons or (season is not None and season not in seasons):
         return {"show": False}
@@ -456,15 +340,15 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
     if qkey is not None:
         d = f["xw"] - lgv["xw"]
         tone = round(50 + max(-1.0, min(1.0, (-d if pit else d) / (2 * QUALITY_BAND))) * 50)
+    headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
+    if brief:
+        return {**base, "state": "ok", "headline": headline}
     who = "the balls he allowed" if pit else "his batted balls"
     rows = _his_rows(conn, pid, side, season)
     balls = [(r[0], r[1]) for r in rows]
     lg_shares = reader.league_class_shares(conn, season)
     sc = statcast(rows, lg_shares, pit) if rows and lg_shares is not None else None
     tints = _tints(conn, league_dir, balls, side, season) if gate else {k: None for k, _ in _CLASS_NAMES}
-    woba_w = reader.load_league_woba(league_dir)
-    lc = reader.league_contact_model(conn, woba_w, season) if gate and woba_w is not None else None
-    fingerprint = _fingerprint(balls, lc, lg["barrel_value_cut"], lg["hard_ev_cut"])
     tips = {k: f"{name} balls: {mix[k]:.0f}% of {who}" + (f" (league {lmix[k]:.0f}%)." if lmix[k] is not None else ".") for k, name in _CLASS_NAMES}
     # Barrels are the Barrel class of the Statcast map (ball_classes), counted from his own balls, so the ribbon, the key and the numbers
     # agree. The Advanced tab's barrel rate is a different, model-based figure (the league's top 7% of bins) and is not changed here.
@@ -484,13 +368,9 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
         results = {"kind": key, "word": PHRASES["gap"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),
                    "score": round(gap, 4), "span": HIST_SPAN, "band": round(gap_band(t["bip"]), 4), "hist": bars, "overflow": overflow,
                    "tip": sentence + (gap_standing(gap, scores) if key != "even" else "")}      # inside the band the chip says "in line"
-    headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     summary = f"{headline['type']}{', ' + headline['quality'].lower() if headline['quality'] else ''}. {t['bip']} batted balls{' allowed' if pit else ''} in {season}."
     summary += " " + ", ".join(f"{name.lower()} {mix[k]:.0f}%" + (f" (league {lmix[k]:.0f}%)" if lmix[k] is not None else "")
                                for k, name in _CLASS_NAMES) + "."
-    if fingerprint["his_mid"]:
-        summary += (f" The middle half of {'the balls he allowed' if pit else 'his balls'} are at {fingerprint['his_mid']}"
-                    + (f"; the league's, at {fingerprint['lg_mid']}." if fingerprint["lg_mid"] else "."))
     if barrel:
         summary += f" Barrels {barrel['value']:.1f}% (league {barrel['league']:.1f}%)."
     if results:
@@ -499,5 +379,5 @@ def profile(conn: sqlite3.Connection, league_dir: Path, pid: int, side: str, sea
             "mix": {"shares": {k: round(v, 1) for k, v in mix.items()}, "league": {k: None if v is None else round(v, 1) for k, v in lmix.items()},
                     "tint": tints,
                     "names": {k: n for k, n in _CLASS_NAMES}, "tips": tips, "barrel": barrel},
-            "results": results, "numbers": _numbers(side, f, lgv, lg["hard_ev_cut"], gate, fingerprint), "summary": summary,
-            "fingerprint": fingerprint, "statcast": sc}
+            "results": results, "numbers": _numbers(side, f, lgv, lg["hard_ev_cut"], gate), "summary": summary,
+            "statcast": sc}

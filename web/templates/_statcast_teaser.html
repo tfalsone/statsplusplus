@@ -1,0 +1,10 @@
+{# The player page's one-line Statcast teaser (#145), under Recent form: what kind of contact he makes and a link to the Statcast tab. An empty
+   `hidden` panel; web/static/statcast_teaser.js fills it from the route's ?brief=1 reply (the headline only) and shows it when there is one. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='statcast.css') }}">
+<section class="panel sc-teaser" id="sc-teaser" aria-labelledby="sc-teaser-title" data-endpoint="{{ url_for('api.api_player_batted_balls', pid=p.player_id, brief=1) }}" hidden>
+  <h2 id="sc-teaser-title">Statcast</h2>
+  <span class="sc-t-what" data-t="what"></span>
+  <span class="sc-t-n" data-t="n"></span>
+  <a class="sc-t-link" href="{{ url_for('player.statcast', pid=p.player_id) }}">See the Statcast tab</a>
+</section>
+<script src="{{ url_for('static', filename='statcast_teaser.js') }}" defer></script>
