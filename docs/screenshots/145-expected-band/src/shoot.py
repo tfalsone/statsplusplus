@@ -44,25 +44,24 @@ def candidates(col, minimum):
     conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     rows = conn.execute(f"SELECT {col}, COUNT(*) FROM plate_appearances WHERE game_type = 0 GROUP BY {col} HAVING COUNT(*) >= ? "
                         "ORDER BY COUNT(*) DESC", (minimum,)).fetchall()
-    names = dict(conn.execute("SELECT player_id, name FROM players"))
-    return [(r[0], names.get(r[0], str(r[0]))) for r in rows]
+    return [(r[0], None) for r in rows]
 
 
 def pick(col, minimum, stat):
-    """{'inline', 'above', 'below'} -> (player id, name, z) by where the last 100 sit in the band, z = (now - expected) / half."""
+    """{'inline', 'above', 'below'} -> (player id, z) by where the last 100 sit in the band, z = (now - expected) / half."""
     scored = []
-    for pid, name in candidates(col, minimum)[:260]:
+    for pid, _ in candidates(col, minimum)[:260]:
         j = get_json(f"{BASE}/api/player/{pid}/recent-form?window=100&stat={stat}")
         e = (j or {}).get("expected") or {}
         if j and j.get("enough") and e.get("shown") and j.get("current") is not None:
-            scored.append(((j["current"] - e["value"]) / ((e["high"] - e["low"]) / 2), pid, name))
+            scored.append(((j["current"] - e["value"]) / ((e["high"] - e["low"]) / 2), pid))
     scored.sort()
     out = {}
-    for label, cand in (("inline", sorted(scored, key=lambda s: abs(s[0]))), ("above", [s for s in reversed(scored) if s[0] > 1.3]),
-                        ("below", [s for s in scored if s[0] < -1.3])):
-        for z, pid, name in cand:
+    for label, cand in (("inline", sorted(scored, key=lambda s: abs(s[0]))), ("above", sorted((s for s in scored if s[0] > 1.3), key=lambda s: abs(s[0] - 1.8))),
+                        ("below", sorted((s for s in scored if s[0] < -1.3), key=lambda s: abs(s[0] + 1.8)))):
+        for z, pid in cand:
             if page_ok(pid):
-                out[label] = (pid, name, round(z, 2))
+                out[label] = (pid, round(z, 2))
                 break
     return out
 
@@ -127,13 +126,13 @@ H = pick("batter_id", 520, "woba")
 P = pick("pitcher_id", 450, "k_pct")
 HIDDEN = candidates("pitcher_id", 450)
 HIDDEN_PID = next(pid for pid, _ in HIDDEN if page_ok(pid))
-(OUT / "picked.json").write_text(json.dumps({"hitters": H, "pitchers": P, "hidden_stat_pitcher": HIDDEN_PID}, indent=1))
-print(H, P)
+(OUT / "picked.json").write_text(json.dumps({"hitters": {k: z for k, (_, z) in H.items()}, "pitchers": {k: z for k, (_, z) in P.items()}}, indent=1))   # where the last 100 sit in the band: no ids, no names
+print({k: z for k, (_, z) in H.items()}, {k: z for k, (_, z) in P.items()})
 with sync_playwright() as p:
     br = p.chromium.launch()
-    for k, (pid, name, z) in H.items():
+    for k, (pid, z) in H.items():
         run(br, f"hitter-{k}", pid, "woba")
-    for k, (pid, name, z) in P.items():
+    for k, (pid, z) in P.items():
         run(br, f"pitcher-{k}", pid, "k_pct")
     run(br, "pitcher-woba-against-no-band", HIDDEN_PID, "woba", hidden_stat=True)
     br.close()

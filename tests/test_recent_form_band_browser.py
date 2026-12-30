@@ -104,14 +104,41 @@ def test_the_centre_line_is_always_in_view_and_the_band_is_cut_at_the_plot_edge(
     assert page.locator("#recent-form .rf-band-edge").count() == 1      # the lower edge is in view; the upper one is off the plot
 
 
-def test_the_label_keeps_clear_of_the_league_label(page, base_url):
+def label_boxes(page):
+    return page.evaluate("""() => { const q = s => [...document.querySelectorAll(s)].map(e => e.getBoundingClientRect()),
+        r = x => ({l: x.left, t: x.top, r: x.right, b: x.bottom}), lab = q('#recent-form .rf-band-lab')[0],
+        lg = q('#recent-form .rf-lglab'), line = q('#recent-form .rf-band-centre')[0], axis = q('#recent-form .rf-axis')[0],
+        svg = q('#recent-form [data-rf=chart] svg')[0];
+        return {lab: r(lab), lg: lg.map(r), line: r(line), axis: r(axis), svg: r(svg)}; }""")
+
+
+def overlaps(a, b):
+    return a["l"] < b["r"] and b["l"] < a["r"] and a["t"] < b["b"] and b["t"] < a["b"]
+
+
+@pytest.mark.parametrize("offset", [0.0, 0.004, -0.004, 0.012, -0.012, 0.1, -0.1])
+def test_the_ratings_label_stays_on_its_line_and_the_league_label_moves_clear_inside_the_plot(page, base_url, offset):
     open_panel(page, base_url)
-    league_y = float(page.get_attribute("#recent-form .rf-lglab >> nth=0", "y"))
     league = float("0" + page.text_content("#recent-form .rf-lglab >> nth=1"))           # the league's value, read off the chart
-    with_band(page, value=league, low=league - 0.03, high=league + 0.03)             # a band centred on the league line
+    with_band(page, value=league + offset, low=league + offset - 0.03, high=league + offset + 0.03)
     open_panel(page, base_url)
-    y = float(page.get_attribute("#recent-form .rf-band-lab", "y"))
-    assert abs(y - league_y) >= 12
+    b = label_boxes(page)
+    mid = (b["lab"]["t"] + b["lab"]["b"]) / 2
+    assert abs(mid - b["line"]["t"]) <= 9                                  # "Ratings" labels its own centre line, on its own line
+    for lg in b["lg"]:
+        assert not overlaps(lg, b["lab"]), (offset, lg, b["lab"])         # the league label is what moves
+        assert b["axis"]["t"] - 1 <= lg["t"] and lg["b"] <= b["axis"]["b"] + 1      # and stays inside the plot
+    assert b["axis"]["t"] - 1 <= b["lab"]["t"] and b["lab"]["b"] <= b["axis"]["b"] + 1
+    assert b["lab"]["r"] <= b["svg"]["r"] and all(lg["r"] <= b["svg"]["r"] for lg in b["lg"])
+
+
+@pytest.mark.parametrize("value", [0.62, 0.05])
+def test_a_centre_line_at_the_edge_of_the_data_keeps_both_labels_inside_the_plot(page, base_url, value):
+    with_band(page, value=value, low=value - 0.02, high=value + 0.02)
+    open_panel(page, base_url)
+    b = label_boxes(page)
+    assert b["axis"]["t"] - 1 <= b["lab"]["t"] and b["lab"]["b"] <= b["axis"]["b"] + 1
+    assert all(b["axis"]["t"] - 1 <= lg["t"] and lg["b"] <= b["axis"]["b"] + 1 and not overlaps(lg, b["lab"]) for lg in b["lg"])
 
 
 # --- the words
@@ -164,15 +191,40 @@ def test_hide_takes_the_band_the_legend_and_the_hover_line_away_and_remembers_on
     assert page.errors == []
 
 
-def test_hide_patches_in_place_the_panel_keeps_its_window_stat_and_menu_state(page, base_url):
+def test_hide_patches_only_the_chart_the_panel_keeps_its_title_summary_button_and_focus(page, base_url):
     with_band(page)
     open_panel(page, base_url)
-    title = page.inner_text("#rf-title")
-    marker = page.evaluate("(() => { const n = document.querySelector('#recent-form [data-rf=chart] svg'); n.dataset.same = '1'; return true; })()")
-    assert marker
+    title, summary = page.inner_text("#rf-title"), page.inner_text("#recent-form .rf-sum")
+    page.evaluate("document.querySelector('#recent-form .rf-sum').dataset.same = '1'")
+    page.focus("#recent-form [data-rf=band-toggle]")
+    page.keyboard.press("Enter")
+    assert page.inner_text("#rf-title") == title and page.inner_text("#recent-form .rf-sum") == summary
+    assert page.evaluate("document.querySelector('#recent-form .rf-sum').dataset.same") == "1"             # the summary is not rebuilt
+    assert page.evaluate("document.activeElement.getAttribute('data-rf')") == "band-toggle"                # focus stays on the button
+    assert page.locator("#recent-form [data-rf=chart]").count() == 1 and page.locator("#recent-form [data-rf=chart] svg").count() == 1
+
+
+def ticks(page):
+    """The y axis labels of the chart, top to bottom."""
+    return page.evaluate("[...document.querySelectorAll('#recent-form [data-rf=chart] svg text:not([class])')].map(t => t.textContent)")
+
+
+def test_a_hidden_band_leaves_the_y_range_the_plain_charts_and_a_shown_one_includes_its_centre_line(page, base_url):
+    open_panel(page, base_url)
+    plain = ticks(page)
+    page.unroute_all()
+    with_band(page, value=0.62, low=0.58, high=0.66)                    # a centre far above anything this hitter did
+    open_panel(page, base_url)
+    shown = ticks(page)
+    assert shown != plain and float("0" + shown[0].strip()) >= 0.6      # the centre line is in view while it is shown
     page.click("#recent-form [data-rf=band-toggle]")
-    assert page.inner_text("#rf-title") == title
-    assert page.evaluate("document.querySelector('#recent-form [data-rf=chart] svg').dataset.same") == "1"      # not redrawn
+    assert ticks(page) == plain                                          # hidden: the plain chart's range, rescaled on the toggle
+    page.click("#recent-form [data-rf=band-toggle]")
+    assert ticks(page) == shown
+    page.click("#recent-form [data-rf=band-toggle]")                    # hidden and remembered: a new load draws the plain range
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("#recent-form:not([hidden]) .rf-sum")
+    assert ticks(page) == plain
 
 
 def test_the_button_works_from_the_keyboard(page, base_url):
@@ -263,4 +315,40 @@ def test_in_a_narrow_column_the_label_and_the_button_stay_inside_the_panel(brows
         return {pr: p.right, lr: l.right, br: b.right, bw: b.width, bh: b.height}; }""")
     assert box["lr"] <= box["pr"] and box["br"] <= box["pr"] and box["bh"] >= 24
     assert pg.errors == []
+    ctx.close()
+
+
+# --- the hover line stays a short box, at the first and last points, for a hitter and a pitcher
+
+def tip_and_dot(page):
+    return page.evaluate("""() => { const r = e => { const b = e.getBoundingClientRect(); return {l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width}; };
+        return {tip: r(document.querySelector('#recent-form .rf-tip')), dot: r(document.querySelector('#recent-form .rf-hdot')),
+                box: r(document.querySelector('#recent-form [data-rf=chart]'))}; }""")
+
+
+def check_tip(page, fraction):
+    hover_chart(page, fraction)
+    page.wait_for_selector("#recent-form .rf-tip", state="visible")
+    b = tip_and_dot(page)
+    t, d, box = b["tip"], b["dot"], b["box"]
+    assert t["w"] <= 280, b                                               # the Expected line wraps instead of widening the box
+    assert box["l"] - 1 <= t["l"] and t["r"] <= box["r"] + 1, b          # inside the chart, at the first and last points too
+    assert t["r"] <= d["l"] or t["l"] >= d["r"] or t["b"] <= d["t"] or t["t"] >= d["b"], b
+
+
+@pytest.mark.parametrize("fraction", [0.0, 0.02, 0.98, 1.0])
+def test_the_hover_line_is_narrow_and_inside_the_chart_at_the_first_and_last_points_of_a_hitter(page, base_url, fraction):
+    with_band(page)
+    open_panel(page, base_url)
+    check_tip(page, fraction)
+
+
+@pytest.mark.parametrize("fraction", [0.0, 0.02, 0.5, 0.98, 1.0])
+def test_the_hover_line_is_narrow_and_inside_the_chart_at_the_first_and_last_points_of_a_pitcher(browser, base_url, fraction):
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+    ctx.add_init_script("localStorage.setItem('statspp.recentForm', JSON.stringify({window: 50, stat: 'k_pct'}))")
+    pg = ctx.new_page()
+    with_band(pg, value=22.0, low=17.5, high=26.5)
+    open_panel(pg, base_url, PITCHER)
+    check_tip(pg, fraction)
     ctx.close()

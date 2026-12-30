@@ -381,7 +381,7 @@
       '. Now ' + fmt(data, data.current) + ', season ' + fmt(data, data.season_value);
     if (data.league !== null) { text += ', league average ' + fmt(data, data.league); }
     text += '.' + (data.standing_text ? ' ' + data.standing_text + '.' : '');
-    var ex = bandOf(data);
+    var ex = bandOn(data);
     if (ex && !state.bandHidden) { text += ' ' + bandText(data, ex); }
     return text;
   }
@@ -402,10 +402,24 @@
 
   function bandRange(data, ex) { return fmt(data, ex.low) + '\u2013' + fmt(data, ex.high); }
 
-  /* where the "Ratings" label sits at the right edge: on the line, moved clear of the league label when the two are close */
-  function bandLabelY(ye, ly) {
-    if (ly !== null && Math.abs(ye - ly) < 24) { return ye < ly ? ly - 26 : ly + 34; }
-    return ye + 3;
+  /* The band shows only when the reply has one and the reader has not hidden it. A hidden band takes nothing with it into the
+     chart: the y range, the figure's text and the hover line are the plain chart's. */
+  function bandOn(data) { return state.bandHidden ? null : bandOf(data); }
+
+  /* The right-edge labels. "Ratings" stays on its own line, at its centre line (kept inside the plot); the "Lg avg" block (two
+     lines: the name and the value) is what moves when the two lines are close, below or above the "Ratings" label, inside the
+     plot, with a short leader to its dashed line. Returns the baselines: ``band`` and ``lg`` (the league block's first line, or
+     null without a league value). */
+  function labelPlacement(ye, ly, top, bottom) {
+    var band = Math.min(bottom - 3, Math.max(top + 9, ye + 3));
+    if (ly === null) { return { band: band, lg: null }; }
+    var wanted = ly - 1, tries = [wanted, ly >= ye ? band + 15 : band - 24, ly >= ye ? band - 24 : band + 15], i, lg;
+    function clash(y) { return y + 13 > band - 10 && y - 9 < band + 3; }
+    for (i = 0; i < tries.length; i += 1) {
+      lg = Math.min(bottom - 13, Math.max(top + 9, tries[i]));
+      if (!clash(lg)) { break; }
+    }
+    return { band: band, lg: lg };
   }
 
   function drawBand(svg, ex, g) {
@@ -415,7 +429,7 @@
     if (g.y(ex.high) >= g.T) { band.appendChild(svgEl('line', { 'class': 'rf-band-edge', x1: g.L, x2: g.W - g.R, y1: top, y2: top })); }
     if (g.y(ex.low) <= g.T + g.ph) { band.appendChild(svgEl('line', { 'class': 'rf-band-edge', x1: g.L, x2: g.W - g.R, y1: bottom, y2: bottom })); }
     band.appendChild(svgEl('line', { 'class': 'rf-band-centre', x1: g.L, x2: g.W - g.R, y1: ye, y2: ye }));
-    var label = svgEl('text', { 'class': 'rf-band-lab', x: g.W - g.R + 7, y: bandLabelY(ye, g.ly) });
+    var label = svgEl('text', { 'class': 'rf-band-lab', x: g.W - g.R + 7, y: g.labelY });
     label.textContent = 'Ratings';
     band.appendChild(label);
     svg.appendChild(band);
@@ -441,15 +455,21 @@
     return row;
   }
 
-  /* patch only what the band touches: the drawing, the legend row, the figure's text and the open tooltip */
+  /* Hide or Show patches only the chart and the legend row: the chart is drawn again (the y range follows the band: the centre
+     line is in the range only while it is shown), in a fresh element in the same place; the title, the summary and the button
+     (which keeps focus) stay. */
   function applyBand(data) {
     root.classList.toggle('rf-band-off', state.bandHidden);
-    var btn = root.querySelector('[data-rf="band-toggle"]'), chartBox = root.querySelector('[data-rf="chart"]');
+    var btn = root.querySelector('[data-rf="band-toggle"]'), old = root.querySelector('[data-rf="chart"]');
     if (btn) {
       btn.textContent = state.bandHidden ? 'Show' : 'Hide';
       btn.setAttribute('aria-label', (state.bandHidden ? 'Show' : 'Hide') + ' the ratings band');
     }
-    if (chartBox) { chartBox.setAttribute('aria-label', chartLabel(data)); }
+    if (old) {
+      var fresh = chart(data);
+      old.replaceWith(fresh);
+      drawChart(fresh, data);
+    }
   }
 
   function chart(data) {
@@ -467,7 +487,7 @@
     /* a point can have no value (a FIP window with too few outs): the line has a gap there and nothing is drawn or hovered */
     var vals = pts.map(function (p) { return p.v; }).filter(function (v) { return v !== null; });
     if (data.league !== null) { vals.push(data.league); }
-    var ex = bandOf(data);
+    var ex = bandOn(data);
     if (ex) { vals.push(ex.value); }                           /* the centre line is always in view; the band is cut at the plot's edge */
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.1 || 0.01;
     lo -= pad; hi += pad;
@@ -482,7 +502,9 @@
     var defs = svgEl('defs');
     defs.appendChild(gradient(data, lo, hi, T, T + ph));
     svg.appendChild(defs);
-    if (ex) { drawBand(svg, ex, { y: y, L: L, W: W, R: R, T: T, ph: ph, ly: data.league !== null ? y(data.league) : null }); }   /* under the grid and the line */
+    var ly = data.league !== null ? y(data.league) : null;
+    var places = labelPlacement(ex ? y(ex.value) : (ly === null ? 0 : ly), ly, T, T + ph);       /* the league label moves only for the band's */
+    if (ex) { drawBand(svg, ex, { y: y, L: L, W: W, R: R, T: T, ph: ph, labelY: places.band }); }   /* under the grid and the line */
     nt.ticks.forEach(function (v) {
       svg.appendChild(svgEl('line', { 'class': 'rf-grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }));
       var t = svgEl('text', { x: L - 9, y: y(v) + 3.5, 'text-anchor': 'end' });
@@ -494,9 +516,12 @@
     title.textContent = name;
     svg.appendChild(title);
     if (data.league !== null) {
-      var ly = y(data.league);
+      var lgY = ex ? places.lg : ly - 1;
       svg.appendChild(svgEl('line', { 'class': 'rf-league-line', x1: L, x2: W - R + 4, y1: ly, y2: ly }));
-      var a = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: ly - 1 }), b = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: ly + 10 });
+      if (Math.abs(lgY - (ly - 1)) > 3) {                      /* the label moved off its line for the band's: a short leader joins them */
+        svg.appendChild(svgEl('line', { 'class': 'rf-lg-leader', x1: W - R + 5, x2: W - R + 5, y1: ly, y2: lgY - 4 }));
+      }
+      var a = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: lgY }), b = svgEl('text', { 'class': 'rf-lglab', x: W - R + 7, y: lgY + 10 });
       a.textContent = 'Lg avg';
       b.textContent = fmt(data, data.league);
       svg.appendChild(a);
@@ -536,7 +561,7 @@
       tip.appendChild(make('div', 'rf-t-m', data.unit === 'BF' ? 'Through ' + dateShort(p.d) : 'Last ' + data.unit + ': ' + dateText(p.d)));
       tip.appendChild(make('div', 'rf-t-d', data.unit + ' ' + Math.max(1, p.pa - data.window + 1) + '\u2013' + p.pa));
       if (ex && !state.bandHidden) {
-        tip.appendChild(make('div', 'rf-t-d', 'Expected from his ratings: ' + fmt(data, ex.value) + ' (usual range ' + bandRange(data, ex) + ')'));
+        tip.appendChild(make('div', 'rf-t-d rf-t-x', 'Expected from his ratings: ' + fmt(data, ex.value) + ' (usual range ' + bandRange(data, ex) + ')'));
       }
       var tw = tip.offsetWidth, th = tip.offsetHeight, py = y(p.v);
       tip.style.left = Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px';
