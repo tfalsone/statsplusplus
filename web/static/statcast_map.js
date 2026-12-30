@@ -63,7 +63,7 @@
         '. By kind of contact: ' + cls.join(', ') + '.';
     },
 
-    /* the figure (the map and the result key) and, as `.ckey`, the class key for the page to place beside the ribbon */
+    /* the figure (the map alone) and, for the page to place in the column beside it, `.okey` (the result key) and `.ckey` (the class key) */
     mount: function (d, make, svgEl) {
       var S = d.statcast, pit = d.side === 'pitcher', dots = !!S.balls, items = [];
       var n = 0; ORDER.forEach(function (k) { n += S.tally[k] || 0; });
@@ -94,7 +94,7 @@
       fig.appendChild(svg);
       wrap.appendChild(fig);
 
-      var keyBox = make('div', 'sc-okey'), btns = {};
+      var okey = make('div', 'sc-okeybox'), keyBox = make('div', 'sc-okey'), btns = {};
       keyBox.setAttribute('role', 'group');
       keyBox.setAttribute('aria-label', 'Show or hide each result');
       var live = make('p', 'sc-live');
@@ -154,8 +154,9 @@
         apply();
       });
       keyBox.appendChild(all);
-      wrap.appendChild(keyBox);
-      wrap.appendChild(live);
+      okey.appendChild(keyBox);
+      okey.appendChild(live);
+      wrap.okey = okey;
 
       /* the class key: his share as a bar, a tick at the league's, one scale for all six */
       var top = 0.1;

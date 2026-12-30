@@ -814,7 +814,6 @@ def api_player_batted_balls(pid):
 
     An empty payload (``{"show": false}``) when the league has no aggregates or he has no rows for the season: the card stays hidden."""
     from statsplusplus.data import batted_ball_profile
-    from statsplusplus.web.context import get_cfg
     from web_league_context import get_db
     raw = request.args.get("season")
     try:
@@ -822,7 +821,7 @@ def api_player_batted_balls(pid):
     except ValueError:
         return jsonify({"error": "season must be a number"}), 400
     conn = get_db()
-    return jsonify(batted_ball_profile.profile(conn, get_cfg().league_dir, pid, batted_ball_profile.side_of(conn, pid), season,
+    return jsonify(batted_ball_profile.profile(conn, pid, batted_ball_profile.side_of(conn, pid), season,
                                                brief=request.args.get("brief") == "1"))
 
 

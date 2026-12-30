@@ -15,8 +15,8 @@ precedence, which settles the places where the owner's ranges overlap or leave a
   20 degrees to no class, and the league's own result by angle is under the average ball there, so those balls are flares and are not
   reclassified as topped. This is a deliberate widening, flagged for the owner.
 
-The colours are the page's, not this module's: the six class colours live with the Statcast tab's stylesheet; the ribbon's barrel strip uses
-the Barrel colour, the token ``--bbc-class-barrel`` in ``web/static/batted_balls.css`` (the one place its value is written).
+The colours are the page's, not this module's: the six class colours live with the Statcast tab's stylesheet, and the Barrel
+colour is the token ``--bbc-class-barrel`` in ``web/static/batted_balls.css`` (the one place its value is written).
 
 How the numbers relate to OOTP's exit-velocity scale. They are MLB's, kept fixed on purpose: not fitted to make any share look right.
 Measured on one league's regular season (137,644 batted balls; ``scripts/research/class_shares.py``): the median is 87.8 mph, the 10th
