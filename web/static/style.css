@@ -199,6 +199,12 @@ tr.highlight td:first-child { border-left: 3px solid var(--green); padding-left:
 .tab { background: none; border: none; color: var(--text-dim); font: inherit; padding: 8px 16px; cursor: pointer; border-bottom: 2px solid transparent; }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--text); border-bottom-color: var(--green); }
+/* the player page's tab bar (and the Statcast tab's): wider than the page, it scrolls sideways inside itself and adds nothing to the page's width */
+.tab-bar-scroll { overflow-x: auto; max-width: 100%; scrollbar-width: thin; }
+.tab-bar-scroll .tab { flex: none; white-space: nowrap; }
+.tab-bar a.tab { text-decoration: none; display: inline-block; }
+.tab-bar a.tab:hover { color: var(--text); }
+.tab-bar-scroll .tab:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }      /* inside the tab, so the bar's scrolling does not clip it */
 .tab-content { display: none; }
 .tab-content.active { display: block; }
 

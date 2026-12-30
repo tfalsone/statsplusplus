@@ -1,0 +1,10 @@
+{# The Statcast tab's body (#145): the batted-ball card with its six-class map. Included by player.html when the page is /player/<pid>/statcast
+   (the header and the tab bar are the player page's own). The map's script is loaded before the card's, which draws it. No inline script. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='statcast.css') }}">
+<script src="{{ url_for('static', filename='statcast_map.js') }}" defer></script>
+<div class="sc-page" id="statcast-page">
+  {% include "_batted_balls.html" %}
+  {% if p.pctile_history_all %}
+  <p class="sc-side">Season by season, against the league: <a href="{{ url_for('player.player', pid=p.player_id, tab='advanced') }}">the Advanced tab</a>.</p>
+  {% endif %}
+</div>
