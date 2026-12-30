@@ -268,8 +268,8 @@
           <button type="button" class="btn btn-sm" onclick="exportTableCSV('prospect-table', 'prospects.csv')" title="Export as CSV">⬇ CSV</button>
         </div>
       </div>
-      <details class="lt-pos-legend"><summary>Column guide</summary><p><strong>ETA</strong>: estimated MLB debut year. <strong>Ht</strong>: height. <strong>B/T</strong>: bats/throws. <strong>FV</strong>: expected future value (20–80). <strong>Upside</strong>: 1-in-10 peak grade. <strong>Risk</strong>: Low/Medium/High/Very High/Extreme spread between Upside and FV. <strong>Bust</strong>: chance of peaking below MLB part-timer. <strong>Range</strong>: outcome bar (red = Bust, bright = core 50%+ band, diamond = FV, gold tick = Upside). <strong>Dev</strong>: pace vs age/position peers (⚡ rising, ⚠ stalled, ↗ on pace; dimmed = low confidence). <strong>Comp</strong>: current tool-weighted grade (20–80). <strong>Surplus</strong>: projected value minus salary over team control. <strong>—</strong>: not yet computed — run a refresh to compute odds.</p></details>
-      <div class="lt-scroll"><table id="prospect-table" class="sortable lt-prospect-table">
+      <details class="lt-pos-legend"><summary>Column guide</summary><p><strong>Level</strong>: current affiliate and 1–5 proximity dots toward MLB. <strong>ETA</strong>: estimated MLB debut year. <strong>Ht</strong>: height. <strong>B/T</strong>: bats/throws (S = switch). <strong>FV</strong>: expected future value (20–80). <strong>Upside</strong>: 1-in-10 peak grade. <strong>Risk</strong>: Low/Medium/High/Very High/Extreme spread between Upside and FV. <strong>Bust</strong>: chance of peaking below MLB part-timer. <strong>Range</strong>: outcome bar (red = Bust, bright = core 50%+ band, diamond = FV, gold tick = Upside). <strong>Dev</strong>: pace vs age/position peers (⚡ rising, ⚠ stalled, ↗ on pace; dimmed = low confidence). <strong>Comp</strong>: current tool-weighted grade (20–80). <strong>Surplus</strong>: projected value minus salary over team control. <strong>—</strong>: not yet computed — run a refresh to compute odds.</p></details>
+      <div class="lt-scroll"><table id="prospect-table" class="sortable lt-prospect-table" data-csv-text>
         <thead id="prospect-thead"></thead>
         <tbody id="prospect-tbody"></tbody>
       </table></div>
@@ -1068,8 +1068,9 @@ const COLS = {
   team:     ['#','Player','Position','Level','ETA','Age','Ht','B/T','FV','Upside','Risk','Bust','Range','Dev','Comp','Surplus'],
   position: ['#','Player','Team','Level','ETA','Age','Ht','B/T','FV','Upside','Risk','Bust','Range','Dev','Comp','Surplus'],
 };
-const LEFT_COLS = new Set(['Player','Team','Level']);
-const COL_SORT = {'#':' data-sort="num" data-sort-best="low"',Player:' data-sort="str"',Position:' data-sort="str"',Team:' data-sort="str"',Level:' data-sort="num"',ETA:' data-sort="num" data-sort-best="low"',Age:' data-sort="num" data-sort-best="low"',Ht:' data-sort="str"','B/T':' data-sort="str"',FV:' data-sort="num"',Upside:' data-sort="num"',Risk:' data-sort="str"',Bust:' data-sort="num" data-sort-best="low"',Dev:' data-sort="num"',Comp:' data-sort="num"',Surplus:' data-sort="num"'};
+const LEFT_COLS = new Set(['Player','Position','Team','Level','Risk','Range']);
+const COL_SORT = {'#':' data-sort="num" data-sort-best="low"',Player:' data-sort="str"',Position:' data-sort="str"',Team:' data-sort="str"',Level:' data-sort="num"',ETA:' data-sort="num" data-sort-best="low"',Age:' data-sort="num" data-sort-best="low"',Ht:' data-sort="num"','B/T':' data-sort="str"',FV:' data-sort="num"',Upside:' data-sort="num"',Risk:' data-sort="num" data-sort-best="low"',Bust:' data-sort="num" data-sort-best="low"',Dev:' data-sort="num"',Comp:' data-sort="num"',Surplus:' data-sort="num"'};
+const RISK_ORDER = {Low:1, Medium:2, High:3, 'Very High':4, Extreme:5}, parseHt = h => { const m = /^(\d+)'(\d+)/.exec(h || ''); return m ? (+m[1]) * 12 + (+m[2]) : -1; };
 const COL_TIPS = {
   'FV': 'Future Value — the expected big-league role grade (the mean of his outcome distribution)',
   'Upside': 'Upside — 1 in 10 chance he reaches this grade or better (never below his FV); on FV\'s 5-point grade',
@@ -1108,22 +1109,23 @@ function renderProspects(list, maxRows, singleTeam) {
     const dots = levelDots(p.level);
     const etaCls = (p.eta == CURRENT_YEAR) ? ' eta-now' : (p.eta >= CURRENT_YEAR + 2) ? ' eta-far' : '';
     const surpPct = Math.max(0, Math.round((p.surplus || 0) / maxSurplus * 60));
-    const hasDist = p.bust_pct != null;
+    const hasDist = p.bust_pct != null, lvlRank = Object.hasOwn(LEVEL_DOTS, p.level) ? LEVEL_DOTS[p.level] : 0;
+    const riskOrd = Object.hasOwn(RISK_ORDER, p.upside) ? RISK_ORDER[p.upside] : 99;
     let c = `<td>${rank}</td>`;
     c += `<td class="left"><a class="player-link" href="/player/${encodeURIComponent(p.pid)}">${esc(p.name)}</a></td>`;
-    if (mode !== 'position') c += `<td>${esc(p.bucket)}</td>`;
+    if (mode !== 'position') c += `<td class="left">${esc(p.bucket)}</td>`;
     if (mode !== 'team') c += `<td class="left"><a class="team-link" href="/team/${encodeURIComponent(p.tid)}">${esc(p.team_name || p.team)}</a></td>`;
-    c += `<td class="level-cell" data-sort-value="${LEVEL_DOTS[p.level] || 0}">${lvlBadge(p.level)}<span class="level-dots">${dots}</span></td>`;
+    c += `<td class="level-cell" data-sort-value="${lvlRank}">${lvlBadge(p.level)}<span class="level-dots">${dots}</span></td>`;
     c += `<td class="lt-num${etaCls}" data-sort-value="${p.eta != null ? p.eta : 9999}">${esc(p.eta ?? '—')}</td>`;
     c += `<td class="lt-num" data-sort-value="${p.age != null ? p.age : 999}">${esc(p.age ?? '—')}</td>`;
-    c += `<td class="ht-cell">${esc(p.height || '—')}</td><td>${esc(p.bats || '')}/${esc(p.throws || '')}</td>`;
+    c += `<td class="ht-cell lt-num" data-sort-value="${parseHt(p.height)}">${esc(p.height || '—')}</td><td>${esc(p.bats || '')}/${esc(p.throws || '')}</td>`;
     c += `<td class="lt-num" data-sort-value="${p.fv != null ? p.fv : -1}">${fvBadge(p.fv, p.fv_str)}</td>`;
     c += `<td class="lt-num text-dim" data-sort-value="${hasDist && p.fv_if_works != null ? p.fv_if_works : -1}">${hasDist && p.fv_if_works != null ? esc(upside5(p)) : '—'}</td>`;
-    c += `<td class="text-dim">${esc(p.upside || '—')}</td>`;
+    c += `<td class="left text-dim" data-sort-value="${riskOrd}">${esc(p.upside || '—')}</td>`;
     c += hasDist ? `<td class="lt-num text-dim" data-sort-value="${p.bust_pct}">${Math.round(p.bust_pct)}%</td>` : `<td class="lt-num text-dim" data-sort-value="101" title="Run a refresh to compute odds">—</td>`;
-    c += `<td>${chipHTML(p.chip)}</td>`;
+    c += `<td class="left">${chipHTML(p.chip)}</td>`;
     c += `<td class="lt-num" data-sort-value="${p.dev && p.dev.z != null ? p.dev.z : -999}">${devCell(p.dev)}</td>`;
-    c += `<td class="lt-num" data-sort-value="${p.composite_score != null ? p.composite_score : -1}">${esc(p.composite_score || '—')}</td>`;
+    c += `<td class="lt-num" data-sort-value="${p.composite_score != null ? p.composite_score : -1}">${p.composite_score != null ? esc(p.composite_score) : '—'}</td>`;
     c += `<td class="surplus-cell lt-num" data-sort-value="${p.surplus != null ? p.surplus : -999999999}"><span class="surplus-track"><span class="surplus-bar" style="width:${surpPct}%"></span><span class="surplus-val">${esc(spFmtUnit(p.surplus))}</span></span></td>`;
     return `<tr${hl}>${c}</tr>`;
   }).join('');
@@ -1138,10 +1140,10 @@ function levelDots(level) {
 }
 
 function devCell(dev) {
-  if (!dev) return '';
-  const esc = LeagueTabs.escapeHtml;
+  if (!dev) return '<span class="text-dim">—</span>';
+  const esc = LeagueTabs.escapeHtml, lbl = esc(dev.label), conf = esc(dev.confidence);
   const cls = `dev-${esc(dev.css_class)}${dev.dim ? ' lt-pos-dev-low' : ''}`;
-  return `<span class="${cls}" title="${esc(dev.label)} (${esc(dev.z)} SD \u00b7 ${esc(dev.confidence)} conf)">${esc(dev.icon)}</span>`;
+  return `<span class="${cls}" role="img" title="${lbl} (${conf} confidence)" aria-label="${lbl}, ${conf} confidence">${esc(dev.icon)}</span>`;
 }
 
 function fvClass(fv) {
@@ -1160,14 +1162,15 @@ function upside5(p) {
 // Chip C (finalization §5m): seven grade cells on one axis (Bust red, the half-or-more run bright, the rest dim), the
 // FV diamond and the Upside tick, with the run label; from the stored outcome view.
 function chipHTML(c) {
-  if (!c) return '<span class="text-dim">—</span>';
-  const esc = LeagueTabs.escapeHtml;
+  if (!c || !c.segments || !c.segments.length) return '<span class="text-dim">—</span>';
+  const esc = LeagueTabs.escapeHtml, bustPct = esc(c.segments[0].pct);
   const segs = c.segments.map(s => `<span class="chipc-seg chipc-${esc(s.kind)}${s.zero ? ' chipc-zero' : ''}"></span>`).join('');
   const mlLine = c.most_likely ? `Most likely grade: ${esc(c.most_likely)}&#10;` : '';
   const tip = `Half or more of his outcomes: ${esc(c.run)}&#10;${mlLine}` +
     `FV ${esc(c.fv)}: His expected grade, counting the chance he doesn't make it&#10;` +
-    `Upside ${esc(c.upside)}: 1 in 10 chance he reaches this grade or better&#10;Bust: ${esc(c.segments[0].pct)}%`;
-  return `<span class="chipc" title="${tip}"><span class="chipc-bar">${segs}` +
+    `Upside ${esc(c.upside)}: 1 in 10 chance he reaches this grade or better&#10;Bust: ${bustPct}%`;
+  const aria = `Outcome range ${esc(c.run)}, FV ${esc(c.fv)}, Upside ${esc(c.upside)}, Bust ${bustPct}%`;
+  return `<span class="chipc" role="img" aria-label="${aria}" title="${tip}"><span class="chipc-bar">${segs}` +
     `<span class="chipc-fv" style="left:${(c.fv_x * 100).toFixed(1)}%">&#9670;</span>` +
     `<span class="chipc-up" style="left:${(c.upside_x * 100).toFixed(1)}%"></span></span>` +
     `<span class="chipc-label">${esc(c.run)}</span></span>`;
@@ -1247,6 +1250,7 @@ function applyTop100Filters() {
   let list = TOP100;
   if (team) list = list.filter(p => p.team === team);
   if (query) list = list.filter(p => (p.name || '').toLowerCase().includes(query));
+  document.querySelectorAll('#prospect-thead th').forEach(h => h.classList.remove('sort-asc', 'sort-desc'));
   renderProspects(list, 100, !!team);
 }
 
@@ -1264,7 +1268,7 @@ LeagueTabs.register('prospects', {
   render(data, ctx) {
     TOP100 = (data && data.top100) || []; ALL_PROSPECTS = (data && data.all_prospects) || [];
     if (data && data.year != null) CURRENT_YEAR = data.year;
-    if (!TOP100.length && !ALL_PROSPECTS.length) { prospectLayout.classList.add('lt-hidden'); ctx.container.innerHTML = '<div class="lt-empty"><p>No prospects available yet. Run a league refresh once player ratings and prospects are loaded to populate rankings.</p><a class="lt-cta" href="/settings">Open Settings</a></div>'; return; }
+    if (!TOP100.length && !ALL_PROSPECTS.length) { prospectLayout.classList.add('lt-hidden'); ctx.container.innerHTML = '<div class="lt-empty"><p>No prospects available yet. Run Refresh from the top bar once player ratings are loaded, or check your league setup in Settings.</p><a class="lt-cta" href="/settings">Open Settings</a></div>'; return; }
     ctx.container.innerHTML = ''; populateProspectControls(); currentMode = 'top100'; clearActive(); top100Btn.classList.add('active');
     top100FilterWrap.style.display = ''; prospectSearch.value = ''; prospectLayout.classList.remove('lt-hidden');
     renderHead(); renderProspects(TOP100, 100);

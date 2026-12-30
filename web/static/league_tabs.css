@@ -51,6 +51,7 @@
 .lt-pos-delta-zero, .lt-pos-dim, .lt-pos-empty { color: var(--text-dim); } .lt-pos-empty { text-align: left; }
 .lt-pos-table tr.highlight .lt-pos-delta-zero, .lt-pos-table tr.highlight .lt-pos-dim, .lt-pos-table tr.highlight .chipc-label, .lt-pos-table tr.highlight .dev-onpace, .lt-prospect-table tr.highlight .text-dim, .lt-prospect-table tr.highlight .chipc-label, .lt-prospect-table tr.highlight .dev-onpace, .lt-prospect-table tr.highlight .eta-far, .lt-prospect-table .fv-badge-gray, .lt-prospect-table .lvl-low { color: var(--text); color: color-mix(in srgb, var(--text) 72%, var(--text-dim)); }
 .lt-prospect-table .fv-badge-blue, .lt-prospect-table .lvl-aaa { background-color: var(--surface); border: 1px solid var(--border); }
+.lt-prospect-table .surplus-track { justify-content: flex-end; gap: 6px; } .lt-prospect-table .surplus-val { min-width: 52px; text-align: right; } .lt-prospect-table .chipc { margin-left: 0; }
 .lt-pos-table tr.highlight .fa-tag { color: var(--text); }
 .lt-prospect-wrap { flex: 1 1 960px; max-width: 100%; }
 .lt-prospect-modes { flex-wrap: wrap; row-gap: 4px; }

@@ -98,12 +98,13 @@ function exportTableCSV(tableId, filename) {
 
   // Data rows (only visible)
   var skipFirst = thead && thead.querySelector('th') && thead.querySelector('th').textContent.trim() === '⚖';
+  var useText = table.hasAttribute('data-csv-text');
   table.querySelectorAll('tbody tr').forEach(function(tr) {
     if (tr.style.display === 'none') return;
     var cells = [];
     tr.querySelectorAll('td').forEach(function(td, i) {
       if (skipFirst && i === 0) return;
-      var val = td.getAttribute('data-sort-value') || td.textContent.trim();
+      var val = useText ? td.textContent.trim() : (td.getAttribute('data-sort-value') || td.textContent.trim());
       cells.push('"' + val.replace(/"/g, '""') + '"');
     });
     if (cells.length > 0) rows.push(cells.join(','));
