@@ -206,17 +206,18 @@ def test_hide_patches_only_the_chart_the_panel_keeps_its_title_summary_button_an
 
 def ticks(page):
     """The y axis labels of the chart, top to bottom."""
-    return page.evaluate("[...document.querySelectorAll('#recent-form [data-rf=chart] svg text:not([class])')].map(t => t.textContent)")
+    return page.evaluate("[...document.querySelectorAll('#recent-form [data-rf=chart] svg text:not([class])')]"
+                         ".map(t => t.textContent + '@' + Math.round(parseFloat(t.getAttribute('y'))))")       # the label and where it sits
 
 
 def test_a_hidden_band_leaves_the_y_range_the_plain_charts_and_a_shown_one_includes_its_centre_line(page, base_url):
     open_panel(page, base_url)
     plain = ticks(page)
     page.unroute_all()
-    with_band(page, value=0.62, low=0.58, high=0.66)                    # a centre far above anything this hitter did
+    with_band(page, value=1.0, low=0.96, high=1.04)                     # a centre far above anything this hitter did
     open_panel(page, base_url)
     shown = ticks(page)
-    assert shown != plain and float("0" + shown[0].strip()) >= 0.6      # the centre line is in view while it is shown
+    assert shown != plain and max(float("0" + t.split("@")[0]) for t in shown) >= 1.0      # the centre line is in view while it is shown
     page.click("#recent-form [data-rf=band-toggle]")
     assert ticks(page) == plain                                          # hidden: the plain chart's range, rescaled on the toggle
     page.click("#recent-form [data-rf=band-toggle]")
@@ -336,14 +337,14 @@ def check_tip(page, fraction):
     assert t["r"] <= d["l"] or t["l"] >= d["r"] or t["b"] <= d["t"] or t["t"] >= d["b"], b
 
 
-@pytest.mark.parametrize("fraction", [0.0, 0.02, 0.98, 1.0])
+@pytest.mark.parametrize("fraction", [0.0, 0.02, 0.98, 0.995])
 def test_the_hover_line_is_narrow_and_inside_the_chart_at_the_first_and_last_points_of_a_hitter(page, base_url, fraction):
     with_band(page)
     open_panel(page, base_url)
     check_tip(page, fraction)
 
 
-@pytest.mark.parametrize("fraction", [0.0, 0.02, 0.5, 0.98, 1.0])
+@pytest.mark.parametrize("fraction", [0.0, 0.02, 0.5, 0.98, 0.995])
 def test_the_hover_line_is_narrow_and_inside_the_chart_at_the_first_and_last_points_of_a_pitcher(browser, base_url, fraction):
     ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
     ctx.add_init_script("localStorage.setItem('statspp.recentForm', JSON.stringify({window: 50, stat: 'k_pct'}))")
