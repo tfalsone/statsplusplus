@@ -52,14 +52,15 @@
     return 0.2126 * ch(d[0]) + 0.7152 * ch(d[1]) + 0.0722 * ch(d[2]);
   }
 
-  /* each ribbon label takes white or near-black (#111), whichever has the higher contrast on its segment's computed colour: one of
-     the two always clears 4.5:1, so no tint, grey or slate can make a label hard to read */
+  /* each ribbon label takes white or black, whichever has the higher contrast on its segment's computed colour. The two cross at a
+     luminance of about 0.18, where both are about 4.58:1, so the better of the two is never under 4.5:1 (a near-black such as #111
+     is not enough: it leaves a band of reds near 4.3:1). The browser test sweeps the whole tint scale to hold this. */
   function pickLabels(scope) {
     var labs = scope.querySelectorAll('text.bbc-seglab');
     for (var i = 0; i < labs.length; i += 1) {
       var seg = scope.querySelector('rect.bbc-seg.k-' + labs[i].getAttribute('data-k'));
       var L = luminance(getComputedStyle(seg).fill);
-      var onWhite = 1.05 / (L + 0.05), onDark = (L + 0.05) / (0.0056 + 0.05);       /* #111 has a luminance of about 0.0056 */
+      var onWhite = 1.05 / (L + 0.05), onDark = (L + 0.05) / 0.05;                     /* black has a luminance of 0 */
       labs[i].setAttribute('class', onDark > onWhite ? 'bbc-seglab dark' : 'bbc-seglab');
     }
   }
@@ -184,9 +185,10 @@
       var r = root.getBoundingClientRect(), tw = tip.offsetWidth;
       var left = event.clientX - r.left + 12;
       tip.style.left = Math.max(0, left + tw > r.width ? r.width - tw - 4 : left) + 'px';
-      /* over the gauge the tip sits above the pointer, so it never covers "deserved", "unlucky" or "lucky" under the track */
-      var above = t.ownerSVGElement && t.ownerSVGElement.getAttribute('class') === 'bbc-gauge';
-      tip.style.top = (above ? event.clientY - r.top - tip.offsetHeight - 14 : event.clientY - r.top + 14) + 'px';
+      /* over the gauge the tip goes under the whole gauge, so it covers none of its words ("produced" above the track, "unlucky",
+         "deserved" and "lucky" under it); elsewhere it follows the pointer */
+      var g = t.ownerSVGElement && t.ownerSVGElement.getAttribute('class') === 'bbc-gauge' ? t.ownerSVGElement.getBoundingClientRect() : null;
+      tip.style.top = (g ? g.bottom - r.top + 6 : event.clientY - r.top + 14) + 'px';
     });
     ui.body.addEventListener('pointerleave', function () { tip.hidden = true; });
   }
@@ -226,9 +228,9 @@
   /* one short sentence per figure */
   function legend(d) {
     var pit = d.side === 'pitcher', tinted = KINDS.some(function (k) { return d.mix.tint[k] !== null && d.mix.tint[k] !== undefined; });
-    var gold = d.mix.barrel ? '; gold is barrels, the tick is the league' : '';
+    var gold = d.mix.barrel ? ', gold barrels (tick: the league)' : '';
     var ribbonLine = (tinted
-      ? 'Ribbon: red is better' + (pit ? ' (fewer or softer hits allowed)' : '') + ', blue is worse, triangles mark the league'
+      ? 'Ribbon: ' + (pit ? 'red means softer hits allowed, blue harder' : 'red is better, blue worse') + ', triangles the league'
       : 'Ribbon: triangles mark the league\u2019s mix') + gold + '.';
     return d.luck ? ribbonLine + ' Gauge: grey bars are the league\u2019s ' + (pit ? 'pitchers' : 'hitters') + '.' : ribbonLine;
   }

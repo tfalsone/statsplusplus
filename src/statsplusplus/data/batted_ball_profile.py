@@ -120,7 +120,7 @@ def luck_key(gap: float, bip: int, side: str) -> Optional[str]:
 def figures(t: dict[str, Any]) -> dict[str, Any]:
     """Every figure of one player's season totals; None where the denominator is missing (a failed gate has no model figures).
 
-    ``sum_ev`` and the counts are NOT NULL in ``batted_ball_season`` (and ``hard_ev_cut`` in the league row), so they need no guard."""
+    ``sum_ev`` (``batted_ball_season``) and ``hard_ev_cut`` (the league row) are NOT NULL in the schema, so they need no guard."""
     bip = t["bip"]
     xw = t["sum_xwoba"] / t["xwoba_bip"] if t["sum_xwoba"] is not None and t["xwoba_bip"] else None
     woba = t["sum_woba"] / t["woba_bip"] if t["sum_woba"] is not None and t["woba_bip"] and xw is not None else None

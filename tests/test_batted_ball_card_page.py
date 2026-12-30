@@ -87,9 +87,9 @@ def test_the_new_ui_files_use_no_inline_script_scoped_styles_tokens_and_textcont
     for sel in re.findall(r"([^{}]+)\{", css):
         for part in sel.split(","):
             assert part.strip().startswith(".bbc"), part
-    # the only fixed colours are the data-viz ones: label white and near-black (picked per tint for contrast) and the barrels' gold;
+    # the only fixed colours are the data-viz ones: label white or black (picked per tint for contrast) and the barrels' gold;
     # luck has no good or bad colour, only neutral tones
-    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#111", "#f5c542"}    # labels white or near-black, gold barrels
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#000", "#f5c542"}    # labels white or black, gold barrels
 
 
 def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_sweep():
