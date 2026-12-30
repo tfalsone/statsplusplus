@@ -17,4 +17,4 @@ Shots 1 to 6 and 10 exist at 1240 px (`-desktop`, cropped to the card except 2 a
 
 **Data caveat.** The snapshot's earlier season is the real season's first half relabelled, so only the newest season is real data.
 
-**Card height (trim, Session 163).** At 1240 px the card is 713 px tall for a hitter and a pitcher (was 854 and 820 px); at the real 390 px it is 939 to 1059 px (was 1063 to 1176 px). The map is about 610 px of the desktop height. Numbers: `shots/_measurements.json`.
+**Card height (trim, Session 163).** At 1240 px the card is 713 px tall for a hitter and a pitcher (was 854 and 820 px); at the real 390 px it is 956 to 1076 px (was 1063 to 1176 px). The map is about 610 px of the desktop height. A pitcher's column (class key, result key, legend, numbers: no gauge) is about 283 px tall beside it, so it leaves about 330 px of empty space beside the map; a hitter's column is about 408 px. Numbers: `shots/_measurements.json`.
