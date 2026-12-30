@@ -556,6 +556,16 @@ def test_the_route_returns_the_panel_data_with_the_default_window_and_stat(route
 
 
 @pytest.mark.real_web
+def test_the_route_carries_the_ratings_band_block_for_every_stat_and_window(route_client):
+    for q in ("", "?window=25&stat=k_pct", "?window=100&stat=ops", "?window=50&stat=xwoba"):
+        j = route_client.get(f"/api/player/{HITTER}/recent-form{q}").get_json()
+        e = j["expected"]
+        assert set(e) == {"shown", "reason", "value", "low", "high", "note"}
+        assert e["shown"] is False and e["reason"]               # the fixture league is far too small to fit; the panel is whole
+        assert j["available"] is True
+
+
+@pytest.mark.real_web
 def test_the_route_takes_a_window_and_a_stat(route_client):
     j = route_client.get(f"/api/player/{HITTER}/recent-form?window=25&stat=k_pct").get_json()
     assert j["window"] == 25 and j["stat"] == "k_pct" and len(j["points"]) == days_of(130, 25) == 53
