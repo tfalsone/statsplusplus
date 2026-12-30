@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 160, review round 1 — the Statcast tab (`#145`)
+
+- **Colours.** The class colours are now the owner's palette words (bright red, orange-pink, light orange-yellow, light blue, medium blue, beige-tan), each 3.5:1 or more against the card; an out is a dark dot with a pale outline (it was a grey that disappeared on the Weak tan); a triple is magenta. The ribbon's barrel strip is the same red. A test checks each colour's hue family, contrast and distance from the others.
+- **Focus.** Pressing "Show all" moves the focus to the first result button before it hides. A tab's focus ring is inside the tab, and the Statcast tab is scrolled into view inside the tab bar at narrow widths.
+- **Nothing to show.** The tab says "No Statcast data for this player yet." or, after a failed first load, "Could not load the Statcast data." with Try again. The teaser holds its height while its reply is on the way, says "too few batted balls" for a player under 50, and gives its height back when there is nothing.
+- **Class key.** The league's share is also in text for a screen reader.
+- **Removed.** The old grid map's styles in `batted_balls.css`.
+
+---
+
 ## Session 160 — The Statcast tab (`#145`, Statcast slice 2)
 
 - **`/player/<pid>/statcast`.** The batted-ball card moves off the player page onto a Statcast tab (after Advanced), with the player page's header and tab bar. The player page keeps Recent form and a one-line Statcast teaser (`_statcast_teaser.html`, `statcast_teaser.js`, `?brief=1`); a player with no batted-ball rows has neither the tab nor the teaser, and the address redirects to the player page.

@@ -5,7 +5,7 @@ Usage: PREVIEW_URL=http://127.0.0.1:<port> HITTER=<id> BIG_HITTER=<id> SMALL_HIT
 HITTER and PITCHER have a few hundred balls (a dot each), BIG_HITTER over 500, SMALL_HITTER under 100, DENSE_PITCHER over 700 balls (drawn as counts
 per bin), NO_ROWS has no batted-ball rows (no Statcast tab). Desktop shots are cropped to the card (or the page); the 390 px shots are the REAL page at
 a 390 px viewport, not clipped or restyled. The page is wider than the viewport at that width because of its header (issue #141), which is on every
-page; the tab bar scrolls inside itself and the card fits inside its own column. Prints the page and card widths and any page or console errors as JSON.
+page; the tab bar scrolls inside itself and the card fits inside its own column. Prints the page, card and tab-bar widths and any page or console errors as JSON.
 """
 import json
 import os
@@ -55,7 +55,8 @@ def shot(pg, name, narrow, tag):
 
 def widths(pg, key):
     LOG[key] = pg.evaluate("""() => { const c = document.getElementById('batted-balls'); return {scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth, cardOverflow: c.scrollWidth - c.clientWidth, cardHeight: Math.round(c.getBoundingClientRect().height)}; }""")
+      clientWidth: document.documentElement.clientWidth, cardOverflow: c.scrollWidth - c.clientWidth, cardHeight: Math.round(c.getBoundingClientRect().height),
+      tabBar: (() => { const b = document.querySelector('.tab-bar-scroll'); return {clientWidth: b.clientWidth, scrollWidth: b.scrollWidth, scrollLeft: Math.round(b.scrollLeft)}; })()}; }""")
 
 
 with sync_playwright() as p:

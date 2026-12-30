@@ -4,31 +4,56 @@
   "scrollWidth": 1240,
   "clientWidth": 1240,
   "cardOverflow": 0,
-  "cardHeight": 854
+  "cardHeight": 854,
+  "tabBar": {
+   "clientWidth": 1192,
+   "scrollWidth": 1192,
+   "scrollLeft": 0
+  }
  },
  "pitcher-desktop": {
   "scrollWidth": 1240,
   "clientWidth": 1240,
   "cardOverflow": 0,
-  "cardHeight": 820
+  "cardHeight": 820,
+  "tabBar": {
+   "clientWidth": 1192,
+   "scrollWidth": 1192,
+   "scrollLeft": 0
+  }
  },
  "hitter-over-500-balls-desktop": {
   "scrollWidth": 1240,
   "clientWidth": 1240,
   "cardOverflow": 0,
-  "cardHeight": 854
+  "cardHeight": 854,
+  "tabBar": {
+   "clientWidth": 1192,
+   "scrollWidth": 1192,
+   "scrollLeft": 0
+  }
  },
  "hitter-under-100-balls-desktop": {
   "scrollWidth": 1240,
   "clientWidth": 1240,
   "cardOverflow": 0,
-  "cardHeight": 820
+  "cardHeight": 820,
+  "tabBar": {
+   "clientWidth": 1192,
+   "scrollWidth": 1192,
+   "scrollLeft": 0
+  }
  },
  "pitcher-over-700-balls-as-bins-desktop": {
   "scrollWidth": 1240,
   "clientWidth": 1240,
   "cardOverflow": 0,
-  "cardHeight": 820
+  "cardHeight": 820,
+  "tabBar": {
+   "clientWidth": 1192,
+   "scrollWidth": 1192,
+   "scrollLeft": 0
+  }
  },
  "player-page-hitter-desktop": [
   1240,
@@ -44,31 +69,56 @@
   "scrollWidth": 844,
   "clientWidth": 390,
   "cardOverflow": 0,
-  "cardHeight": 1176
+  "cardHeight": 1176,
+  "tabBar": {
+   "clientWidth": 342,
+   "scrollWidth": 576,
+   "scrollLeft": 161
+  }
  },
  "pitcher-narrow": {
   "scrollWidth": 844,
   "clientWidth": 390,
   "cardOverflow": 0,
-  "cardHeight": 1063
+  "cardHeight": 1063,
+  "tabBar": {
+   "clientWidth": 342,
+   "scrollWidth": 576,
+   "scrollLeft": 161
+  }
  },
  "hitter-over-500-balls-narrow": {
   "scrollWidth": 844,
   "clientWidth": 390,
   "cardOverflow": 0,
-  "cardHeight": 1176
+  "cardHeight": 1176,
+  "tabBar": {
+   "clientWidth": 342,
+   "scrollWidth": 576,
+   "scrollLeft": 161
+  }
  },
  "hitter-under-100-balls-narrow": {
   "scrollWidth": 844,
   "clientWidth": 390,
   "cardOverflow": 0,
-  "cardHeight": 1142
+  "cardHeight": 1142,
+  "tabBar": {
+   "clientWidth": 342,
+   "scrollWidth": 576,
+   "scrollLeft": 161
+  }
  },
  "pitcher-over-700-balls-as-bins-narrow": {
   "scrollWidth": 844,
   "clientWidth": 390,
   "cardOverflow": 0,
-  "cardHeight": 1097
+  "cardHeight": 1097,
+  "tabBar": {
+   "clientWidth": 342,
+   "scrollWidth": 576,
+   "scrollLeft": 161
+  }
  },
  "player-page-hitter-narrow": [
   844,
