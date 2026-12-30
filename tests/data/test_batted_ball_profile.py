@@ -103,7 +103,8 @@ def test_the_vocabulary_table_has_every_phrase_the_card_can_say():
     assert bbp.PHRASES["type"]["pitcher"] == {"gb": "Ground-ball pitcher", "fb": "Fly-ball pitcher", "even": "Balanced pitcher"}
     assert bbp.PHRASES["quality"]["batter"] == {"good": "Strong contact", "even": "Average contact", "bad": "Weak contact"}
     assert bbp.PHRASES["quality"]["pitcher"] == {"good": "Limits hard contact", "even": "Average contact allowed", "bad": "Gives up hard contact"}
-    assert bbp.PHRASES["luck"] == {"lucky": "Running lucky", "unlucky": "Running unlucky", "even": "About even"}
+    assert bbp.PHRASES["gap"] == {"ahead": "Results ahead of contact", "behind": "Results behind contact", "even": "Results in line with contact"}
+    assert "lucky" not in repr(bbp.PHRASES).lower()
 
 
 LG_MIX = {"gb": 42.0, "ld": 20.0, "fb": 29.0, "pu": 9.0}
@@ -131,17 +132,13 @@ def test_the_quality_is_his_expected_value_against_the_leagues_by_three_hundredt
     assert bbp.quality_key(xw, 0.379, side) == expect
 
 
-def test_the_luck_band_narrows_with_the_batted_balls_and_there_is_no_verdict_below_the_minimum():
-    assert bbp.luck_band(100) == pytest.approx(bbp.LUCK_SD_PER_BALL / 10)
-    assert bbp.luck_band(400) < bbp.luck_band(100) < bbp.luck_band(50)
-    assert bbp.luck_key(0.070, 100, "batter") == "lucky" and bbp.luck_key(-0.070, 100, "batter") == "unlucky"
-    assert bbp.luck_key(0.040, 400, "batter") == "lucky"           # the same gap is a verdict over more balls
-    assert bbp.luck_key(0.040, 100, "batter") == "even"
-    assert bbp.luck_key(0.200, 49, "batter") is None               # below the minimum: nothing to say
-
-
-def test_a_pitcher_who_allowed_less_than_his_contact_deserved_is_running_lucky():
-    assert bbp.luck_key(-0.080, 200, "pitcher") == "lucky" and bbp.luck_key(0.080, 200, "pitcher") == "unlucky"
+def test_the_gap_band_narrows_with_the_batted_balls_and_there_is_no_verdict_below_the_minimum():
+    assert bbp.gap_band(100) == pytest.approx(bbp.GAP_SD_PER_BALL / 10)
+    assert bbp.gap_band(400) < bbp.gap_band(100) < bbp.gap_band(50)
+    assert bbp.gap_key(0.070, 100) == "ahead" and bbp.gap_key(-0.070, 100) == "behind"
+    assert bbp.gap_key(0.040, 400) == "ahead"           # the same gap is a verdict over more balls
+    assert bbp.gap_key(0.040, 100) == "even"
+    assert bbp.gap_key(0.200, 49) is None               # below the minimum: nothing to say
 
 
 # --- the payload
@@ -182,10 +179,10 @@ def test_a_hitters_payload_matches_his_balls_and_the_league(built):
     assert out["mix"]["shares"]["gb"] == pytest.approx(gb, abs=0.06)
     assert out["mix"]["league"]["gb"] == pytest.approx(100 * lg["lg_gb"], abs=0.06)
     assert out["headline"]["type"] in bbp.PHRASES["type"]["batter"].values() and out["headline"]["quality"] in bbp.PHRASES["quality"]["batter"].values()
-    xw, woba = out["luck"]["expected"], out["luck"]["produced"]
-    assert out["luck"]["gap"] == pytest.approx(woba - xw, abs=0.0006)
-    assert out["luck"]["word"] in bbp.PHRASES["luck"].values() and len(out["luck"]["hist"]) == bbp.HIST_BINS
-    assert sum(out["luck"]["hist"]) > 0
+    xw, woba = out["results"]["expected"], out["results"]["produced"]
+    assert out["results"]["gap"] == pytest.approx(woba - xw, abs=0.0006)
+    assert out["results"]["word"] in bbp.PHRASES["gap"].values() and len(out["results"]["hist"]) == bbp.HIST_BINS
+    assert sum(out["results"]["hist"]) > 0 and "luck" not in out
     labels = [n_["label"] for n_ in out["numbers"]]
     assert "How hard he hits it" in labels and "Sprint speed" in labels
     assert out["gate"] is True and out["mix"]["barrel"]["value"] >= 0 and out["summary"]
@@ -197,7 +194,7 @@ def test_a_pitchers_payload_is_the_balls_he_allowed_and_has_no_sprint_speed(buil
     assert out["title"] == "Batted balls allowed" and out["side"] == "pitcher"
     assert out["headline"]["type"] in bbp.PHRASES["type"]["pitcher"].values()
     assert "Sprint speed" not in [n["label"] for n in out["numbers"]]
-    assert out["luck"]["kind"] in ("lucky", "unlucky", "even")
+    assert out["results"] is None and "luck" not in out          # a pitcher has no verdict against his contact and no gauge
 
 
 def test_the_ribbon_tint_is_his_value_per_kind_against_the_leagues_and_flips_for_a_pitcher(built):
@@ -221,9 +218,10 @@ def test_a_season_whose_gate_failed_leaves_out_every_expected_figure(league):
     conn = get_connection(league)
     bba.refresh(conn, league)
     out = bbp.profile(conn, league, HITTER, "batter")
-    assert out["state"] == "ok" and out["gate"] is False and out["luck"] is None
-    assert out["headline"]["quality"] is None and out["mix"]["barrel"] is None and set(out["mix"]["tint"].values()) == {None}
-    assert not [n for n in out["numbers"] if "should have" in n["label"] or n["label"] == "Barrels"]
+    assert out["state"] == "ok" and out["gate"] is False and out["results"] is None
+    assert out["headline"]["quality"] is None and set(out["mix"]["tint"].values()) == {None}
+    assert out["mix"]["barrel"] is not None, "barrels are a class of ball, which needs no contact model"
+    assert not [n for n in out["numbers"] if "should have" in n["label"]]
     conn.close()
 
 
@@ -284,12 +282,11 @@ def test_exactly_three_hundredths_is_a_quality_verdict_either_way():
 
 
 def test_a_gap_exactly_on_the_band_edge_is_a_verdict():
-    band = bbp.LUCK_SD_PER_BALL / math.sqrt(100)                   # 0.058, a float a hair under it
-    assert bbp.luck_key(0.058, 100, "batter") == "lucky" and bbp.luck_key(-0.058, 100, "batter") == "unlucky"
-    assert bbp.luck_key(round(band, 3), 100, "batter") == "lucky"
-    assert bbp.luck_key(0.057, 100, "batter") == "even"
-    assert bbp.luck_key(-0.058, 100, "pitcher") == "lucky"
-    assert bbp.luck_key(0.344 - 0.286, 100, "batter") == "lucky"              # a gap of 0.058 worked out in floats (0.05799...)
+    band = bbp.GAP_SD_PER_BALL / math.sqrt(100)                   # 0.058, a float a hair under it
+    assert bbp.gap_key(0.058, 100) == "ahead" and bbp.gap_key(-0.058, 100) == "behind"
+    assert bbp.gap_key(round(band, 3), 100) == "ahead"
+    assert bbp.gap_key(0.057, 100) == "even"
+    assert bbp.gap_key(0.344 - 0.286, 100) == "ahead"              # a gap of 0.058 worked out in floats (0.05799...)
 
 
 def test_the_histogram_bars_are_exact_and_scores_past_the_span_are_counted_as_overflow():
@@ -309,27 +306,21 @@ def test_the_league_histogram_pools_the_players_with_fifty_or_more_balls(league)
     conn = hand_league(league, [(1, 100, 0.380, 0.380 + gap(12)), (2, 100, 0.380, 0.380 + gap(3)), (3, 100, 0.380, 0.380 + gap(3)),
                                 (4, 100, 0.380, 0.380 + 0.30), (5, 49, 0.380, 0.380 + gap(20))])        # 5 is under fifty: not pooled
     bbp.clear_histogram_cache()
-    bars, scores, overflow = bbp.league_luck(conn, "batter", HAND_YEAR, "sig-1")
+    bars, scores, overflow = bbp.league_gap(conn, HAND_YEAR, "sig-1")
     expect = [0] * bbp.HIST_BINS
     expect[3], expect[12], expect[23] = 2, 1, 1
     assert bars == expect and len(scores) == 4 and overflow == {"low": 0, "high": 1}
     conn.close()
 
 
-def test_a_pitchers_score_is_flipped_and_his_standing_is_among_pitchers(league):
-    # four pitchers who allowed less than their contact deserved by 0.06, 0.02, 0.00 and -0.04: lucky scores 0.06, 0.02, 0, -0.04
+def test_a_pitcher_has_no_verdict_against_his_contact_and_no_gauge_data(league):
     conn = hand_league(league, [(11, 200, 0.380, 0.320), (12, 200, 0.380, 0.360), (13, 200, 0.380, 0.380), (14, 200, 0.380, 0.420)],
                        side="pitcher")
     bbp.clear_histogram_cache()
     out = bbp.profile(conn, league, 11, "pitcher")
-    luck = out["luck"]
-    assert luck["gap"] == pytest.approx(-0.060, abs=1e-9) and luck["score"] == pytest.approx(0.060, abs=1e-9)
-    assert luck["kind"] == "lucky" and luck["word"] == "Running lucky"
-    assert luck["tip"].endswith(" Luckier than 75% of the league's pitchers.")
-    even = bbp.profile(conn, league, 14, "pitcher")["luck"]          # -0.04 at 200 balls is inside the band (0.041): no standing sentence
-    assert even["kind"] == "even" and "luckier" not in even["tip"].lower()
-    assert "the contact he allows should have allowed" in luck["tip"]
-    assert luck["overflow"] == {"low": 0, "high": 0}
+    assert out["results"] is None and "luck" not in out
+    assert "lucky" not in json.dumps(out).lower() and "produced" not in out["summary"]
+    assert out["headline"]["type"] and out["mix"]["shares"]          # type and strength of contact are still there
     conn.close()
 
 
@@ -380,8 +371,8 @@ def test_the_seasons_of_a_player_are_primary_key_lookups_not_a_table_scan(built)
 def test_the_payload_size_is_pinned_to_the_measured_size(built):
     conn, league = built
     out = bbp.profile(conn, league, HITTER, "batter")
-    size = len(json.dumps({k: v for k, v in out.items() if k != "fingerprint"}))
-    assert 2400 <= size <= 3200, size                            # the card without the map: about 2.7 KB on this fixture
+    size = len(json.dumps({k: v for k, v in out.items() if k not in ("fingerprint", "statcast")}))
+    assert 2400 <= size <= 3600, size                            # the card without either map: about 3.3 KB on this fixture
 
 
 def test_the_hard_hit_figure_carries_the_cut_as_a_note_and_no_league_figure(built):
@@ -390,11 +381,11 @@ def test_the_hard_hit_figure_carries_the_cut_as_a_note_and_no_league_figure(buil
     assert item["note"].endswith("+ mph") and "league" not in item
 
 
-def test_where_his_luck_sits_is_said_in_one_plain_sentence_either_way():
+def test_where_a_hitters_results_sit_against_his_contact_is_said_in_one_plain_sentence_either_way():
     scores = [-0.05, 0.0, 0.05]
-    assert bbp.standing(0.05, scores, False) == " Luckier than 67% of the league's hitters."
-    assert bbp.standing(-0.05, scores, True) == " Unluckier than 67% of the league's pitchers."
-    assert bbp.standing(0.0, [], False) == ""
+    assert bbp.gap_standing(0.05, scores) == " Further ahead of his contact than 67% of the league's hitters."
+    assert bbp.gap_standing(-0.05, scores) == " Further behind his contact than 67% of the league's hitters."
+    assert bbp.gap_standing(0.0, []) == ""
 
 
 # --- the contact fingerprint: his balls on the contact model's own bins inside the map's window, the league's cells, the densest halves
@@ -520,16 +511,17 @@ def test_the_middle_half_is_the_bin_edges_around_the_quartiles_and_the_top_bin_i
 def test_the_payload_with_the_fingerprint_is_pinned_to_the_measured_size(built):
     conn, league = built
     sizes = [len(json.dumps(bbp.profile(conn, league, pid, side))) for pid, side in ((HITTER, "batter"), (PITCHER, "pitcher"))]
-    assert all(8700 <= n <= 10600 for n in sizes), sizes           # measured 9,649 and 9,653 bytes on this fixture (its balls spread evenly over the map)
+    assert all(23000 <= n <= 29000 for n in sizes), sizes         # measured 26,357 and 25,792 bytes on this fixture: both maps, 600 dots (the grid map goes with the next slice)
 
 
-def test_outside_the_band_an_unlucky_hitter_is_told_how_unlucky_and_inside_it_nothing_is_said(league):
+def test_outside_the_band_a_hitter_behind_his_contact_is_told_how_far_and_inside_it_nothing_is_said(league):
     conn = hand_league(league, [(1, 400, 0.380, 0.330), (2, 400, 0.380, 0.370), (3, 400, 0.380, 0.400), (4, 400, 0.380, 0.420)])
     bbp.clear_histogram_cache()
-    out = bbp.profile(conn, league, 1, "batter")["luck"]
-    assert out["kind"] == "unlucky" and out["tip"].endswith(" Unluckier than 75% of the league's hitters.")
+    out = bbp.profile(conn, league, 1, "batter")["results"]
+    assert out["kind"] == "behind" and out["word"] == "Results behind contact"
+    assert out["tip"].endswith(" Further behind his contact than 75% of the league's hitters.")
     assert "his contact should have produced" in out["tip"]
-    assert "luckier" not in bbp.profile(conn, league, 2, "batter")["luck"]["tip"].lower()        # -0.010 at 400 balls (band 0.029)
+    assert "further" not in bbp.profile(conn, league, 2, "batter")["results"]["tip"].lower()        # -0.010 at 400 balls (band 0.029)
     conn.close()
 
 
@@ -547,14 +539,14 @@ def test_a_score_exactly_on_the_span_is_inside_it_and_only_beyond_it_is_overflow
     assert bbp.histogram([bbp.HIST_SPAN + 1e-9, -bbp.HIST_SPAN - 1e-9])[1] == {"low": 1, "high": 1}
 
 
-def test_the_luck_cache_is_emptied_when_it_reaches_64_entries(league):
+def test_the_gap_cache_is_emptied_when_it_reaches_64_entries(league):
     conn = hand_league(league, [(1, 100, 0.38, 0.40)])
     bbp.clear_histogram_cache()
-    for i in range(bbp._LUCK_CACHE_MAX):
-        bbp.league_luck(conn, "batter", HAND_YEAR, f"sig-{i}")
-    assert len(bbp._LUCK_CACHE) == bbp._LUCK_CACHE_MAX
-    bbp.league_luck(conn, "batter", HAND_YEAR, "one-more")
-    assert len(bbp._LUCK_CACHE) == 1 and any(k[-1] == "one-more" for k in bbp._LUCK_CACHE)
+    for i in range(bbp._GAP_CACHE_MAX):
+        bbp.league_gap(conn, HAND_YEAR, f"sig-{i}")
+    assert len(bbp._GAP_CACHE) == bbp._GAP_CACHE_MAX
+    bbp.league_gap(conn, HAND_YEAR, "one-more")
+    assert len(bbp._GAP_CACHE) == 1 and any(k[-1] == "one-more" for k in bbp._GAP_CACHE)
     conn.close()
 
 

@@ -90,8 +90,8 @@ def test_the_new_ui_files_use_no_inline_script_scoped_styles_tokens_and_textcont
         for part in sel.split(","):
             assert part.strip().startswith(".bbc"), part
     # the only fixed colours are the data-viz ones: label white or black (picked per tint for contrast) and the barrels' gold;
-    # luck has no good or bad colour, only neutral tones
-    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#000", "#f5c542"}    # labels white or black, gold barrels
+    # the results gap has no good or bad colour, only neutral tones
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", css)) <= {"#fff", "#000", "#e8322c", "#f5c542"}    # labels white or black, the Barrel class red on the ribbon's strip, gold on the grid map's zone
 
 
 def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_sweep():
@@ -102,8 +102,18 @@ def test_the_cards_red_and_blue_are_the_recent_form_panels_and_there_is_no_hue_s
         value = re.search(re.escape(theirs) + r":\s*([^;]+);", rf).group(1).strip()
         assert re.search(re.escape(mine) + r":\s*" + re.escape(value) + ";", css), (mine, value)
     assert "240 -" not in css and "calc(240" not in css                         # the old 240-to-0 hue sweep through green is gone
-    assert "#2ecc71" not in css and "#b88ad0" not in css and "#9b59b6" not in css  # luck has no good or bad colour
+    assert "#2ecc71" not in css and "#b88ad0" not in css and "#9b59b6" not in css  # the results gap has no good or bad colour
     assert not re.search(r"rgb\(|hsl\((?!calc|\d)", css.replace("rgba(", "").replace("hsl(215", "").replace("hsl(calc", ""))
     js = (STATIC / "batted_balls.js").read_text()
     assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "{{" not in js and "document.write" not in js
     assert "eval(" not in js
+
+
+def test_the_barrel_red_is_written_once_in_a_token_and_the_strip_uses_it():
+    css = (STATIC / "batted_balls.css").read_text()
+    assert len(re.findall(r"--bbc-class-barrel:\s*#e8322c;", css)) == 1
+    assert re.search(r"\.bbc svg \.bbc-barrel \{ fill: var\(--bbc-class-barrel\); \}", css)
+    src = (_ROOT / "src" / "statsplusplus" / "ball_classes.py").read_text()
+    assert "--bbc-class-barrel" in src and "e8322c" not in src and "d42f2b" not in src, "the docstring names the token, not a value"
+    for path in list(STATIC.glob("*.css")) + list(STATIC.glob("*.js")):
+        assert "d42f2b" not in path.read_text(), path.name           # the earlier value is nowhere

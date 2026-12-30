@@ -31,13 +31,18 @@ def test_a_hitter_gets_his_newest_season_and_the_card_data(client_a):
     d = get(client_a, 100)
     assert d["show"] and d["state"] == "ok" and d["side"] == "batter" and d["season"] == 2033 and d["seasons"] == [2033, 2032, 2031]
     assert d["title"] == "Batted balls" and d["bip"] >= 50 and d["gate"] is True
-    assert d["luck"]["word"] in ("Running lucky", "Running unlucky", "About even") and len(d["luck"]["hist"]) == 24
+    assert d["results"]["word"] in ("Results ahead of contact", "Results behind contact", "Results in line with contact") and len(d["results"]["hist"]) == 24
+    assert "luck" not in d and "lucky" not in str(d).lower()
+    sc = d["statcast"]
+    assert [c["key"] for c in sc["classes"]] == ["barrel", "solid", "flare", "topped", "under", "weak"] and (len(sc["balls"]) if sc["balls"] else sum(sum(c[2:]) for c in sc["cells"])) == d["bip"]
+    assert all(len(b) == 5 and isinstance(b[0], int) and isinstance(b[1], int) for b in (sc["balls"] or [])) and sc["regions"]
     assert set(d["mix"]["shares"]) == {"gb", "ld", "fb", "pu"} and d["summary"]
 
 
 def test_a_pitcher_gets_the_balls_he_allowed(client_a):
     d = get(client_a, 101)
     assert d["side"] == "pitcher" and d["title"] == "Batted balls allowed" and d["headline"]["type"].endswith("pitcher")
+    assert d["results"] is None and d["statcast"]["classes"], "a pitcher keeps his map and has no verdict against his contact"
 
 
 def test_the_season_asked_for_is_the_one_returned_and_a_season_he_has_no_rows_for_is_empty(client_a):
@@ -52,7 +57,7 @@ def test_a_player_with_no_rows_gets_an_empty_payload_not_an_error(client_a):
 
 def test_a_season_whose_contact_model_failed_has_the_count_based_figures_only(client_a):
     d = get(client_a, 100, 2031)
-    assert d["state"] == "ok" and d["gate"] is False and d["luck"] is None and d["headline"]["quality"] is None
+    assert d["state"] == "ok" and d["gate"] is False and d["results"] is None and d["headline"]["quality"] is None
 
 
 def test_fewer_than_fifty_batted_balls_is_the_so_far_state(client_a):

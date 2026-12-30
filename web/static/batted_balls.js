@@ -1,6 +1,6 @@
 /* Batted-ball card on the player page (#145). Fills #batted-balls from /api/player/<pid>/batted-balls: a headline (what kind of contact,
- * how good it is, and a verdict on luck), the contact ribbon (ground balls, line drives, fly balls and popups against the league's) and
- * the luck gauge (what his contact produced against what it should have, against the league's players). The exact figures are only in a
+ * how good it is, and a verdict on how his results compare with it), the contact ribbon (ground balls, line drives, fly balls and popups against the league's) and
+ * the results gauge (what his contact produced against what it should have, against the league's hitters; none for a pitcher). The exact figures are only in a
  * collapsed "Show the numbers" disclosure; the figures answer the pointer only (a tooltip on hover, nothing on touch or keys) and each
  * is a role="img" with a text summary. The card stays hidden until the first reply has something to show, and a season change patches
  * this card only, so the rest of the page, the scroll position and the open panels stay as they are.
@@ -74,7 +74,7 @@
       q.style.setProperty('--t', String(d.headline.tone / 100));
       h.appendChild(q);
     }
-    if (d.luck && d.luck.kind) { h.appendChild(make('span', 'bbc-chip ' + d.luck.kind, d.luck.word)); }
+    if (d.results && d.results.kind) { h.appendChild(make('span', 'bbc-chip ' + d.results.kind, d.results.word)); }
     return h;
   }
 
@@ -109,9 +109,9 @@
     return svg;
   }
 
-  /* ---------------------------------------------------------------- the luck gauge */
+  /* ---------------------------------------------------------------- the results-against-contact gauge */
   function gauge(d) {
-    var L = d.luck, span = L.span, pit = d.side === 'pitcher', svg = svgEl('svg', { viewBox: '0 0 300 86', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true', 'class': 'bbc-gauge' });
+    var L = d.results, span = L.span, svg = svgEl('svg', { viewBox: '0 0 300 86', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true', 'class': 'bbc-gauge' });
     function xOf(v) { return 150 + Math.max(-1, Math.min(1, v / span)) * 142; }
     var top = Math.max.apply(null, L.hist.concat([1])), bw = 284 / L.hist.length;
     var Y = 61;                         /* the track's centre: the "produced" label above the bars, "deserved" under the ring */
@@ -123,17 +123,16 @@
     svg.appendChild(svgEl('rect', { x: 8, y: Y - 3, width: 284, height: 6, rx: 3, 'class': 'bbc-track' }));
     svg.appendChild(svgEl('rect', { x: z0.toFixed(1), y: Y - 3, width: (z1 - z0).toFixed(1), height: 6, 'class': 'bbc-even' }));
     var kind = L.kind || 'even', cx = xOf(L.score), c0 = xOf(0);
-    var whose = pit ? 'the contact he allows' : 'his contact';
     svg.appendChild(svgEl('line', { x1: c0.toFixed(1), y1: Y, x2: cx.toFixed(1), y2: Y, 'class': 'bbc-link ' + kind }));
     svg.appendChild(svgEl('circle', { cx: c0.toFixed(1), cy: Y, r: 7, 'class': 'bbc-ring',
-      'data-tip': 'Deserved: what ' + whose + ' should have ' + (pit ? 'allowed' : 'produced') + ', ' + L.expected.toFixed(3) + '.' }));
+      'data-tip': 'Contact quality: what his contact should have produced, ' + L.expected.toFixed(3) + '.' }));
     svg.appendChild(svgEl('circle', { cx: cx.toFixed(1), cy: Y, r: 6.5, 'class': 'bbc-dot ' + kind, 'data-tip': L.tip }));
     var px = Math.max(26, Math.min(274, cx));
     svg.appendChild(svgEl('line', { x1: cx.toFixed(1), y1: 15, x2: cx.toFixed(1), y2: Y - 8, 'class': 'bbc-lead' }));
-    var pl = svgEl('text', { x: px.toFixed(1), y: 11, 'text-anchor': 'middle' }); pl.textContent = 'produced'; svg.appendChild(pl);
-    var dl = svgEl('text', { x: c0.toFixed(1), y: Y + 19, 'text-anchor': 'middle' }); dl.textContent = 'deserved'; svg.appendChild(dl);
-    var a = svgEl('text', { x: 8, y: Y + 19 }); a.textContent = 'unlucky'; svg.appendChild(a);
-    var b = svgEl('text', { x: 292, y: Y + 19, 'text-anchor': 'end' }); b.textContent = 'lucky'; svg.appendChild(b);
+    var pl = svgEl('text', { x: px.toFixed(1), y: 11, 'text-anchor': 'middle' }); pl.textContent = 'results'; svg.appendChild(pl);
+    var dl = svgEl('text', { x: c0.toFixed(1), y: Y + 19, 'text-anchor': 'middle' }); dl.textContent = 'contact quality'; svg.appendChild(dl);
+    var a = svgEl('text', { x: 8, y: Y + 19 }); a.textContent = 'behind'; svg.appendChild(a);
+    var b = svgEl('text', { x: 292, y: Y + 19, 'text-anchor': 'end' }); b.textContent = 'ahead'; svg.appendChild(b);
     return svg;
   }
 
@@ -260,8 +259,8 @@
       var r = root.getBoundingClientRect(), tw = tip.offsetWidth;
       var left = event.clientX - r.left + 12;
       tip.style.left = Math.max(0, left + tw > r.width ? r.width - tw - 4 : left) + 'px';
-      /* over the gauge the tip goes under the whole gauge, so it covers none of its words ("produced" above the track, "unlucky",
-         "deserved" and "lucky" under it); elsewhere it follows the pointer */
+      /* over the gauge the tip goes under the whole gauge, so it covers none of its words ("results" above the track, "behind",
+         "contact quality" and "ahead" under it); elsewhere it follows the pointer */
       var g = t.ownerSVGElement && t.ownerSVGElement.getAttribute('class') === 'bbc-gauge' ? t.ownerSVGElement.getBoundingClientRect() : null;
       tip.style.top = (g ? g.bottom - r.top + 6 : event.clientY - r.top + 14) + 'px';
     });
@@ -302,7 +301,7 @@
       grid.appendChild(ff);
     }
     col.appendChild(figure(ribbon(d), d.summary));
-    if (d.luck) { col.appendChild(figure(gauge(d), d.luck.tip + ' ' + d.luck.word + '.')); }
+    if (d.results) { col.appendChild(figure(gauge(d), d.results.tip + ' ' + d.results.word + '.')); }
     grid.appendChild(col);
     if (!hasFp) { grid.className += ' single'; }
     ui.body.appendChild(grid);
@@ -319,13 +318,13 @@
       var m = !F.league ? 'Map: the solid line holds his densest half'
         : (pit ? 'Map: red is the contact a pitcher wants, blue is the contact he does not want; solid line the densest half, dashed the league\u2019s'
                : 'Map: red is better contact, blue is worse; solid line his densest half, dashed the league\u2019s');
-      parts.push(m + (F.barrel.length ? ', gold barrels.' : '.'));
+      parts.push(m + (F.barrel.length ? ', gold the league\u2019s best 7% by value.' : '.'));
     }
-    var gold = d.mix.barrel ? ', gold barrels (tick: the league)' : '';
+    var gold = d.mix.barrel ? ', red barrels (tick: the league)' : '';
     parts.push((tinted
       ? 'Ribbon: ' + (pit ? 'red means softer hits allowed, blue harder' : 'red is better, blue worse') + ', triangles the league'
       : 'Ribbon: triangles mark the league\u2019s mix') + gold + '.');
-    if (d.luck) { parts.push('Gauge: grey bars are the league\u2019s ' + (pit ? 'pitchers' : 'hitters') + '.'); }
+    if (d.results) { parts.push('Gauge: grey bars are the league\u2019s hitters.'); }
     return parts.join(' ');
   }
 
