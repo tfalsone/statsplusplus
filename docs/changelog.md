@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 155 — Lazy `/league` Prospects tab (`/api/league/prospects`) (`#142`, slice 3c)
+
+- **`web/api_routes.py` & `src/statsplusplus/web/routes/league.py`.** Added `GET /api/league/prospects` returning `{"top100", "all_prospects", "year"}` cached via `LeagueCache.get_or_set_league(..., copy_value=True)` (with graceful uncached fallback); dropped eager `get_top_prospects(100)` and `get_all_prospects()` calls/kwargs from `GET /league`.
+- **`web/templates/league.html`, `web/static/league_tabs.css` & `web/static/sort.js`.** Removed `prospects|tojson`, `all_prospects|tojson`, and `summary.year` Jinja-JS interpolations; wired `LeagueTabs.register('prospects', ...)` with `#prospects-status[data-lt-body]`, `.lt-hidden` on `.prospect-layout` during load/error/empty, `.lt-empty` + `/settings` CTA, retry-safe dropdown resets, HTML escaping, `data-sort` + `initSort()` rebinding across all modes, `data-sort-value` + `.lt-num` on numeric cells (incl. numeric `Ht`/`Risk`), `data-csv-text` clean CSV export in `sort.js`, accessible `devCell`/`chipHTML`, `colspan` empty-filter row, Column guide, and AA badge/alignment/narrow `.lt-prospect-*` rules. Tests: `tests/web/test_league_lazy_prospects.py`, `tests/test_web_smoke.py` (61 → 62 routes).
+
+---
+
 ## Session 154 — Batted-ball card: the contact fingerprint (`#145`, card 3 of 3)
 
 The last piece of the card the owner chose: a map of where the balls land, on the left of the ribbon and gauge. Display only: nothing feeds FV, composite or surplus, and no stored value changes.
