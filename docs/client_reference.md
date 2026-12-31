@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 173 (the aggregate of a season built in another exit-velocity unit is rebuilt on first need, `data/batted_ball_aggregate.py`, `#145`); Session 172 (the exit-velocity unit per league, `exit_velo_unit.py`, `#145`); Session 146 (the innings and league constant behind a pitcher's FIP, `data/pitcher_outs.py`, `#145`); Session 132 (`/atbats` ingest, `#145` slice 2)
+> **Writing standard:** prose · **Last verified against code:** Session 174 (each complete `/atbats` pull replaces the stored rows of its seasons, `data/atbats_ingest.py`, `#217`); Session 173 (the aggregate of a season built in another exit-velocity unit is rebuilt on first need, `data/batted_ball_aggregate.py`, `#145`); Session 172 (the exit-velocity unit per league, `exit_velo_unit.py`, `#145`); Session 146 (the innings and league constant behind a pitcher's FIP, `data/pitcher_outs.py`, `#145`); Session 132 (`/atbats` ingest, `#145` slice 2)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -441,7 +441,7 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 
 | Column | Meaning |
 |---|---|
-| `id` | PA id, unique per row. It is not chronological (not increasing with date or inning) and the sample's ids run to about 478,000 for 240,011 rows, so the id space is wider than the rows served. Whether ids repeat after a rollover has not been observed (only one season was sampled); the stored key includes the season as a precaution. There is no stored sequence: order a player's rows by date, time, game id, inning, outs and id, which cannot order a batter who bats twice in one inning exactly (602 such batter-innings in the sample) |
+| `id` | PA id, unique per row. It is not chronological (not increasing with date or inning) and the sample's ids run to about 478,000 for 240,011 rows, so the id space is wider than the rows served. Ids are not stable across pulls: after an at-bat import the same plate appearances can come back under different ids, and an old id can name a different plate appearance. Do not use `id` to recognise a plate appearance between two pulls; each complete pull is authoritative for the seasons it contains (see `plate_appearances` in `docs/system_overview.md`); a response that lacks stored plate appearances is treated as partial and changes nothing unless the operator sets `STATSPP_ATBATS_REPLACE=1` for one run (never exported). Whether ids repeat after a rollover has not been observed (only one season was sampled); the stored key includes the season as a precaution. There is no stored sequence: order a player's rows by date, time, game id, inning, outs and id, which cannot order a batter who bats twice in one inning exactly (602 such batter-innings in the sample) |
 | `player_id`, `pitcher_id` | Batter and pitcher player ids |
 | `team_id` | Batter's team id. See "Minor-league PAs" below: 64 distinct values, 34 of them major-league clubs |
 | `game_id`, `league_id` | Game id and league id |
