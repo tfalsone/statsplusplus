@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 _ROOT = Path(__file__).resolve().parents[2]; sys.path[:0] = [str(_ROOT / "web"), str(_ROOT / "tests")]
 from _fixture_league import build_fixture, remove_fixture  # noqa: E402
-_CSS, _TPL, _BASE = _ROOT / "web/static/league_tabs.css", _ROOT / "web/templates/league.html", _ROOT / "tests/ui_axe_baseline.json"
+_CSS, _TPL, _JS, _BASE = _ROOT / "web/static/league_tabs.css", _ROOT / "web/templates/league.html", _ROOT / "web/static/league_draft.js", _ROOT / "tests/ui_axe_baseline.json"
 _EMPTY = {"draft_pool": {"state": "no_data", "players": [], "picks": [], "year": 2033}, "draft_depth": {}, "num_teams": 6}
 _POP = {"draft_pool": {"state": "uploaded", "year": 2033, "picks": [{"pid": 901, "tid": 1, "round": 1, "pick": 1, "name": "Ace Prospect", "pos": "SS"}], "players": [
     {"pid": 901, "rank": 1, "pos": "SS", "bucket": "SS", "name": "Ace Prospect", "age": 19, "type": "HS", "ovr": 35, "pot": 70, "fv": 60, "fv_str": "60", "surplus": 32_000_000, "raw_surplus": 48_000_000, "acc": "H", "bats": "R", "throws": "R", "we": "H", "lead": "N", "int": "H", "bust_pct": 18, "fv_if_works": 70, "upside": "Medium", "outcome": {"dist": True, "thresholds": {"Contributor": 0.82, "Regular": 0.62, "Star": 0.30}}, "adp": {"exp_round": 1, "label": "Value"}, "tools": {"con": [35, 65], "gap": [35, 60], "pow": [30, 60], "eye": [35, 55], "spd": 65}},
@@ -15,9 +15,11 @@ _POP = {"draft_pool": {"state": "uploaded", "year": 2033, "picks": [{"pid": 901,
 _DS_RESP = {"ok": True, "settings": {"version": 1, "active_preset": "balanced", "round_groups": [{"start": 1, "end": None, "settings": {k: 0.5 for k in ("balance", "need", "acc_penalty", "survival", "personality", "arsenal", "contact_floor", "balance_strength")}}]}, "presets": {"balanced": {"balance": 0.5, "need": 0.5}}}
 _DETAIL = {"pid": 902, "name": "Fireball Arm", "pos": "SP", "bucket": "SP", "team": "—", "team_name": "", "level": "Amateur", "age": 21, "ovr": 40, "pot": 65, "fv": 55, "fv_str": "55", "eta": "—", "surplus": 24_000_000, "tools": [{"name": "Stf", "cur": 40, "fut": 65}], "defense": []}
 def test_draft_cutover_static_and_baseline_clean() -> None:
-    src, css, known = _TPL.read_text(encoding="utf-8"), _CSS.read_text(encoding="utf-8"), json.loads(_BASE.read_text(encoding="utf-8"))["known_issues"]
-    assert "insertAdjacentHTML" not in src and "{{ draft_pool" not in src and "{{ pres." not in src and "draftAutoFetched" not in src and src.index("/static/league_tabs.js") < src.index("/static/league_draft_helpers.js")
-    assert all(t in src for t in ('data-lazy-tab="draft"', 'id="draft-panel-status" data-lt-body', 'id="draft-panel-body"', "LeagueTabs.register('draft'", "LeagueDraftHelpers.renderDraftRowsBatched", "LeagueDraftHelpers.bindDraftTbodyDelegation", "LeagueDraftHelpers.renderDraftToolbarAndNeeds"))
+    src, js, css, known = _TPL.read_text(encoding="utf-8"), _JS.read_text(encoding="utf-8"), _CSS.read_text(encoding="utf-8"), json.loads(_BASE.read_text(encoding="utf-8"))["known_issues"]
+    assert "insertAdjacentHTML" not in src and "insertAdjacentHTML" not in js and "{{ draft_pool" not in src and "{{ pres." not in src and "{{" not in js and "{%" not in js and "draftAutoFetched" not in src and "draftAutoFetched" not in js
+    assert '<script src="/static/league_draft.js"></script>' in src and src.index("/static/league_tabs.js") < src.index("/static/league_draft_helpers.js") < src.index("/static/league_prospects.js") < src.index("/static/league_draft.js")
+    assert "LeagueTabs.register('draft'" not in src and all(t in src for t in ('data-lazy-tab="draft"', 'id="draft-panel-status" data-lt-body', 'id="draft-panel-body"'))
+    assert all(t in js for t in ("LeagueTabs.register('draft'", "LeagueDraftHelpers.renderDraftRowsBatched", "LeagueDraftHelpers.bindDraftTbodyDelegation", "LeagueDraftHelpers.renderDraftToolbarAndNeeds"))
     tab_end = src.index('id="draft-settings-modal"'); assert 'id="tab-draft"' in src[:tab_end] and src.index('id="tab-draft"') < src.rindex("</div>", 0, tab_end)
     for mid, tid in (("draft-settings-modal", "draft-settings-title"), ("draft-sim-modal", "draft-sim-title"), ("upload-pool-modal", "upload-pool-title")): assert re.search(rf'<div id="{mid}"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="{tid}"[^>]*>.*?<h3 id="{tid}">.*?<button type="button" class="ds-modal-close" aria-label="Close ', src, re.S)
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", re.sub(r"/\*.*?\*/", "", css, flags=re.S)) and "/league [desktop] pageerror:fdc6affa" not in known and "/league [narrow] pageerror:fdc6affa" not in known

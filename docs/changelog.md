@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 171 — Verbatim extraction of legacy Draft JS from `league.html` (`#142`, slice 3f-2)
+
+- **`web/static/league_draft.js` & `web/templates/league.html`.** Extracted the legacy inline Draft Tab JS block (`/* ── Draft Tab ── */` through `LeagueTabs.register('draft', ...)`, 1,236 lines, zero Jinja interpolations) verbatim out of `web/templates/league.html` into `web/static/league_draft.js`, loaded via `<script src="/static/league_draft.js"></script>` after `league_prospects.js` and the Trade tab script (`MY_TEAM_ID`), shrinking `web/templates/league.html` from 2,225 to 989 lines with zero behavior or API changes.
+- **`tests/web/test_league_lazy_draft_ui.py`.** Updated static cutover assertions to verify `web/static/league_draft.js` alongside `web/templates/league.html` (zero `insertAdjacentHTML`, zero `draftAutoFetched`, zero Jinja syntax in `league_draft.js`, script load order after `league_tabs.js` / `league_draft_helpers.js` / `league_prospects.js`, and `LeagueTabs.register('draft'` / `LeagueDraftHelpers.*` registration).
+
+---
+
 ## Session 170 — Pitcher percentile rankings: batted-ball rows (`#145`)
 
 - **Why.** The owner asked for the batted-ball metrics on the pitcher's percentile panel, after the Advanced tab and the Statcast tab.
