@@ -298,3 +298,11 @@ def test_the_card_payload_says_the_export_was_converted_only_for_a_kmh_league(mp
         assert ("ev_unit" in brief) == (name == "kmh")
         c.close()
     assert out["kmh"]["ev_unit"] == "kmh" and "ev_unit" not in out["mph"]
+
+
+def test_a_pitchers_barrel_counts_are_the_mph_leagues_and_follow_a_unit_change(mph_league, kmh_league):
+    a = reader.pitcher_barrel_counts(conn_of(mph_league), YEAR)
+    b = reader.pitcher_barrel_counts(conn_of(kmh_league), YEAR)
+    assert a == b and sum(v[0] for v in b.values()) / sum(v[1] for v in b.values()) < 0.3
+    (kmh_league / "config" / "league_settings.json").write_text(json.dumps({"exit_velo_unit": "mph"}))
+    assert reader.pitcher_barrel_counts(conn_of(kmh_league), YEAR, ttl=0) != b

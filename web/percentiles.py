@@ -536,7 +536,7 @@ def get_hitter_percentiles(pid, split_id=1, year=None, level=None):
 
 # ── pitcher percentiles ──────────────────────────────────────────────────
 
-def get_pitcher_percentiles(pid, split_id=1, year=None, level=None):
+def get_pitcher_percentiles(pid, split_id=1, year=None, level=None, with_contact=True):
     conn = get_db()
     current_year = get_cfg().year
     explicit_year = year is not None
@@ -766,6 +766,10 @@ def get_pitcher_percentiles(pid, split_id=1, year=None, level=None):
                        "qualified": qualified, "expected": expected,
                        "expected_range": _expected_range(expected, player_ip, rp_min_ip if is_rp else min_ip),
                        "fmt": fmt})
+    if with_contact and split_id == 1 and (level is None or level == 1):
+        # Batted-ball rows (#145): MLB only (no minor-league at-bats), after the existing rows, ranked against same-role pitchers.
+        from statsplusplus.data import pitcher_contact_rank
+        result += [{**r, "qualified": qualified} for r in pitcher_contact_rank.rank_rows(conn, pid, year)]
     return result
 
 
@@ -914,7 +918,7 @@ def get_percentile_history(pid, is_pitcher=False, split_id=1):
 
     for yr in years:
         if is_pitcher:
-            result = get_pitcher_percentiles(pid, split_id=split_id, year=yr, level=1)
+            result = get_pitcher_percentiles(pid, split_id=split_id, year=yr, level=1, with_contact=False)
         else:
             result = get_hitter_percentiles(pid, split_id=split_id, year=yr, level=1)
         if not result:
@@ -1004,7 +1008,7 @@ def get_percentile_history_all_levels(pid, is_pitcher=False):
         years = available_pctile_years(pid, is_pitcher=is_pitcher, level=lv)
         for yr in years:
             if is_pitcher:
-                result = get_pitcher_percentiles(pid, split_id=1, year=yr, level=lv)
+                result = get_pitcher_percentiles(pid, split_id=1, year=yr, level=lv, with_contact=False)
             else:
                 result = get_hitter_percentiles(pid, split_id=1, year=yr, level=lv)
             if not result:
