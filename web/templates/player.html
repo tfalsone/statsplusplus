@@ -30,18 +30,26 @@
 {% macro pitch_row(label, cur, fut, key) %}{{ rail_row(label, cur, fut, key, "pitch") }}{% endmacro %}
 
 {# Percentile grid macro #}
-{% macro pctile_grid(stats, css_class="") %}
-<div class="pctile-grid{% if stats[0] and not stats[0].qualified %} pctile-unqualified{% endif %} {{ css_class }}">
-  {% for s in stats %}
-  <div class="pctile-row">
+{% macro pctile_row(s) %}
+  <div class="pctile-row"{% if s.title %} title="{{ s.title }}"{% endif %}>
     <span class="pctile-label">{{ s.label }}</span>
-    <span class="pctile-val">{{ ("{:"+s.fmt+"}").format(s.value) }}{% if s.label in ("BB%","SO%","K%") %}%{% endif %}</span>
+    <span class="pctile-val">{{ ("{:"+s.fmt+"}").format(s.value) }}{% if s.label in ("BB%","SO%","K%") %}%{% elif s.unit %}{{ s.unit }}{% endif %}</span>
     <span class="pctile-track">{% if s.expected_range %}<span class="pctile-expected-range" style="left:{{ s.expected_range[0] }}%; width:{{ s.expected_range[1] - s.expected_range[0] }}%"></span>{% endif %}{% if s.expected is not none %}<span class="pctile-expected" style="left:{{ s.expected }}%"></span>{% endif %}<span class="pctile-fill" style="width:{{ s.pctile }}%; --pctile:{{ s.pctile }}"></span><span class="pctile-dot" style="left:{{ s.pctile }}%; --pctile:{{ s.pctile }}"></span></span>
     <span class="pctile-num" style="--pctile:{{ s.pctile }}">{{ s.pctile }}</span>
     <span class="pctile-tag{% if s.tag %} tag-{{ s.tag }}{% endif %}">{% if s.tag %}{{ {"hot":"▲ Hot","cold":"▼ Cold","lucky":"🍀 Lucky","unlucky":"▽ Unlucky"}[s.tag] }}{% endif %}</span>
   </div>
-  {% endfor %}
+{% endmacro %}
+{% macro pctile_grid(stats, css_class="") %}
+{% set extra = stats|selectattr("group")|list %}
+<div class="pctile-grid{% if stats[0] and not stats[0].qualified %} pctile-unqualified{% endif %} {{ css_class }}">
+  {% for s in stats|rejectattr("group") %}{{ pctile_row(s) }}{% endfor %}
 </div>
+{% if extra %}
+<h3 class="pctile-subhead">{{ extra[0].group }}</h3>
+<div class="pctile-grid pctile-grid-wide{% if stats[0] and not stats[0].qualified %} pctile-unqualified{% endif %} {{ css_class }}">
+  {% for s in extra %}{{ pctile_row(s) }}{% endfor %}
+</div>
+{% endif %}
 {% endmacro %}
 
 {# ═══ Reusable content blocks ═══ #}
@@ -1794,16 +1802,15 @@ function onPctileSeasonChange(pid, year) {
 }
 
 function _renderPctileData(pid, data, container, baseUrl) {
-  function buildGrid(stats) {
-    var unqualified = stats.length > 0 && !stats[0].qualified;
-    var html = '<div class="pctile-grid' + (unqualified ? ' pctile-unqualified' : '') + '">';
+  function buildRows(stats) {
+    var html = '';
     stats.forEach(function(s) {
       var fmt = s.value;
       if (s.fmt === '.3f') fmt = s.value.toFixed(3);
       else if (s.fmt === '.2f') fmt = s.value.toFixed(2);
       else if (s.fmt === '.1f') fmt = s.value.toFixed(1);
       else if (s.fmt === 'd') fmt = Math.round(s.value);
-      var suffix = (s.label === 'BB%' || s.label === 'K%' || s.label === 'SO%') ? '%' : '';
+      var suffix = (s.label === 'BB%' || s.label === 'K%' || s.label === 'SO%') ? '%' : (s.unit || '');
       var trackInner = '';
       if (s.expected_range) {
         trackInner += '<span class="pctile-expected-range" style="left:' + s.expected_range[0] + '%; width:' + (s.expected_range[1] - s.expected_range[0]) + '%"></span>';
@@ -1818,7 +1825,7 @@ function _renderPctileData(pid, data, container, baseUrl) {
         var tagMap = {"hot":"▲ Hot","cold":"▼ Cold","lucky":"🍀 Lucky","unlucky":"▽ Unlucky"};
         tagHtml = tagMap[s.tag] || '';
       }
-      html += '<div class="pctile-row">'
+      html += '<div class="pctile-row"' + (s.title ? ' title="' + String(s.title).replace(/"/g, '&quot;') + '"' : '') + '>'
         + '<span class="pctile-label">' + s.label + '</span>'
         + '<span class="pctile-val">' + fmt + suffix + '</span>'
         + '<span class="pctile-track">' + trackInner + '</span>'
@@ -1826,7 +1833,19 @@ function _renderPctileData(pid, data, container, baseUrl) {
         + '<span class="pctile-tag' + (s.tag ? ' tag-' + s.tag : '') + '">' + tagHtml + '</span>'
         + '</div>';
     });
-    html += '</div>';
+    return html;
+  }
+
+  function buildGrid(stats) {
+    var unqualified = stats.length > 0 && !stats[0].qualified;
+    var cls = 'pctile-grid' + (unqualified ? ' pctile-unqualified' : '');
+    var main = stats.filter(function(s) { return !s.group; });
+    var extra = stats.filter(function(s) { return s.group; });
+    var html = '<div class="' + cls + '">' + buildRows(main) + '</div>';
+    if (extra.length) {
+      html += '<h3 class="pctile-subhead">' + extra[0].group + '</h3>'
+        + '<div class="' + cls + ' pctile-grid-wide">' + buildRows(extra) + '</div>';
+    }
     return html;
   }
 

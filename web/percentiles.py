@@ -766,6 +766,10 @@ def get_pitcher_percentiles(pid, split_id=1, year=None, level=None):
                        "qualified": qualified, "expected": expected,
                        "expected_range": _expected_range(expected, player_ip, rp_min_ip if is_rp else min_ip),
                        "fmt": fmt})
+    if split_id == 1 and (level is None or level == 1):
+        # Batted-ball rows (#145): MLB only (no minor-league at-bats), after the existing rows, ranked against same-role pitchers.
+        from statsplusplus.data import pitcher_contact_rank
+        result += [{**r, "qualified": qualified} for r in pitcher_contact_rank.rank_rows(conn, pid, year)]
     return result
 
 
