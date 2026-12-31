@@ -148,6 +148,7 @@ def clear_contact_cache() -> None:
         _MIX_CACHE.clear()
     with _CLASS_LOCK:
         _CLASS_CACHE.clear()
+        _BARREL_CACHE.clear()
 
 
 def has_plate_appearances(conn: sqlite3.Connection, player_id: int, side: str) -> bool:
@@ -228,6 +229,44 @@ def league_class_counts(conn: sqlite3.Connection, season: int, ttl: float = CONT
         while len(_CLASS_CACHE) >= _CACHE_SIZE and key not in _CLASS_CACHE:
             _CLASS_CACHE.pop(next(iter(_CLASS_CACHE)))
         _CLASS_CACHE[key] = (_now(), value)
+        return value
+
+
+_BARREL_CACHE: dict[tuple[str, int], tuple[float, dict[int, tuple[int, int]]]] = {}
+
+
+def pitcher_barrel_counts(conn: sqlite3.Connection, season: int, ttl: float = CONTACT_TTL) -> dict[int, tuple[int, int]]:
+    """``{pitcher_id: (barrels, batted balls)}`` for the regular season: the Barrel class of ``ball_classes`` (the Statcast tab's
+    definition, not the aggregate's model-based barrel) over every batted ball he allowed. One read of the season's batted balls,
+    each classified once, kept in memory per process for ``ttl`` seconds (an in-memory database is never cached). Read-only."""
+    from statsplusplus import ball_classes as bc
+
+    path = _db_file(conn)
+
+    def read() -> dict[int, tuple[int, int]]:
+        out: dict[int, list[int]] = {}
+        for pid, ev, la, res, sac in conn.execute(
+                "SELECT pitcher_id, exit_velo, launch_angle, result, sac " + _BATTED_SQL + "AND pitcher_id IS NOT NULL", (season, REGULAR_SEASON)):
+            if cq.is_batted({"exit_velo": ev, "launch_angle": la, "result": res, "sac": sac}):
+                c = out.setdefault(pid, [0, 0])
+                c[0] += bc.classify(ev, la) == "barrel"
+                c[1] += 1
+        return {p: (c[0], c[1]) for p, c in out.items()}
+
+    if path is None:
+        return read()
+    key = (path, season)
+    hit = _BARREL_CACHE.get(key)
+    if hit is not None and _now() - hit[0] < ttl:
+        return hit[1]
+    with _CLASS_LOCK:
+        hit = _BARREL_CACHE.get(key)
+        if hit is not None and _now() - hit[0] < ttl:
+            return hit[1]
+        value = read()
+        while len(_BARREL_CACHE) >= _CACHE_SIZE and key not in _BARREL_CACHE:
+            _BARREL_CACHE.pop(next(iter(_BARREL_CACHE)))
+        _BARREL_CACHE[key] = (_now(), value)
         return value
 
 
