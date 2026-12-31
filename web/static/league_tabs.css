@@ -62,6 +62,11 @@
 .lt-adv-side.active, .lt-adv-side[aria-pressed="true"] { background: var(--highlight); color: var(--text); }
 .lt-adv-side:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .lt-adv-lbl { display: inline; margin: 0; font-size: inherit; text-transform: none; color: var(--text-dim); }
+.lt-panel .adv-poschip { padding: 3px 9px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; color: var(--text-dim); user-select: none; }
+.lt-panel .adv-poschip.on { background: var(--surface); color: var(--text); border-color: var(--green); }
+.lt-panel .advdot { cursor: pointer; }
+.lt-panel .adv-selwrap { max-width: 100%; min-width: 0; }
+.lt-panel .adv-selwrap select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
 .lt-adv-chip { background: transparent; font: inherit; color: var(--text-dim); border: 1px solid var(--border); border-radius: 12px; padding: 3px 9px; cursor: pointer; }
 .lt-adv-chip:hover { background: var(--bg); color: var(--text); }
 .lt-adv-chip:focus-visible, .lt-adv-wrap:focus-visible, .lt-draft-layout a:focus-visible, .lt-draft-layout button:focus-visible, .lt-draft-layout input:focus-visible, .lt-draft-layout select:focus-visible, .lt-draft-layout .draft-row:focus-visible, .lt-modal button:focus-visible, .lt-modal input:focus-visible, .lt-modal select:focus-visible, .lt-modal textarea:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }

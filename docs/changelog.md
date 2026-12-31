@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 169 — Verbatim extraction of Prospects & Advanced JS from `league.html` (`#142`, slice 3f-1)
+
+- **`web/static/league_advanced.js` & `web/static/league_tabs.css`.** Extracted the Advanced Scatter IIFE verbatim out of `web/templates/league.html` into `web/static/league_advanced.js` (loaded via `<script src="/static/league_advanced.js"></script>`, zero Jinja interpolations) and moved the 6-line `#tab-advanced` `<style>` rules (`.adv-poschip`, `.adv-poschip.on`, `.advdot`, `.adv-selwrap`) into `web/static/league_tabs.css` scoped under `.lt-panel` using `:root` tokens only (`var(--green)` instead of `#5aa9e6`).
+- **`web/static/league_prospects.js` & `web/templates/league.html`.** Extracted the Prospects & Side Panel JS verbatim out of `web/templates/league.html` into `web/static/league_prospects.js` (shrinking `league.html` from 2,980 to 2,225 lines), replaced the two `fmtSurplus(...)` calls in `renderPanel(d)` with `spFmtDraft(...)`, read `MY_ABBR` from `LeagueTabs.getBootstrap().my_abbr` (with global fallback), and preserved `window.{renderPanel,chipHTML,upside5,fvBadge,lvlBadge}` for Trade and Draft JS.
+- **`tests/web/test_league_lazy_prospects.py` & `tests/web/test_league_lazy_scatter.py`.** Updated static asset location checks to verify external script loading, zero `{{` interpolations, `spFmtDraft` decoupling, exported globals, and zero inline `#tab-advanced` `<style>`.
+
+---
+
 ## Session 167 — Lazy `/league` Draft cutover, deferred `localStorage`, modals & `#140` fix (`#142`, slice 3e-2)
 
 - **`src/statsplusplus/web/routes/league.py` & `web/templates/league.html` & `web/static/league_tabs.css`.** Removed eager `get_draft_pool()`/`get_draft_org_depth()` calls and Draft/`pres.*` Jinja-JS interpolations from `GET /league` (zero live StatsPlus HTTP on initial page load); wired `#tab-draft[data-lazy-tab="draft"]` to `/api/league/draft` + `LeagueDraftHelpers` (batched `renderDraftRowsBatched`, delegated `bindDraftTbodyDelegation`, `renderDraftToolbarAndNeeds`), deferred `DRAFT_PICKS_KEY`/`saveDraftPicks()` until `/api/league/draft` resolves, moved `#draft-settings-modal` outside `#tab-draft` with dialog ARIA + shared `Escape`/focus return across all 3 Draft modals, and rendered `#140` empty-pool CTA in `#draft-panel-status` without overwriting `.draft-board-controls`.
