@@ -45,6 +45,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -191,13 +192,69 @@ def built_unit(source_sig: Optional[str]) -> str:
     return evu.KMH if isinstance(source_sig, str) and source_sig.endswith(":" + evu.KMH) else evu.MPH
 
 
+_HEAL_LOCK = threading.Lock()                                 # one rebuild at a time per process; the rest wait, then find nothing stale
+_HEAL_FAILED: dict[tuple[str, int, str], float] = {}          # (database file, season, unit) -> when its rebuild failed
+HEAL_RETRY_SECONDS = 300.0                                    # a failed rebuild is not tried again for this long (no rebuild storm)
+
+
+def clear_heal_state() -> None:
+    """Forget remembered rebuild failures (tests, and a deliberate retry)."""
+    with _HEAL_LOCK:
+        _HEAL_FAILED.clear()
+
+
+def _stale_seasons(conn: sqlite3.Connection, unit: str) -> list[int]:
+    """Seasons whose aggregate was built in another unit than ``unit``, by one read of the small league table."""
+    return [y for y, sig in conn.execute("SELECT year, source_sig FROM batted_ball_league_season ORDER BY year") if built_unit(sig) != unit]
+
+
+def ensure_current(conn: sqlite3.Connection, league_dir: Optional[Path] = None) -> list[int]:
+    """Rebuild, from the raw plate appearances, every season whose aggregate was built in another unit than the league's current one.
+
+    Needed because the unit can change with no new rows: a league built before the unit existed (its aggregate is labelled mph
+    but the values are km/h) or an edited ``exit_velo_unit``. Waiting for the next at-bat pull would leave the Statcast views empty
+    until a new game is played or 24 hours pass. Only seasons that already have an aggregate are rebuilt (the first build of a season
+    stays the ingest's job). Safe to call from any reader:
+      * a league whose aggregate is in step costs one read of ``batted_ball_league_season`` and no lock;
+      * one rebuild at a time per process (a lock), the state is re-read inside it, so concurrent callers rebuild a season once;
+      * a failure is logged, remembered for ``HEAL_RETRY_SECONDS`` and leaves the season hidden; nothing is raised;
+      * an in-memory database (no league directory) is never rebuilt.
+    Returns the seasons rebuilt by this call."""
+    try:
+        unit = reader.league_ev_unit(conn)
+        if not _stale_seasons(conn, unit):
+            return []
+        path = reader._db_file(conn)
+        if league_dir is None and path is not None:
+            league_dir = Path(path).parent
+        if league_dir is None or path is None:
+            return []
+        done: list[int] = []
+        with _HEAL_LOCK:
+            for year in _stale_seasons(conn, unit):                       # re-read: another caller may have rebuilt it while this one waited
+                key = (path, year, unit)
+                if time.monotonic() - _HEAL_FAILED.get(key, -HEAL_RETRY_SECONDS * 2) < HEAL_RETRY_SECONDS:
+                    continue
+                try:
+                    build_season(conn, league_dir, year)
+                    done.append(year)
+                except Exception as e:                                    # the season stays hidden; the page never sees this
+                    _HEAL_FAILED[key] = time.monotonic()
+                    log.warning("batted-ball aggregate for season %s could not be rebuilt for exit-velocity unit %s: %s", year, unit, e)
+        return done
+    except Exception as e:
+        log.warning("batted-ball aggregate unit check failed (non-fatal): %s", e)
+        return []
+
+
 def usable_seasons(conn: sqlite3.Connection) -> list[int]:
     """The seasons with an aggregate that is consistent with the league's CURRENT unit, newest first. The aggregate is stored in mph,
     converted when it was built; the live reads (class counts, the Statcast map's balls, the contact model) convert with the current unit.
-    When the unit changes (the owner edits ``exit_velo_unit``) the two disagree until the next ingest rebuilds the season, so a season
-    built in another unit is left out here and every reader of the aggregate shows nothing for it, never a mixed card. Raises
-    ``sqlite3.OperationalError`` when the table does not exist, as a plain read would."""
+    A season built in another unit is first rebuilt (``ensure_current``); one that could not be rebuilt is left out here and every reader
+    of the aggregate shows nothing for it, never a mixed card. Raises ``sqlite3.OperationalError`` when the table does not exist, as a plain read would."""
     unit = reader.league_ev_unit(conn)
+    if _stale_seasons(conn, unit):
+        ensure_current(conn)
     return [y for y, sig in conn.execute("SELECT year, source_sig FROM batted_ball_league_season ORDER BY year DESC")
             if built_unit(sig) == unit]
 
