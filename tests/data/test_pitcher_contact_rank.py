@@ -69,16 +69,16 @@ def by_label(rows):
 
 def test_starter_percentiles_by_hand_and_the_cohort_note(tmp_path):
     rows = by_label(pcr.rank_rows(build(tmp_path), 3, YEAR))
-    assert [r["label"] for r in rows.values()] == ["Exit velo allowed", "Hard-hit % allowed", "Barrels allowed", "xwOBA on contact allowed", "K-BB%"]
+    assert [r["label"] for r in rows.values()] == ["Exit velo", "Hard-hit %", "Barrels", "xwOBA", "K-BB%"]
     # lower is better: starter 3 (87 mph) has 88, 89 and 90 mph behind him: 3 of 5 peers worse -> 60
-    assert rows["Exit velo allowed"]["pctile"] == 60
+    assert rows["Exit velo"]["pctile"] == 60
     # hard-hit counts 20 20 25 25 30 35: starter 3 (25) is tied with 4, so only 30 and 35 are worse -> 2/5
-    assert rows["Hard-hit % allowed"]["pctile"] == 40
-    assert rows["Barrels allowed"]["pctile"] == 60                 # 2 4 6 8 10 12 barrels
-    assert rows["xwOBA on contact allowed"]["pctile"] == 60
-    assert rows["Hard-hit % allowed"]["value"] == pytest.approx(25.0)
-    assert rows["xwOBA on contact allowed"]["value"] == pytest.approx(.320)
-    assert {r["group"] for r in rows.values()} == {"vs starters"}
+    assert rows["Hard-hit %"]["pctile"] == 40
+    assert rows["Barrels"]["pctile"] == 60                 # 2 4 6 8 10 12 barrels
+    assert rows["xwOBA"]["pctile"] == 60
+    assert rows["Hard-hit %"]["value"] == pytest.approx(25.0)
+    assert rows["xwOBA"]["value"] == pytest.approx(.320)
+    assert {r["group"] for r in rows.values()} == {"Contact allowed, vs starters"}
 
 
 def test_higher_is_better_for_k_minus_bb(tmp_path):
@@ -87,14 +87,14 @@ def test_higher_is_better_for_k_minus_bb(tmp_path):
     assert by_label(pcr.rank_rows(conn, 1, YEAR))["K-BB%"]["pctile"] == 100
     assert by_label(pcr.rank_rows(conn, 6, YEAR))["K-BB%"]["pctile"] == 0
     assert by_label(pcr.rank_rows(conn, 4, YEAR))["K-BB%"]["value"] == pytest.approx(12.5)
-    assert by_label(pcr.rank_rows(conn, 1, YEAR))["Exit velo allowed"]["pctile"] == 100      # lowest exit velocity is best
-    assert by_label(pcr.rank_rows(conn, 6, YEAR))["Exit velo allowed"]["pctile"] == 0
+    assert by_label(pcr.rank_rows(conn, 1, YEAR))["Exit velo"]["pctile"] == 100      # lowest exit velocity is best
+    assert by_label(pcr.rank_rows(conn, 6, YEAR))["Exit velo"]["pctile"] == 0
 
 
 def test_tied_values_share_the_rank_of_the_bottom_of_the_tie(tmp_path):
     rows = pcr.rank_rows(build(tmp_path), 1, YEAR)
-    assert by_label(rows)["Hard-hit % allowed"]["pctile"] == 80                  # 1 and 2 tie at 20 and have four worse behind them
-    assert by_label(pcr.rank_rows(build_again(tmp_path), 2, YEAR))["Hard-hit % allowed"]["pctile"] == 80
+    assert by_label(rows)["Hard-hit %"]["pctile"] == 80                  # 1 and 2 tie at 20 and have four worse behind them
+    assert by_label(pcr.rank_rows(build_again(tmp_path), 2, YEAR))["Hard-hit %"]["pctile"] == 80
 
 
 def build_again(tmp_path):
@@ -104,9 +104,9 @@ def build_again(tmp_path):
 def test_relievers_are_ranked_against_relievers_only(tmp_path):
     conn = build(tmp_path)
     r = by_label(pcr.rank_rows(conn, 14, YEAR))
-    assert {x["group"] for x in r.values()} == {"vs relievers"}
+    assert {x["group"] for x in r.values()} == {"Contact allowed, vs relievers"}
     # relievers 84..89 mph: 87 has 88 and 89 behind him -> 2/5. Against all twelve he would not land on 40.
-    assert r["Exit velo allowed"]["pctile"] == 40
+    assert r["Exit velo"]["pctile"] == 40
     assert r["K-BB%"]["pctile"] == 40                                           # 20.0 15.0 13.3 ... by hand: 11 12 13 14 15 16 -> 14 has 15, 16 behind
     assert pcr.rank_rows(conn, 14, YEAR)[0]["cohort_size"] == 6
 
@@ -114,12 +114,12 @@ def test_relievers_are_ranked_against_relievers_only(tmp_path):
 def test_barrels_are_the_class_based_barrel_from_the_raw_balls(tmp_path):
     conn = build(tmp_path)
     assert reader.pitcher_barrel_counts(conn, YEAR)[3] == (6, 100)
-    assert by_label(pcr.rank_rows(conn, 3, YEAR))["Barrels allowed"]["value"] == pytest.approx(6.0)
+    assert by_label(pcr.rank_rows(conn, 3, YEAR))["Barrels"]["value"] == pytest.approx(6.0)
 
 
 def test_a_failed_contact_model_drops_barrels_and_xwoba_only(tmp_path):
     rows = by_label(pcr.rank_rows(build(tmp_path, gate=False), 3, YEAR))
-    assert list(rows) == ["Exit velo allowed", "Hard-hit % allowed", "K-BB%"]
+    assert list(rows) == ["Exit velo", "Hard-hit %", "K-BB%"]
 
 
 def test_a_season_the_aggregate_does_not_hold_gives_no_rows(tmp_path):
@@ -136,9 +136,9 @@ def test_a_pitcher_under_fifty_batted_balls_gets_no_rows_and_is_not_a_peer(tmp_p
     conn = build(tmp_path, bip={3: 49})
     assert pcr.rank_rows(conn, 3, YEAR) == []
     # starter 3 is out of the cohort: five peers left, so starter 1 (85 mph) is best of five -> 100, starter 6 -> 0
-    assert by_label(pcr.rank_rows(conn, 1, YEAR))["Exit velo allowed"]["pctile"] == 100
+    assert by_label(pcr.rank_rows(conn, 1, YEAR))["Exit velo"]["pctile"] == 100
     assert pcr.rank_rows(conn, 1, YEAR)[0]["cohort_size"] == 5
-    assert by_label(pcr.rank_rows(conn, 4, YEAR))["Exit velo allowed"]["pctile"] == 50       # 5, 6 behind of 4 peers -> 2/4
+    assert by_label(pcr.rank_rows(conn, 4, YEAR))["Exit velo"]["pctile"] == 50       # 5, 6 behind of 4 peers -> 2/4
 
 
 def test_exactly_fifty_batted_balls_is_enough(tmp_path):

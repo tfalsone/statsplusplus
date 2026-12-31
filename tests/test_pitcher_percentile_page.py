@@ -25,7 +25,7 @@ from _fixture_league import YEAR, build_fixture, remove_fixture, seed_plate_appe
 
 SLUG = "_pctile_bb"
 STARTERS = list(range(301, 309))
-NEW_LABELS = ["Exit velo allowed", "Hard-hit % allowed", "Barrels allowed", "xwOBA on contact allowed", "K-BB%"]
+NEW_LABELS = ["Exit velo", "Hard-hit %", "Barrels", "xwOBA", "K-BB%"]
 
 
 def body(client, path):
@@ -45,6 +45,11 @@ def _extra_pitchers(league_dir: Path) -> None:
                      "VALUES (?, '2033-04-01', 50, 55, 50, 50, 50, 50, 50, 50, 1)", (pid,))
         conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, ip, outs, g, gs, era, k, bb, ha, er, r, war, bf) "
                      "VALUES (?, ?, 2, 1, 150, 450, 28, 28, ?, ?, 50, 140, 60, 65, 2.0, 640)", (pid, YEAR, 3.0 + i / 10, 120 + 8 * i))
+        for split in (2, 3):                      # vs-L and vs-R lines, so those panels exist and the guard is what keeps the block out
+            conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, ip, outs, g, gs, era, k, bb, ha, er, r, war, bf) "
+                         "VALUES (?, ?, 2, ?, 60, 180, 28, 28, ?, 50, 20, 55, 25, 27, 1.0, 250)", (pid, YEAR, split, 3.0 + i / 10))
+        conn.execute("INSERT INTO pitching_stats (player_id, year, team_id, split_id, league_id, ip, outs, g, gs, era, k, bb, ha, er, r, war, bf) "
+                     "VALUES (?, ?, 9, 1, 225, 100, 300, 20, 20, ?, 90, 30, 95, 40, 45, 1.0, 420)", (pid, YEAR, 3.5 + i / 10))
     conn.commit()
     rows = []
     for i, pid in enumerate(STARTERS + [101]):
@@ -67,6 +72,11 @@ def client():
     build_fixture(SLUG, True)
     seed_plate_appearances(SLUG)
     league_dir = Path(get_data_dir()) / SLUG
+    import json
+    settings = league_dir / "config" / "league_settings.json"
+    doc = json.loads(settings.read_text())
+    doc["minor_leagues"] = [{"lid": 225, "name": "Double-A", "level": 3}]
+    settings.write_text(json.dumps(doc))
     _extra_pitchers(league_dir)
     conn = get_connection(league_dir)
     bba.refresh(conn, league_dir)
@@ -92,43 +102,73 @@ def test_the_panel_data_carries_the_new_rows_after_the_existing_ones(client):
     assert labels[-5:] == NEW_LABELS
     assert "ERA" in labels[:-5] and "ERA" not in labels[-5:]
     new = [s for s in data["stats"] if s.get("group")]
-    assert {s["group"] for s in new} == {"vs starters"}
+    assert {s["group"] for s in new} == {"Contact allowed, vs starters"}
     assert all(0 <= s["pctile"] <= 100 and s["title"] for s in new)
 
 
 def test_the_player_page_shows_the_heading_and_a_tooltip_on_each_new_row(client):
     html = body(client, "/player/301")
-    assert '<h3 class="pctile-subhead">vs starters</h3>' in html
+    assert '<h3 class="pctile-subhead">Contact allowed, vs starters</h3>' in html
     block = html[html.index("pctile-grid-wide"):]
-    assert "Exit velo allowed" in block and "Hard-hit % allowed" in block and "K-BB%" in block
-    assert re.search(r'<div class="pctile-row" title="Average exit velocity \(mph\)[^"]*Lower is better\.">', block)
+    assert "Exit velo" in block and "Hard-hit %" in block and "K-BB%" in block
+    assert re.search(r'<div class="pctile-row" title="Exit velocity allowed: the average \(mph\)[^"]*Lower is better\.">', block)
     assert html.index("pctile-subhead") > html.index(">ERA<")                  # after the existing rows
 
 
 def test_the_hard_hit_row_ranks_the_softest_contact_highest(client):
     rows = {s["label"]: s for s in client.get(f"/api/player-percentiles/301?year={YEAR}&level=1").get_json()["stats"]}
-    softest = rows["Exit velo allowed"]["pctile"]
-    hardest = {s["label"]: s for s in client.get(f"/api/player-percentiles/308?year={YEAR}&level=1").get_json()["stats"]}["Exit velo allowed"]["pctile"]
+    softest = rows["Exit velo"]["pctile"]
+    hardest = {s["label"]: s for s in client.get(f"/api/player-percentiles/308?year={YEAR}&level=1").get_json()["stats"]}["Exit velo"]["pctile"]
     assert softest == 100 and hardest == 0
+
+
+def groups(stats):
+    return [s for s in stats if s.get("group")]
 
 
 def test_left_and_right_splits_do_not_get_the_new_rows(client):
     for split in (2, 3):
         r = client.get(f"/api/player-percentiles/301?year={YEAR}&level=1&split={split}")
-        if r.status_code == 200:
-            assert not [s for s in r.get_json()["stats"] if s.get("group")]
+        assert r.status_code == 200
+        assert r.get_json()["stats"] and not groups(r.get_json()["stats"])
 
 
 def test_a_minor_league_level_gets_no_new_rows(client):
     r = client.get(f"/api/player-percentiles/301?year={YEAR}&level=3")
-    if r.status_code == 200:
-        assert not [s for s in r.get_json()["stats"] if s.get("group")]
+    assert r.status_code == 200
+    assert r.get_json()["stats"] and not groups(r.get_json()["stats"])
+
+
+def test_get_pitcher_percentiles_directly_guards_split_and_level(client):
+    """The function itself, not the route: the block is on for the MLB overall view and off for a split or a minor level."""
+    from percentiles import get_pitcher_percentiles
+    with client.application.test_request_context():
+        assert groups(get_pitcher_percentiles(301, year=YEAR, level=1))
+        assert groups(get_pitcher_percentiles(301, year=YEAR))
+        for split in (2, 3):
+            rows = get_pitcher_percentiles(301, split_id=split, year=YEAR, level=1)
+            assert rows and not groups(rows)
+        rows = get_pitcher_percentiles(301, year=YEAR, level=3)
+        assert rows and not groups(rows)
+        assert not groups(get_pitcher_percentiles(301, year=YEAR, level=1, with_contact=False))
+
+
+def test_percentile_history_does_not_rank_the_new_rows(client, monkeypatch):
+    from statsplusplus.data import pitcher_contact_rank
+    from percentiles import get_percentile_history, get_percentile_history_all_levels
+    calls = []
+    real = pitcher_contact_rank.rank_rows
+    monkeypatch.setattr(pitcher_contact_rank, "rank_rows", lambda *a, **k: calls.append(a) or real(*a, **k))
+    with client.application.test_request_context():
+        assert get_percentile_history(301, is_pitcher=True)
+        assert get_percentile_history_all_levels(301, is_pitcher=True)
+    assert calls == []
 
 
 def test_a_pitcher_without_enough_batted_balls_gets_the_old_panel_only(client):
-    data = client.get(f"/api/player-percentiles/102?year={YEAR}&level=1")
-    if data.status_code == 200:
-        assert not [s for s in data.get_json()["stats"] if s.get("group")]
+    r = client.get(f"/api/player-percentiles/102?year={YEAR}&level=1")
+    assert r.status_code == 200
+    assert r.get_json()["stats"] and not groups(r.get_json()["stats"])
     assert 'class="pctile-subhead"' not in body(client, "/player/102")
 
 

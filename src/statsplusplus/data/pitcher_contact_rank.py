@@ -2,16 +2,19 @@
 
 ``rank_rows(conn, pid, season)`` returns the rows to append to the panel, each ranked against the league's pitchers of the same
 role for that season. The panel keeps its own rows and order; these come after them under one heading that names the cohort
-("vs starters" / "vs relievers").
+("Contact allowed, vs starters" / "Contact allowed, vs relievers").
 
 * Source: ``batted_ball_season`` side 'pitcher' (one grouped read through ``batted_ball_aggregate.season_totals_by_player``), the
   season's pitching totals (one grouped read) and one pass over the season's batted balls for the Barrel class
   (``plate_appearance_reader.pitcher_barrel_counts``). Never one query per pitcher.
 * Cohort: pitchers with at least ``MIN_BIP`` batted balls allowed that season, split by listed role (11 starter, 12 and 13
   reliever), so workload-sensitive rates are not mixed. The player is held to the same floor. The panel's own rows are not split
-  by role; only these rows are.
-* Direction: a high percentile always means better. A lower-is-better value is negated before ranking, so a tie ranks the same
-  for both directions.
+  by role; only these rows are. The role is the player's CURRENT listed role (``players.role``), used for every season: a past-season
+  view of a pitcher who changed role is ranked against the cohort of his current role.
+* Direction: a high percentile always means better. A lower-is-better value is negated before ranking, so tied values get the
+  bottom of their tie in the better-is-higher order, the same rank for both directions. This is deliberate and differs from the
+  panel's existing lower-is-better rows, which rank high-is-worse and then flip (``100 - pctile``), giving a tie the better rank:
+  here a tied pitcher is never shown as better than a peer with the same value just because lower is better.
 * Barrel is the Barrel class of the Statcast tab (``ball_classes``: 98 mph and up in a window of angles that widens with speed), not
   the Advanced tab's model-based top 7%. Barrels and xwOBA on contact need the league's contact model: both are left out of a
   season whose gate failed.
@@ -32,15 +35,15 @@ MIN_BIP = 50                      # batted balls allowed a pitcher needs, to be 
 MIN_COHORT = 5                    # fewer pitchers than this in a cohort and a percentile means nothing: the rows are left out
 STARTER_ROLE = 11
 RELIEVER_ROLES = (12, 13)
-COHORT_NOTE = {"sp": "vs starters", "rp": "vs relievers"}
+COHORT_NOTE = {"sp": "Contact allowed, vs starters", "rp": "Contact allowed, vs relievers"}
 
 # (key, label, one-line tooltip with the standard name, lower is better, display format, unit shown after the value)
 ROWS = (
-    ("exit_velo", "Exit velo allowed", "Average exit velocity (mph) of the batted balls he allowed. Lower is better.", True, ".1f", ""),
-    ("hard", "Hard-hit % allowed", "Share of the batted balls he allowed that were in the league's hardest-hit quarter (hard-hit %). Lower is better.", True, ".1f", "%"),
-    ("barrel", "Barrels allowed", "Share of the batted balls he allowed that were barrels, the Statcast tab's best class (barrel %). Lower is better.", True, ".1f", "%"),
-    ("xwoba", "xwOBA on contact allowed", "What the contact he allowed should have produced (expected wOBA on contact, xwOBA). Lower is better.", True, ".3f", ""),
-    ("k_bb", "K-BB%", "Strikeouts minus walks per batter faced (K-BB%). Higher is better.", False, ".1f", "%"),
+    ("exit_velo", "Exit velo", "Exit velocity allowed: the average (mph) of the batted balls he allowed. Lower is better.", True, ".1f", ""),
+    ("hard", "Hard-hit %", "Hard-hit % allowed: the share of the batted balls he allowed that were in the league's hardest-hit quarter. Lower is better.", True, ".1f", "%"),
+    ("barrel", "Barrels", "Barrels allowed: the share of the batted balls he allowed that were barrels, the Statcast tab's best class (barrel %). Lower is better.", True, ".1f", "%"),
+    ("xwoba", "xwOBA", "xwOBA on contact allowed: what the contact he allowed should have produced (expected wOBA, xwOBA). Lower is better.", True, ".3f", ""),
+    ("k_bb", "K-BB%", "K-BB%: strikeouts minus walks per batter faced. Higher is better.", False, ".1f", "%"),
 )
 
 _CACHE: dict[tuple[str, int], tuple[float, "_Pool"]] = {}
