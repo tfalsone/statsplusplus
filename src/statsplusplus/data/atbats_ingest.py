@@ -18,6 +18,11 @@ OOTP clears it at rollover, a request is also made again once 24 hours of wall-c
 pull, whether or not a new game appeared (an empty answer is retried on that clock only). A failed pull, or a
 response that is not recognisably CSV with an ``id`` column, records nothing and is retried at once. This assumes a
 game's plate appearances arrive together.
+
+The API's ids are not stable between at-bat imports, so ``(year, pa_id)`` cannot recognise a plate appearance across
+pulls. A successful, complete pull is therefore authoritative for the seasons it contains: after the upserts, the
+rows of those seasons whose id it did not return are deleted (``_sweep``), unless the season came back smaller than
+what is stored, which marks a partial answer and deletes nothing.
 """
 
 from __future__ import annotations
@@ -40,6 +45,10 @@ log = get_logger(__name__)
 CHUNK = 5000
 LOCK_NAME = ".atbats.lock"
 REPROBE_HOURS = 24
+# A pull may be this fraction smaller than what a season already stores and still count as complete. The
+# API's ids are not stable between imports, so a pull is authoritative for its seasons (see ``_sweep``); a
+# legitimate pull never has fewer PAs than an earlier one, so the tolerance only absorbs a few edited games.
+SWEEP_TOLERANCE = 0.001
 
 # Stored columns after the key (year, pa_id); an existing row is rewritten only when one of them differs.
 _VALUE_COLS = ("date", "time", "game_id", "game_type", "batter_id", "pitcher_id", "team_id", "inning", "outs",
@@ -83,15 +92,53 @@ def _row(r: dict[str, Any]) -> Optional[tuple[Any, ...]]:
     )
 
 
-def upsert_plate_appearances(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> int:
+def upsert_plate_appearances(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]],
+                             seen: Optional[dict[int, set[Any]]] = None) -> int:
     """Insert or update PA rows keyed on (season, PA id); identical rows are not rewritten.
 
-    Rows without an id or a usable season are skipped. Returns the number of rows processed.
+    Rows without an id or a usable season are skipped. Returns the number of rows processed. When ``seen`` is
+    given, each processed row's id is added to ``seen[season]`` (the mark of the mark-and-sweep in ``_sweep``).
     """
     batch = [t for t in (_row(r) for r in rows) if t is not None]
     if batch:
         conn.executemany(_UPSERT, batch)
+        if seen is not None:
+            for t in batch:
+                seen.setdefault(t[1], set()).add(t[0])
     return len(batch)
+
+
+def _stored_distinct(conn: sqlite3.Connection) -> dict[int, int]:
+    """Per season, the number of distinct plate appearances stored, counted by content and not by id.
+
+    Rows that differ only in ``pa_id`` are copies of one PA left by an earlier renumbered pull, so they count once.
+    """
+    cols = ", ".join(_VALUE_COLS)
+    return {r[0]: r[1] for r in conn.execute(
+        f"SELECT year, COUNT(*) FROM (SELECT DISTINCT year, {cols} FROM plate_appearances) GROUP BY year")}
+
+
+def _sweep(conn: sqlite3.Connection, seen: dict[int, set[Any]], before: dict[int, int]) -> int:
+    """Delete stored rows, of the seasons this pull contained, whose (season, id) the pull did not return.
+
+    The API renumbers ids between at-bat imports, so a complete pull replaces what is stored for its seasons.
+    A season is swept only when the pull returned at least ``before`` (the distinct PAs stored before the pull)
+    less ``SWEEP_TOLERANCE``: a season only grows, so a smaller answer is partial and must never delete rows.
+    Seasons the response did not contain are not touched. The caller commits. Returns the rows deleted.
+    """
+    removed = 0
+    for year, ids in sorted(seen.items()):
+        have = before.get(year, 0)
+        if len(ids) < have - int(have * SWEEP_TOLERANCE):
+            log.warning("at-bats: season %s returned %d plate appearances but %d are stored; "
+                        "looks partial, not removing rows", year, len(ids), have)
+            continue
+        stale = [(rid,) for rid, pa_id in conn.execute(
+            "SELECT rowid, pa_id FROM plate_appearances WHERE year = ?", (year,)) if pa_id not in ids]
+        for i in range(0, len(stale), CHUNK):
+            conn.executemany("DELETE FROM plate_appearances WHERE rowid = ?", stale[i:i + CHUNK])
+        removed += len(stale)
+    return removed
 
 
 def _latest_played_date(conn: sqlite3.Connection) -> str:
@@ -175,16 +222,20 @@ def _pull(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
                 _refresh_aggregate(conn, league_dir)          # also backfills a database that has rows and no aggregate yet
                 return None
             seen = 0
+            marks: dict[int, set[Any]] = {}
+            before = _stored_distinct(conn)
             batch: list[dict[str, Any]] = []
             try:
                 for row in api.iter_atbats(strict=True):
                     batch.append(row)
                     if len(batch) >= CHUNK:
-                        seen += upsert_plate_appearances(conn, batch)
+                        seen += upsert_plate_appearances(conn, batch, marks)
                         conn.commit()
                         batch = []
-                seen += upsert_plate_appearances(conn, batch)
+                seen += upsert_plate_appearances(conn, batch, marks)
                 conn.commit()
+                # Only reached when the whole response was read: a failed read raised above and swept nothing.
+                removed = _sweep(conn, marks, before)
                 _record_pull(conn, seen)
                 conn.commit()
             except Exception:
@@ -200,14 +251,14 @@ def _pull(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
     if seen == 0:
         log.info("at-bats: league has no at-bat data (not imported yet)")
     else:
-        log.info("at-bats: %d rows seen, %d stored", seen, stored)
-    return {"seen": seen, "stored": stored}
+        log.info("at-bats: %d rows seen, %d stored, %d stale removed", seen, stored, removed)
+    return {"seen": seen, "stored": stored, "removed": removed}
 
 
 def ingest_atbats(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
     """Pull ``/atbats`` once and store it, holding the ingest's own lock. Never raises.
 
-    Returns ``{"seen": n, "stored": total_rows}``, or None when nothing was attempted (nothing needed,
+    Returns ``{"seen": n, "stored": total_rows, "removed": stale_rows_deleted}``, or None when nothing was attempted (nothing needed,
     another ingest is running) or the pull failed. None is never an error for the caller.
     """
     try:
