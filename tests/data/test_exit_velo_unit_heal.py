@@ -140,7 +140,7 @@ def test_a_failed_rebuild_keeps_the_tab_hidden_raises_nothing_and_is_not_retried
 
     def boom(*a, **k):
         calls.append(1)
-        raise sqlite3.OperationalError("database is locked")
+        raise ValueError("broken build")
 
     monkeypatch.setattr(bba, "build_season", boom)
     assert bba.usable_seasons(c) == []
@@ -152,11 +152,101 @@ def test_a_failed_rebuild_keeps_the_tab_hidden_raises_nothing_and_is_not_retried
     assert bba.usable_seasons(c) == [YEAR]                                       # a later try, after the fault clears, works
 
 
-def test_an_in_memory_database_is_never_rebuilt():
+def test_a_rebuild_failure_is_tried_again_once_the_memo_has_expired(tmp_path, monkeypatch):
+    c = _legacy(_make(tmp_path, "kmh", K))
+    calls = []
+    clock = [1000.0]
+    monkeypatch.setattr(bba.time, "monotonic", lambda: clock[0])
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise ValueError("broken build")
+
+    monkeypatch.setattr(bba, "build_season", boom)
+    bba.ensure_current(c)
+    clock[0] += bba.HEAL_RETRY_SECONDS - 1
+    bba.ensure_current(c)
+    assert calls == [1]
+    clock[0] += 2
+    bba.ensure_current(c)
+    assert calls == [1, 1]
+
+
+def test_a_transient_database_lock_is_not_remembered_and_the_next_read_heals(tmp_path, monkeypatch):
+    c = _legacy(_make(tmp_path, "kmh", K))
+    real = bba.build_season
+    monkeypatch.setattr(bba, "build_season", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")))
+    assert bba.usable_seasons(c) == []
+    monkeypatch.setattr(bba, "build_season", real)                               # no clear_heal_state: a lock must leave no memo
+    assert bba.usable_seasons(c) == [YEAR]
+
+
+def test_a_reader_that_cannot_take_the_rebuild_lock_returns_without_healing_or_remembering(tmp_path, monkeypatch):
+    c = _legacy(_make(tmp_path, "kmh", K))
+    monkeypatch.setattr(bba, "HEAL_LOCK_WAIT_SECONDS", 0.05)
+    calls = []
+    monkeypatch.setattr(bba, "build_season", lambda *a, **k: calls.append(1))
+    started = threading.Event()
+    release = threading.Event()
+
+    def hold():
+        with bba._HEAL_LOCK:
+            started.set()
+            release.wait(10)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    started.wait(5)
+    try:
+        assert bba.ensure_current(c) == [] and bba.usable_seasons(c) == [] and calls == []
+    finally:
+        release.set()
+        t.join(10)
+    assert bba._HEAL_FAILED == {}
+    monkeypatch.undo()
+    assert bba.usable_seasons(c) == [YEAR]
+
+
+def test_the_rebuild_uses_a_short_database_wait_and_restores_the_connections(tmp_path, monkeypatch):
+    c = _legacy(_make(tmp_path, "kmh", K))
+    c.execute("PRAGMA busy_timeout = 30000")
+    seen = []
+    real = bba.build_season
+
+    def spy(conn, *a, **k):
+        seen.append(conn.execute("PRAGMA busy_timeout").fetchone()[0])
+        return real(conn, *a, **k)
+
+    monkeypatch.setattr(bba, "build_season", spy)
+    assert bba.ensure_current(c) == [YEAR]
+    assert seen == [bba.HEAL_BUSY_MS] and c.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+
+
+def test_a_season_that_falls_under_the_minimum_is_not_reported_as_rebuilt(tmp_path):
+    c = _legacy(_make(tmp_path, "kmh", K))
+    n = c.execute("SELECT COUNT(*) FROM plate_appearances WHERE exit_velo > 0").fetchone()[0]
+    keep = c.execute("SELECT pa_id FROM plate_appearances WHERE exit_velo > 0 ORDER BY pa_id LIMIT 150").fetchall()
+    c.execute("DELETE FROM plate_appearances WHERE exit_velo > 0 AND pa_id NOT IN (%s)" % ",".join(str(r[0]) for r in keep))
+    c.commit()
+    assert 150 < n and c.execute("SELECT COUNT(*) FROM plate_appearances WHERE exit_velo > 0").fetchone()[0] == 150
+    reader.clear_contact_cache()
+    c.execute("UPDATE plate_appearances SET exit_velo = exit_velo")
+    (Path(c.execute("PRAGMA database_list").fetchone()[2]).parent / "config" / "league_settings.json").write_text(json.dumps({"exit_velo_unit": "kmh"}))
+    assert reader.league_ev_unit(c) == "kmh" and bba._stale_seasons(c, "kmh") == [YEAR]
+    assert bba.ensure_current(c) == []                                           # build_season returned None: nothing rebuilt
+    assert c.execute("SELECT COUNT(*) FROM batted_ball_league_season").fetchone()[0] == 0
+
+
+def test_an_in_memory_database_is_never_rebuilt(monkeypatch):
     c = sqlite3.connect(":memory:")
     c.execute("CREATE TABLE batted_ball_league_season (year INTEGER, source_sig TEXT)")
-    c.execute("INSERT INTO batted_ball_league_season VALUES (2034, '1:2')")
-    assert bba.ensure_current(c) == []
+    c.execute("INSERT INTO batted_ball_league_season VALUES (2034, '1:2')")           # built in mph
+    c.execute("CREATE TABLE plate_appearances (year INTEGER, pa_id INTEGER, exit_velo REAL)")
+    c.executemany("INSERT INTO plate_appearances VALUES (2034, ?, 150.0)", [(i,) for i in range(400)])    # km/h-looking balls
+    assert reader.league_ev_unit(c) == "kmh" and bba._stale_seasons(c, "kmh") == [2034]       # the season IS stale
+    calls = []
+    monkeypatch.setattr(bba, "build_season", lambda *a, **k: calls.append(1))
+    assert bba.ensure_current(c) == [] and calls == []
 
 
 def test_the_post_refresh_path_heals_even_when_no_pull_is_needed(tmp_path, monkeypatch):
@@ -167,3 +257,13 @@ def test_the_post_refresh_path_heals_even_when_no_pull_is_needed(tmp_path, monke
     refresh._spawn_atbats_ingest(d)
     c = get_connection(d)
     assert c.execute("SELECT source_sig FROM batted_ball_league_season").fetchone()[0].endswith(":kmh")
+
+
+def test_a_failing_heal_in_the_refresh_path_cannot_break_the_refresh(tmp_path, monkeypatch):
+    monkeypatch.setenv("STATSPP_ALLOW_ATBATS_SPAWN", "1")
+    d = _make(tmp_path, "kmh", K)
+    monkeypatch.setattr(bba, "ensure_current", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    called = []
+    monkeypatch.setattr(refresh.subprocess, "Popen", lambda *a, **k: called.append(1))
+    refresh._spawn_atbats_ingest(d)                                              # must not raise
+    refresh._heal_aggregate_unit(get_connection(d))                              # nor the helper itself
