@@ -20,9 +20,13 @@ response that is not recognisably CSV with an ``id`` column, records nothing and
 game's plate appearances arrive together.
 
 The API's ids are not stable between at-bat imports, so ``(year, pa_id)`` cannot recognise a plate appearance across
-pulls. A successful, complete pull is therefore authoritative for the seasons it contains: after the upserts, the
-rows of those seasons whose id it did not return are deleted (``_sweep``), unless the season came back smaller than
-what is stored, which marks a partial answer and deletes nothing.
+pulls. A successful, complete pull is therefore authoritative for the seasons it contains. The response is first
+staged in a TEMP table, and only after it was read completely does one short transaction write it, season by season
+(``_apply_staged``): a season is replaced only when the response holds every distinct plate appearance (by content)
+already stored for it, otherwise nothing is written for that season. A truncated, partial or failed response
+therefore changes nothing. If the API legitimately serves fewer plate appearances than are stored (a league restored
+from a backup, an edited game), the season is left as it is until the operator runs the ingest once with
+``STATSPP_ATBATS_REPLACE=1``.
 """
 
 from __future__ import annotations
@@ -45,11 +49,7 @@ log = get_logger(__name__)
 CHUNK = 5000
 LOCK_NAME = ".atbats.lock"
 REPROBE_HOURS = 24
-# A pull may be this fraction smaller than what a season already stores and still count as complete. The
-# API's ids are not stable between imports, so a pull is authoritative for its seasons (see ``_sweep``); a
-# legitimate pull never has fewer PAs than an earlier one, so the tolerance only absorbs a few edited games.
-SWEEP_TOLERANCE = 0.001
-
+REPLACE_ENV = "STATSPP_ATBATS_REPLACE"   # operator escape hatch, see ``_apply_staged``
 # Stored columns after the key (year, pa_id); an existing row is rewritten only when one of them differs.
 _VALUE_COLS = ("date", "time", "game_id", "game_type", "batter_id", "pitcher_id", "team_id", "inning", "outs",
                "result", "sac", "hit_loc", "hit_xy", "exit_velo", "launch_angle", "sprint_speed")
@@ -92,52 +92,82 @@ def _row(r: dict[str, Any]) -> Optional[tuple[Any, ...]]:
     )
 
 
-def upsert_plate_appearances(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]],
-                             seen: Optional[dict[int, set[Any]]] = None) -> int:
+def upsert_plate_appearances(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> int:
     """Insert or update PA rows keyed on (season, PA id); identical rows are not rewritten.
 
-    Rows without an id or a usable season are skipped. Returns the number of rows processed. When ``seen`` is
-    given, each processed row's id is added to ``seen[season]`` (the mark of the mark-and-sweep in ``_sweep``).
+    Rows without an id or a usable season are skipped. Returns the number of rows processed.
     """
     batch = [t for t in (_row(r) for r in rows) if t is not None]
     if batch:
         conn.executemany(_UPSERT, batch)
-        if seen is not None:
-            for t in batch:
-                seen.setdefault(t[1], set()).add(t[0])
     return len(batch)
 
 
-def _stored_distinct(conn: sqlite3.Connection) -> dict[int, int]:
-    """Per season, the number of distinct plate appearances stored, counted by content and not by id.
+_STAGE = "pa_stage"
+_VALS = ", ".join(_VALUE_COLS)
+_STAGE_DDL = (f"CREATE TEMP TABLE IF NOT EXISTS {_STAGE} ({', '.join(_ALL_COLS)}, PRIMARY KEY (year, pa_id))")
+_STAGE_INSERT = f"INSERT OR REPLACE INTO {_STAGE} ({', '.join(_ALL_COLS)}) VALUES ({', '.join('?' * len(_ALL_COLS))})"
+# Same write as ``_UPSERT`` but from the staging table (SQLite needs the WHERE before ON CONFLICT after a SELECT).
+_APPLY = (
+    f"INSERT INTO plate_appearances ({', '.join(_ALL_COLS)}) SELECT {', '.join(_ALL_COLS)} FROM {_STAGE} "
+    "WHERE year = ? "
+    "ON CONFLICT (year, pa_id) DO UPDATE SET "
+    + ", ".join(f"{c}=excluded.{c}" for c in _VALUE_COLS)
+    + " WHERE " + " OR ".join(f"plate_appearances.{c} IS NOT excluded.{c}" for c in _VALUE_COLS)
+)
 
-    Rows that differ only in ``pa_id`` are copies of one PA left by an earlier renumbered pull, so they count once.
+
+def _stage_rows(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> int:
+    """Hold a chunk of the response in the TEMP staging table (not in ``plate_appearances``). Returns rows staged.
+
+    Staging is keyed on (season, id) with the last row winning, so an id repeated inside one response collapses
+    to one row, as the upsert always did. A TEMP table takes no lock on the database file, so the paced download
+    never blocks the refresh.
     """
-    cols = ", ".join(_VALUE_COLS)
-    return {r[0]: r[1] for r in conn.execute(
-        f"SELECT year, COUNT(*) FROM (SELECT DISTINCT year, {cols} FROM plate_appearances) GROUP BY year")}
+    batch = [t for t in (_row(r) for r in rows) if t is not None]
+    if batch:
+        conn.executemany(_STAGE_INSERT, batch)
+    return len(batch)
 
 
-def _sweep(conn: sqlite3.Connection, seen: dict[int, set[Any]], before: dict[int, int]) -> int:
-    """Delete stored rows, of the seasons this pull contained, whose (season, id) the pull did not return.
+def _staged_seasons(conn: sqlite3.Connection) -> list[int]:
+    return [r[0] for r in conn.execute(f"SELECT DISTINCT year FROM {_STAGE} ORDER BY year")]
 
-    The API renumbers ids between at-bat imports, so a complete pull replaces what is stored for its seasons.
-    A season is swept only when the pull returned at least ``before`` (the distinct PAs stored before the pull)
-    less ``SWEEP_TOLERANCE``: a season only grows, so a smaller answer is partial and must never delete rows.
-    Seasons the response did not contain are not touched. The caller commits. Returns the rows deleted.
+
+def _missing_from_response(conn: sqlite3.Connection, year: int) -> int:
+    """How many distinct stored plate appearances of a season (by content, not id) the staged response lacks.
+
+    Two rows that differ only in ``pa_id`` are one plate appearance (renumbered copies), so a season whose stored
+    content is all present in the response has lost nothing by being replaced with the response.
+    """
+    return int(conn.execute(
+        f"SELECT COUNT(*) FROM (SELECT {_VALS} FROM plate_appearances WHERE year = ? "
+        f"EXCEPT SELECT {_VALS} FROM {_STAGE} WHERE year = ?)", (year, year)).fetchone()[0])
+
+
+def _apply_staged(conn: sqlite3.Connection, force: bool = False) -> int:
+    """Write the staged response into ``plate_appearances``, season by season. The caller commits. Returns rows deleted.
+
+    The API renumbers ids between at-bat imports, so ``(season, id)`` cannot recognise a plate appearance across
+    pulls and a complete pull is authoritative for the seasons it contains. A season is written only when the
+    response holds every distinct plate appearance (by content) already stored for it: a season only grows, so a
+    response that lacks stored content is partial (or from an older import) and nothing at all is written for that
+    season, neither a delete nor an overwrite. When it passes, rows whose id the response lacks are deleted and the
+    response is upserted. Everything removed therefore has its content in the response, and nothing stored only
+    there is lost. Seasons the response did not contain are untouched. ``force`` (the operator's
+    ``STATSPP_ATBATS_REPLACE``) skips the check for a response that was read completely.
     """
     removed = 0
-    for year, ids in sorted(seen.items()):
-        have = before.get(year, 0)
-        if len(ids) < have - int(have * SWEEP_TOLERANCE):
-            log.warning("at-bats: season %s returned %d plate appearances but %d are stored; "
-                        "looks partial, not removing rows", year, len(ids), have)
+    for year in _staged_seasons(conn):
+        lacking = 0 if force else _missing_from_response(conn, year)
+        if lacking:
+            log.warning("at-bats: season %s: the response lacks %d plate appearances already stored; "
+                        "looks partial, nothing written for it", year, lacking)
             continue
-        stale = [(rid,) for rid, pa_id in conn.execute(
-            "SELECT rowid, pa_id FROM plate_appearances WHERE year = ?", (year,)) if pa_id not in ids]
-        for i in range(0, len(stale), CHUNK):
-            conn.executemany("DELETE FROM plate_appearances WHERE rowid = ?", stale[i:i + CHUNK])
-        removed += len(stale)
+        removed += conn.execute(
+            f"DELETE FROM plate_appearances WHERE year = ? AND pa_id NOT IN (SELECT pa_id FROM {_STAGE} WHERE year = ?)",
+            (year, year)).rowcount
+        conn.execute(_APPLY, (year,))
     return removed
 
 
@@ -213,7 +243,7 @@ def _refresh_aggregate(conn: sqlite3.Connection, league_dir: Path) -> None:
         log.warning("batted-ball aggregate failed (non-fatal, will retry): %s", e)
 
 
-def _pull(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
+def _pull(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[dict[str, int]]:
     try:
         conn = get_connection(league_dir)
         try:
@@ -222,25 +252,28 @@ def _pull(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
                 _refresh_aggregate(conn, league_dir)          # also backfills a database that has rows and no aggregate yet
                 return None
             seen = 0
-            marks: dict[int, set[Any]] = {}
-            before = _stored_distinct(conn)
+            removed = 0
             batch: list[dict[str, Any]] = []
             try:
+                conn.execute(_STAGE_DDL)
+                conn.execute(f"DELETE FROM {_STAGE}")
                 for row in api.iter_atbats(strict=True):
                     batch.append(row)
                     if len(batch) >= CHUNK:
-                        seen += upsert_plate_appearances(conn, batch, marks)
-                        conn.commit()
+                        seen += _stage_rows(conn, batch)
                         batch = []
-                seen += upsert_plate_appearances(conn, batch, marks)
+                seen += _stage_rows(conn, batch)
+                # Only reached when the whole response was read: a failed read raised above and wrote nothing.
+                # One short transaction writes every season that passes its check, and the pull record.
                 conn.commit()
-                # Only reached when the whole response was read: a failed read raised above and swept nothing.
-                removed = _sweep(conn, marks, before)
+                removed = _apply_staged(conn, force_replace)
                 _record_pull(conn, seen)
                 conn.commit()
             except Exception:
                 conn.rollback()
                 raise
+            finally:
+                conn.execute(f"DROP TABLE IF EXISTS {_STAGE}")
             stored = conn.execute("SELECT COUNT(*) FROM plate_appearances").fetchone()[0]
             _refresh_aggregate(conn, league_dir)
         finally:
@@ -255,7 +288,7 @@ def _pull(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
     return {"seen": seen, "stored": stored, "removed": removed}
 
 
-def ingest_atbats(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
+def ingest_atbats(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[dict[str, int]]:
     """Pull ``/atbats`` once and store it, holding the ingest's own lock. Never raises.
 
     Returns ``{"seen": n, "stored": total_rows, "removed": stale_rows_deleted}``, or None when nothing was attempted (nothing needed,
@@ -268,7 +301,7 @@ def ingest_atbats(league_dir: Path, api: Any) -> Optional[dict[str, int]]:
             log.info("at-bats: another ingest is running, skipped (%s)", detail)
             return None
         try:
-            return _pull(league_dir, api)
+            return _pull(league_dir, api, force_replace)
         finally:
             release_refresh_lock(league_dir, lock_name=LOCK_NAME)
     except Exception as e:
@@ -292,7 +325,7 @@ def main() -> None:
                 _seed_pacing(float(raw))
             except ValueError:
                 pass
-        ingest_atbats(league_dir, client)
+        ingest_atbats(league_dir, client, force_replace=os.environ.get(REPLACE_ENV, "") == "1")
     except Exception:
         log.exception("at-bats ingest crashed")
 

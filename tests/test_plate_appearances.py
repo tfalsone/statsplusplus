@@ -343,8 +343,8 @@ def test_token_expired_is_non_fatal(league_dir):
     assert ab.ingest_atbats(league_dir, _FakeClient(exc=client.TokenExpiredError("x"))) is None
 
 
-def test_ingest_commits_each_chunk(league_dir, monkeypatch):
-    """Rows are visible to another connection after every CHUNK, not only at the end."""
+def test_ingest_stages_the_download_and_holds_no_write_lock(league_dir, monkeypatch):
+    """While the response is still being read nothing is written to the table and another writer is not blocked."""
     _play(league_dir, [(12421, "2034-02-23")])
     monkeypatch.setattr(ab, "CHUNK", 5)
     rows = _sample_rows()[:12]
@@ -353,15 +353,16 @@ def test_ingest_commits_each_chunk(league_dir, monkeypatch):
     class _Spy:
         def iter_atbats(self, strict=False):
             for i, r in enumerate(rows):
-                other = sqlite3.connect(str(league_dir / "league.db"))
+                other = sqlite3.connect(str(league_dir / "league.db"), timeout=0.2)
                 seen_by_other.append((i, other.execute("SELECT COUNT(*) FROM plate_appearances").fetchone()[0]))
+                other.execute("INSERT OR REPLACE INTO games (game_id, date, played) VALUES (99999, '2034-02-24', 0)")
+                other.commit()                                  # raises 'database is locked' if the ingest held the lock
                 other.close()
                 yield r
 
     out = ab.ingest_atbats(league_dir, _Spy())
     assert out["seen"] == 12 and _count(league_dir) == 12
-    by_index = dict(seen_by_other)
-    assert by_index[5] == 5 and by_index[10] == 10        # committed before the next chunk is read
+    assert all(n == 0 for _, n in seen_by_other)              # written once, after the whole response was read
 
 
 def test_ingest_has_its_own_lock(league_dir):

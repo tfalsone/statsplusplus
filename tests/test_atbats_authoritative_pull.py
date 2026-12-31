@@ -1,14 +1,16 @@
 """Each full /atbats pull is authoritative for the seasons it contains (#217, Refs #145).
 
-The API renumbers ``id`` between imports, so ``(year, pa_id)`` is not a stable key. After a successful, complete
-pull the rows of every season in the response that were not seen in it are deleted, unless the response is smaller
-than what is stored for that season (a partial answer must never delete real rows).
+The API renumbers ``id`` between imports, so ``(year, pa_id)`` is not a stable key. A complete pull replaces the
+stored rows of every season it contains, but only when the response holds every distinct plate appearance (by
+content) already stored for that season. Otherwise nothing is written for the season: no delete and no overwrite.
 """
 
 from __future__ import annotations
 
 import logging
 from pathlib import Path
+
+import sqlite3
 
 import pytest
 
@@ -95,64 +97,6 @@ def test_normal_growth_keeps_every_row_and_removes_nothing(league_dir):
     assert out["removed"] == 0 and _state(league_dir) == _expected(full)
 
 
-def test_truncated_pull_deletes_nothing(league_dir, caplog):
-    full = _pull(400, _ids(400, 10))
-    ab.ingest_atbats(league_dir, _Api(full))
-    _force_due(league_dir)
-    with caplog.at_level(logging.INFO):
-        out = ab.ingest_atbats(league_dir, _Api(_pull(400, _ids(400, 3))[:200]))
-    assert out["removed"] == 0
-    assert set(_expected(full)) <= set(_state(league_dir))
-    assert any(r.levelno == logging.WARNING and "not removing" in r.getMessage() for r in caplog.records)
-
-
-def test_guard_tolerance_boundary(league_dir):
-    n = 2000
-    full = _pull(n, _ids(n, 10))
-    renumbered = _pull(n, _ids(n, 5))
-    short_by = int(n * ab.SWEEP_TOLERANCE)
-    assert short_by >= 1
-    ab.ingest_atbats(league_dir, _Api(full))
-    _force_due(league_dir)
-    out = ab.ingest_atbats(league_dir, _Api(renumbered[: n - short_by]))         # exactly at the tolerance: sweeps
-    assert out["removed"] > 0
-    _force_due(league_dir)
-    ab.ingest_atbats(league_dir, _Api(renumbered))
-    conn = get_connection(league_dir)
-    conn.execute("DELETE FROM plate_appearances")
-    conn.commit()
-    conn.close()
-    _force_due(league_dir)
-    ab.ingest_atbats(league_dir, _Api(full))
-    assert len(_state(league_dir)) == n
-    _force_due(league_dir)
-    out = ab.ingest_atbats(league_dir, _Api(renumbered[: n - short_by - 1]))     # one past it: keeps
-    assert out["removed"] == 0
-
-
-def test_empty_body_deletes_nothing(league_dir):
-    full = _pull(100, _ids(100, 10))
-    ab.ingest_atbats(league_dir, _Api(full))
-    _force_due(league_dir)
-    ab.ingest_atbats(league_dir, _Api([]))               # "not imported" / header-only CSV
-    assert _state(league_dir) == _expected(full)
-
-
-def test_failed_pull_deletes_nothing(league_dir):
-    full = _pull(100, _ids(100, 10))
-    ab.ingest_atbats(league_dir, _Api(full))
-    _force_due(league_dir)
-
-    class _Dies:
-        def iter_atbats(self, strict=False):
-            yield from _pull(50, _ids(50, 3))
-            raise ValueError("connection dropped")
-
-    assert ab.ingest_atbats(league_dir, _Dies()) is None
-    assert len(_state(league_dir)) >= 100
-    assert set(_expected(full)) <= set(_state(league_dir))
-
-
 def test_pull_of_one_season_leaves_the_other_stored_season_alone(league_dir):
     old = _pull(120, _ids(120, 10), year=2033)
     cur = _pull(120, _ids(120, 10))
@@ -230,3 +174,219 @@ def test_stale_rows_disappear_from_the_aggregates(league_dir, monkeypatch):
     finally:
         conn.close()
     assert built > 0 and stored == 300 and pa == 300
+
+
+# ----------------------------------------------------------------------------- partial pulls write nothing
+
+
+def _dump(league_dir: Path) -> list[tuple]:
+    """Every stored column of every row, the id included."""
+    conn = get_connection(league_dir)
+    try:
+        return sorted(tuple(r) for r in conn.execute(
+            "SELECT pa_id, year, date, time, game_id, game_type, batter_id, pitcher_id, team_id, inning, outs, result, "
+            "sac, hit_loc, hit_xy, exit_velo, launch_angle, sprint_speed FROM plate_appearances"))
+    finally:
+        conn.close()
+
+
+def _permuted_ids(full: list[dict], keep: int) -> list[dict]:
+    """The first ``keep`` plate appearances, each carrying the id of ANOTHER stored plate appearance.
+
+    Every id collides with a stored row of different content, so an upsert would overwrite real rows.
+    """
+    ids = [r["id"] for r in full]
+    return [dict(full[i], id=ids[(i + 1) % len(full)]) for i in range(keep)]
+
+
+def test_truncated_renumbered_pull_leaves_the_stored_rows_byte_identical(league_dir, caplog):
+    full = _pull(400, _ids(400, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+    with caplog.at_level(logging.INFO):
+        out = ab.ingest_atbats(league_dir, _Api(_permuted_ids(full, 200)))
+    assert out["removed"] == 0
+    assert _dump(league_dir) == before
+    assert any(r.levelno == logging.WARNING and "nothing written" in r.getMessage() for r in caplog.records)
+
+
+def test_truncated_pull_with_the_same_ids_writes_nothing(league_dir):
+    full = _pull(400, _ids(400, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+    ab.ingest_atbats(league_dir, _Api(full[:150]))
+    assert _dump(league_dir) == before
+
+
+def test_one_missing_plate_appearance_is_a_partial_pull(league_dir):
+    """The simplest rule: a single stored plate appearance the response lacks keeps the season as it is."""
+    full = _pull(300, _ids(300, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+    renumbered = _pull(300, _ids(300, 4))
+    out = ab.ingest_atbats(league_dir, _Api(renumbered[:-1]))
+    assert out["removed"] == 0 and _dump(league_dir) == before
+
+
+def test_a_pa_only_in_storage_is_never_deleted_by_a_pull_that_has_new_ones(league_dir):
+    full = _pull(300, _ids(300, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+    other = _pull(330, _ids(330, 4))[30:]                       # new plate appearances, none of the stored ones
+    ab.ingest_atbats(league_dir, _Api(other))
+    assert _dump(league_dir) == before
+
+
+def test_failed_read_after_colliding_ids_writes_nothing(league_dir):
+    full = _pull(100, _ids(100, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+
+    class _Dies:
+        def iter_atbats(self, strict=False):
+            yield from _permuted_ids(full, 90)
+            raise ValueError("connection dropped")
+
+    assert ab.ingest_atbats(league_dir, _Dies()) is None
+    assert _dump(league_dir) == before
+
+
+def test_empty_answer_writes_nothing(league_dir):
+    full = _pull(100, _ids(100, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+    ab.ingest_atbats(league_dir, _Api([]))
+    assert _dump(league_dir) == before
+
+
+# ------------------------------------------------------ through the real strict client reader
+
+
+def _serve(monkeypatch, body: str) -> None:
+    from statsplusplus.client import statsplus as client
+    monkeypatch.setattr(client, "_get", lambda path, *a, **k: body)
+
+
+def test_login_page_body_is_a_failed_pull_and_writes_nothing(league_dir, monkeypatch):
+    from statsplusplus.client import statsplus as client
+    full = _pull(100, _ids(100, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+    _serve(monkeypatch, "<html><body>Please log in to continue</body></html>")
+    assert ab.ingest_atbats(league_dir, client) is None
+    assert _dump(league_dir) == before
+
+
+def test_header_only_csv_and_not_imported_message_write_nothing(league_dir, monkeypatch):
+    from statsplusplus.client import statsplus as client
+    full = _pull(100, _ids(100, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    for body in ("id,date,time,game_id\n", "At-bat data has not been imported for this league yet."):
+        _force_due(league_dir)
+        _serve(monkeypatch, body)
+        out = ab.ingest_atbats(league_dir, client)
+        assert out is not None and out["seen"] == 0 and out["removed"] == 0
+        assert _dump(league_dir) == before
+
+
+def test_real_reader_csv_renumbered_pull_replaces_the_season(league_dir, monkeypatch):
+    from statsplusplus.client import statsplus as client
+    header = "id,date,time,game_id,game_type,player_id,pitcher_id,team_id,inning,outs,result,sac,hit_loc,hit_xy,exit_velo,launch_angle,sprint_speed"
+
+    def body(ids):
+        lines = [header]
+        for n, pid in enumerate(ids):
+            lines.append(f"{pid},2034-04-{1 + n % 28:02d},{1900 + n},{100 + n // 9},0,{1000 + n % 40},{2000 + n % 17},"
+                         f"{1 + n % 5},{1 + n % 9},{n % 3},{1 + n % 6},0,{n % 9},{50 + n},{80 + n % 30}.0,{n % 50}.0,27.0")
+        return "\n".join(lines) + "\n"
+
+    _serve(monkeypatch, body(_ids(60, 10)))
+    ab.ingest_atbats(league_dir, client)
+    _force_due(league_dir)
+    _serve(monkeypatch, body(_ids(60, 3)))
+    out = ab.ingest_atbats(league_dir, client)
+    assert out["stored"] == 60 and out["removed"] > 0
+    assert sorted(r[0] for r in _dump(league_dir)) == sorted(_ids(60, 3))
+
+
+# ------------------------------------------------------------------ identical PAs and repeated ids
+
+
+def test_identical_plate_appearances_in_one_response_are_both_kept(league_dir):
+    """Two genuinely identical PAs (same content, different ids) in the response are both stored."""
+    rows = _pull(20, _ids(20, 10))
+    rows.append(dict(rows[3], id=9001))
+    out = ab.ingest_atbats(league_dir, _Api(rows))
+    assert out["stored"] == 21
+    _force_due(league_dir)
+    out = ab.ingest_atbats(league_dir, _Api(rows))               # the same answer again: still both, nothing removed
+    assert out["stored"] == 21 and out["removed"] == 0
+
+
+def test_a_repeated_id_inside_one_response_collapses_to_the_last_row(league_dir):
+    rows = _pull(20, _ids(20, 10))
+    rows.append(dict(rows[5], id=rows[2]["id"]))                 # reuses the id of PA 2 with the content of PA 5
+    out = ab.ingest_atbats(league_dir, _Api(rows))
+    assert out["seen"] == 21 and out["stored"] == 20
+
+
+def test_identical_stored_copies_count_once_so_live_duplicates_are_cleaned(league_dir):
+    """The live shape: every PA stored twice under two ids. A response with each PA once leaves exactly one copy."""
+    first = _pull(100, _ids(100, 10))
+    second = _pull(100, _ids(100, 3))
+    conn = get_connection(league_dir)
+    ab.upsert_plate_appearances(conn, first + [dict(r, id=r["id"] + 100000) for r in second])
+    conn.commit()
+    conn.close()
+    assert len(_state(league_dir)) == 200
+    out = ab.ingest_atbats(league_dir, _Api(second))
+    assert out["stored"] == 100 and out["removed"] > 0
+    assert _state(league_dir) == _expected(second)
+
+
+# --------------------------------------------------------------------------- operator escape hatch
+
+
+def test_force_replace_takes_a_smaller_answer_as_the_truth(league_dir):
+    full = _pull(300, _ids(300, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    _force_due(league_dir)
+    smaller = _pull(200, _ids(200, 10))
+    out = ab.ingest_atbats(league_dir, _Api(smaller), force_replace=True)
+    assert out["stored"] == 200 and _state(league_dir) == _expected(smaller)
+
+
+def test_force_replace_still_writes_nothing_for_a_failed_read(league_dir):
+    full = _pull(100, _ids(100, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    before = _dump(league_dir)
+    _force_due(league_dir)
+
+    class _Dies:
+        def iter_atbats(self, strict=False):
+            yield from _pull(10, _ids(10, 3))
+            raise ValueError("dropped")
+
+    assert ab.ingest_atbats(league_dir, _Dies(), force_replace=True) is None
+    assert _dump(league_dir) == before
+
+
+def test_cli_reads_the_replace_variable(league_dir, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(ab, "get_league_dir", lambda: league_dir)
+    monkeypatch.setattr(ab, "ingest_atbats", lambda d, api, force_replace=False: seen.setdefault("f", force_replace))
+    monkeypatch.setenv(ab.REPLACE_ENV, "1")
+    ab.main()
+    assert seen["f"] is True
+    seen.clear()
+    monkeypatch.delenv(ab.REPLACE_ENV)
+    ab.main()
+    assert seen["f"] is False
