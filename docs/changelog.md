@@ -4,6 +4,18 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 167 — Pitcher percentile rankings: batted-ball rows (`#145`)
+
+- **Why.** The owner asked for the batted-ball metrics on the pitcher's percentile panel, after the Advanced tab and the Statcast tab.
+- **What the reader sees.** On the Overview, a pitcher's Percentile Rankings keep every row and their order. Under them, one small heading ("vs starters" or "vs relievers") and five rows: Exit velo allowed, Hard-hit % allowed, Barrels allowed, xwOBA on contact allowed and K-BB%, each with a tooltip giving the standard name. A high percentile is always better (red), a low one worse (blue), the panel's own colours, with no tag. The block follows the season chosen in the panel; it is left out for the vs-L and vs-R views, a minor-league level, a season the batted-ball aggregate does not hold, a pitcher under 50 batted balls allowed, and a cohort of fewer than five.
+- **Cohort.** Pitchers of the same listed role (11 starter; 12 and 13 reliever) with at least 50 batted balls allowed that season (`MIN_BIP`, for the player and every peer), so workload-sensitive rates are not mixed. The panel's existing rows were not split by role and still are not; only the new rows are.
+- **Which Barrel.** The Barrel class of the Statcast tab (`ball_classes`: 98 mph and up in a window of angles that widens with speed), counted from the pitcher's own raw batted balls (`plate_appearance_reader.pitcher_barrel_counts`, one pass over the season, 60 second cache). It is not the Advanced tab's model-based top 7%. Barrels and xwOBA on contact are hidden for a season whose contact-model gate failed.
+- **How.** `data/pitcher_contact_rank.py` reads `season_totals_by_player` once, the season's pitching totals once and the barrel counts once, ranks each row among the cohort (a lower-is-better value is negated first; the same share-below rule as the panel), and `web/percentiles.py` appends the rows for the MLB, overall view. `player.html` splits rows with a `group` into the second grid, in the template macro and in `_renderPctileData`. Stored values, FV, composite and surplus are unchanged.
+- **Tests.** `tests/data/test_pitcher_contact_rank.py` (hand-computed ranks on a fixture league: both roles, direction, ties, the 50-ball floor on player and cohort, a failed gate, empty states, a small cohort, no growth in queries with the pool, the cache) and `tests/test_pitcher_percentile_page.py` (the real app: the rows and heading on the page and in the JSON, splits and minor levels without them, the hitter panel unchanged). Screenshots: `docs/screenshots/145-pitcher-pctile/`.
+- **Decisions to check.** `MIN_COHORT = 5` is mine (the brief names no number); K-BB% is ranked in the same cohort as the batted-ball rows, so a pitcher under 50 batted balls gets no K-BB% row either.
+
+---
+
 ## Session 166 — Recent form: one y range per player and stat (`#145`)
 
 - **Why.** The owner saw the ratings band shrink as the window went from 200 to 100 to 50. The band is right (its half width grows as one over the square root of the window: .047 / .066 / .092 for a hitter's wOBA); the chart's y axis was fitted to each window's own line, and the line's range grows about three times from 200 to 50 while the band grows about two times, so the band took a smaller share of the plot (.59 / .52 / .38 for that hitter).
