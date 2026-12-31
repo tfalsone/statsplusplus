@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 146 (the innings and league constant behind a pitcher's FIP, `data/pitcher_outs.py`, `#145`); Session 132 (`/atbats` ingest, `#145` slice 2)
+> **Writing standard:** prose · **Last verified against code:** Session 170 (the exit-velocity unit per league, `exit_velo_unit.py`, `#145`); Session 146 (the innings and league constant behind a pitcher's FIP, `data/pitcher_outs.py`, `#145`); Session 132 (`/atbats` ingest, `#145` slice 2)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
@@ -459,7 +459,7 @@ Current-season per-plate-appearance play-by-play from `/atbats/` (token only, ab
 | `rbi`, `r`, `sb`, `cs` | RBI on the PA, batter scored, steals, caught stealing |
 | `hit_loc` | Integer 0 to 138 (101 distinct values); it is non-zero on strikeouts too, so it is not a batted-ball-only field. Meaning not determined |
 | `hit_xy` | Single integer 0 to 255, probably an encoded batted-ball location (not decoded). 255 on 32% of rows, including nearly every strikeout and 382 batted balls; treat 255 as "no location" |
-| `exit_velo` | Exit velocity in mph (float; 0.0 when there is no batted ball). 1st to 99th percentile 46 to 116, maximum 126.8 |
+| `exit_velo` | Exit velocity (float; 0.0 when there is no batted ball). **The unit can differ by league.** Most leagues send mph (1st to 99th percentile 46 to 116, maximum 126.8). A league whose export is metric sends km/h: whole numbers, mean about 142, a floor at exactly 70 and a cap near 180 (43.5 and 112 mph once converted). Stored values are never changed; every reader converts to mph once at read time (`exit_velo_unit.py`, `plate_appearance_reader.league_ev_unit`). The unit is detected (median of the league's stored values above 120 means km/h, with at least 500 batted balls) or set with `exit_velo_unit` (`"mph"` or `"kmh"`) in the league's `config/league_settings.json`, which wins over detection. The floor and cap are read as they are; no correction is made for them |
 | `launch_angle` | Launch angle in degrees, integer, -75 to 88; 0 when there is no batted ball (1,470 batted balls also read exactly 0) |
 | `sprint_speed` | Batter's sprint speed in ft/s, integer 25 to 33; 0 when there is no batted ball |
 

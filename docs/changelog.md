@@ -4,6 +4,14 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 170 — Exit velocity unit per league (`#145`)
+
+- **`src/statsplusplus/exit_velo_unit.py`, `data/plate_appearance_reader.py`.** A league whose `/atbats` export is in km/h stored exit velocities about 1.609 times too large (mean 142 where mph leagues have 86), so the fixed mph thresholds broke: about half of its batted balls were Barrels, the contact model's top exit-velocity bin held 88% of balls, the Statcast map put dots outside its 120 mph rim and the card read "160+ mph". The unit is now found per league (the league's `exit_velo_unit` setting, `"mph"` or `"kmh"`, in `config/league_settings.json`, else a median above 120 over at least 500 batted balls means km/h) and every reader converts to mph once at read time. Stored rows stay raw.
+- **Consumers.** `load_series` and `load_batted_balls` (Recent form, contact model), `league_class_counts` (class shares), `batted_ball_profile._his_rows` (Statcast map), `expected_form._read_clusters` (rating bands) and `batted_ball_aggregate.build_season` (card figures, hard-hit cut, barrels, Advanced tab) select exit velocity through `ev_select`. The unit is in the contact-model cache key, the class-count cache key, the expected-form signature and the aggregate's `source_sig` (only when not mph, so mph leagues are not rebuilt), so a unit change rebuilds everything on the next read with no re-ingest and no schema change.
+- **Statcast card.** A km/h league's legend adds "Exit velocity converted from km/h." once; an mph league's reply and page are unchanged.
+- **Known limit.** A km/h export's raw floor at exactly 70 and cap near 180 become 43.5 and 112 mph. They are read as they are.
+- **Tests.** `tests/data/test_exit_velo_unit.py` (detection, setting, every consumer against the same balls in mph, mph league unchanged, cache invalidation) and `tests/test_statcast_kmh_browser.py`.
+
 ## Session 169 — Verbatim extraction of Prospects & Advanced JS from `league.html` (`#142`, slice 3f-1)
 
 - **`web/static/league_advanced.js` & `web/static/league_tabs.css`.** Extracted the Advanced Scatter IIFE verbatim out of `web/templates/league.html` into `web/static/league_advanced.js` (loaded via `<script src="/static/league_advanced.js"></script>`, zero Jinja interpolations) and moved the 6-line `#tab-advanced` `<style>` rules (`.adv-poschip`, `.adv-poschip.on`, `.advdot`, `.adv-selwrap`) into `web/static/league_tabs.css` scoped under `.lt-panel` using `:root` tokens only (`var(--green)` instead of `#5aa9e6`).
