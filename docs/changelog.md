@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 172 — Each `/atbats` pull is authoritative for its seasons (`#217`, `#145`)
+
+- **`data/atbats_ingest.py`.** The API can renumber plate-appearance ids between at-bat imports, and the table key is `(season, pa_id)`, so a second pull left a second copy of every renumbered plate appearance and let a reused id overwrite an unrelated row. After a successful, complete pull the ingest now deletes the rows of each season in the response whose id the pull did not return, so the stored season equals the last pull. A season is swept only when the pull returned at least as many plate appearances as the distinct ones already stored for it (counted by content, less `SWEEP_TOLERANCE` of 0.1%); a smaller answer is logged as a warning and deletes nothing. Seasons not in the response, and failed, empty or non-CSV pulls, delete nothing. The result dict gains `removed`.
+- **Cleaning existing duplicates.** The next successful pull removes duplicates left by earlier renumbered pulls and rebuilds the batted-ball aggregates from the cleaned rows. No manual step and no schema change.
+- **Not changed.** No unique index on a content key (a second insert would fail the whole pull). The "pull needed" test is unchanged (see the ticket for its game id mismatch).
+- **`tests/test_atbats_authoritative_pull.py`.** Renumbered pull, normal growth, truncated pull, tolerance edge, empty body, failed read, a pull covering one of two stored seasons, first pull, seeded duplicates, chunking, and the aggregates after the sweep.
+- **Docs.** `docs/client_reference.md`, `docs/statsplus_api_analysis.md` and `docs/system_overview.md` say ids are not stable and pulls are authoritative per season.
+
+---
+
 ## Session 171 — Verbatim extraction of legacy Draft JS from `league.html` (`#142`, slice 3f-2)
 
 - **`web/static/league_draft.js` & `web/templates/league.html`.** Extracted the legacy inline Draft Tab JS block (`/* ── Draft Tab ── */` through `LeagueTabs.register('draft', ...)`, 1,236 lines, zero Jinja interpolations) verbatim out of `web/templates/league.html` into `web/static/league_draft.js`, loaded via `<script src="/static/league_draft.js"></script>` after `league_prospects.js` and the Trade tab script (`MY_TEAM_ID`), shrinking `web/templates/league.html` from 2,225 to 989 lines with zero behavior or API changes.
