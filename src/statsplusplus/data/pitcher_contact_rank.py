@@ -46,7 +46,7 @@ ROWS = (
     ("k_bb", "K-BB%", "K-BB%: strikeouts minus walks per batter faced. Higher is better.", False, ".1f", "%"),
 )
 
-_CACHE: dict[tuple[str, int], tuple[float, "_Pool"]] = {}
+_CACHE: dict[tuple[str, int, str], tuple[float, "_Pool"]] = {}
 _LOCK = threading.Lock()
 _CACHE_SIZE = 8
 
@@ -110,7 +110,7 @@ def _pool(conn: sqlite3.Connection, season: int, ttl: float = reader.CONTACT_TTL
     path = reader._db_file(conn)
     if path is None:
         return _build(conn, season)
-    key = (path, season)
+    key = (path, season, reader.league_ev_unit(conn))
     hit = _CACHE.get(key)
     if hit is not None and reader._now() - hit[0] < ttl:
         return hit[1]

@@ -306,3 +306,29 @@ def test_a_pitchers_barrel_counts_are_the_mph_leagues_and_follow_a_unit_change(m
     assert a == b and sum(v[0] for v in b.values()) / sum(v[1] for v in b.values()) < 0.3
     (kmh_league / "config" / "league_settings.json").write_text(json.dumps({"exit_velo_unit": "mph"}))
     assert reader.pitcher_barrel_counts(conn_of(kmh_league), YEAR, ttl=0) != b
+
+
+def test_the_pitcher_percentile_pool_is_in_mph_with_its_barrels_and_follows_a_unit_change(mph_league, kmh_league):
+    from statsplusplus.data import pitcher_contact_rank as pcr
+    pools = {}
+    for name, d in (("mph", mph_league), ("kmh", kmh_league)):
+        c = get_connection(d)
+        for pid in range(101, 114):
+            c.execute("INSERT INTO players (player_id, role) VALUES (?, 11)", (pid,))
+        c.commit()
+        assert bba.refresh(c, d) == [YEAR]
+        pcr.clear_cache()
+        pools[name] = pcr._pool(c, YEAR, ttl=0)
+        c.close()
+    a, b = pools["mph"], pools["kmh"]
+    assert a is not None and b is not None and a.group == b.group and b.values["barrel"]
+    for key in ("exit_velo", "hard", "barrel", "xwoba"):
+        assert b.values[key] == pytest.approx(a.values[key])
+    assert max(b.values["exit_velo"].values()) < 130
+    # a unit change (the aggregate is rebuilt for it) must not be answered from the pool cached for the other unit
+    c = get_connection(kmh_league)
+    (kmh_league / "config" / "league_settings.json").write_text(json.dumps({"exit_velo_unit": "mph"}))
+    assert bba.refresh(c, kmh_league) == [YEAR]
+    wrong = pcr._pool(c, YEAR, ttl=3600)
+    assert wrong is not None and max(wrong.values["exit_velo"].values()) > 130
+    c.close()
