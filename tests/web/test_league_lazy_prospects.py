@@ -9,7 +9,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(_ROOT / "web"), str(_ROOT / "tests")]
 from _fixture_league import build_fixture, remove_fixture  # noqa: E402
 
-_CSS, _TPL = _ROOT / "web/static/league_tabs.css", _ROOT / "web/templates/league.html"
+_CSS, _TPL, _JS = _ROOT / "web/static/league_tabs.css", _ROOT / "web/templates/league.html", _ROOT / "web/static/league_prospects.js"
 _CHIP = {"run": "45-55", "most_likely": "50", "fv": 55, "upside": 65, "fv_x": 0.5, "upside_x": 0.7, "segments": [{"kind": "bust", "pct": 18, "zero": False}, {"kind": "run", "pct": 52, "zero": False}]}
 _ROWS = [
     {"rank": 1, "pid": 103, "name": '<img src=x onerror="1">Bob Prospect', "age": 21, "team": "TST", "tid": 1, "team_name": "Test Team", "fv": 55, "fv_str": "55", "bucket": "CF", "level": "AA", "pos_order": 8, "surplus": 32_500_000, "eta": 2033, "height": "6'1\"", "bats": "S", "throws": "R", "composite_score": 48, "ceiling_score": 62, "bust_pct": 18.0, "fv_if_works": 65.0, "fv_continuous": 55.2, "upside": "High", "dev": {"icon": "⚡", "css_class": "rising", "label": "Rising", "confidence": "High", "z": 1.4, "dim": False}, "chip": _CHIP},
@@ -32,8 +32,11 @@ def test_league_get_skips_prospects_and_shell_clean(tmp_path: Path, monkeypatch:
     finally: remove_fixture("_pr_spy")
     panel = re.search(r'<div[^>]*id="tab-prospects"[^>]*data-lazy-tab="prospects"[^>]*>(.*?)\n</div>', html, re.S)
     assert panel is not None and all(tok in panel.group(1) for tok in ('id="prospects-status" data-lt-body', 'prospect-layout', 'lt-hidden', 'class="lt-scroll"', 'data-csv-text', 'class="lt-pos-legend"', 'id="select-team" aria-label=', 'id="select-position" aria-label=', 'id="top100-team-filter" aria-label=', 'aria-label="Find a player"', 'id="panel-close" aria-label='))
-    src, css = _TPL.read_text(encoding="utf-8"), _CSS.read_text(encoding="utf-8")
-    assert "prospects|tojson" not in src and "all_prospects|tojson" not in src and "const CURRENT_YEAR = {{ summary.year }}" not in src and "LeagueTabs.register('prospects'" in src
+    src, css, js = _TPL.read_text(encoding="utf-8"), _CSS.read_text(encoding="utf-8"), _JS.read_text(encoding="utf-8")
+    assert "prospects|tojson" not in src and "all_prospects|tojson" not in src and "const CURRENT_YEAR = {{ summary.year }}" not in src
+    assert '<script src="/static/league_prospects.js"></script>' in src and "LeagueTabs.register('prospects'" not in src
+    assert "LeagueTabs.register('prospects'" in js and "{{" not in js and "fmtSurplus(" not in js and "spFmtDraft(" in js
+    assert all(f"root.{fn} = {fn}" in js for fn in ("renderPanel", "chipHTML", "upside5", "fvBadge", "lvlBadge"))
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
 
 @pytest.mark.real_web
