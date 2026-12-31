@@ -23,7 +23,29 @@ def _pa(n: int, pa_id: int, year: int = 2034) -> dict:
     return {"id": pa_id, "date": f"{year}-04-{1 + n % 28:02d}", "time": 1900 + n, "game_id": 100 + n // 9,
             "game_type": 0, "player_id": 1000 + n % 40, "pitcher_id": 2000 + n % 17, "team_id": 1 + n % 5,
             "inning": 1 + n % 9, "outs": n % 3, "result": 1 + n % 6, "sac": 0, "hit_loc": n % 9,
-            "hit_xy": 50 + n, "exit_velo": 80.0 + n % 30, "launch_angle": float(n % 50), "sprint_speed": 27.0}
+            "hit_xy": 50 + n, **_contact(n)}
+
+
+def _contact(n: int) -> dict:
+    """Contact columns as the API sends them: a third of the PAs have no batted ball (a walk, a strikeout).
+
+    ``n % 3 == 0``: the API's 0 (stored as NULL). ``n % 3 == 1``: an empty cell (NULL). Otherwise real values.
+    """
+    if n % 3 == 0:
+        return {"exit_velo": 0, "launch_angle": 0, "sprint_speed": 0}
+    if n % 3 == 1:
+        return {"exit_velo": "", "launch_angle": "", "sprint_speed": ""}
+    return {"exit_velo": 80.0 + n % 30, "launch_angle": float(n % 50), "sprint_speed": 27.0}
+
+
+_CSV_HEADER = ("id,date,time,game_id,game_type,player_id,pitcher_id,team_id,inning,outs,result,sac,hit_loc,hit_xy,"
+               "exit_velo,launch_angle,sprint_speed")
+
+
+def _csv_body(rows: list[dict]) -> str:
+    """The rows as the endpoint's CSV text, so the real reader parses them (an empty cell stays empty)."""
+    cols = _CSV_HEADER.split(",")
+    return "\n".join([_CSV_HEADER] + [",".join(str(r[c]) for c in cols) for r in rows]) + "\n"
 
 
 def _pull(n: int, ids: list[int], year: int = 2034) -> list[dict]:
@@ -126,7 +148,7 @@ def test_two_seasons_in_one_response_are_guarded_separately(league_dir):
 def test_first_ever_pull_stores_everything(league_dir):
     rows = _pull(250, _ids(250, 10))
     out = ab.ingest_atbats(league_dir, _Api(rows))
-    assert out == {"seen": 250, "stored": 250, "removed": 0}
+    assert out == {"seen": 250, "stored": 250, "removed": 0, "skipped": []}
     assert _state(league_dir) == _expected(rows)
 
 
@@ -299,22 +321,51 @@ def test_header_only_csv_and_not_imported_message_write_nothing(league_dir, monk
 
 def test_real_reader_csv_renumbered_pull_replaces_the_season(league_dir, monkeypatch):
     from statsplusplus.client import statsplus as client
-    header = "id,date,time,game_id,game_type,player_id,pitcher_id,team_id,inning,outs,result,sac,hit_loc,hit_xy,exit_velo,launch_angle,sprint_speed"
-
-    def body(ids):
-        lines = [header]
-        for n, pid in enumerate(ids):
-            lines.append(f"{pid},2034-04-{1 + n % 28:02d},{1900 + n},{100 + n // 9},0,{1000 + n % 40},{2000 + n % 17},"
-                         f"{1 + n % 5},{1 + n % 9},{n % 3},{1 + n % 6},0,{n % 9},{50 + n},{80 + n % 30}.0,{n % 50}.0,27.0")
-        return "\n".join(lines) + "\n"
-
-    _serve(monkeypatch, body(_ids(60, 10)))
+    _serve(monkeypatch, _csv_body(_pull(60, _ids(60, 10))))
     ab.ingest_atbats(league_dir, client)
     _force_due(league_dir)
-    _serve(monkeypatch, body(_ids(60, 3)))
+    renumbered = _pull(60, _ids(60, 3))
+    _serve(monkeypatch, _csv_body(renumbered))
     out = ab.ingest_atbats(league_dir, client)
     assert out["stored"] == 60 and out["removed"] > 0
     assert sorted(r[0] for r in _dump(league_dir)) == sorted(_ids(60, 3))
+    assert _state(league_dir) == _expected(renumbered)
+    conn = get_connection(league_dir)
+    try:
+        nulls = conn.execute("SELECT COUNT(*) FROM plate_appearances WHERE exit_velo IS NULL AND launch_angle IS NULL "
+                             "AND sprint_speed IS NULL").fetchone()[0]
+    finally:
+        conn.close()
+    assert nulls == 40                                           # both the 0 and the empty cell are stored as NULL
+
+
+def test_real_reader_live_duplicates_with_null_contact_columns_are_cleaned(league_dir, monkeypatch):
+    """Every PA stored twice, a third of them with NULL contact columns; the next pull must leave one copy of each."""
+    from statsplusplus.client import statsplus as client
+    first = _pull(90, _ids(90, 10))
+    second = _pull(90, _ids(90, 5))
+    conn = get_connection(league_dir)
+    ab.upsert_plate_appearances(conn, first + [dict(r, id=r["id"] + 100000) for r in second])
+    conn.commit()
+    conn.close()
+    assert len(_state(league_dir)) == 180
+    _serve(monkeypatch, _csv_body(second))
+    out = ab.ingest_atbats(league_dir, client)
+    assert out["stored"] == 90 and out["removed"] > 0
+    assert _state(league_dir) == _expected(second)
+
+
+def test_real_reader_truncated_renumbered_csv_with_null_columns_changes_nothing(league_dir, monkeypatch):
+    from statsplusplus.client import statsplus as client
+    full = _pull(120, _ids(120, 10))
+    _serve(monkeypatch, _csv_body(full))
+    ab.ingest_atbats(league_dir, client)
+    before = _dump(league_dir)
+    _force_due(league_dir)
+    _serve(monkeypatch, _csv_body(_permuted_ids(full, 80)))
+    out = ab.ingest_atbats(league_dir, client)
+    assert out["removed"] == 0 and out["skipped"] == [2034]
+    assert _dump(league_dir) == before
 
 
 # ------------------------------------------------------------------ identical PAs and repeated ids
@@ -390,3 +441,15 @@ def test_cli_reads_the_replace_variable(league_dir, monkeypatch):
     monkeypatch.delenv(ab.REPLACE_ENV)
     ab.main()
     assert seen["f"] is False
+
+
+def test_a_skipped_season_is_named_in_the_result_and_the_warning(league_dir, caplog):
+    full = _pull(100, _ids(100, 10))
+    ab.ingest_atbats(league_dir, _Api(full))
+    _force_due(league_dir)
+    with caplog.at_level(logging.WARNING):
+        out = ab.ingest_atbats(league_dir, _Api(full[:50]))
+    assert out["skipped"] == [2034]
+    assert any("STATSPP_ATBATS_REPLACE" in r.getMessage() for r in caplog.records)
+    _force_due(league_dir)
+    assert ab.ingest_atbats(league_dir, _Api(full))["skipped"] == []

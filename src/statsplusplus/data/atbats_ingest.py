@@ -145,8 +145,8 @@ def _missing_from_response(conn: sqlite3.Connection, year: int) -> int:
         f"EXCEPT SELECT {_VALS} FROM {_STAGE} WHERE year = ?)", (year, year)).fetchone()[0])
 
 
-def _apply_staged(conn: sqlite3.Connection, force: bool = False) -> int:
-    """Write the staged response into ``plate_appearances``, season by season. The caller commits. Returns rows deleted.
+def _apply_staged(conn: sqlite3.Connection, force: bool = False) -> tuple[int, list[int]]:
+    """Write the staged response into ``plate_appearances``, season by season. The caller commits. Returns (rows deleted, seasons skipped).
 
     The API renumbers ids between at-bat imports, so ``(season, id)`` cannot recognise a plate appearance across
     pulls and a complete pull is authoritative for the seasons it contains. A season is written only when the
@@ -158,17 +158,20 @@ def _apply_staged(conn: sqlite3.Connection, force: bool = False) -> int:
     ``STATSPP_ATBATS_REPLACE``) skips the check for a response that was read completely.
     """
     removed = 0
+    skipped: list[int] = []
     for year in _staged_seasons(conn):
         lacking = 0 if force else _missing_from_response(conn, year)
         if lacking:
-            log.warning("at-bats: season %s: the response lacks %d plate appearances already stored; "
-                        "looks partial, nothing written for it", year, lacking)
+            log.warning("at-bats: season %s: the response lacks %d plate appearances already stored; looks partial, "
+                        "nothing written for it, so its new plate appearances are not stored either. If the API "
+                        "legitimately serves fewer, run one ingest with %s=1", year, lacking, REPLACE_ENV)
+            skipped.append(year)
             continue
         removed += conn.execute(
             f"DELETE FROM plate_appearances WHERE year = ? AND pa_id NOT IN (SELECT pa_id FROM {_STAGE} WHERE year = ?)",
             (year, year)).rowcount
         conn.execute(_APPLY, (year,))
-    return removed
+    return removed, skipped
 
 
 def _latest_played_date(conn: sqlite3.Connection) -> str:
@@ -243,7 +246,7 @@ def _refresh_aggregate(conn: sqlite3.Connection, league_dir: Path) -> None:
         log.warning("batted-ball aggregate failed (non-fatal, will retry): %s", e)
 
 
-def _pull(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[dict[str, int]]:
+def _pull(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[dict[str, Any]]:
     try:
         conn = get_connection(league_dir)
         try:
@@ -253,6 +256,7 @@ def _pull(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[d
                 return None
             seen = 0
             removed = 0
+            skipped: list[int] = []
             batch: list[dict[str, Any]] = []
             try:
                 conn.execute(_STAGE_DDL)
@@ -266,7 +270,7 @@ def _pull(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[d
                 # Only reached when the whole response was read: a failed read raised above and wrote nothing.
                 # One short transaction writes every season that passes its check, and the pull record.
                 conn.commit()
-                removed = _apply_staged(conn, force_replace)
+                removed, skipped = _apply_staged(conn, force_replace)
                 _record_pull(conn, seen)
                 conn.commit()
             except Exception:
@@ -285,13 +289,13 @@ def _pull(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[d
         log.info("at-bats: league has no at-bat data (not imported yet)")
     else:
         log.info("at-bats: %d rows seen, %d stored, %d stale removed", seen, stored, removed)
-    return {"seen": seen, "stored": stored, "removed": removed}
+    return {"seen": seen, "stored": stored, "removed": removed, "skipped": skipped}
 
 
-def ingest_atbats(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[dict[str, int]]:
+def ingest_atbats(league_dir: Path, api: Any, force_replace: bool = False) -> Optional[dict[str, Any]]:
     """Pull ``/atbats`` once and store it, holding the ingest's own lock. Never raises.
 
-    Returns ``{"seen": n, "stored": total_rows, "removed": stale_rows_deleted}``, or None when nothing was attempted (nothing needed,
+    Returns ``{"seen": n, "stored": total_rows, "removed": stale_rows_deleted, "skipped": [seasons left unchanged]}``, or None when nothing was attempted (nothing needed,
     another ingest is running) or the pull failed. None is never an error for the caller.
     """
     try:
