@@ -5,6 +5,7 @@
 <link rel="stylesheet" href="/static/league_tabs.css">
 <script type="application/json" id="league-bootstrap">{{ {"active_league_slug": active_league_slug, "my_team_id": my_team_id, "my_abbr": my_abbr, "year": summary.year, "num_teams": num_teams, "pres": {"BUST_FLAG_PCT": pres.BUST_FLAG_PCT, "BUST_FLAG_MIN_FV": pres.BUST_FLAG_MIN_FV, "PROFILE_PROVEN_REALIZATION": pres.PROFILE_PROVEN_REALIZATION, "PROFILE_STAR_PCT": pres.PROFILE_STAR_PCT, "PROFILE_UPSIDE_STAR_PCT": pres.PROFILE_UPSIDE_STAR_PCT, "PROFILE_REGULAR_PCT": pres.PROFILE_REGULAR_PCT, "PROFILE_BOOM_BUST_PCT": pres.PROFILE_BOOM_BUST_PCT, "PROFILE_LOTTERY_PCT": pres.PROFILE_LOTTERY_PCT, "PROFILE_LEGACY_CONTRIBUTOR_PCT": pres.PROFILE_LEGACY_CONTRIBUTOR_PCT, "PROFILE_LEGACY_LOTTERY_PCT": pres.PROFILE_LEGACY_LOTTERY_PCT, "PROFILE_LEGACY_STEADY_PCT": pres.PROFILE_LEGACY_STEADY_PCT, "PROFILE_LEGACY_UPSIDE_STAR_PCT": pres.PROFILE_LEGACY_UPSIDE_STAR_PCT}}|tojson }}</script>
 <script src="/static/league_tabs.js"></script>
+<script src="/static/league_draft_helpers.js"></script>
 
 {# ── Summary Bar ── #}
 <div class="summary-bar">
@@ -803,56 +804,21 @@
 </div>
 
 {# ══════ Draft ══════ #}
-<div class="tab-content lt-panel" id="tab-draft" role="tabpanel" aria-labelledby="t-draft" tabindex="-1">
-{% if draft_pool.players %}
-  {% set dp_state = draft_pool.state %}
-
-  <div class="draft-layout">
+<div class="tab-content lt-panel" id="tab-draft" data-lazy-tab="draft" role="tabpanel" aria-labelledby="t-draft" tabindex="-1">
+  <div id="draft-panel-status" data-lt-body></div>
+  <div id="draft-panel-body" class="draft-layout lt-draft-layout lt-hidden">
     <div class="draft-main">
       <div class="draft-board-controls">
-        <div class="draft-needs-bar">
-          <button class="draft-pos-btn active" data-pos="" onclick="setDraftPosFilter(this, '')">All</button>
-          <button class="draft-pos-btn" data-pos="hit" onclick="setDraftPosFilter(this, 'hit')">Hitters</button>
-          <button class="draft-pos-btn" data-pos="pit" onclick="setDraftPosFilter(this, 'pit')">Pitchers</button>
-          <span class="draft-needs-sep">|</span>
-          {% for pos, d in draft_depth.items() %}
-          {% set total = d.total %}
-          {% set cls = 'needs-ok' if d.ratio >= 1.2 else ('needs-thin' if d.ratio >= 0.6 else 'needs-gap') %}
-          <button class="draft-pos-btn draft-needs-btn {{ cls }}" data-pos="{{ pos }}"
-            onclick="setDraftPosFilter(this, '{{ pos }}')"
-            title="{{ pos }}: MLB {{ d.mlb|surplus }} · Farm {{ d.farm|surplus }} · Total {{ d.total|surplus }} ({{ (d.ratio * 100)|int }}% of league avg)">{{ pos }}</button>
-          {% endfor %}
-          <button class="split-btn" id="draft-hide-picked-btn" onclick="toggleHideDrafted()" style="margin-left:8px">Hide Drafted</button>
-        </div>
+        <div class="draft-needs-bar"></div>
         <div class="draft-filters-row">
-          <input type="text" id="draft-search" placeholder="Search name…" oninput="applyDraftFilters()" class="draft-search-input">
-          <select id="draft-level-filter" onchange="applyDraftFilters()" class="draft-search-input" style="width:auto">
+          <input type="text" id="draft-search" placeholder="Search name…" aria-label="Search draft prospects" oninput="applyDraftFilters()" class="draft-search-input">
+          <select id="draft-level-filter" aria-label="Filter by draft level" onchange="applyDraftFilters()" class="draft-search-input" style="width:auto">
             <option value="">All Levels</option>
             <option value="college">College</option>
             <option value="hs">HS</option>
           </select>
-          <button class="split-btn" id="draft-tool-filter-btn" onclick="toggleToolFilters()" style="margin-left:6px" title="Filter by tool thresholds">🔧 Tools</button>
-          <div class="draft-controls-right">
-            <span class="draft-status" id="draft-status">
-              {% if dp_state == 'uploaded' %}{{ draft_pool.players|length }} prospects
-              {% elif dp_state == 'live_pool' %}{{ draft_pool.players|length }} prospects · Live Pool
-              {% elif dp_state == 'active' %}{{ draft_pool.picks|length }} picks
-              {% elif dp_state == 'pre_draft' %}{{ draft_pool.players|length }} picks · <span style="color:var(--orange)" title="Upload a draft pool export from OOTP for accurate rankings and auto-draft list generation">Approximate</span>{% endif %}
-            </span>
-            {% if dp_state in ('uploaded', 'live_pool', 'active') %}
-            <button class="btn" onclick="updateDraftPicks(this)">⟳ Update Picks</button>
-            <button class="btn" onclick="clearDraftPicks()" title="Clear cached picked players from this browser">✕ Clear Picks</button>
-            {% endif %}
-            {% if dp_state in ('uploaded', 'live_pool', 'active') %}
-            <button class="btn" onclick="openDraftSimModal()" title="Simulate draft based on your pick position">🎲 Sim</button>
-            <button class="btn" onclick="openDraftListSettings()" title="Review settings and generate auto-draft list">📋 Auto-Draft List</button>
-            {% else %}
-            <button class="btn" style="opacity:0.5" title="Requires uploaded draft pool" onclick="alert('Simulation requires an uploaded draft pool.\n\nUpload an OOTP draft-eligible player export via the 📁 Upload Pool button.')">🎲 Sim</button>
-            <button class="btn" style="opacity:0.5" title="Requires uploaded draft pool" onclick="alert('Auto-draft list requires an uploaded draft pool.\n\nThe current board is an approximation from amateur-level players in the database. Upload an OOTP draft-eligible player export via the 📁 Upload Pool button for accurate list generation.')">📋 Auto-Draft List</button>
-            {% endif %}
-            <button class="btn" onclick="exportTableCSV('draft-table', 'draft_board.csv')" title="Export current view as CSV">⬇ CSV</button>
-            <button class="btn" onclick="openUploadPoolModal()">📁 Upload Pool</button>
-          </div>
+          <button type="button" class="split-btn" id="draft-tool-filter-btn" onclick="toggleToolFilters()" style="margin-left:6px" title="Filter by tool thresholds">🔧 Tools</button>
+          <div class="draft-controls-right lt-draft-controls"></div>
         </div>
         <div class="draft-tool-filters" id="draft-tool-filters" style="display:none">
           <div class="dtf-group" data-group="hit">
@@ -867,18 +833,18 @@
             <label>Ctrl ≥</label><input type="number" id="dtf-ctrl" min="20" max="80" step="5" oninput="applyDraftFilters()">
           </div>
           <div class="dtf-group">
-            <label>Pot ≥</label><input type="number" id="dtf-pot" min="20" max="80" step="5" oninput="applyDraftFilters()">
-            <label>FV ≥</label><input type="number" id="dtf-fv" min="30" max="70" step="5" oninput="applyDraftFilters()">
-            <button class="split-btn" onclick="clearToolFilters()" style="margin-left:8px">Clear</button>
+            <label for="dtf-pot">Pot ≥</label><input type="number" id="dtf-pot" min="20" max="80" step="5" oninput="applyDraftFilters()">
+            <label for="dtf-fv">FV ≥</label><input type="number" id="dtf-fv" min="30" max="70" step="5" oninput="applyDraftFilters()">
+            <button type="button" class="split-btn" onclick="clearToolFilters()" style="margin-left:8px">Clear</button>
           </div>
         </div>
       </div>
       <div class="draft-board-panel">
         <div class="text-dim" style="font-size:11px;margin:0 0 4px">Star%: -- = none of his outcomes reaches the star line (FV 60).</div>
-        <table id="draft-table" class="sortable">
+        <div class="lt-scroll"><table id="draft-table" class="sortable">
           <thead id="draft-thead"></thead>
           <tbody id="draft-tbody"></tbody>
-        </table>
+        </table></div>
       </div>
     </div>
 
@@ -886,7 +852,7 @@
       <div class="panel draft-detail-panel" id="draft-detail-panel">
         <div class="dd-panel-header">
           <span class="panel-section-title">Prospect Detail</span>
-          <button class="btn btn-sm" id="dd-clear-btn" onclick="clearCompare()" style="display:none">Clear</button>
+          <button type="button" class="btn btn-sm" id="dd-clear-btn" onclick="clearCompare()" style="display:none">Clear</button>
         </div>
         <p class="text-dim" id="draft-detail-placeholder">Select a prospect to view ratings.<br>Check two to compare.</p>
         <div id="draft-detail-content" style="display:none"></div>
@@ -905,19 +871,14 @@
       </div>
     </div>
   </div>
-{% else %}
-  <div class="panel">
-    <p class="text-dim">No draft pool available. Upload a draft-eligible player export from OOTP to enable rankings, simulation, and auto-draft list generation.</p>
-    <button class="btn" style="margin-top:10px" onclick="openUploadPoolModal()">📁 Upload Draft Pool</button>
-  </div>
-{% endif %}
+</div>
 
 {# ── Draft Settings Modal ── #}
-<div id="draft-settings-modal" class="ds-modal-overlay hidden">
+<div id="draft-settings-modal" class="ds-modal-overlay lt-modal hidden" role="dialog" aria-modal="true" aria-labelledby="draft-settings-title">
   <div class="ds-modal">
     <div class="ds-modal-header">
-      <h3>Auto-Draft List Settings</h3>
-      <button class="ds-modal-close" onclick="closeDraftSettings()">✕</button>
+      <h3 id="draft-settings-title">Auto-Draft List Settings</h3>
+      <button type="button" class="ds-modal-close" aria-label="Close Auto-Draft List Settings" onclick="closeDraftSettings()">✕</button>
     </div>
 
     <div class="ds-presets">
@@ -960,23 +921,22 @@
     </div>
   </div>
 </div>
-</div>
 
 {# ── Draft Sim Modal ── #}
-<div id="draft-sim-modal" class="ds-modal-overlay hidden">
+<div id="draft-sim-modal" class="ds-modal-overlay lt-modal hidden" role="dialog" aria-modal="true" aria-labelledby="draft-sim-title">
   <div class="ds-modal" style="max-width:500px">
     <div class="ds-modal-header">
-      <h3>Draft Simulation</h3>
-      <button class="ds-modal-close" onclick="closeDraftSimModal()">✕</button>
+      <h3 id="draft-sim-title">Draft Simulation</h3>
+      <button type="button" class="ds-modal-close" aria-label="Close Draft Simulation" onclick="closeDraftSimModal()">✕</button>
     </div>
 
     <div style="padding:12px 16px">
       <div style="display:flex;gap:16px;align-items:center;margin-bottom:12px">
-        <label style="font-size:12px;white-space:nowrap">Pick position (1-{{ num_teams }}):</label>
+        <label for="sim-pick-input" style="font-size:12px;white-space:nowrap">Pick position (1-{{ num_teams }}):</label>
         <input type="number" id="sim-pick-input" min="1" max="{{ num_teams }}" value="1" style="width:60px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-size:12px">
       </div>
       <div style="display:flex;gap:16px;align-items:center;margin-bottom:16px">
-        <label style="font-size:12px;white-space:nowrap">Rounds to simulate:</label>
+        <label for="sim-rounds-input" style="font-size:12px;white-space:nowrap">Rounds to simulate:</label>
         <input type="number" id="sim-rounds-input" min="1" max="30" value="10" style="width:60px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-size:12px">
       </div>
 
@@ -1004,11 +964,11 @@
 </div>
 
 {# ── Upload Pool Modal ── #}
-<div id="upload-pool-modal" class="ds-modal-overlay hidden">
+<div id="upload-pool-modal" class="ds-modal-overlay lt-modal hidden" role="dialog" aria-modal="true" aria-labelledby="upload-pool-title">
   <div class="ds-modal" style="max-width:500px">
     <div class="ds-modal-header">
-      <h3>Upload Draft Pool</h3>
-      <button class="ds-modal-close" onclick="closeUploadPoolModal()">✕</button>
+      <h3 id="upload-pool-title">Upload Draft Pool</h3>
+      <button type="button" class="ds-modal-close" aria-label="Close Upload Draft Pool" onclick="closeUploadPoolModal()">✕</button>
     </div>
     <div style="padding:12px 16px;font-size:12px;line-height:1.7">
       <p style="margin-bottom:10px">Upload a CSV export of draft-eligible players from OOTP. The Player ID column can be anywhere in the file — it's detected automatically.</p>
@@ -1742,36 +1702,14 @@ var draftPicks = {};
 var draftDetailCache = {};
 var currentDraftView = 'all';
 var draftSortState = null;  // {key: 'rank'|'age'|'ovr'|'pot'|'fv'|'surplus'|'exp_round', dir: 1|-1}
-var DRAFT_POOL = {{ draft_pool.players|tojson if draft_pool else '[]' }};
-var DRAFT_PICKS_INIT = {{ draft_pool.picks|tojson if draft_pool else '[]' }};
-
-// Restore picks from localStorage, then overlay server-provided picks
-var LEAGUE_SLUG = {{ active_league_slug|tojson }};
-var DRAFT_YEAR = {{ draft_pool.year|tojson if draft_pool and draft_pool.year else 'null' }};
-// Namespace pick storage per-draft (slug + game year) so a newly uploaded
-// draft pool never inherits a prior draft's picks. When the year is
-// unavailable we fall back to a stable namespaced key ('_x') rather than the
-// legacy un-namespaced key, so the legacy key can always be safely purged.
-var DRAFT_PICKS_KEY = 'draft_picks_' + LEAGUE_SLUG + '_' + (DRAFT_YEAR || 'x');
-var DRAFT_PICKS_LEGACY_KEY = 'draft_picks_' + LEAGUE_SLUG;
-// One-time cleanup (rollout self-heal): always drop the legacy un-namespaced
-// key. It was the source of stale cross-draft picks (phantom "picked"
-// players). The server is authoritative for picks via DRAFT_PICKS_INIT, and
-// current picks re-sync via "Update Picks", so discarding it is safe and
-// requires no user action.
-try { localStorage.removeItem(DRAFT_PICKS_LEGACY_KEY); } catch(e) {}
-try {
-  var stored = JSON.parse(localStorage.getItem(DRAFT_PICKS_KEY) || '[]');
-  stored.forEach(function(p) { draftPicks[p.pid] = p; });
-} catch(e) {}
-// Server-provided picks override localStorage (fresher data)
-DRAFT_PICKS_INIT.forEach(function(p) { draftPicks[p.pid] = p; });
-// Persist merged state
-function saveDraftPicks() {
-  var arr = Object.values(draftPicks);
-  try { localStorage.setItem(DRAFT_PICKS_KEY, JSON.stringify(arr)); } catch(e) {}
+var _DB = LeagueTabs.getBootstrap(), _DP = _DB.pres || {}, DRAFT_POOL = [], LEAGUE_SLUG = _DB.active_league_slug || 'default', DRAFT_YEAR = null, DRAFT_PICKS_KEY = null, DRAFT_PICKS_LEGACY_KEY = 'draft_picks_' + LEAGUE_SLUG;
+function saveDraftPicks() { if (!DRAFT_PICKS_KEY) return; try { localStorage.setItem(DRAFT_PICKS_KEY, JSON.stringify(Object.values(draftPicks))); } catch(e) {} }
+function _hydrateDraftPicksStorage(year, picks) {
+  DRAFT_YEAR = year != null ? year : null; DRAFT_PICKS_KEY = 'draft_picks_' + LEAGUE_SLUG + '_' + (DRAFT_YEAR || 'x');
+  try { localStorage.removeItem(DRAFT_PICKS_LEGACY_KEY); } catch(e) {}
+  try { JSON.parse(localStorage.getItem(DRAFT_PICKS_KEY) || '[]').forEach(function(p) { if (p && p.pid != null) draftPicks[p.pid] = p; }); } catch(e) {}
+  (picks || []).forEach(function(p) { if (p && p.pid != null) draftPicks[p.pid] = p; }); saveDraftPicks();
 }
-saveDraftPicks();
 
 function fmtSurplus(val) { return spFmtDraft(val); }
 
@@ -1821,35 +1759,15 @@ function profilePill(oc, p) {
   var bust = 100 - c;
   // Realization: how developed are their tools relative to ceiling?
   var realization = (p && p.ovr && p.pot && p.pot > 0) ? p.ovr / p.pot : 0.5;
-  var proven = realization >= {{ pres.PROFILE_PROVEN_REALIZATION }};  // tools are well-developed
-  var label, cls;
-  if (!oc.dist) {
-    // Legacy engine (pitchers, leagues not yet refreshed): original cutoffs on its own tiers.
-    if (proven && c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }} && a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Safe Star'; cls = 'dp-prof-star'; }
-    else if (!proven && a >= {{ pres.PROFILE_STAR_PCT }} && bust >= {{ pres.PROFILE_BOOM_BUST_PCT }}) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
-    else if (a >= {{ pres.PROFILE_STAR_PCT }} && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
-    else if (a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Projectn'; cls = 'dp-prof-up'; }
-    else if (proven && c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }}) { label = 'Safe'; cls = 'dp-prof-safe'; }
-    else if (c >= {{ pres.PROFILE_LEGACY_CONTRIBUTOR_PCT }}) { label = 'Likely'; cls = 'dp-prof-safe'; }
-    else if (bust >= {{ pres.PROFILE_LEGACY_LOTTERY_PCT }}) { label = 'Lottery'; cls = 'dp-prof-lot'; }
-    else if (c >= {{ pres.PROFILE_LEGACY_STEADY_PCT }} && a >= {{ pres.PROFILE_LEGACY_UPSIDE_STAR_PCT }}) { label = 'Upside'; cls = 'dp-prof-up'; }
-    else if (c >= {{ pres.PROFILE_LEGACY_STEADY_PCT }}) { label = 'Steady'; cls = 'dp-prof-steady'; }
-    else { label = 'Lottery'; cls = 'dp-prof-lot'; }
-    return '<span class="draft-pill ' + cls + '">' + label + '</span>';
-  }
-  // Hitters (shared distribution, FV-ladder thresholds). Each cutoff states its claim:
-  //   Star odds   >= 25%  one in four reaches an FV 60+ role (Upside tier: >= 10%)
-  //   Regular odds >= 50% more likely than not to become an FV 50+ regular (Safe / Likely)
-  //   Lottery     bust >= 50%  the most likely outcome is never a big-league part-timer
-  if (proven && r >= {{ pres.PROFILE_REGULAR_PCT }} && a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Safe Star'; cls = 'dp-prof-star'; }
-  else if (!proven && a >= {{ pres.PROFILE_STAR_PCT }} && bust >= {{ pres.PROFILE_BOOM_BUST_PCT }}) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
-  else if (a >= {{ pres.PROFILE_STAR_PCT }} && proven) { label = 'Upside+'; cls = 'dp-prof-up'; }
-  else if (a >= {{ pres.PROFILE_STAR_PCT }}) { label = 'Projectn'; cls = 'dp-prof-up'; }
-  else if (proven && r >= {{ pres.PROFILE_REGULAR_PCT }}) { label = 'Safe'; cls = 'dp-prof-safe'; }
-  else if (r >= {{ pres.PROFILE_REGULAR_PCT }}) { label = 'Likely'; cls = 'dp-prof-safe'; }
-  else if (bust >= {{ pres.PROFILE_LOTTERY_PCT }}) { label = 'Lottery'; cls = 'dp-prof-lot'; }
-  else if (a >= {{ pres.PROFILE_UPSIDE_STAR_PCT }}) { label = 'Upside'; cls = 'dp-prof-up'; }
-  else { label = 'Steady'; cls = 'dp-prof-steady'; }
+  var P = _DP, proven = realization >= P.PROFILE_PROVEN_REALIZATION, cMin = oc.dist ? P.PROFILE_REGULAR_PCT : P.PROFILE_LEGACY_CONTRIBUTOR_PCT, cVal = oc.dist ? r : c, lotMin = oc.dist ? P.PROFILE_LOTTERY_PCT : P.PROFILE_LEGACY_LOTTERY_PCT, label, cls;
+  if (proven && cVal >= cMin && a >= P.PROFILE_STAR_PCT) { label = 'Safe Star'; cls = 'dp-prof-star'; }
+  else if (!proven && a >= P.PROFILE_STAR_PCT && bust >= P.PROFILE_BOOM_BUST_PCT) { label = 'Boom/Bust'; cls = 'dp-prof-boom'; }
+  else if (a >= P.PROFILE_STAR_PCT) { label = proven ? 'Upside+' : 'Projectn'; cls = 'dp-prof-up'; }
+  else if (cVal >= cMin) { label = proven ? 'Safe' : 'Likely'; cls = 'dp-prof-safe'; }
+  else if (bust >= lotMin) { label = 'Lottery'; cls = 'dp-prof-lot'; }
+  else if (oc.dist ? a >= P.PROFILE_UPSIDE_STAR_PCT : (c >= P.PROFILE_LEGACY_STEADY_PCT && a >= P.PROFILE_LEGACY_UPSIDE_STAR_PCT)) { label = 'Upside'; cls = 'dp-prof-up'; }
+  else if (oc.dist || c >= P.PROFILE_LEGACY_STEADY_PCT) { label = 'Steady'; cls = 'dp-prof-steady'; }
+  else { label = 'Lottery'; cls = 'dp-prof-lot'; }
   return '<span class="draft-pill ' + cls + '">' + label + '</span>';
 }
 function bustPct(oc, p) {
@@ -1876,7 +1794,7 @@ function uploadDraftPool(input) {
         // A freshly uploaded pool defines a new draft — clear any stored picks
         // (namespaced and legacy) so nothing carries over from a prior draft.
         try {
-          if (typeof DRAFT_PICKS_KEY !== 'undefined') localStorage.removeItem(DRAFT_PICKS_KEY);
+          if (DRAFT_PICKS_KEY) localStorage.removeItem(DRAFT_PICKS_KEY);
           if (typeof DRAFT_PICKS_LEGACY_KEY !== 'undefined') localStorage.removeItem(DRAFT_PICKS_LEGACY_KEY);
         } catch(e) {}
         alert('Uploaded ' + d.total + ' players. Reloading…'); location.reload();
@@ -2108,6 +2026,12 @@ document.addEventListener('click', function(e) {
   var uploadModal = document.getElementById('upload-pool-modal');
   if (e.target === uploadModal) closeUploadPoolModal();
 });
+(function() {
+  var trig = {}, cfg = [['draft-settings-modal', 'openDraftSettings', 'closeDraftSettings'], ['draft-sim-modal', 'openDraftSimModal', 'closeDraftSimModal'], ['upload-pool-modal', 'openUploadPoolModal', 'closeUploadPoolModal']];
+  var vis = function(m) { return Array.from(m.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')).filter(function(el) { return !el.disabled && el.offsetParent !== null; }); };
+  cfg.forEach(function(c) { var o = window[c[1]], cl = window[c[2]]; window[c[1]] = function() { var m = document.getElementById(c[0]); if (m && m.classList.contains('hidden')) trig[c[0]] = document.activeElement; o.apply(this, arguments); var f = m && vis(m)[0]; if (f) f.focus(); }; window[c[2]] = function() { cl.apply(this, arguments); var t = trig[c[0]]; delete trig[c[0]]; if (t && t.isConnected && t.focus) t.focus(); }; });
+  document.addEventListener('keydown', function(e) { var open = cfg.find(function(c) { var m = document.getElementById(c[0]); return m && !m.classList.contains('hidden'); }); if (!open) return; if (e.key === 'Escape') { e.preventDefault(); window[open[2]](); return; } if (e.key === 'Tab') { var m = document.getElementById(open[0]), els = vis(m); if (!els.length) return; var a = els[0], b = els[els.length - 1]; if (e.shiftKey && (document.activeElement === a || !m.contains(document.activeElement))) { e.preventDefault(); b.focus(); } else if (!e.shiftKey && (document.activeElement === b || !m.contains(document.activeElement))) { e.preventDefault(); a.focus(); } } });
+})();
 
 function renderDraftSettingsGroups() {
   var container = document.getElementById('ds-groups');
@@ -2412,10 +2336,10 @@ function setDraftPosFilter(btn, pos) {
 function renderDraftBoard(view) {
   currentDraftView = view;
   draftSortState = null;  // reset sort when view changes
-  document.querySelectorAll('.draft-board-controls .draft-needs-bar .draft-pos-btn:not(.draft-needs-btn):not(#draft-hide-picked-btn)').forEach(function(b) { b.classList.remove('active'); });
-
   var thead = document.getElementById('draft-thead');
-  var base = '<th class="dd-cmp-th" title="Compare">⚖</th><th data-sort="num">Rk</th><th data-sort="str">Pos</th><th data-sort="str" class="left">Name</th>' +
+  if (!thead) return;
+  document.querySelectorAll('.draft-board-controls .draft-needs-bar .draft-pos-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.pos === currentPosFilter); });
+  var base = '<th class="dd-cmp-th" title="Compare" aria-label="Compare">⚖</th><th data-sort="num">Rk</th><th data-sort="str">Pos</th><th data-sort="str" class="left">Name</th>' +
     '<th data-sort="num">Age</th><th data-sort="str">Lvl</th><th data-sort="num">Ovr</th><th data-sort="num">Pot</th><th data-sort="str">FV</th><th data-sort="num" title="Risk-adjusted surplus value over 6 years of team control. Hover cells for raw (undiscounted) value.">$Val</th><th data-sort="str">Acc</th>';
   if (view === 'hit') {
     thead.innerHTML = '<tr>' + base +
@@ -2503,8 +2427,10 @@ function initDraftSort() {
 }
 
 function applyDraftFilters() {
+  var tbody = document.getElementById('draft-tbody');
+  if (!tbody) return;
   var search = (document.getElementById('draft-search').value || '').toLowerCase();
-  var hidePicked = document.getElementById('draft-hide-picked-btn').classList.contains('active');
+  var hideBtn = document.getElementById('draft-hide-picked-btn'), hidePicked = !!(hideBtn && hideBtn.classList.contains('active'));
   var levelFilter = document.getElementById('draft-level-filter').value;
   var view = currentDraftView;
   var posFilter = currentPosFilter;
@@ -2550,9 +2476,6 @@ function applyDraftFilters() {
     return true;
   });
 
-  var tbody = document.getElementById('draft-tbody');
-  tbody.innerHTML = '';
-
   // Apply sort if active
   if (draftSortState) {
     var sk = draftSortState.key;
@@ -2570,22 +2493,23 @@ function applyDraftFilters() {
     });
   }
 
+  var rowsHtml = [];
   filtered.forEach(function(p) {
     var picked = draftPicks[p.pid];
     var isMine = picked && picked.tid === MY_TEAM_ID;
     var cls = 'draft-row' + (picked ? ' draft-picked' : '') + (isMine ? ' draft-mine' : '');
     var isPit = p.pos === 'SP' || p.pos === 'RP' || p.pos === 'CL';
     var posNote = p.pos_note ? ' <span class="draft-pos-note" title="Defense suggests ' + p.pos_note + '">→' + p.pos_note + '</span>' : '';
-    var tr = '<tr class="' + cls + '" data-pid="' + p.pid + '" data-rank="' + p.rank + '" data-fv="' + p.fv_str + '">';
+    var tr = '<tr class="' + cls + '" tabindex="0" data-pid="' + p.pid + '" data-rank="' + p.rank + '" data-fv="' + p.fv_str + '">';
     var cmpChecked = compareSlots.indexOf(p.pid) >= 0;
     var cmpDisabled = !cmpChecked && compareSlots.length >= 2;
-    tr += '<td class="dd-cmp-td"><input type="checkbox" class="dd-cmp-cb" data-pid="' + p.pid + '"' + (cmpChecked ? ' checked' : '') + (cmpDisabled ? ' disabled' : '') + '></td>';
+    tr += '<td class="dd-cmp-td"><input type="checkbox" class="dd-cmp-cb" aria-label="Compare ' + LeagueTabs.escapeHtml(p.name) + '" data-pid="' + p.pid + '"' + (cmpChecked ? ' checked' : '') + (cmpDisabled ? ' disabled' : '') + '></td>';
     tr += '<td>' + p.rank + '</td>';
     tr += '<td>' + p.pos + posNote + '</td>';
     var flags = '';
     if (p.acc === 'L') flags += ' <span class="draft-flag draft-flag-acc" title="Low accuracy — development uncertain">⚠</span>';
     if (p.bust_pct != null) {
-      if (p.bust_pct >= {{ pres.BUST_FLAG_PCT }} && p.fv >= {{ pres.BUST_FLAG_MIN_FV }}) flags += ' <span class="draft-flag draft-flag-risk" title="Bust risk: ' + Math.round(p.bust_pct) + '% chance he never becomes a big-league part-timer (flag: {{ pres.BUST_FLAG_PCT }}%+ on a prospect graded FV {{ pres.BUST_FLAG_MIN_FV }} or better)">☠</span>';
+      if (p.bust_pct >= _DP.BUST_FLAG_PCT && p.fv >= _DP.BUST_FLAG_MIN_FV) flags += ' <span class="draft-flag draft-flag-risk" title="Bust risk: ' + Math.round(p.bust_pct) + '% chance he never becomes a big-league part-timer (flag: ' + _DP.BUST_FLAG_PCT + '%+ on a prospect graded FV ' + _DP.BUST_FLAG_MIN_FV + ' or better)">☠</span>';
     }
     tr += '<td class="left"><a class="player-link" href="/player/' + p.pid + '">' + p.name + '</a>' + flags + '</td>';
     tr += '<td>' + p.age + '</td><td>' + lvlPill(p.type) + '</td>';
@@ -2641,40 +2565,16 @@ function applyDraftFilters() {
       tr += '<td>' + adpLabel(adp.label) + '</td>';
     }
     tr += '</tr>';
-    tbody.insertAdjacentHTML('beforeend', tr);
+    rowsHtml.push(tr);
   });
 
-  // Checkbox compare handlers
-  tbody.querySelectorAll('.dd-cmp-cb').forEach(function(cb) {
-    cb.addEventListener('change', function(e) {
-      e.stopPropagation();
-      var pid = parseInt(this.dataset.pid);
-      if (this.checked) {
-        if (compareSlots.length < 2) compareSlots.push(pid);
-      } else {
-        compareSlots = compareSlots.filter(function(p) { return p !== pid; });
-      }
-      updateCompareState();
-    });
+  LeagueDraftHelpers.renderDraftRowsBatched(tbody, rowsHtml);
+  var onRowSelect = function(pid, row) { if (compareSlots.length > 0) { compareSlots = []; document.querySelectorAll('.dd-cmp-cb').forEach(function(cb) { cb.checked = false; cb.disabled = false; }); var clr = document.getElementById('dd-clear-btn'); if (clr) clr.style.display = 'none'; } tbody.querySelectorAll('.draft-row').forEach(function(r) { r.classList.remove('selected'); }); row.classList.add('selected'); showDraftDetail(pid); };
+  LeagueDraftHelpers.bindDraftTbodyDelegation(tbody, {
+    onCompareToggle: function(pid, checked) { if (checked) { if (compareSlots.length < 2 && compareSlots.indexOf(pid) < 0) compareSlots.push(pid); } else { compareSlots = compareSlots.filter(function(p) { return p !== pid; }); } updateCompareState(); },
+    onRowSelect: onRowSelect,
   });
-
-  // Row click: clear checkboxes and show single detail
-  tbody.querySelectorAll('.draft-row').forEach(function(row) {
-    row.addEventListener('click', function(e) {
-      if (e.target.tagName === 'A' || e.target.tagName === 'INPUT') return;
-      // Clear any compare selections
-      if (compareSlots.length > 0) {
-        compareSlots = [];
-        document.querySelectorAll('.dd-cmp-cb').forEach(function(cb) {
-          cb.checked = false; cb.disabled = false;
-        });
-        document.getElementById('dd-clear-btn').style.display = 'none';
-      }
-      tbody.querySelectorAll('.draft-row').forEach(function(r) { r.classList.remove('selected'); });
-      this.classList.add('selected');
-      showDraftDetail(this.dataset.pid);
-    });
-  });
+  if (!tbody.dataset.ltKb) { tbody.dataset.ltKb = '1'; tbody.addEventListener('keydown', function(e) { if ((e.key === 'Enter' || e.key === ' ') && !/^(A|INPUT|BUTTON)$/.test(e.target.tagName)) { var r = e.target.closest('.draft-row'); if (r) { e.preventDefault(); onRowSelect(parseInt(r.dataset.pid, 10), r); } } }); }
 }
 
 var compareSlots = [];
@@ -2971,8 +2871,9 @@ function showDraftDetail(pid) {
 }
 
 function renderMyPicks(allPicks) {
-  var myPicks = allPicks.filter(function(p) { return p.tid === MY_TEAM_ID; });
   var el = document.getElementById('my-picks-list');
+  if (!el) return;
+  var myPicks = (allPicks || []).filter(function(p) { return p.tid === MY_TEAM_ID; });
   if (!myPicks.length) { el.innerHTML = '<p class="text-dim">No picks yet</p>'; return; }
   var poolMap = {};
   DRAFT_POOL.forEach(function(p) { poolMap[p.pid] = p; });
@@ -2988,7 +2889,7 @@ function renderMyPicks(allPicks) {
 
 function clearDraftPicks() {
   draftPicks = {};
-  try { localStorage.removeItem(DRAFT_PICKS_KEY); } catch(e) {}
+  if (DRAFT_PICKS_KEY) { try { localStorage.removeItem(DRAFT_PICKS_KEY); } catch(e) {} }
   renderMyPicks([]);
   var statusEl = document.getElementById('draft-status');
   if (statusEl) statusEl.textContent = '0 picks (cleared)';
@@ -3000,8 +2901,9 @@ function updateDraftPicks(btn) {
   if (!btn) return;
   btn.disabled = true; btn.textContent = 'Updating…';
   fetch('/api/draft-picks').then(function(r) { return r.json(); }).then(function(data) {
+    var statusEl = document.getElementById('draft-status');
     if (data.stale) {
-      document.getElementById('draft-status').textContent = 'Prior draft complete · 0 active picks';
+      if (statusEl) statusEl.textContent = 'Prior draft complete · 0 active picks';
       btn.disabled = false; btn.textContent = '⟳ Update Picks';
       return;
     }
@@ -3012,15 +2914,25 @@ function updateDraftPicks(btn) {
     });
     saveDraftPicks();
     renderMyPicks(Object.values(draftPicks));
-    document.getElementById('draft-status').textContent =
+    if (statusEl) statusEl.textContent =
       (data.picks || []).length + ' picks' + (newCount ? ' · ' + newCount + ' new' : '');
     btn.disabled = false; btn.textContent = '⟳ Update Picks';
     applyDraftFilters();
   }).catch(function() { btn.disabled = false; btn.textContent = '⟳ Update Picks'; });
 }
 
-renderMyPicks(DRAFT_PICKS_INIT);
-renderDraftBoard('all');
+LeagueTabs.register('draft', {
+  label: 'Draft', container: '#draft-panel-status', skeleton: { rows: 8, toolbar: true },
+  load(ctx) { var b = document.getElementById('draft-panel-body'); if (b) b.classList.add('lt-hidden'); return fetch('/api/league/draft', { signal: ctx.signal }).then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); },
+  render(data, ctx) {
+    var b = document.getElementById('draft-panel-body'), pool = (data && data.draft_pool) || {}, players = Array.isArray(pool.players) ? pool.players : [], picks = Array.isArray(pool.picks) ? pool.picks : [];
+    DRAFT_POOL = players; draftPicks = {}; compareSlots = []; draftDetailCache = {}; currentPosFilter = '';
+    if (!players.length) { if (b) b.classList.add('lt-hidden'); ctx.container.innerHTML = LeagueDraftHelpers.renderDraftToolbarAndNeeds(null, 'no_data', 0, 0, {}).replace('📁 ', ''); return; }
+    ctx.container.innerHTML = ''; _hydrateDraftPicksStorage(pool.year, picks);
+    LeagueDraftHelpers.renderDraftToolbarAndNeeds(b ? b.querySelector('.draft-board-controls') : null, pool.state || 'uploaded', players.length, picks.length, (data && data.draft_depth) || {});
+    if (b) b.classList.remove('lt-hidden'); renderMyPicks(Object.values(draftPicks)); renderDraftBoard('all');
+  },
+});
 </script>
 <script>
 LeagueTabs.register('waivers', {
@@ -3061,19 +2973,6 @@ LeagueTabs.register('trade', {
     return Promise.resolve();
   },
 });
-
-// Auto-fetch picks when draft tab is opened (if draft is uploaded or active;
-// intentionally omitted for 'live_pool' so stale prior-draft /draftv2/ responses
-// do not overwrite the "N prospects · Live Pool" badge on tab open).
-{% if dp_state in ('uploaded', 'active') %}
-let draftAutoFetched = false;
-document.querySelector('[data-tab="draft"]').addEventListener('click', () => {
-  if (draftAutoFetched) return;
-  draftAutoFetched = true;
-  var btn = document.querySelector('#tab-draft [onclick*="updateDraftPicks"]');
-  if (btn) updateDraftPicks(btn);
-});
-{% endif %}
 
 LeagueTabs.register('rankings', { label: 'Positional Rankings', url: '/api/league/rankings', container: '#rankings-content', skeleton: { rows: 8, toolbar: true }, render: LeagueTabs.mountRankings });
 </script>
