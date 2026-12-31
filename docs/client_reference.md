@@ -1,7 +1,7 @@
 # StatsPlus Client Reference
 
 > **Status:** Living · **Owns:** StatsPlus API client and stored fields (`src/statsplusplus/client/`, `src/statsplusplus/data/refresh.py`)
-> **Writing standard:** prose · **Last verified against code:** Session 170 (the exit-velocity unit per league, `exit_velo_unit.py`, `#145`); Session 146 (the innings and league constant behind a pitcher's FIP, `data/pitcher_outs.py`, `#145`); Session 132 (`/atbats` ingest, `#145` slice 2)
+> **Writing standard:** prose · **Last verified against code:** Session 172 (the exit-velocity unit per league, `exit_velo_unit.py`, `#145`); Session 146 (the innings and league constant behind a pitcher's FIP, `data/pitcher_outs.py`, `#145`); Session 132 (`/atbats` ingest, `#145` slice 2)
 
 Python API client at `src/statsplusplus/client/statsplus.py`. Credentials resolved
 from league context (`data/app_config.json` → per-league `state.json`) or explicit
