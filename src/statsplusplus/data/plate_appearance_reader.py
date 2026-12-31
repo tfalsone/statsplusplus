@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import statistics
 import threading
 import time
 from dataclasses import dataclass
@@ -123,19 +124,20 @@ def _setting_of(path: str) -> Optional[str]:
     return value
 
 
+# The first batted balls in (year, pa_id) order: the unique (year, pa_id) index serves the ORDER BY, so no sort and no table scan.
+_SAMPLE_SQL = "SELECT exit_velo FROM plate_appearances WHERE exit_velo > 0 ORDER BY year, pa_id LIMIT ?"
+
+
 def _detect_unit(conn: sqlite3.Connection) -> str:
-    """The unit the stored exit velocities show: the median of every stored batted-ball value (any season), see ``exit_velo_unit``."""
+    """The unit the stored exit velocities show: the median of a bounded, stable sample (the first ``exit_velo_unit.SAMPLE`` batted
+    balls in (season, pa_id) order), see ``exit_velo_unit``. Later pulls add rows after the sample, so it does not flip as a league grows."""
     try:
-        n = conn.execute("SELECT COUNT(*) FROM plate_appearances WHERE exit_velo > 0").fetchone()[0]
-        if n < evu.MIN_BALLS:
-            return evu.MPH
-        median = conn.execute("SELECT exit_velo FROM plate_appearances WHERE exit_velo > 0 ORDER BY exit_velo LIMIT 1 OFFSET ?",
-                              (n // 2,)).fetchone()[0]
+        sample = [r[0] for r in conn.execute(_SAMPLE_SQL, (evu.SAMPLE,))]
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc):
             return evu.MPH
         raise
-    return evu.detect(median, n)
+    return evu.detect(statistics.median(sample) if sample else None, len(sample))
 
 
 def league_ev_unit(conn: sqlite3.Connection, ttl: Optional[float] = None) -> str:

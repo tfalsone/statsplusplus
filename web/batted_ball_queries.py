@@ -61,7 +61,7 @@ _NO_LEAGUE_LINE = {HARD, HARD_ALLOWED}
 def seasons(conn: sqlite3.Connection) -> list[int]:
     """Seasons in the aggregate, newest first. Empty when the league has none (or the table does not exist yet)."""
     try:
-        return [r[0] for r in conn.execute("SELECT year FROM batted_ball_league_season ORDER BY year DESC")]
+        return bba.usable_seasons(conn)
     except sqlite3.OperationalError:
         return []
 

@@ -78,7 +78,7 @@ def seasons_of(conn: sqlite3.Connection, pid: int, side: str) -> list[int]:
 
     One primary-key lookup per season the league has (a handful), never a scan of every player's rows."""
     try:
-        years = [r[0] for r in conn.execute("SELECT year FROM batted_ball_league_season ORDER BY year DESC")]
+        years = bba.usable_seasons(conn)
         return [y for y in years if conn.execute(HAS_SEASON_SQL, (y, pid, side)).fetchone() is not None]
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc):

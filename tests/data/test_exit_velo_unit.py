@@ -17,6 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "web"))
 
 from statsplusplus import exit_velo_unit as evu
 from statsplusplus.data import batted_ball_aggregate as bba
@@ -78,13 +79,17 @@ def test_to_mph_divides_kmh_by_1_609344_and_leaves_mph_alone():
 
 
 def test_detection_calls_a_median_above_120_kmh_and_anything_else_mph():
-    assert evu.detect(120.01, 500) == "kmh" and evu.detect(142.0, 5000) == "kmh"
+    assert evu.detect(120.01, 300) == "kmh" and evu.detect(142.0, 5000) == "kmh"
     assert evu.detect(120.0, 5000) == "mph" and evu.detect(88.0, 5000) == "mph"
 
 
-def test_a_sample_under_500_balls_is_never_detected_as_kmh():
-    assert evu.detect(150.0, 499) == "mph" and evu.detect(150.0, 500) == "kmh"
+def test_a_sample_under_300_balls_is_never_detected_as_kmh():
+    assert evu.detect(150.0, 299) == "mph" and evu.detect(150.0, 300) == "kmh"
     assert evu.detect(None, 0) == "mph"
+
+
+def test_detection_and_the_aggregate_share_one_minimum():
+    assert bba.MIN_LEAGUE_BIP == evu.MIN_BALLS == 300
 
 
 def test_a_setting_is_mph_or_kmh_and_anything_else_means_auto():
@@ -106,8 +111,20 @@ def test_a_kmh_export_is_detected_from_its_data_and_an_mph_one_is_not(mph_league
 
 
 def test_a_league_with_few_batted_balls_stays_mph_even_when_the_values_look_like_kmh(tmp_path):
-    d = _make(tmp_path, "few", K, data=rows(YEAR, n=400))
+    d = _make(tmp_path, "few", K, data=rows(YEAR, n=250))
     assert reader.league_ev_unit(conn_of(d)) == "mph"
+
+
+def test_a_kmh_league_with_300_to_499_balls_is_detected_and_its_aggregate_is_built_in_mph(tmp_path):
+    d = _make(tmp_path, "mid", K, data=rows(YEAR, n=400))
+    c = get_connection(d)
+    assert reader.league_ev_unit(c) == "kmh"
+    assert bba.refresh(c, d) == [YEAR]
+    lg_ev, cut = c.execute("SELECT lg_ev, hard_ev_cut FROM batted_ball_league_season WHERE year = ?", (YEAR,)).fetchone()
+    assert 60 < lg_ev < 100 and 80 < cut < 125                # mph, not the raw km/h 140
+    assert c.execute("SELECT MAX(max_ev) FROM batted_ball_season").fetchone()[0] < 130
+    assert bba.built_unit(c.execute("SELECT source_sig FROM batted_ball_league_season").fetchone()[0]) == "kmh"
+    c.close()
 
 
 def test_the_setting_wins_over_the_data_both_ways(tmp_path):
@@ -196,7 +213,11 @@ def test_the_players_statcast_balls_and_the_cards_figures_are_in_mph(mph_league,
         out[name] = bbp.profile(c, HITTER, "batter", YEAR)
         c.close()
     a, b = out["mph"], out["kmh"]
-    assert b["state"] == "ok" and b["statcast"]["balls"] == a["statcast"]["balls"] or b["statcast"]["cells"] == a["statcast"]["cells"]
+    assert b["state"] == "ok" and a["state"] == "ok"
+    assert b["statcast"]["balls"] is not None and len(b["statcast"]["balls"]) <= bbp.MAX_DOTS      # the dot case
+    assert b["statcast"]["balls"] == a["statcast"]["balls"]
+    assert b["statcast"]["cells"] == a["statcast"]["cells"] is None
+    assert max(ball[0] for ball in b["statcast"]["balls"]) < 130
     assert [c["n"] for c in b["statcast"]["classes"]] == [c["n"] for c in a["statcast"]["classes"]]
     assert b["numbers"][0]["value"] == a["numbers"][0]["value"] and "mph" in b["numbers"][0]["value"]
     assert b["numbers"][1]["note"] == a["numbers"][1]["note"]
@@ -331,4 +352,104 @@ def test_the_pitcher_percentile_pool_is_in_mph_with_its_barrels_and_follows_a_un
     assert bba.refresh(c, kmh_league) == [YEAR]
     wrong = pcr._pool(c, YEAR, ttl=3600)
     assert wrong is not None and max(wrong.values["exit_velo"].values()) > 130
+    c.close()
+
+
+def test_the_players_statcast_cells_are_the_same_for_a_kmh_league_in_the_density_case(tmp_path):
+    out = {}
+    for name, factor in (("mph", 1.0), ("kmh", K)):
+        d = _make(tmp_path, "big" + name, factor, data=rows(YEAR, n=4500))
+        c = get_connection(d)
+        bba.refresh(c, d)
+        out[name] = bbp.profile(c, HITTER, "batter", YEAR)["statcast"]
+        c.close()
+    assert out["kmh"]["balls"] is None and out["kmh"]["cells"] and out["kmh"]["cells"] == out["mph"]["cells"]
+
+
+# ------------------------------------------------------------------------------------------ a unit that flips after the build
+def _built(d):
+    c = get_connection(d)
+    assert bba.refresh(c, d) == [YEAR]
+    return c
+
+
+def test_a_unit_flipped_after_the_build_never_gives_a_mixed_card(kmh_league):
+    from statsplusplus.data import pitcher_contact_rank as pcr
+    import batted_ball_queries as bbq
+    c = _built(kmh_league)
+    for pid in range(101, 114):
+        c.execute("INSERT INTO players (player_id, role) VALUES (?, 11)", (pid,))
+    c.commit()
+    assert bbp.profile(c, HITTER, "batter", YEAR)["state"] == "ok" and bbq.seasons(c) == [YEAR]
+    assert bbp.page_flags(c, HITTER)[0] is True
+    pcr.clear_cache()
+    assert pcr._pool(c, YEAR, ttl=0) is not None
+    (kmh_league / "config" / "league_settings.json").write_text(json.dumps({"exit_velo_unit": "mph"}))
+    # the aggregate says km/h was converted; the live reads would now say mph. Nothing aggregate-derived is shown until it is rebuilt.
+    assert bbp.profile(c, HITTER, "batter", YEAR) == {"show": False}
+    assert bbp.profile(c, HITTER, "batter") == {"show": False}
+    assert bbp.page_flags(c, HITTER) == (False, False)
+    assert bbq.seasons(c) == [] and bbq.valid_seasons(c) == []
+    pcr.clear_cache()
+    assert pcr._pool(c, YEAR, ttl=0) is None
+    assert bba.seasons_to_build(c, kmh_league) == [YEAR]               # the next ingest rebuilds it, and the card returns
+    assert bba.refresh(c, kmh_league) == [YEAR]
+    assert bbp.profile(c, HITTER, "batter", YEAR)["state"] == "ok"
+    c.close()
+
+
+def test_an_aggregate_built_before_the_unit_existed_is_not_shown_for_a_kmh_league(kmh_league):
+    c = _built(kmh_league)
+    sig = c.execute("SELECT source_sig FROM batted_ball_league_season").fetchone()[0]
+    assert sig.endswith(":kmh")
+    c.execute("UPDATE batted_ball_league_season SET source_sig = ?", (sig[:-4],))      # what a raw-labelled-mph build looked like
+    c.commit()
+    assert bba.built_unit(sig[:-4]) == "mph"
+    assert bbp.profile(c, HITTER, "batter", YEAR) == {"show": False}
+    c.close()
+
+
+def test_an_mph_leagues_aggregate_signature_has_no_unit_suffix(mph_league):
+    c = _built(mph_league)
+    sig = c.execute("SELECT source_sig FROM batted_ball_league_season").fetchone()[0]
+    assert not sig.endswith(":kmh") and bba.built_unit(sig) == "mph"
+    c.close()
+
+
+# ------------------------------------------------------------------------------------------ detection is cheap and stable
+def test_detection_reads_a_bounded_sample_in_index_order(kmh_league):
+    c = conn_of(kmh_league)
+    seen = []
+    c.set_trace_callback(seen.append)
+    reader.clear_contact_cache()
+    assert reader.league_ev_unit(c) == "kmh"
+    c.set_trace_callback(None)
+    sql = " ".join(seen)
+    assert "LIMIT" in sql and "OFFSET" not in sql and "COUNT(*)" not in sql
+    plan = " ".join(str(r[-1]) for r in c.execute("EXPLAIN QUERY PLAN " + reader._SAMPLE_SQL, (evu.SAMPLE,)))
+    assert "TEMP B-TREE" not in plan and "ux_plate_appearances_season_pa" in plan
+
+
+def test_the_unit_does_not_flip_as_the_league_grows_or_later_data_arrives(tmp_path):
+    base = rows(YEAR, n=4000)
+    unit = []
+    d = _make(tmp_path, "grow", K, data=base[:350])
+    c = get_connection(d)
+    unit.append(reader.league_ev_unit(c))
+    for stop in (350, 800, 2500):
+        more = _shift(base[stop:stop + (1700 if stop == 800 else 450)], K) if stop != 350 else []
+        for r in more:
+            c.execute(f"INSERT INTO plate_appearances ({', '.join(r)}) VALUES ({', '.join('?' * len(r))})", tuple(r.values()))
+        c.commit()
+        reader.clear_contact_cache()
+        unit.append(reader.league_ev_unit(c))
+    assert unit == ["kmh"] * 4
+    # a later season that looks like mph (a mixed history) does not change a unit decided by the first thousands of balls
+    later = [{**r, "year": YEAR + 1, "date": f"{YEAR + 1}-05-01", "pa_id": 900_000 + i, "exit_velo": 80.03 + i % 20}
+             for i, r in enumerate(rows(YEAR, n=6000))]
+    for r in later:
+        c.execute(f"INSERT INTO plate_appearances ({', '.join(r)}) VALUES ({', '.join('?' * len(r))})", tuple(r.values()))
+    c.commit()
+    reader.clear_contact_cache()
+    assert reader.league_ev_unit(c) == "kmh"
     c.close()

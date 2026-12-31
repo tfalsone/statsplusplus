@@ -73,10 +73,13 @@ def percentile(value: float, peers: list[float]) -> int:
 def _gate_passed(conn: sqlite3.Connection, season: int) -> Optional[bool]:
     """None when the aggregate has no row for the season (or no table), else whether the contact model passed its gate."""
     try:
-        row = conn.execute("SELECT gate_passed FROM batted_ball_league_season WHERE year = ?", (season,)).fetchone()
+        row = conn.execute("SELECT gate_passed, source_sig FROM batted_ball_league_season WHERE year = ?", (season,)).fetchone()
+        unit = reader.league_ev_unit(conn)
     except sqlite3.OperationalError:
         return None
-    return None if row is None else bool(row[0])
+    if row is None or bba.built_unit(row[1]) != unit:            # an aggregate built in another unit is not read (see usable_seasons)
+        return None
+    return bool(row[0])
 
 
 def _build(conn: sqlite3.Connection, season: int) -> Optional[_Pool]:
