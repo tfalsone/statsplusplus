@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 167 — Lazy `/league` Draft cutover, deferred `localStorage`, modals & `#140` fix (`#142`, slice 3e-2)
+
+- **`src/statsplusplus/web/routes/league.py` & `web/templates/league.html` & `web/static/league_tabs.css`.** Removed eager `get_draft_pool()`/`get_draft_org_depth()` calls and Draft/`pres.*` Jinja-JS interpolations from `GET /league` (zero live StatsPlus HTTP on initial page load); wired `#tab-draft[data-lazy-tab="draft"]` to `/api/league/draft` + `LeagueDraftHelpers` (batched `renderDraftRowsBatched`, delegated `bindDraftTbodyDelegation`, `renderDraftToolbarAndNeeds`), deferred `DRAFT_PICKS_KEY`/`saveDraftPicks()` until `/api/league/draft` resolves, moved `#draft-settings-modal` outside `#tab-draft` with dialog ARIA + shared `Escape`/focus return across all 3 Draft modals, and rendered `#140` empty-pool CTA in `#draft-panel-status` without overwriting `.draft-board-controls`.
+- **`tests/ui_axe_baseline.json` & `tests/web/test_league_lazy_draft_ui.py`.** Removed both resolved `pageerror:fdc6affa` entries (`#140`); added static, 0-call spy, slow-HTTP ≥ 70% TTFB, and strict desktop/narrow Playwright + `axe-core` tests.
+
+---
+
 ## Session 166 — Recent form: one y range per player and stat (`#145`)
 
 - **Why.** The owner saw the ratings band shrink as the window went from 200 to 100 to 50. The band is right (its half width grows as one over the square root of the window: .047 / .066 / .092 for a hitter's wOBA); the chart's y axis was fitted to each window's own line, and the line's range grows about three times from 200 to 50 while the band grows about two times, so the band took a smaller share of the plot (.59 / .52 / .38 for that hitter).
