@@ -89,10 +89,6 @@ def league():
         key=lambda x: x["name"],
     )
 
-    # Draft
-    draft_pool = queries.get_draft_pool()
-    draft_depth = queries.get_draft_org_depth(my_team_id()) if draft_pool else {}
-
     # Head-to-head
     h2h = queries.get_head_to_head_matrix()
 
@@ -107,8 +103,6 @@ def league():
         lg_avg=lg_avg,
         trade_orgs=trade_orgs,
         my_team_id=my_team_id(),
-        draft_pool=draft_pool,
-        draft_depth=draft_depth,
         standings=standings,
         h2h=h2h,
         num_teams=len(cfg.mlb_team_ids),

@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 167 — Pitcher percentile rankings: batted-ball rows (`#145`)
+## Session 168 — Pitcher percentile rankings: batted-ball rows (`#145`)
 
 - **Why.** The owner asked for the batted-ball metrics on the pitcher's percentile panel, after the Advanced tab and the Statcast tab.
 - **What the reader sees.** On the Overview, a pitcher's Percentile Rankings keep every row and their order. Under them, one small heading ("Contact allowed, vs starters" or "Contact allowed, vs relievers") and five rows: Exit velo, Hard-hit %, Barrels, xwOBA and K-BB%, each with a tooltip giving the full name ("Exit velocity allowed", "xwOBA on contact allowed") and the direction. The rows use the panel's own label column, so the bars line up with the rows above (a long label wraps to two lines at the panel's width). A high percentile is always better (red), a low one worse (blue), the panel's own colours, with no tag. The block follows the season chosen in the panel; it is left out for the vs-L and vs-R views, a minor-league level, a season the batted-ball aggregate does not hold, a pitcher under 50 batted balls allowed, and a cohort of fewer than five. The percentile history tables do not rank the block (`get_pitcher_percentiles(..., with_contact=False)`).
@@ -14,6 +14,10 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 - **Tests.** `tests/data/test_pitcher_contact_rank.py` (hand-computed ranks on a fixture league: both roles, direction, ties, the 50-ball floor on player and cohort, a failed gate, empty states, a small cohort, no growth in queries with the pool, the cache) and `tests/test_pitcher_percentile_page.py` (the real app: the rows and heading on the page and in the JSON, splits and minor levels without them, the hitter panel unchanged). Screenshots: `docs/screenshots/145-pitcher-pctile/`.
 - **Limits.** The role is the pitcher's current listed role (`players.role`) for every season, so a past-season view of a pitcher who changed role is ranked against the cohort of his current role. Ties: a lower-is-better value is negated before ranking, so a tied pitcher gets the bottom of the tie; the panel's older lower-is-better rows rank high-is-worse and flip, which gives a tie the better rank. The difference is deliberate (a tied pitcher is not shown above a peer with the same value) and only the new rows follow it. The cohort's pool is kept 60 seconds per process and is not cleared by a refresh or an ingest, so a refresh shows in these rows within a minute.
 - **Decisions to check.** `MIN_COHORT = 5` is mine (the brief names no number); K-BB% is ranked in the same cohort as the batted-ball rows, so a pitcher under 50 batted balls gets no K-BB% row either.
+## Session 167 — Lazy `/league` Draft cutover, deferred `localStorage`, modals & `#140` fix (`#142`, slice 3e-2)
+
+- **`src/statsplusplus/web/routes/league.py` & `web/templates/league.html` & `web/static/league_tabs.css`.** Removed eager `get_draft_pool()`/`get_draft_org_depth()` calls and Draft/`pres.*` Jinja-JS interpolations from `GET /league` (zero live StatsPlus HTTP on initial page load); wired `#tab-draft[data-lazy-tab="draft"]` to `/api/league/draft` + `LeagueDraftHelpers` (batched `renderDraftRowsBatched`, delegated `bindDraftTbodyDelegation`, `renderDraftToolbarAndNeeds`), deferred `DRAFT_PICKS_KEY`/`saveDraftPicks()` until `/api/league/draft` resolves, moved `#draft-settings-modal` outside `#tab-draft` with dialog ARIA + shared `Escape`/focus return across all 3 Draft modals, and rendered `#140` empty-pool CTA in `#draft-panel-status` without overwriting `.draft-board-controls`.
+- **`tests/ui_axe_baseline.json` & `tests/web/test_league_lazy_draft_ui.py`.** Removed both resolved `pageerror:fdc6affa` entries (`#140`); added static, 0-call spy, slow-HTTP ≥ 70% TTFB, and strict desktop/narrow Playwright + `axe-core` tests.
 
 ---
 
