@@ -10,6 +10,7 @@ Temp SQLite databases only.
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -373,9 +374,10 @@ def _built(d):
     return c
 
 
-def test_a_unit_flipped_after_the_build_never_gives_a_mixed_card(kmh_league):
+def test_a_unit_flipped_after_the_build_never_gives_a_mixed_card(kmh_league, monkeypatch):
     from statsplusplus.data import pitcher_contact_rank as pcr
     import batted_ball_queries as bbq
+    bba.clear_heal_state()
     c = _built(kmh_league)
     for pid in range(101, 114):
         c.execute("INSERT INTO players (player_id, role) VALUES (?, 11)", (pid,))
@@ -385,7 +387,10 @@ def test_a_unit_flipped_after_the_build_never_gives_a_mixed_card(kmh_league):
     pcr.clear_cache()
     assert pcr._pool(c, YEAR, ttl=0) is not None
     (kmh_league / "config" / "league_settings.json").write_text(json.dumps({"exit_velo_unit": "mph"}))
-    # the aggregate says km/h was converted; the live reads would now say mph. Nothing aggregate-derived is shown until it is rebuilt.
+    # the aggregate says km/h was converted; the live reads would now say mph. With the rebuild failing (the first need would
+    # normally rebuild it, see test_exit_velo_unit_heal), nothing aggregate-derived is shown.
+    real_build = bba.build_season
+    monkeypatch.setattr(bba, "build_season", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
     assert bbp.profile(c, HITTER, "batter", YEAR) == {"show": False}
     assert bbp.profile(c, HITTER, "batter") == {"show": False}
     assert bbp.page_flags(c, HITTER) == (False, False)
@@ -393,18 +398,21 @@ def test_a_unit_flipped_after_the_build_never_gives_a_mixed_card(kmh_league):
     pcr.clear_cache()
     assert pcr._pool(c, YEAR, ttl=0) is None
     assert bba.seasons_to_build(c, kmh_league) == [YEAR]               # the next ingest rebuilds it, and the card returns
+    monkeypatch.setattr(bba, "build_season", real_build)
     assert bba.refresh(c, kmh_league) == [YEAR]
     assert bbp.profile(c, HITTER, "batter", YEAR)["state"] == "ok"
     c.close()
 
 
-def test_an_aggregate_built_before_the_unit_existed_is_not_shown_for_a_kmh_league(kmh_league):
+def test_an_aggregate_built_before_the_unit_existed_is_not_shown_for_a_kmh_league_when_it_cannot_be_rebuilt(kmh_league, monkeypatch):
+    bba.clear_heal_state()
     c = _built(kmh_league)
     sig = c.execute("SELECT source_sig FROM batted_ball_league_season").fetchone()[0]
     assert sig.endswith(":kmh")
     c.execute("UPDATE batted_ball_league_season SET source_sig = ?", (sig[:-4],))      # what a raw-labelled-mph build looked like
     c.commit()
     assert bba.built_unit(sig[:-4]) == "mph"
+    monkeypatch.setattr(bba, "build_season", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
     assert bbp.profile(c, HITTER, "batter", YEAR) == {"show": False}
     c.close()
 

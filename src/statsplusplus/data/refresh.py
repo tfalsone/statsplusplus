@@ -2106,6 +2106,18 @@ def _run_outcome_validation(league_dir):
     _run_report(league_dir, rates=False)
 
 
+def _heal_aggregate_unit(conn: Any) -> None:
+    """Rebuild a batted-ball aggregate built in another exit-velocity unit than the league's current one, even when no pull is needed
+    (the unit can change with no new rows). Quick (one read when nothing is stale), non-fatal and never raises."""
+    try:
+        from statsplusplus.data import batted_ball_aggregate
+        built = batted_ball_aggregate.ensure_current(conn)
+        if built:
+            log.info("batted-ball aggregate rebuilt for the exit-velocity unit, seasons %s", built)
+    except Exception as e:
+        log.warning("batted-ball aggregate unit check failed (non-fatal): %s", e)
+
+
 def _spawn_atbats_ingest(league_dir: Path) -> None:
     """Start the /atbats ingest (#145) as a detached background process, only when a pull could add rows.
 
@@ -2125,6 +2137,7 @@ def _spawn_atbats_ingest(league_dir: Path) -> None:
         _init_schema(league_dir)
         conn = _get_connection(league_dir)
         try:
+            _heal_aggregate_unit(conn)
             needed = atbats_needed(conn)
         finally:
             conn.close()

@@ -38,6 +38,12 @@ is not looked at again until a count query finds it at the minimum.
 changed (the first run, with the tables empty, builds them all). A season is rebuilt when its rows, the league wOBA weights
 it used, the constants above or ``BUILDER_VERSION`` differ from what it was built with (``source_sig``) and is called by ``atbats_ingest`` after a pull. Raw
 ``plate_appearances`` rows are not pruned here.
+
+The one other writer is a read: ``usable_seasons`` calls ``ensure_current``, which rebuilds a season whose aggregate was built in
+another exit-velocity unit than the league's current one (the unit can change with no new rows), so a web request can write these
+tables. It rebuilds only a season that already has an aggregate, one at a time per process, waits only briefly for the lock and the
+database, never raises, and leaves the season hidden when it fails. The signature is taken before the rows are read, so a row that
+arrives during a rebuild makes the next ``refresh`` rebuild that season again.
 """
 
 from __future__ import annotations
@@ -45,6 +51,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -191,13 +198,91 @@ def built_unit(source_sig: Optional[str]) -> str:
     return evu.KMH if isinstance(source_sig, str) and source_sig.endswith(":" + evu.KMH) else evu.MPH
 
 
+_HEAL_LOCK = threading.Lock()                                 # one rebuild at a time per process; the rest wait, then find nothing stale
+_HEAL_FAILED: dict[tuple[str, int, str], float] = {}          # (database file, season, unit) -> when its rebuild failed
+HEAL_RETRY_SECONDS = 300.0                                    # a failed rebuild is not tried again for this long (no rebuild storm)
+HEAL_LOCK_WAIT_SECONDS = 2.0                                  # a reader that cannot take the rebuild lock in this time returns without healing
+HEAL_BUSY_MS = 2000                                           # the database lock wait on this path (the connection's own default is 30 s)
+
+
+def _is_busy(e: sqlite3.OperationalError) -> bool:
+    msg = str(e).lower()
+    return "locked" in msg or "busy" in msg
+
+
+def clear_heal_state() -> None:
+    """Forget remembered rebuild failures (tests, and a deliberate retry)."""
+    with _HEAL_LOCK:
+        _HEAL_FAILED.clear()
+
+
+def _stale_seasons(conn: sqlite3.Connection, unit: str) -> list[int]:
+    """Seasons whose aggregate was built in another unit than ``unit``, by one read of the small league table."""
+    return [y for y, sig in conn.execute("SELECT year, source_sig FROM batted_ball_league_season ORDER BY year") if built_unit(sig) != unit]
+
+
+def ensure_current(conn: sqlite3.Connection, league_dir: Optional[Path] = None) -> list[int]:
+    """Rebuild, from the raw plate appearances, every season whose aggregate was built in another unit than the league's current one.
+
+    Needed because the unit can change with no new rows: a league built before the unit existed (its aggregate is labelled mph
+    but the values are km/h) or an edited ``exit_velo_unit``. Waiting for the next at-bat pull would leave the Statcast views empty
+    until a new game is played or 24 hours pass. Only seasons that already have an aggregate are rebuilt (the first build of a season
+    stays the ingest's job). Safe to call from any reader:
+      * a league whose aggregate is in step costs one read of ``batted_ball_league_season`` and no lock;
+      * one rebuild at a time per process (a lock), the state is re-read inside it, so concurrent callers rebuild a season once;
+      * a failure is logged, remembered for ``HEAL_RETRY_SECONDS`` and leaves the season hidden; nothing is raised;
+      * an in-memory database (no league directory) is never rebuilt.
+    Returns the seasons rebuilt by this call."""
+    try:
+        unit = reader.league_ev_unit(conn)
+        if not _stale_seasons(conn, unit):
+            return []
+        path = reader._db_file(conn)
+        if league_dir is None and path is not None:
+            league_dir = Path(path).parent
+        if league_dir is None or path is None:
+            return []
+        done: list[int] = []
+        if not _HEAL_LOCK.acquire(timeout=HEAL_LOCK_WAIT_SECONDS):       # another request is rebuilding: do not queue behind it, and do not memo
+            return []
+        try:
+            old_busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            conn.execute(f"PRAGMA busy_timeout = {int(HEAL_BUSY_MS)}")  # a page read never waits the connection's long default on a write lock
+            try:
+                for year in _stale_seasons(conn, unit):                   # re-read: another caller may have rebuilt it while this one waited
+                    key = (path, year, unit)
+                    if time.monotonic() - _HEAL_FAILED.get(key, -HEAL_RETRY_SECONDS * 2) < HEAL_RETRY_SECONDS:
+                        continue
+                    try:
+                        if build_season(conn, league_dir, year) is not None:   # None: under the minimum, nothing was built
+                            done.append(year)
+                    except sqlite3.OperationalError as e:
+                        if _is_busy(e):                                   # a transient lock: hidden for now, tried again on the next read, no memo
+                            log.info("batted-ball aggregate rebuild for season %s skipped, database busy: %s", year, e)
+                            break
+                        _HEAL_FAILED[key] = time.monotonic()
+                        log.warning("batted-ball aggregate for season %s could not be rebuilt for exit-velocity unit %s: %s", year, unit, e)
+                    except Exception as e:                                # the season stays hidden; the page never sees this
+                        _HEAL_FAILED[key] = time.monotonic()
+                        log.warning("batted-ball aggregate for season %s could not be rebuilt for exit-velocity unit %s: %s", year, unit, e)
+            finally:
+                conn.execute(f"PRAGMA busy_timeout = {int(old_busy)}")
+        finally:
+            _HEAL_LOCK.release()
+        return done
+    except Exception as e:
+        log.warning("batted-ball aggregate unit check failed (non-fatal): %s", e)
+        return []
+
+
 def usable_seasons(conn: sqlite3.Connection) -> list[int]:
     """The seasons with an aggregate that is consistent with the league's CURRENT unit, newest first. The aggregate is stored in mph,
     converted when it was built; the live reads (class counts, the Statcast map's balls, the contact model) convert with the current unit.
-    When the unit changes (the owner edits ``exit_velo_unit``) the two disagree until the next ingest rebuilds the season, so a season
-    built in another unit is left out here and every reader of the aggregate shows nothing for it, never a mixed card. Raises
-    ``sqlite3.OperationalError`` when the table does not exist, as a plain read would."""
+    A season built in another unit is first rebuilt (``ensure_current``); one that could not be rebuilt is left out here and every reader
+    of the aggregate shows nothing for it, never a mixed card. Raises ``sqlite3.OperationalError`` when the table does not exist, as a plain read would."""
     unit = reader.league_ev_unit(conn)
+    if _stale_seasons(conn, unit):
+        ensure_current(conn)
     return [y for y, sig in conn.execute("SELECT year, source_sig FROM batted_ball_league_season ORDER BY year DESC")
             if built_unit(sig) == unit]
 
@@ -225,6 +310,9 @@ def _player_row(year: int, pid: int, side: str, c: Counts, have_model: bool, hav
 def build_season(conn: sqlite3.Connection, league_dir: Path, year: int) -> Optional[dict[str, Any]]:
     """Recompute one season and replace its rows in one transaction. None (and no rows) below ``MIN_LEAGUE_BIP``."""
     started = time.perf_counter()
+    weights = reader.load_league_woba(league_dir)
+    w = weights.weights if weights is not None else None
+    sig = _source_sig(conn, year, w)             # taken BEFORE the rows are read: a row that lands in between makes the next refresh rebuild, never a stale sig on newer rows
     cur = conn.execute(_ROW_SQL.format(ev=reader.ev_select(conn)), (year, reader.REGULAR_SEASON))
     names = [d[0] for d in cur.description]
     rows = [dict(zip(names, r)) for r in cur.fetchall()]
@@ -234,8 +322,6 @@ def build_season(conn: sqlite3.Connection, league_dir: Path, year: int) -> Optio
             conn.execute("DELETE FROM batted_ball_season WHERE year = ?", (year,))
             conn.execute("DELETE FROM batted_ball_league_season WHERE year = ?", (year,))
         return None
-    weights = reader.load_league_woba(league_dir)
-    w = weights.weights if weights is not None else None
     thr = league_thresholds(batted)
     model: Optional[cq.ContactModel] = None
     gate_ok, gate_reason, n_train, n_test, r2 = False, "no league wOBA weights", None, None, None
@@ -265,7 +351,7 @@ def build_season(conn: sqlite3.Connection, league_dir: Path, year: int) -> Optio
               rate(sum(c.sum_xwoba for c in batter_side)) if model else None,
               rate(sum(c.sum_woba for c in batter_side)) if w is not None else None,
               sum(c.sprint_sum for c in batter_side) / sprint_n if sprint_n else None,
-              _source_sig(conn, year, w), datetime.now(timezone.utc).isoformat())
+              sig, datetime.now(timezone.utc).isoformat())
     with conn:                                   # one transaction: a reader never sees half a season
         conn.execute("DELETE FROM batted_ball_season WHERE year = ?", (year,))
         conn.execute("DELETE FROM batted_ball_league_season WHERE year = ?", (year,))
