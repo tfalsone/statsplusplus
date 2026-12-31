@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 from typing import Any
 import pytest
@@ -144,3 +145,49 @@ def test_session_isolation_warm_reads_and_league_config_close(tmp_path: Path, mo
     cfg = LeagueConfig(base_dir=ld_nodb)
     assert cfg.team_abbr_map == {3: "CUB"} and cfg.team_names_map == {3: "Cubs"} and cfg.mlb_team_ids == {3} and isinstance(cfg.has_extended_ratings, bool)
     assert counts["open"] == counts["close"] == 5
+
+
+def test_league_signature_normalizes_empty_wal(tmp_path: Path) -> None:
+    cache = LeagueCache()
+    ld = _make_league(tmp_path, "alpha", "Alpha", 1, "Aces", False, 825000, 8_000_000)
+    wal = ld / "league.db-wal"
+    if wal.exists():
+        wal.unlink()
+
+    sig_missing = cache.league_signature("alpha", ld)
+    assert sig_missing[2:4] == (-1, -1)
+
+    calls = [0]
+
+    def _load() -> str:
+        calls[0] += 1
+        return f"v{calls[0]}"
+
+    assert cache.get_or_set_league("alpha", sig_missing, "k", _load) == "v1"
+    assert calls[0] == 1
+
+    # Creating a 0-byte WAL, touching it with a new mtime_ns, and removing it leave sig unchanged
+    wal.write_bytes(b"")
+    os.utime(wal, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+    sig_empty_1 = cache.league_signature("alpha", ld)
+    assert sig_empty_1 == sig_missing
+    assert cache.get_or_set_league("alpha", sig_empty_1, "k", _load) == "v1"
+
+    os.utime(wal, ns=(1_800_000_000_000_000_000, 1_800_000_000_000_000_000))
+    sig_empty_2 = cache.league_signature("alpha", ld)
+    assert sig_empty_2 == sig_missing
+    assert cache.get_or_set_league("alpha", sig_empty_2, "k", _load) == "v1"
+
+    wal.unlink()
+    sig_removed = cache.league_signature("alpha", ld)
+    assert sig_removed == sig_missing
+    assert cache.get_or_set_league("alpha", sig_removed, "k", _load) == "v1"
+    assert calls[0] == 1
+
+    # Non-empty WAL bytes change the signature and invalidate the cached value
+    wal.write_bytes(b"wal-data")
+    sig_nonempty = cache.league_signature("alpha", ld)
+    assert sig_nonempty != sig_missing
+    assert sig_nonempty[3] == len(b"wal-data")
+    assert cache.get_or_set_league("alpha", sig_nonempty, "k", _load) == "v2"
+    assert calls[0] == 2

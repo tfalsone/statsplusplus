@@ -44,9 +44,11 @@ class LeagueCache:
 
     def league_signature(self, slug: str, league_dir: Path) -> tuple[Any, ...]:
         cfg = league_dir / "config"
+        wal = _stat_sig(league_dir / "league.db-wal")
+        wal_sig = (-1, -1) if wal[1] == 0 else wal
         with self._lock: gen = self._league_gen.get(slug, 0)
         return (
-            *_stat_sig(league_dir / "league.db"), *_stat_sig(league_dir / "league.db-wal"),
+            *_stat_sig(league_dir / "league.db"), *wal_sig,
             *_stat_sig(cfg / "league_settings.json"), *_stat_sig(cfg / "state.json"),
             *_stat_sig(cfg / "league_averages.json"), gen, str(league_dir),
         )
