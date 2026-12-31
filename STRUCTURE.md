@@ -15,6 +15,7 @@ statsplusplus/
 ├── src/statsplusplus/          # Core package (all logic lives here)
 │   ├── version.py                  # Single version source (reads pyproject/metadata) + semver compare
 │   ├── presentation.py             # Display thresholds and labels (bust flag, bust/risk colours, draft profile-pill cut-offs); Jinja global `pres` + CLI
+│   ├── exit_velo_unit.py           # The unit (mph or km/h) of a league's stored exit velocity: detection rule, setting parser, conversion (#145)
 │   ├── contact_quality.py          # League-internal contact quality: expected wOBA of a batted ball from exit velocity and launch angle, plus its validation gate; pure, display only (#145)
 │   ├── rolling_stats.py            # Rolling-window PA stats (wOBA, OPS, AVG/OBP/SLG, K%, BB%, K-BB%, a pitcher's FIP) for a batter or a pitcher's BF; pure, display only (#145)
 │   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections

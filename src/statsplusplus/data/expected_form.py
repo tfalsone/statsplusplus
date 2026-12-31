@@ -422,7 +422,7 @@ def _read_clusters(conn: sqlite3.Connection, season: int, side: str, weights: Op
         games = [r[0] for r in conn.execute("SELECT DISTINCT game_id FROM plate_appearances WHERE year = ? AND game_type = ?",
                                             (season, reader.REGULAR_SEASON))]
         made = pitcher_outs.load_outs(conn, games, season)
-    cur = conn.execute(f"SELECT {col}, game_id, result, sac, exit_velo, launch_angle, pa_id FROM plate_appearances "
+    cur = conn.execute(f"SELECT {col}, game_id, result, sac, {reader.ev_select(conn)}, launch_angle, pa_id FROM plate_appearances "
                        "WHERE year = ? AND game_type = ? AND " + col + " IS NOT NULL ORDER BY date, time, game_id",
                        (season, reader.REGULAR_SEASON))               # game order: the coverage check rolls windows over it
     for pid, game, result, sac, ev, la, pa_id in cur:
@@ -581,7 +581,7 @@ def _signature(conn: sqlite3.Connection, league_dir: Path, season: int, side: st
         except sqlite3.OperationalError as exc:
             if "no such" not in str(exc):
                 raise
-    return (side, tuple(pa), tuple(rt), weights, LeagueConfig(base_dir=Path(league_dir)).ratings_scale, lines)
+    return (side, tuple(pa), tuple(rt), weights, LeagueConfig(base_dir=Path(league_dir)).ratings_scale, lines, reader.league_ev_unit(conn))
 
 
 def _failed(side: str) -> LeagueFits:
