@@ -151,7 +151,7 @@ def _his_rows(conn: sqlite3.Connection, pid: int, side: str, season: int) -> lis
     """His batted balls (exit velocity, launch angle, result code, sacrifice flag, date) for the season: one indexed lookup of his own rows."""
     col = "batter_id" if side == "batter" else "pitcher_id"                # a fixed column name, never the caller's input
     out = []
-    for r in conn.execute(f"SELECT exit_velo, launch_angle, result, sac, date FROM plate_appearances WHERE {col} = ? AND year = ? AND game_type = ? "
+    for r in conn.execute(f"SELECT {reader.ev_select(conn)}, launch_angle, result, sac, date FROM plate_appearances WHERE {col} = ? AND year = ? AND game_type = ? "
                           "ORDER BY date", (pid, season, reader.REGULAR_SEASON)):
         if cq.is_batted({"exit_velo": r[0], "launch_angle": r[1], "result": r[2], "sac": r[3]}):
             out.append((r[0], r[1], r[2], r[3] or 0, r[4]))
@@ -335,6 +335,8 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
     lg = dict(zip(cols, lg_vals))
     gate = bool(lg["gate_passed"])
     base = {"show": True, "side": side, "season": season, "seasons": seasons, "bip": t["bip"], "min": MIN_BATTED_BALLS, "title": title, "gate": gate}
+    if reader.league_ev_unit(conn) == "kmh":                 # the card says so once, quietly; an mph league's reply has no such key
+        base["ev_unit"] = "kmh"
     if t["bip"] < MIN_BATTED_BALLS:
         return {**base, "state": "sofar"}
     f = figures(t)

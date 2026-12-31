@@ -197,6 +197,7 @@
       parts.push('Map: the colours are kinds of contact, not good or bad; bars are the share of balls, ticks the league\u2019s' + (d.statcast.cells ? '; darker means more balls.' : '.'));
     }
     if (d.results) { parts.push('Gauge: grey bars are the league\u2019s hitters.'); }
+    if (d.ev_unit === 'kmh') { parts.push('Exit velocity converted from km/h.'); }      /* the league's export is metric; every figure here is in mph */
     return parts.join(' ');
   }
 

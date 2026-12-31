@@ -66,7 +66,7 @@ MIN_LEAGUE_BIP = 300                          # batted balls a season needs befo
 
 BUILDER_VERSION = 1                           # bump when the builder's output changes for the same rows and constants
 
-_ROW_SQL = ("SELECT batter_id, pitcher_id, date, result, sac, exit_velo, launch_angle, sprint_speed "
+_ROW_SQL = ("SELECT batter_id, pitcher_id, date, result, sac, {ev}, launch_angle, sprint_speed "
             "FROM plate_appearances WHERE year = ? AND game_type = ?")
 
 
@@ -159,12 +159,15 @@ def aggregate(rows: Iterable[Mapping[str, Any]], thr: Thresholds, model: Optiona
     return out
 
 
-def _config_sig(weights: Optional[Mapping[str, float]]) -> str:
+def _config_sig(weights: Optional[Mapping[str, float]], unit: str = "mph") -> str:
     """A short hash of everything besides the raw rows that decides what a season's rows are: the wOBA weights used,
-    the thresholds and minimums, the contact model's bin sizes and shrinkage, and the builder version."""
+    the thresholds and minimums, the contact model's bin sizes and shrinkage, the builder version, and the exit-velocity unit
+    of the stored values (named only when it is not mph, so an mph league's signature is the one it always had)."""
     parts = {"v": BUILDER_VERSION, "w": dict(sorted(weights.items())) if weights is not None else None,
              "c": [HARD_HIT_SHARE, BARREL_SHARE, SWEET_LOW, SWEET_HIGH, GB_MAX, LD_MAX, FB_MAX, MIN_LEAGUE_BIP,
                    cq.K, cq.EV_BIN, cq.LA_BIN, list(cq.EV_RANGE)]}
+    if unit != "mph":
+        parts["u"] = unit
     return hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -175,7 +178,7 @@ def _source_sig(conn: sqlite3.Connection, year: int, weights: Optional[Mapping[s
         "SELECT COUNT(*), TOTAL(exit_velo), TOTAL(launch_angle), TOTAL(result), TOTAL(sac), TOTAL(sprint_speed), "
         "TOTAL(batter_id), TOTAL(pitcher_id), TOTAL(CAST(REPLACE(date, '-', '') AS INTEGER)) FROM plate_appearances "
         "WHERE year = ? AND game_type = ?", (year, reader.REGULAR_SEASON)).fetchone()
-    return f"{n}:{ev:.1f}:{la:.0f}:{res:.0f}:{sac:.0f}:{sprint:.1f}:{bat:.0f}:{pit:.0f}:{day:.0f}:{_config_sig(weights)}"
+    return f"{n}:{ev:.1f}:{la:.0f}:{res:.0f}:{sac:.0f}:{sprint:.1f}:{bat:.0f}:{pit:.0f}:{day:.0f}:{_config_sig(weights, reader.league_ev_unit(conn))}"
 
 
 def _enough_batted_balls(conn: sqlite3.Connection, year: int) -> bool:
@@ -201,7 +204,7 @@ def _player_row(year: int, pid: int, side: str, c: Counts, have_model: bool, hav
 def build_season(conn: sqlite3.Connection, league_dir: Path, year: int) -> Optional[dict[str, Any]]:
     """Recompute one season and replace its rows in one transaction. None (and no rows) below ``MIN_LEAGUE_BIP``."""
     started = time.perf_counter()
-    cur = conn.execute(_ROW_SQL, (year, reader.REGULAR_SEASON))
+    cur = conn.execute(_ROW_SQL.format(ev=reader.ev_select(conn)), (year, reader.REGULAR_SEASON))
     names = [d[0] for d in cur.description]
     rows = [dict(zip(names, r)) for r in cur.fetchall()]
     batted = [r for r in rows if cq.is_batted(r)]
