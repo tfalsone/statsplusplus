@@ -9,7 +9,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(_ROOT / "web"), str(_ROOT / "tests")]
 from _fixture_league import build_fixture, remove_fixture  # noqa: E402
 
-_CSS, _TPL = _ROOT / "web/static/league_tabs.css", _ROOT / "web/templates/league.html"
+_CSS, _TPL, _JS = _ROOT / "web/static/league_tabs.css", _ROOT / "web/templates/league.html", _ROOT / "web/static/league_advanced.js"
 _BASE = {"hitter_stats": ["OPS", "HR"], "pitcher_stats": ["ERA", "K/9"], "hitter_ratings": ["Contact"], "pitcher_ratings": ["Stuff"], "hitter_pos": ["CF", "SS"], "pitcher_pos": ["SP", "RP"], "direction": {"OPS": "high", "HR": "high", "ERA": "low", "K/9": "high"}, "lgavg": {"OPS": 0.75, "ERA": 4.0}, "pa_qual": 50, "ip_qual": 20, "pa_floor": 10, "ip_floor": 5, "decimals": {"OPS": 3, "ERA": 2}, "descriptions": {"OPS": "On-base plus slugging."}, "stats_season": 2033}
 _HIT = [{"pid": 100, "name": "Ace Hitter", "team": "TST", "pos": "CF", "mine": 1, "pt": 120, "OPS": 0.89, "HR": 22, "Contact": 65}]
 _PIT = [{"pid": 101, "name": "Ace Pitcher", "team": "TST", "pos": "SP", "mine": 1, "pt": 60.0, "ERA": 2.95, "K/9": 10.4, "Stuff": 70}]
@@ -26,10 +26,12 @@ def test_league_get_skips_scatter_and_shell_clean(tmp_path: Path, monkeypatch: p
         with app.test_client() as client: resp = client.get("/league")
         assert resp.status_code == 200 and calls == [0]; html = resp.get_data(as_text=True)
     finally: remove_fixture("_sc_spy")
-    panel = re.search(r'<div[^>]*id="tab-advanced"[^>]*data-lazy-tab="advanced"[^>]*>(.*?)<style>', html, re.S)
-    assert panel is not None and all(tok in panel.group(1) for tok in ('id="advanced-status" data-lt-body', 'id="advanced-content" class="lt-hidden"', '<h2>Advanced Stats</h2>', '<button type="button" id="adv-bat"', 'aria-pressed="true"', '<button type="button" id="adv-pit"', 'aria-pressed="false"', '<label for="adv-x"', '<label for="adv-y"', '<button type="button" class="btn btn-sm" id="adv-add"', '<button type="button" class="btn btn-sm" id="adv-rm"', '<button type="button" class="adv-poschip lt-adv-chip"'))
-    src, css = _TPL.read_text(encoding="utf-8"), _CSS.read_text(encoding="utf-8")
-    assert "scatter|tojson" not in src and "LeagueTabs.register('advanced'" in src
+    panel = re.search(r'<div[^>]*id="tab-advanced"[^>]*data-lazy-tab="advanced"[^>]*>(.*?)<script src="/static/league_advanced\.js"></script>', html, re.S)
+    assert panel is not None and "<style" not in panel.group(1) and all(tok in panel.group(1) for tok in ('id="advanced-status" data-lt-body', 'id="advanced-content" class="lt-hidden"', '<h2>Advanced Stats</h2>', '<button type="button" id="adv-bat"', 'aria-pressed="true"', '<button type="button" id="adv-pit"', 'aria-pressed="false"', '<label for="adv-x"', '<label for="adv-y"', '<button type="button" class="btn btn-sm" id="adv-add"', '<button type="button" class="btn btn-sm" id="adv-rm"', '<button type="button" class="adv-poschip lt-adv-chip"'))
+    src, css, js = _TPL.read_text(encoding="utf-8"), _CSS.read_text(encoding="utf-8"), _JS.read_text(encoding="utf-8")
+    assert "scatter|tojson" not in src and '<script src="/static/league_advanced.js"></script>' in src and "LeagueTabs.register('advanced'" not in src and "<style>.adv-poschip" not in src
+    assert "LeagueTabs.register('advanced'" in js and "{{" not in js and "window.AdvChart" in js and "window.advSide" in js and "window.advPosAll" in js
+    assert all(tok in css for tok in (".lt-panel .adv-poschip", ".lt-panel .adv-poschip.on", ".lt-panel .advdot", ".lt-panel .adv-selwrap"))
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
 
 @pytest.mark.real_web
