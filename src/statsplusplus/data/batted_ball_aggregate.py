@@ -163,7 +163,7 @@ def _config_sig(weights: Optional[Mapping[str, float]], unit: str = "mph") -> st
     """A short hash of everything besides the raw rows that decides what a season's rows are: the wOBA weights used,
     the thresholds and minimums, the contact model's bin sizes and shrinkage, the builder version, and the exit-velocity unit
     of the stored values (named only when it is not mph, so an mph league's signature is the one it always had)."""
-    parts = {"v": BUILDER_VERSION, "w": dict(sorted(weights.items())) if weights is not None else None,
+    parts: dict[str, Any] = {"v": BUILDER_VERSION, "w": dict(sorted(weights.items())) if weights is not None else None,
              "c": [HARD_HIT_SHARE, BARREL_SHARE, SWEET_LOW, SWEET_HIGH, GB_MAX, LD_MAX, FB_MAX, MIN_LEAGUE_BIP,
                    cq.K, cq.EV_BIN, cq.LA_BIN, list(cq.EV_RANGE)]}
     if unit != "mph":
