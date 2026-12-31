@@ -110,8 +110,7 @@ def _flask_cache_context(league_dir):
         cache = get_league_cache() if has_app_context() else None
         slug, g_dir = (getattr(g, "league_slug", None), getattr(g, "league_dir", None)) if cache else (None, None)
         if cache and slug and g_dir and Path(g_dir) == Path(league_dir):
-            sig = cache.league_signature(slug, Path(g_dir))
-            return cache, slug, ((*sig[:2], -1, -1, *sig[4:]) if sig[3] == 0 else sig), g
+            return cache, slug, cache.league_signature(slug, Path(g_dir)), g
     except Exception: pass
     return None, None, None, None
 

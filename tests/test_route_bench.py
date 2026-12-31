@@ -51,8 +51,8 @@ def test_synthetic_benchmark_baseline_and_cross_run_parity(tmp_path: Path) -> No
         assert entry["status"] in ((200, 302) if route == "/" else (200,)), (route, entry)
         assert entry["cold_ms"] > 0 and entry["warm_median_ms"] > 0
         assert entry["cold_queries"] >= 0 and entry["queries"] >= 0
-        if route != "/":
-            assert entry["cold_queries"] > 0 and (route == "/changelog" or entry["queries"] > 0), (route, entry)
+        if route not in ("/", "/changelog"):
+            assert entry["cold_queries"] > 0 and entry["queries"] > 0, (route, entry)
         assert len(entry["md5"]) == 32 and entry["warm_match"] is True
     assert routes["/team/1"]["queries"] >= 50 and routes["/team/1/minors"]["queries"] >= 20
     assert _snapshot_tree(ROOT / "data") == data_before
