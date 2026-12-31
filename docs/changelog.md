@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 168 — Pitcher percentile rankings: batted-ball rows (`#145`)
+## Session 169 — Pitcher percentile rankings: batted-ball rows (`#145`)
 
 - **Why.** The owner asked for the batted-ball metrics on the pitcher's percentile panel, after the Advanced tab and the Statcast tab.
 - **What the reader sees.** On the Overview, a pitcher's Percentile Rankings keep every row and their order. Under them, one small heading ("Contact allowed, vs starters" or "Contact allowed, vs relievers") and five rows: Exit velo, Hard-hit %, Barrels, xwOBA and K-BB%, each with a tooltip giving the full name ("Exit velocity allowed", "xwOBA on contact allowed") and the direction. The rows use the panel's own label column, so the bars line up with the rows above (a long label wraps to two lines at the panel's width). A high percentile is always better (red), a low one worse (blue), the panel's own colours, with no tag. The block follows the season chosen in the panel; it is left out for the vs-L and vs-R views, a minor-league level, a season the batted-ball aggregate does not hold, a pitcher under 50 batted balls allowed, and a cohort of fewer than five. The percentile history tables do not rank the block (`get_pitcher_percentiles(..., with_contact=False)`).
