@@ -4,6 +4,15 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 173 — Statcast tab missing for a km/h league after the unit change (`#145`, hotfix)
+
+- **Cause.** The aggregate of a league whose export is in km/h was built before the unit existed, so its `source_sig` has no `:kmh` suffix and reads as mph. Detection says km/h, `batted_ball_aggregate.usable_seasons` left out every season built in another unit, and the Statcast tab, the card and the Advanced tab's batted-ball metrics were hidden until the next at-bat pull rebuilt the aggregate. A pull is skipped until a new game is played or 24 hours pass.
+- **`src/statsplusplus/data/batted_ball_aggregate.py`.** New `ensure_current(conn)` rebuilds, from the raw plate appearances with the same `build_season`, each season whose aggregate was built in another unit. `usable_seasons` calls it on first need, so the tab appears with no pull. One rebuild at a time per process (a lock, with the state re-read inside it, so concurrent requests rebuild a season once); a failure is logged, remembered for 5 minutes and leaves the season hidden, and nothing reaches the page. Only a season that already has an aggregate is rebuilt, and an mph league is not touched (its signature is unchanged). An edit of `exit_velo_unit` now rebuilds the same way instead of hiding the season.
+- **`src/statsplusplus/data/refresh.py`.** `_spawn_atbats_ingest` runs the same check before it decides whether a pull is needed, so the post-refresh path heals the aggregate even when no pull is due.
+- **Tests.** `tests/data/test_exit_velo_unit_heal.py` (legacy aggregate rebuilt with mph values and a `:kmh` signature, tab visible on first read, rebuilt rows equal an mph league's, mph league untouched, no first build, concurrent callers rebuild once, a failed rebuild keeps the tab hidden without an exception, post-refresh path). Two tests in `tests/data/test_exit_velo_unit.py` now make the rebuild fail to check that no mixed card is shown.
+
+---
+
 ## Session 172 — Exit velocity unit per league (`#145`)
 
 - **`src/statsplusplus/exit_velo_unit.py`, `data/plate_appearance_reader.py`.** A league whose `/atbats` export is in km/h stored exit velocities about 1.609 times too large (mean 142 where mph leagues have 86), so the fixed mph thresholds broke: about half of its batted balls were Barrels, the contact model's top exit-velocity bin held 88% of balls, the Statcast map put dots outside its 120 mph rim and the card read "160+ mph". The unit is now found per league (the league's `exit_velo_unit` setting, `"mph"` or `"kmh"`, in `config/league_settings.json`, else the median of the first 2,000 stored batted balls above 120 means km/h; under 300 balls it is mph, the same minimum as the aggregate's) and every reader converts to mph once at read time. Stored rows stay raw.
