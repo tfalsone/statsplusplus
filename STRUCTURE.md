@@ -65,6 +65,7 @@ statsplusplus/
 │   │   ├── recent_form.py              # One player's Recent form panel data (current/season/league values, trend, offered chips) for /api/player/<pid>/recent-form (#145)
 │   │   ├── atbats_ingest.py            # /atbats plate appearances → plate_appearances (display only; runs as a detached background step after a refresh, with its own lock)
 │   │   ├── batted_ball_aggregate.py    # Per-season batted-ball aggregate from plate_appearances → batted_ball_season + batted_ball_league_season (counts and sums, league-relative thresholds; built after the ingest)
+│   │   ├── pitcher_contact_rank.py     # Batted-ball percentile rows for a pitcher's panel (#145): ranked against same-role pitchers with 50+ batted balls allowed
 │   │   ├── batted_ball_profile.py      # The Statcast tab's batted-ball card data: headline phrases, results gauge, Statcast map data, exact figures (#145)
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
