@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from statsplusplus import contact_quality as cq
+from statsplusplus import exit_velo_unit as evu
 from statsplusplus.data import plate_appearance_reader as reader
 from statsplusplus.utils.logging import get_logger
 
@@ -62,11 +63,12 @@ HARD_HIT_SHARE = 0.25
 BARREL_SHARE = 0.07
 SWEET_LOW, SWEET_HIGH = 8, 32
 GB_MAX, LD_MAX, FB_MAX = 10, 25, 50          # launch angle upper bounds (exclusive): ground ball, line drive, fly ball
-MIN_LEAGUE_BIP = 300                          # batted balls a season needs before any threshold is taken from it
+MIN_LEAGUE_BIP = evu.MIN_BALLS               # 300: batted balls a season needs before any threshold is taken from it (also the fewest the
+                                              # exit-velocity unit is detected from, so a built season always has a decided unit)
 
 BUILDER_VERSION = 1                           # bump when the builder's output changes for the same rows and constants
 
-_ROW_SQL = ("SELECT batter_id, pitcher_id, date, result, sac, exit_velo, launch_angle, sprint_speed "
+_ROW_SQL = ("SELECT batter_id, pitcher_id, date, result, sac, {ev}, launch_angle, sprint_speed "
             "FROM plate_appearances WHERE year = ? AND game_type = ?")
 
 
@@ -159,12 +161,15 @@ def aggregate(rows: Iterable[Mapping[str, Any]], thr: Thresholds, model: Optiona
     return out
 
 
-def _config_sig(weights: Optional[Mapping[str, float]]) -> str:
+def _config_sig(weights: Optional[Mapping[str, float]], unit: str = "mph") -> str:
     """A short hash of everything besides the raw rows that decides what a season's rows are: the wOBA weights used,
-    the thresholds and minimums, the contact model's bin sizes and shrinkage, and the builder version."""
-    parts = {"v": BUILDER_VERSION, "w": dict(sorted(weights.items())) if weights is not None else None,
+    the thresholds and minimums, the contact model's bin sizes and shrinkage, the builder version, and the exit-velocity unit
+    of the stored values (named only when it is not mph, so an mph league's signature is the one it always had)."""
+    parts: dict[str, Any] = {"v": BUILDER_VERSION, "w": dict(sorted(weights.items())) if weights is not None else None,
              "c": [HARD_HIT_SHARE, BARREL_SHARE, SWEET_LOW, SWEET_HIGH, GB_MAX, LD_MAX, FB_MAX, MIN_LEAGUE_BIP,
                    cq.K, cq.EV_BIN, cq.LA_BIN, list(cq.EV_RANGE)]}
+    if unit != "mph":
+        parts["u"] = unit
     return hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -175,7 +180,26 @@ def _source_sig(conn: sqlite3.Connection, year: int, weights: Optional[Mapping[s
         "SELECT COUNT(*), TOTAL(exit_velo), TOTAL(launch_angle), TOTAL(result), TOTAL(sac), TOTAL(sprint_speed), "
         "TOTAL(batter_id), TOTAL(pitcher_id), TOTAL(CAST(REPLACE(date, '-', '') AS INTEGER)) FROM plate_appearances "
         "WHERE year = ? AND game_type = ?", (year, reader.REGULAR_SEASON)).fetchone()
-    return f"{n}:{ev:.1f}:{la:.0f}:{res:.0f}:{sac:.0f}:{sprint:.1f}:{bat:.0f}:{pit:.0f}:{day:.0f}:{_config_sig(weights)}"
+    unit = reader.league_ev_unit(conn)
+    return (f"{n}:{ev:.1f}:{la:.0f}:{res:.0f}:{sac:.0f}:{sprint:.1f}:{bat:.0f}:{pit:.0f}:{day:.0f}:{_config_sig(weights, unit)}"
+            + (f":{unit}" if unit != evu.MPH else ""))
+
+
+def built_unit(source_sig: Optional[str]) -> str:
+    """The exit-velocity unit a season's aggregate was built from (its raw values were in this unit before conversion): ``kmh`` when the
+    ``source_sig`` ends ``:kmh``, else ``mph`` (an mph league's signature carries no unit, and neither does one built before the unit existed)."""
+    return evu.KMH if isinstance(source_sig, str) and source_sig.endswith(":" + evu.KMH) else evu.MPH
+
+
+def usable_seasons(conn: sqlite3.Connection) -> list[int]:
+    """The seasons with an aggregate that is consistent with the league's CURRENT unit, newest first. The aggregate is stored in mph,
+    converted when it was built; the live reads (class counts, the Statcast map's balls, the contact model) convert with the current unit.
+    When the unit changes (the owner edits ``exit_velo_unit``) the two disagree until the next ingest rebuilds the season, so a season
+    built in another unit is left out here and every reader of the aggregate shows nothing for it, never a mixed card. Raises
+    ``sqlite3.OperationalError`` when the table does not exist, as a plain read would."""
+    unit = reader.league_ev_unit(conn)
+    return [y for y, sig in conn.execute("SELECT year, source_sig FROM batted_ball_league_season ORDER BY year DESC")
+            if built_unit(sig) == unit]
 
 
 def _enough_batted_balls(conn: sqlite3.Connection, year: int) -> bool:
@@ -201,7 +225,7 @@ def _player_row(year: int, pid: int, side: str, c: Counts, have_model: bool, hav
 def build_season(conn: sqlite3.Connection, league_dir: Path, year: int) -> Optional[dict[str, Any]]:
     """Recompute one season and replace its rows in one transaction. None (and no rows) below ``MIN_LEAGUE_BIP``."""
     started = time.perf_counter()
-    cur = conn.execute(_ROW_SQL, (year, reader.REGULAR_SEASON))
+    cur = conn.execute(_ROW_SQL.format(ev=reader.ev_select(conn)), (year, reader.REGULAR_SEASON))
     names = [d[0] for d in cur.description]
     rows = [dict(zip(names, r)) for r in cur.fetchall()]
     batted = [r for r in rows if cq.is_batted(r)]

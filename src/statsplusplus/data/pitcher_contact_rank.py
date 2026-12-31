@@ -46,7 +46,7 @@ ROWS = (
     ("k_bb", "K-BB%", "K-BB%: strikeouts minus walks per batter faced. Higher is better.", False, ".1f", "%"),
 )
 
-_CACHE: dict[tuple[str, int], tuple[float, "_Pool"]] = {}
+_CACHE: dict[tuple[str, int, str], tuple[float, "_Pool"]] = {}
 _LOCK = threading.Lock()
 _CACHE_SIZE = 8
 
@@ -73,10 +73,13 @@ def percentile(value: float, peers: list[float]) -> int:
 def _gate_passed(conn: sqlite3.Connection, season: int) -> Optional[bool]:
     """None when the aggregate has no row for the season (or no table), else whether the contact model passed its gate."""
     try:
-        row = conn.execute("SELECT gate_passed FROM batted_ball_league_season WHERE year = ?", (season,)).fetchone()
+        row = conn.execute("SELECT gate_passed, source_sig FROM batted_ball_league_season WHERE year = ?", (season,)).fetchone()
+        unit = reader.league_ev_unit(conn)
     except sqlite3.OperationalError:
         return None
-    return None if row is None else bool(row[0])
+    if row is None or bba.built_unit(row[1]) != unit:            # an aggregate built in another unit is not read (see usable_seasons)
+        return None
+    return bool(row[0])
 
 
 def _build(conn: sqlite3.Connection, season: int) -> Optional[_Pool]:
@@ -110,7 +113,7 @@ def _pool(conn: sqlite3.Connection, season: int, ttl: float = reader.CONTACT_TTL
     path = reader._db_file(conn)
     if path is None:
         return _build(conn, season)
-    key = (path, season)
+    key = (path, season, reader.league_ev_unit(conn))
     hit = _CACHE.get(key)
     if hit is not None and reader._now() - hit[0] < ttl:
         return hit[1]

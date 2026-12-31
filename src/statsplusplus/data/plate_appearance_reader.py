@@ -8,7 +8,9 @@ wiring yet.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import statistics
 import threading
 import time
 from dataclasses import dataclass
@@ -16,12 +18,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from statsplusplus import contact_quality as cq
+from statsplusplus import exit_velo_unit as evu
 from statsplusplus.config.evaluation_context import load_evaluation_context
 from statsplusplus.rolling_stats import LeagueWoba, PaSeries
 
 _SIDE_COLUMN = {"batter": "batter_id", "pitcher": "pitcher_id"}
 _WEIGHT_KEYS = ("ubb", "hbp", "b1", "b2", "b3", "hr")
-_SELECT = "pa_id, date, time, game_id, game_type, team_id, inning, outs, result, sac, exit_velo, launch_angle"
+_SELECT = "pa_id, date, time, game_id, game_type, team_id, inning, outs, result, sac, {ev}, launch_angle"
 # game_type 0 is the regular season: in one league's sample it is 2,645 games from opening day to the last day, while 2
 # is the spring-training month before it and 4 and 8 are one-day all-star and showcase games (docs/client_reference.md).
 # League wOBA comes from regular-season stats, so the series must too. Postseason PAs are therefore left out for now:
@@ -56,7 +59,7 @@ def load_series(conn: sqlite3.Connection, player_id: int, *, side: str = "batter
         if year is None:
             return PaSeries(side=side, rows=())
     cur = conn.execute(
-        f"SELECT {_SELECT} FROM plate_appearances WHERE {column} = ? AND year = ? AND game_type = ? "
+        f"SELECT {_SELECT.format(ev=ev_select(conn))} FROM plate_appearances WHERE {column} = ? AND year = ? AND game_type = ? "
         "ORDER BY date, time, game_id, inning, outs, pa_id", (player_id, year, REGULAR_SEASON))
     names = [d[0] for d in cur.description]
     return PaSeries(side=side, rows=tuple(dict(zip(names, row)) for row in cur.fetchall()), year=year)
@@ -94,6 +97,74 @@ def _season(conn: sqlite3.Connection, year: Optional[int]) -> Optional[int]:
     return year if year is not None else conn.execute("SELECT MAX(year) FROM plate_appearances").fetchone()[0]
 
 
+_UNIT_DETECTED: dict[str, tuple[float, str]] = {}                      # database file -> (when read, unit the data shows)
+_UNIT_SETTING: dict[str, tuple[Any, Optional[str]]] = {}               # database file -> (settings file stamp, the setting)
+_UNIT_LOCK = threading.Lock()
+
+
+def _setting_of(path: str) -> Optional[str]:
+    """``exit_velo_unit`` from the league's ``config/league_settings.json`` (the database's sibling), None when absent or unusable.
+    Re-read whenever the file's modification time or size changes, so a change needs no restart."""
+    file = Path(path).parent / "config" / "league_settings.json"
+    try:
+        st = file.stat()
+    except OSError:
+        return None
+    stamp = (st.st_mtime_ns, st.st_size)
+    hit = _UNIT_SETTING.get(path)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    try:
+        raw = json.loads(file.read_text(encoding="utf-8"))
+        value = evu.parse_setting(raw.get(evu.SETTING_KEY)) if isinstance(raw, dict) else None
+    except (OSError, ValueError):
+        value = None
+    with _UNIT_LOCK:
+        _UNIT_SETTING[path] = (stamp, value)
+    return value
+
+
+# The first batted balls in (year, pa_id) order: the unique (year, pa_id) index serves the ORDER BY, so no sort and no table scan.
+_SAMPLE_SQL = "SELECT exit_velo FROM plate_appearances WHERE exit_velo > 0 ORDER BY year, pa_id LIMIT ?"
+
+
+def _detect_unit(conn: sqlite3.Connection) -> str:
+    """The unit the stored exit velocities show: the median of a bounded, stable sample (the first ``exit_velo_unit.SAMPLE`` batted
+    balls in (season, pa_id) order), see ``exit_velo_unit``. Later pulls add rows after the sample, so it does not flip as a league grows."""
+    try:
+        sample = [r[0] for r in conn.execute(_SAMPLE_SQL, (evu.SAMPLE,))]
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return evu.MPH
+        raise
+    return evu.detect(statistics.median(sample) if sample else None, len(sample))
+
+
+def league_ev_unit(conn: sqlite3.Connection, ttl: Optional[float] = None) -> str:
+    """``"mph"`` or ``"kmh"``: the unit of this league's stored exit velocity. The league's own setting wins; else the data decides
+    (``exit_velo_unit.detect``), read once per ``ttl`` seconds per database (an in-memory database is read every time). Every reader
+    of ``exit_velo`` goes through this and ``exit_velo_unit.sql``. Read-only."""
+    ttl = CONTACT_TTL if ttl is None else ttl
+    path = _db_file(conn)
+    if path is None:
+        return _detect_unit(conn)
+    forced = _setting_of(path)
+    if forced is not None:
+        return forced
+    hit = _UNIT_DETECTED.get(path)
+    if hit is not None and _now() - hit[0] < ttl:
+        return hit[1]
+    unit = _detect_unit(conn)
+    with _UNIT_LOCK:
+        _UNIT_DETECTED[path] = (_now(), unit)
+    return unit
+
+
+def ev_select(conn: sqlite3.Connection, column: str = "exit_velo") -> str:
+    """The SELECT item for exit velocity in mph, named ``exit_velo``: ``exit_velo AS exit_velo`` for an mph league."""
+    return f"{evu.sql(league_ev_unit(conn), column)} AS exit_velo"
+
+
 def load_batted_balls(conn: sqlite3.Connection, year: Optional[int] = None) -> list[dict[str, Any]]:
     """The league's regular-season batted balls for a season (default: the current one), read-only.
 
@@ -102,7 +173,8 @@ def load_batted_balls(conn: sqlite3.Connection, year: Optional[int] = None) -> l
     season = _season(conn, year)
     if season is None:
         return []
-    cur = conn.execute(f"SELECT date, result, sac, exit_velo, launch_angle {_BATTED_SQL}", (season, REGULAR_SEASON))
+    cur = conn.execute(f"SELECT date, result, sac, {ev_select(conn)}, launch_angle {_BATTED_SQL}",
+                       (season, REGULAR_SEASON))
     names = [d[0] for d in cur.description]
     return [dict(zip(names, row)) for row in cur.fetchall()]
 
@@ -149,6 +221,9 @@ def clear_contact_cache() -> None:
     with _CLASS_LOCK:
         _CLASS_CACHE.clear()
         _BARREL_CACHE.clear()
+    with _UNIT_LOCK:
+        _UNIT_DETECTED.clear()
+        _UNIT_SETTING.clear()
 
 
 def has_plate_appearances(conn: sqlite3.Connection, player_id: int, side: str) -> bool:
@@ -195,7 +270,7 @@ def league_result_mix(conn: sqlite3.Connection, season: int, ttl: float = CONTAC
         return value
 
 
-_CLASS_CACHE: dict[tuple[str, int], tuple[float, Optional[tuple[int, ...]]]] = {}
+_CLASS_CACHE: dict[tuple[str, int, str], tuple[float, Optional[tuple[int, ...]]]] = {}
 _CLASS_LOCK = threading.Lock()
 
 
@@ -210,14 +285,14 @@ def league_class_counts(conn: sqlite3.Connection, season: int, ttl: float = CONT
 
     def read() -> Optional[tuple[int, ...]]:
         counts = [0] * len(bc.KEYS)
-        for r in conn.execute("SELECT exit_velo, launch_angle, result, sac " + _BATTED_SQL, (season, REGULAR_SEASON)):
+        for r in conn.execute(f"SELECT {ev_select(conn)}, launch_angle, result, sac " + _BATTED_SQL, (season, REGULAR_SEASON)):
             if cq.is_batted({"exit_velo": r[0], "launch_angle": r[1], "result": r[2], "sac": r[3]}):
                 counts[bc.class_index(r[0], r[1])] += 1
         return tuple(counts) if sum(counts) else None
 
     if path is None:
         return read()
-    key = (path, season)
+    key = (path, season, league_ev_unit(conn))
     hit = _CLASS_CACHE.get(key)
     if hit is not None and _now() - hit[0] < ttl:
         return hit[1]
@@ -232,7 +307,7 @@ def league_class_counts(conn: sqlite3.Connection, season: int, ttl: float = CONT
         return value
 
 
-_BARREL_CACHE: dict[tuple[str, int], tuple[float, dict[int, tuple[int, int]]]] = {}
+_BARREL_CACHE: dict[tuple[str, int, str], tuple[float, dict[int, tuple[int, int]]]] = {}
 
 
 def pitcher_barrel_counts(conn: sqlite3.Connection, season: int, ttl: float = CONTACT_TTL) -> dict[int, tuple[int, int]]:
@@ -246,7 +321,7 @@ def pitcher_barrel_counts(conn: sqlite3.Connection, season: int, ttl: float = CO
     def read() -> dict[int, tuple[int, int]]:
         out: dict[int, list[int]] = {}
         for pid, ev, la, res, sac in conn.execute(
-                "SELECT pitcher_id, exit_velo, launch_angle, result, sac " + _BATTED_SQL + "AND pitcher_id IS NOT NULL", (season, REGULAR_SEASON)):
+                f"SELECT pitcher_id, {ev_select(conn)}, launch_angle, result, sac " + _BATTED_SQL + "AND pitcher_id IS NOT NULL", (season, REGULAR_SEASON)):
             if cq.is_batted({"exit_velo": ev, "launch_angle": la, "result": res, "sac": sac}):
                 c = out.setdefault(pid, [0, 0])
                 c[0] += bc.classify(ev, la) == "barrel"
@@ -255,7 +330,7 @@ def pitcher_barrel_counts(conn: sqlite3.Connection, season: int, ttl: float = CO
 
     if path is None:
         return read()
-    key = (path, season)
+    key = (path, season, league_ev_unit(conn))
     hit = _BARREL_CACHE.get(key)
     if hit is not None and _now() - hit[0] < ttl:
         return hit[1]
@@ -294,9 +369,9 @@ def _db_file(conn: sqlite3.Connection) -> Optional[str]:
     return conn.execute("PRAGMA database_list").fetchone()[2] or None
 
 
-def _ident(path: str, season: int, woba: LeagueWoba) -> tuple[Any, ...]:
-    """What the cached model is for: the database file, season and weights."""
-    return (path, season, tuple(sorted(woba.weights.items())))
+def _ident(path: str, season: int, woba: LeagueWoba, unit: str) -> tuple[Any, ...]:
+    """What the cached model is for: the database file, season, weights and the exit-velocity unit the balls are read in."""
+    return (path, season, tuple(sorted(woba.weights.items())), unit)
 
 
 def _build(conn: sqlite3.Connection, season: int, woba: LeagueWoba) -> LeagueContact:
@@ -325,7 +400,7 @@ def league_contact_model(conn: sqlite3.Connection, woba: LeagueWoba, year: Optio
     path = _db_file(conn)
     if path is None:                                 # in-memory database: nothing stable to key on, so never cached
         return _build(conn, season, woba) if _stamp(conn, season)[0] else None
-    ident = _ident(path, season, woba)
+    ident = _ident(path, season, woba, league_ev_unit(conn))
     entry = _CONTACT_CACHE.get(ident)
     if entry is not None and _now() - entry.verified < ttl:
         return entry.value  # type: ignore[no-any-return]
