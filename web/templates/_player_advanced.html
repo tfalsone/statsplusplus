@@ -1,0 +1,115 @@
+{# Player Advanced tab inner panels partial (#142 slice 4b-2). #}
+{% from "_league_tab_states.html" import empty_state %}
+{% macro _ph_cell(val, pctile, fmt, qualified=True, with_data=True, suffix="percentile", fallback_fmt=".1f") -%}
+  {%- if pctile <= 50 -%}
+    {%- set r = (60 + (240 - 60) * pctile / 50)|round|int -%}
+    {%- set g = (80 + (240 - 80) * pctile / 50)|round|int -%}
+    {%- set b = (220 + (240 - 220) * pctile / 50)|round|int -%}
+  {%- else -%}
+    {%- set r = (240 + (235 - 240) * (pctile - 50) / 50)|round|int -%}
+    {%- set g = (240 + (45 - 240) * (pctile - 50) / 50)|round|int -%}
+    {%- set b = (240 + (45 - 240) * (pctile - 50) / 50)|round|int -%}
+  {%- endif -%}
+  {%- if fmt == '.3f' -%}{% set disp = "%.3f"|format(val) %}
+  {%- elif fmt == '.2f' -%}{% set disp = "%.2f"|format(val) %}
+  {%- elif fmt == '.1f' -%}{% set disp = "%.1f"|format(val) %}
+  {%- elif fmt == 'd' -%}{% set disp = val|round|int %}
+  {%- elif fallback_fmt == '.2f' -%}{% set disp = "%.2f"|format(val) %}
+  {%- else -%}{% set disp = "%.1f"|format(val) %}{%- endif -%}
+  {%- set ord = "st" if pctile % 10 == 1 and pctile != 11 else ("nd" if pctile % 10 == 2 and pctile != 12 else ("rd" if pctile % 10 == 3 and pctile != 13 else "th")) -%}
+  <td class="ph-cell{% if not qualified %} ph-unqualified{% endif %}" style="--pctile:{{ pctile }}; --ph-bg: {{ r }},{{ g }},{{ b }}"{% if with_data %} data-pctile="{{ pctile }}" data-stat="{{ disp }}"{% endif %}><span class="ph-val">{{ disp }}</span><span class="ph-pctile" style="--pctile:{{ pctile }}">{{ pctile }}{{ ord }} {{ suffix }}</span></td>
+{%- endmacro %}
+{% set active_split = split_id|default(1) %}
+{% if active_split == 1 and not pctile_history_all and not fld_pctile_history %}
+{{ empty_state("No percentile history available for this player yet.") }}
+{% else %}
+{% if pctile_history_all or active_split != 1 %}
+  <div class="panel" style="max-width:100%">
+    <div class="ph-header">
+      <h2>{{ "Pitching" if is_pitcher else "Batting" }} Percentiles by Season
+        {% if pctile_history_all %}<span class="ph-toggle" onclick="togglePctileDisplay(this)">Show Percentiles</span>{% endif %}
+        {% if pctile_history or active_split != 1 %}
+        <span class="ph-split-btns">
+          <button class="split-btn{% if active_split == 1 %} active{% endif %}" onclick="loadPctileHistory({{ player_id }}, 1, this)">Overall</button>
+          <button class="split-btn{% if active_split == 2 %} active{% endif %}" onclick="loadPctileHistory({{ player_id }}, 2, this)">vs L</button>
+          <button class="split-btn{% if active_split == 3 %} active{% endif %}" onclick="loadPctileHistory({{ player_id }}, 3, this)">vs R</button>
+        </span>
+        {% endif %}
+      </h2>
+      {% if pctile_history %}
+      {% set war_data = pctile_history.stats|selectattr("label", "equalto", "WAR")|first %}
+      {% if war_data %}
+      <div class="ph-war-mini">
+        <span class="ph-war-mini-label">WAR</span>
+        {% set war_vals = [] %}
+        {% for yr in pctile_history.years|reverse %}{% set wd = war_data["values"].get(yr) %}{% if wd %}{% if war_vals.append(wd.value) %}{% endif %}{% endif %}{% endfor %}
+        {% if war_vals %}
+          {% set max_abs = [war_vals|map('abs')|max, 1]|max %}
+          <div class="ph-war-bars">
+            {% for v in war_vals %}
+            <div class="ph-war-bar-col" title="{{ "%.1f"|format(v) }} WAR">
+              {% if v >= 0 %}<div class="ph-war-pos" style="height:{{ [(v / max_abs * 28)|round|int, 2]|max }}px"></div>{% else %}<div class="ph-war-neg" style="height:{{ [((-v) / max_abs * 28)|round|int, 2]|max }}px"></div>{% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% endif %}
+    </div>
+    <div class="pctile-history-table-wrap">
+    {% if pctile_history_all %}
+    <table class="pctile-history-table">
+      <thead><tr>
+        <th class="ph-stat-col">Season</th><th class="left">Level</th><th class="ph-sample-col">{{ pctile_history_all.sample_label }}</th>
+        {% for sl in pctile_history_all.stat_labels %}<th>{{ sl.label }}</th>{% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for row in pctile_history_all.rows %}
+        <tr>
+          <td class="ph-year">{{ row.year }}</td><td class="left" style="font-size:11px">{{ row.level_label }}</td><td class="ph-sample">{% if pctile_history_all.sample_label == "IP" %}{{ row.sample|fmt_ip }}{% else %}{{ row.sample }}{% endif %}</td>
+          {% for sl in pctile_history_all.stat_labels %}
+            {% if sl.label in row.stats %}{% set v = row.stats[sl.label] %}{{ _ph_cell(v.value, v.pctile, v.fmt, qualified=v.qualified) }}{% else %}<td class="ph-cell ph-empty">—</td>{% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if pctile_history %}
+      <tfoot><tr class="ph-career-row">
+        <td class="ph-year">Career</td><td class="left" style="font-size:11px">MLB</td>
+        <td class="ph-sample">{% if pctile_history.sample_label == "IP" %}{{ pctile_history.sample_sizes.values()|sum|fmt_ip }}{% else %}{{ pctile_history.sample_sizes.values()|sum }}{% endif %}</td>
+        {% for sl in pctile_history_all.stat_labels %}
+          {% set cs = pctile_history.stats|selectattr("label", "equalto", sl.label)|first %}
+          {% if cs and cs.career %}{{ _ph_cell(cs.career.avg_value, cs.career.avg_pctile, cs.career.fmt, suffix="percentile (avg)") }}{% else %}<td class="ph-cell ph-empty">—</td>{% endif %}
+        {% endfor %}
+      </tr></tfoot>
+      {% endif %}
+    </table>
+    {% else %}
+    {{ empty_state("No split percentile history available for this split.") }}
+    {% endif %}
+    </div>
+  </div>
+{% endif %}
+{% if fld_pctile_history %}
+  <div class="panel" style="max-width:100%; margin-top:16px">
+    <h2>Fielding Percentiles by Season</h2>
+    {% for pos_data in fld_pctile_history.positions %}
+    <h3 style="margin:16px 0 6px; font-size:13px; color:var(--text)">{{ pos_data.pos }}</h3>
+    <div class="pctile-history-table-wrap">
+    <table class="pctile-history-table">
+      <thead><tr><th class="ph-stat-col">Season</th>{% for s in pos_data.stats %}<th>{{ s.label }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for yr in fld_pctile_history.years %}
+        <tr>
+          <td class="ph-year">{{ yr }}</td>
+          {% for s in pos_data.stats %}{% set v = s["values"].get(yr) %}{% if v %}{{ _ph_cell(v.value, v.pctile, v.fmt, qualified=v.qualified, with_data=False, fallback_fmt=".2f") }}{% else %}<td class="ph-cell ph-empty">—</td>{% endif %}{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endfor %}
+  </div>
+{% endif %}
+{% endif %}
