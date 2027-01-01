@@ -219,6 +219,10 @@
       ui.body.appendChild(make('p', 'bbc-sofar', d.bip + ' batted balls so far. Figures show from ' + d.min + '.'));
       return;
     }
+    if (d.hand && d.hand !== 'all' && d.hand_bip === 0) {             /* a matchup with no balls: one line, no season headline or gauge beside it */
+      ui.body.appendChild(make('p', 'bbc-sofar', 'No batted balls in this matchup yet.'));
+      return;
+    }
     if (d.headline) { ui.body.appendChild(headline(d)); }            /* a hand view of a season under the card's floor has no headline yet */
     if (d.hand && d.hand !== 'all') { ui.body.appendChild(make('p', 'bbc-handnote', handNote(d))); }
     var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col');
@@ -294,7 +298,9 @@
       .then(function (d) {
         if (mine !== state.seq) { return; }
         render(d);
-        if (ui.live && what === 'hand') { ui.live.textContent = 'Showing ' + handWord(d, d.hand) + ', ' + ui.n.textContent + '.'; }
+        if (ui.live && what === 'hand') {                                   /* the count already names a matchup; vs all says so once */
+          ui.live.textContent = 'Showing ' + (d.hand && d.hand !== 'all' ? '' : 'vs all, ') + ui.n.textContent + '.';
+        }
         else if (season && ui.live) { ui.live.textContent = 'Showing ' + d.season + '.'; }      /* a change the user made, said once, politely */
         if (retried) {                                                                          /* Try again is gone: back to the control that asked */
           var back = what === 'hand' ? ui.hand.querySelector('.bbc-hb[aria-pressed="true"]') : null;

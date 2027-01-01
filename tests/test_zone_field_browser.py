@@ -161,27 +161,36 @@ def test_the_keyboard_can_work_the_toggle_and_the_focus_stays_on_the_button(ctx,
     pg.keyboard.press("Space")
     settled(pg, "R")
     assert pg.evaluate("document.activeElement.getAttribute('data-hand')") == "R"
-    assert "vs RHP" in pg.locator("#batted-balls [data-bbc=live]").inner_text(), "the change is announced"
+    live = pg.locator("#batted-balls [data-bbc=live]").inner_text()
+    assert live == "Showing " + pg.locator("#batted-balls .bbc-n").inner_text() + "." and live.count("vs RHP") == 1, "announced once, the matchup named once"
+    assert pg.locator("#batted-balls h2").inner_text().strip().split("\n")[0].lower() == "batted balls", "the heading is the title, not the toggle"
+    assert pg.locator("#batted-balls h2 .bbc-hb").count() == 0
     assert pg.locator("#batted-balls .bbc-n").inner_text().endswith("batted balls vs RHP")
     assert pg.errors == []
 
 
 def test_rapid_toggling_ends_on_the_last_choice_and_a_late_reply_is_ignored(ctx, base_url):
-    import time
     pg = open_page(ctx, base_url, 100)
     card(pg)
     field(pg)
+    held = []
 
-    def slow_left(route):
+    def hold_left(route):
         if "hand=L" in route.request.url:
-            time.sleep(0.6)                    # the first click's reply arrives after the second one's
-        route.continue_()
-    pg.route("**/api/player/*/batted-balls*", slow_left)
+            held.append(route)                 # kept unanswered: the test lets it through after R's reply has been drawn
+        else:
+            route.continue_()
+    pg.route("**/api/player/*/batted-balls*", hold_left)
     pg.locator("#batted-balls .bbc-hb[data-hand=L]").click()
     pg.locator("#batted-balls .bbc-hb[data-hand=R]").click()
     settled(pg, "R")
-    pg.wait_for_timeout(900)
+    pg.wait_for_selector("#zone-field .zf-col[data-hand=L].zf-dim")
+    assert len(held) == 1, "the first click's request is still waiting"
+    with pg.expect_response(lambda r: "hand=L" in r.url):
+        held[0].continue_()                    # the first click's reply arrives LAST
+    pg.wait_for_timeout(400)
     assert pg.locator("#batted-balls .bbc-hb[aria-pressed=true]").inner_text() == "vs RHP"
+    assert "right-handers" in pg.locator("#batted-balls .bbc-handnote").inner_text()
     assert pg.locator("#zone-field .zf-col[data-hand=L].zf-dim").count() == 1 and pg.locator("#zone-field .zf-col[data-hand=R].zf-dim").count() == 0
     assert pg.locator("#batted-balls .bbc-n").inner_text().endswith("vs RHP")
 
@@ -195,6 +204,7 @@ def test_a_failed_matchup_says_so_keeps_the_card_and_try_again_asks_for_it(ctx, 
     pg.locator("#batted-balls .bbc-hb[data-hand=L]").click()
     pg.wait_for_selector("#batted-balls [data-bbc=status]:not([hidden])")
     assert pg.locator("#batted-balls [data-bbc=status]").inner_text().startswith("Could not load this matchup. The card still shows vs all.")
+    assert pg.evaluate("document.activeElement.classList.contains('bbc-retry')"), "focus moves to Try again"
     assert pg.locator("#batted-balls .bbc-hb[aria-pressed=true]").inner_text() == "vs all" and pg.locator("#batted-balls svg.sc-map").count() == 1
     fail["on"] = False
     pg.locator("#batted-balls .bbc-retry").click()
@@ -228,3 +238,62 @@ def test_a_field_with_no_balls_says_so_in_one_line_and_still_draws(ctx, base_url
     assert labels[0] == "No batted balls in this matchup yet" and labels[1].endswith("batted balls")
     assert pg.locator("#zone-field .zf-col[data-hand=L] path.zf-cell").count() == 40
     assert pg.locator("#zone-field .zf-col[data-hand=L] path.zf-cell.zf-more, #zone-field .zf-col[data-hand=L] path.zf-cell.zf-fewer").count() == 0
+
+
+# --- re-review round
+
+
+def test_a_season_change_keeps_the_hand_and_the_focus_on_the_season_menu(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    field(pg)
+    pg.locator("#batted-balls .bbc-hb[data-hand=R]").click()
+    settled(pg, "R")
+    seen = []
+    pg.on("request", lambda r: seen.append(r.url) if "batted-balls" in r.url else None)
+    pg.locator("#batted-balls [data-bbc=season]").focus()             # a keyboard user on the season menu
+    pg.locator("#batted-balls [data-bbc=season]").select_option("2032")
+    pg.wait_for_function("() => !document.getElementById('batted-balls').hasAttribute('aria-busy') && document.querySelector('#batted-balls [data-bbc=season]').value === '2032'")
+    pg.wait_for_timeout(200)
+    assert any("season=2032" in u and "hand=R" in u for u in seen), "the season is asked for with the hand still chosen"
+    assert pg.evaluate("document.activeElement.getAttribute('data-bbc')") == "season"
+    assert pg.locator("#batted-balls .bbc-hb[aria-pressed=true]").inner_text() == "vs RHP" and pg.locator("#batted-balls .bbc-n").inner_text().endswith("vs RHP")
+
+
+def test_the_dimmed_fields_table_is_not_read_out(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    field(pg)
+    assert pg.locator("#zone-field .zf-sr[aria-hidden=true]").count() == 0
+    pg.locator("#batted-balls .bbc-hb[data-hand=L]").click()
+    pg.wait_for_selector("#zone-field .zf-col[data-hand=R].zf-dim")
+    assert pg.locator("#zone-field .zf-col[data-hand=R] .zf-sr").get_attribute("aria-hidden") == "true"
+    assert pg.locator("#zone-field .zf-col[data-hand=L] .zf-sr").get_attribute("aria-hidden") is None
+    pg.locator("#batted-balls .bbc-hb[data-hand=all]").click()
+    pg.wait_for_function("() => document.querySelectorAll('#zone-field .zf-col.zf-dim').length === 0")
+    assert pg.locator("#zone-field .zf-sr[aria-hidden=true]").count() == 0
+
+
+def test_a_matchup_with_no_balls_shows_one_line_and_no_season_headline_or_gauge(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)                 # his vs LHP reply is made empty below, the way the route sends a matchup with no balls
+    card(pg)
+
+    def empty_hand(route):
+        if "hand=L" not in route.request.url:
+            route.continue_()
+            return
+        resp = route.fetch()
+        d = resp.json()
+        d.update(hand_bip=0, numbers=[], statcast=None)      # what the route sends for a matchup with no balls; headline and results stay (season-level)
+        import json as _json
+        route.fulfill(response=resp, body=_json.dumps(d), content_type="application/json")
+    pg.route("**/api/player/*/batted-balls*", empty_hand)
+    assert pg.locator("#batted-balls .bbc-head").count() == 1, "vs all keeps its headline"
+    pg.locator("#batted-balls .bbc-hb[data-hand=L]").click()
+    settled(pg, "L")
+    body = pg.locator("#batted-balls [data-bbc=body]")
+    assert body.inner_text().strip() == "No batted balls in this matchup yet."
+    assert body.locator(".bbc-head, .bbc-gauge, .bbc-handnote, details").count() == 0
+    pg.locator("#batted-balls .bbc-hb[data-hand=all]").click()
+    settled(pg, "all")
+    assert pg.locator("#batted-balls .bbc-head").count() == 1 and pg.locator("#batted-balls svg.bbc-gauge").count() == 1

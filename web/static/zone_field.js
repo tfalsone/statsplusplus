@@ -211,7 +211,10 @@
   /* the tab's toggle dims the field it is not showing ('all' shows both) */
   function dim(hand) {
     Array.prototype.forEach.call(body.querySelectorAll('.zf-col'), function (c) {
-      c.classList.toggle('zf-dim', hand === 'L' || hand === 'R' ? c.getAttribute('data-hand') !== hand : false);
+      var off = hand === 'L' || hand === 'R' ? c.getAttribute('data-hand') !== hand : false;
+      c.classList.toggle('zf-dim', off);
+      var sr = c.querySelector('.zf-sr');                 /* a dimmed field's table is not read out: the toggle chose the other matchup */
+      if (sr) { if (off) { sr.setAttribute('aria-hidden', 'true'); } else { sr.removeAttribute('aria-hidden'); } }
     });
   }
 
