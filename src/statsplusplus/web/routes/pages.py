@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from flask import Blueprint, g, redirect, render_template
 
@@ -80,50 +81,77 @@ def dashboard():
     return redirect(f"/team/{queries.get_my_team_id()}")
 
 
+def load_offseason_panels(tid: int, phase: str) -> dict[str, Any]:
+    """Compute only the offseason panel loaders required for ``phase``.
+
+    ``phase == ""`` loads all six non-spring panels; ``phase == "spring"``
+    loads only the Spring Training Opening Day projection. Unneeded panels
+    are returned as ``None`` so callers never execute discarded queries.
+    """
+    import offseason_queries as osq
+    from api_routes import finance_payload
+
+    show = osq.panels_for_phase(phase)
+    season_review = osq.get_season_review(tid) if show["season_review"] else None
+    arbitration = osq.get_arbitration(tid) if show["arbitration"] else None
+    options = osq.get_option_decisions(tid) if show["options"] else None
+    market = osq.get_market_board(tid) if show["free_agency"] else None
+    finance = finance_payload(tid) if show["free_agency"] else None
+    extensions = osq.get_extension_candidates(tid) if show["extensions"] else None
+    rule5 = osq.get_rule5(tid) if show["rule5"] else None
+    spring = None
+    if phase == "spring":
+        # Spring Training — Opening Day builder. Load a saved plan if present,
+        # else the auto recommendation. Computed server-side for the initial
+        # Board render; the client re-projects edits via /api/spring-project.
+        try:
+            saved = osq.load_spring_plan(tid)
+            if saved:
+                spring = osq.get_spring_projection(
+                    tid, saved["config"], saved["out_of_options"]
+                )
+                spring["saved"] = {
+                    "saved_at": saved["saved_at"],
+                    "stale": saved["stale"],
+                    "dropped": saved["dropped"],
+                }
+            else:
+                spring = osq.get_spring_projection(tid)
+                spring["saved"] = None
+        except Exception as _e:
+            get_logger("web").warning("spring projection failed: %s", _e)
+            spring = None
+
+    return {
+        "show": show,
+        "season_review": season_review,
+        "arbitration": arbitration,
+        "options": options,
+        "market": market,
+        "finance": finance,
+        "extensions": extensions,
+        "rule5": rule5,
+        "spring": spring,
+    }
+
+
 @bp.route("/offseason")
 def offseason():
     """Phase-aware Offseason page (Phase A). A manual sub-phase selector drives
     which panels are surfaced; Trades stays visible across all phases."""
-    import offseason_queries as osq
     import queries
-    from api_routes import finance_payload
 
     cfg = get_cfg()
     tid = queries.get_my_team_id()
     team_name = cfg.team_names_map.get(tid, "My Team")
-    arbitration = osq.get_arbitration(tid)
-    market = osq.get_market_board(tid)
-    extensions = osq.get_extension_candidates(tid)
-    options = osq.get_option_decisions(tid)
-    rule5 = osq.get_rule5(tid)
-    season_review = osq.get_season_review(tid)
-    # Spring Training — Opening Day builder. Load a saved plan if present, else
-    # the auto recommendation. Computed server-side for the initial Board
-    # render; the client re-projects edits via /api/spring-project.
-    try:
-        _saved = osq.load_spring_plan(tid)
-        if _saved:
-            spring = osq.get_spring_projection(
-                tid, _saved["config"], _saved["out_of_options"]
-            )
-            spring["saved"] = {
-                "saved_at": _saved["saved_at"],
-                "stale": _saved["stale"],
-                "dropped": _saved["dropped"],
-            }
-        else:
-            spring = osq.get_spring_projection(tid)
-            spring["saved"] = None
-    except Exception as _e:
-        get_logger("web").warning("spring projection failed: %s", _e)
-        spring = None
     ln = cfg.settings.get("league", "League")
-    # Current manual sub-phase (empty = show all panels)
+    # Resolve current manual sub-phase before calling any data loader
+    # (empty = show all non-spring panels).
     phase = ""
     try:
         _sp = Path(g.league_dir) / "config" / "state.json"
         if _sp.exists():
-            phase = (json.loads(_sp.read_text()).get("offseason_phase") or "").lower()
+            phase = (json.loads(_sp.read_text()).get("offseason_phase") or "").strip().lower()
     except Exception:
         phase = ""
     # Chronological phases + display labels + which panels each surfaces.
@@ -139,9 +167,7 @@ def offseason():
     # longer exists — fall back to "show all" rather than crash the stepper.
     if phase and phase not in {p["key"] for p in phases}:
         phase = ""
-    show = osq.panels_for_phase(phase)
-    # Finance panel — budget pools + derived available-to-spend (Component 3).
-    finance = finance_payload(tid)
+    panels = load_offseason_panels(tid, phase)
     return render_template(
         "offseason.html",
         breadcrumbs=[
@@ -150,17 +176,9 @@ def offseason():
         ],
         team_name=team_name,
         tid=tid,
-        arbitration=arbitration,
-        market=market,
-        extensions=extensions,
-        options=options,
-        rule5=rule5,
-        season_review=season_review,
-        spring=spring,
         phases=phases,
         current_phase=phase,
-        show=show,
-        finance=finance,
+        **panels,
     )
 
 

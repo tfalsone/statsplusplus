@@ -20,6 +20,8 @@
   {% if current_phase %}Focused on <strong>{{ (phases|selectattr('key','equalto',current_phase)|first).label }}</strong> — click another stage to change, or “All”.{% else %}Click where you are in the offseason to focus the page.{% endif %}
 </p>
 
+<div id="offseason-phase-body">
+{% block offseason_phase_body %}
 {# ── Season in Review ("wrapped"-style recap) ── #}
 {% if show.season_review %}
 {% set sr = season_review %}
@@ -647,6 +649,8 @@
   {% endif %}
 </div>
 {% endif %}
+{% endblock %}
+</div>
 
 {# ── Spring Training — Opening Day builder (multi-view) ── #}
 {% if current_phase == "spring" %}
