@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 176 — Zone field data and the hand filter (`#145`, data half)
+## Session 177 — Zone field data and the hand filter (`#145`, data half)
 
 - **`src/statsplusplus/hit_zones.py`.** The decoded `hit_loc` table: each code is in one of 40 drawn cells (six lateral outfield blocks by four ordered depth rings, two down-the-line cells, eight home-run wedges, four infield lanes, two side cells) or in none. Pure functions for cell counts, shares, the early-season fade and the colour tone. The fade blends his share toward the league's by `n / (n + 40)`, where `n` is the balls the share is taken over (outfield, infield or home runs). No minimum of balls anywhere; every cell is always present.
 - **`src/statsplusplus/data/zone_reader.py`.** A player's balls with the opposing hand in one query, the league per matchup in one grouped read cached for 60 seconds, and the field payload for both hands against the league at the same matchup (a switch hitter bats opposite the pitcher).
