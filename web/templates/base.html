@@ -9,12 +9,17 @@
   <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/dev_feedback.css">
+  <link rel="stylesheet" href="/static/nav_progress.css">
   <script>window.MONEY_UNIT = {{ money_unit|default("M")|tojson }};</script>
   <script src="/static/money.js"></script>
   <script src="/static/sort.js" defer></script>
   <script src="/static/dev_feedback.js" defer></script>
+  <script src="/static/nav_progress.js" defer></script>
 </head>
 <body>
+  <div id="np-bar" class="np-bar" aria-hidden="true"><div class="np-bar-inner"></div></div>
+  <div id="np-live-status" class="np-sr-only" role="status" aria-live="polite"></div>
+  <script type="application/json" id="np-bootstrap">{{ {"active_league_slug": active_league_slug|default("")}|tojson }}</script>
   <header>
     <div class="header-inner">
       <a href="/league" class="app-name"><img src="/static/assets/favicon-32.png" alt="" class="app-logo">Stats<span class="app-pp">++</span></a>

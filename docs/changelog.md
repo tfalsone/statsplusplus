@@ -4,7 +4,7 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 176 — The zone field card and the opposing-hand toggle (`#145`, page half)
+## Session 177 — The zone field card and the opposing-hand toggle (`#145`, page half)
 
 - **The card.** `web/templates/_zone_field.html`, `web/static/zone_field.js` and `zone_field.css`: under the batted-ball card on `/player/<id>/statcast`, a fan seen from behind home plate, one field per opposing hand side by side (vs LHP and vs RHP for a hitter, vs LHB and vs RHB for a pitcher). Six outfield blocks by four depth rings, two foul-line cells, eight home-run wedges, four infield lanes and two side rings. Red is a bigger share of his balls than the league's at the same matchup, blue a smaller one, unfilled near the league; the legend says this is more or fewer, not better or worse. The colours are the Recent form panel's. Home plate points at the catcher.
 - **Decisions applied.** No fielder labels on the lanes, no depth words on the rings, no pop-up strip, no near-plate disc, no share of balls left out, no confidence marks, no minimum number of balls (a hand with none draws neutral), hover-only numbers, an `aria-label` with each field's most common zones and a visually hidden table.
@@ -15,13 +15,20 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
-## Session 175 — Zone field data and the hand filter (`#145`, data half)
+## Session 176 — Zone field data and the hand filter (`#145`, data half)
 
 - **`src/statsplusplus/hit_zones.py`.** The decoded `hit_loc` table: each code is in one of 40 drawn cells (six lateral outfield blocks by four ordered depth rings, two down-the-line cells, eight home-run wedges, four infield lanes, two side cells) or in none. Pure functions for cell counts, shares, the early-season fade and the colour tone. The fade blends his share toward the league's by `n / (n + 40)`, where `n` is the balls the share is taken over (outfield, infield or home runs). No minimum of balls anywhere; every cell is always present.
 - **`src/statsplusplus/data/zone_reader.py`.** A player's balls with the opposing hand in one query, the league per matchup in one grouped read cached for 60 seconds, and the field payload for both hands against the league at the same matchup (a switch hitter bats opposite the pitcher).
 - **`/api/player/<pid>/batted-balls`.** New `hand=all|L|R` (anything else is a 400) and a `field` block (not in the brief reply). A hand limits the figures counted from his own balls, with the league at the same matchup. The headline, the results verdict, expected and actual wOBA on contact and sprint speed come from the season aggregate, which has no hand split, so they stay on all his balls and their numbers carry `all_only`. `db.py` is unchanged.
 - **Tests.** `tests/test_hit_zones.py` (table integrity, mirror structure, the documented decode, hand-computed fade and tone), `tests/data/test_zone_reader.py` (hand assignment, one-query reads, cache and TTL, league matchups recomputed from the rows, the hand view), `tests/test_zone_field_route.py` (the real app). Two existing payload-key assertions gained `hand` and `field`.
 - **Docs.** `docs/client_reference.md` (Hit location), `docs/system_overview.md`, `STRUCTURE.md`. The page (the field card and the toggle) is the next slice.
+
+---
+
+## Session 175 — Global nav progress bar, pending link state & guarded intent prefetch (`#142`, slice 4a)
+
+- **`web/templates/base.html` & `web/static/nav_progress.{css,js}`.** Added global immediate click feedback (2px `--green` top indeterminate bar `#np-bar` at `z-index: 980`, `.np-pending` pulsing dot on clicked links, `#np-live-status` polite status announcing `"Loading <Label>…"`) with strict exclusions (`defaultPrevented`, non-left/modifier clicks, `_blank`, `download`, `#...`, cross-origin, `/switch-league/*`, `/refresh*`, `/api/*`, `/onboard*`), `pageshow`/`pagehide`/`load`/10s fallback resets, `prefers-reduced-motion: reduce` static bar, and guarded `cache: "no-store"` intent prefetch (`pointerenter` 65ms debounce, `pointerdown`, `focusin` within `header`/`.org-nav`/`.breadcrumb`/`footer`/`#search-results`, `X-SPP-Prefetch: 1`, per-league 30s TTL + in-flight dedup, cleared on `/switch-league/*`, `saveData` guard). Passing `active_league_slug` via `<script type="application/json" id="np-bootstrap">` adds zero Jinja-interpolated `<script>` blocks.
+- **`tests/web/test_nav_progress.py`.** Verified `.np-*` CSS token/scoping hygiene, `node --check`, Playwright click/exclusion/reset/10s-timer flows, guarded prefetch/dedup/league-switch-clear/`saveData`, and reduced-motion computed styles.
 
 ---
 
