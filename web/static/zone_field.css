@@ -7,8 +7,9 @@
 .zf[hidden], .zf [hidden] { display: none; }
 .zf .zf-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 620px) { .zf .zf-pair { grid-template-columns: minmax(0, 1fr); } }
-.zf .zf-col { min-width: 0; transition: opacity .15s; }
-.zf .zf-col.zf-dim { opacity: .35; }
+.zf .zf-col { min-width: 0; }
+.zf .zf-fig { transition: opacity .15s; }
+.zf .zf-col.zf-dim .zf-fig { opacity: .35; }           /* the field is dimmed, its label stays readable */
 .zf .zf-fig { margin: 0; }
 .zf svg.zf-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .zf .zf-grass { fill: #2f6b45; }
