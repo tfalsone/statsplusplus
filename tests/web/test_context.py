@@ -501,13 +501,18 @@ class TestSecretKeyPersistence:
         assert len(calls) == 1
 
 
-def test_offseason_spring_warning_uses_statspp_web_logger(app, monkeypatch, caplog):
+def test_offseason_spring_warning_uses_statspp_web_logger(app, league_dir, monkeypatch, caplog):
     """A2-2: Spring projection failure logs warning on statspp.web (not bare web)."""
     import logging
     import api_routes
     import offseason_queries as osq
     import queries
     import statsplusplus.web.routes.pages as pages_mod
+
+    sp = league_dir / "config" / "state.json"
+    st = json.loads(sp.read_text(encoding="utf-8"))
+    st["offseason_phase"] = "spring"
+    sp.write_text(json.dumps(st), encoding="utf-8")
 
     monkeypatch.setattr(queries, "get_my_team_id", lambda: 44)
     monkeypatch.setattr(osq, "get_arbitration", lambda tid: {})

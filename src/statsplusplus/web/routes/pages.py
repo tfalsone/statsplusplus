@@ -92,13 +92,13 @@ def load_offseason_panels(tid: int, phase: str) -> dict[str, Any]:
     from api_routes import finance_payload
 
     show = osq.panels_for_phase(phase)
-    season_review = osq.get_season_review(tid) if show["season_review"] else None
-    arbitration = osq.get_arbitration(tid) if show["arbitration"] else None
-    options = osq.get_option_decisions(tid) if show["options"] else None
-    market = osq.get_market_board(tid) if show["free_agency"] else None
-    finance = finance_payload(tid) if show["free_agency"] else None
-    extensions = osq.get_extension_candidates(tid) if show["extensions"] else None
-    rule5 = osq.get_rule5(tid) if show["rule5"] else None
+    season_review = osq.get_season_review(tid) if show.get("season_review") else None
+    arbitration = osq.get_arbitration(tid) if show.get("arbitration") else None
+    options = osq.get_option_decisions(tid) if show.get("options") else None
+    market = osq.get_market_board(tid) if show.get("free_agency") else None
+    finance = finance_payload(tid) if show.get("free_agency") else None
+    extensions = osq.get_extension_candidates(tid) if show.get("extensions") else None
+    rule5 = osq.get_rule5(tid) if show.get("rule5") else None
     spring = None
     if phase == "spring":
         # Spring Training — Opening Day builder. Load a saved plan if present,
