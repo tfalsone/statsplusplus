@@ -4,6 +4,16 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 175 — Zone field data and the hand filter (`#145`, data half)
+
+- **`src/statsplusplus/hit_zones.py`.** The decoded `hit_loc` table: each code is in one of 40 drawn cells (six lateral outfield blocks by four ordered depth rings, two down-the-line cells, eight home-run wedges, four infield lanes, two side cells) or in none. Pure functions for cell counts, shares, the early-season fade and the colour tone. The fade blends his share toward the league's by `n / (n + 40)`, where `n` is the balls the share is taken over (outfield, infield or home runs). No minimum of balls anywhere; every cell is always present.
+- **`src/statsplusplus/data/zone_reader.py`.** A player's balls with the opposing hand in one query, the league per matchup in one grouped read cached for 60 seconds, and the field payload for both hands against the league at the same matchup (a switch hitter bats opposite the pitcher).
+- **`/api/player/<pid>/batted-balls`.** New `hand=all|L|R` (anything else is a 400) and a `field` block (not in the brief reply). A hand limits the figures counted from his own balls, with the league at the same matchup. The headline, the results verdict, expected and actual wOBA on contact and sprint speed come from the season aggregate, which has no hand split, so they stay on all his balls and their numbers carry `all_only`. `db.py` is unchanged.
+- **Tests.** `tests/test_hit_zones.py` (table integrity, mirror structure, the documented decode, hand-computed fade and tone), `tests/data/test_zone_reader.py` (hand assignment, one-query reads, cache and TTL, league matchups recomputed from the rows, the hand view), `tests/test_zone_field_route.py` (the real app). Two existing payload-key assertions gained `hand` and `field`.
+- **Docs.** `docs/client_reference.md` (Hit location), `docs/system_overview.md`, `STRUCTURE.md`. The page (the field card and the toggle) is the next slice.
+
+---
+
 ## Session 174 — Each `/atbats` pull is authoritative for its seasons (`#217`, `#145`)
 
 - **`data/atbats_ingest.py`.** The API can renumber plate-appearance ids between at-bat imports, and the table key is `(season, pa_id)`, so a second pull left a second copy of every renumbered plate appearance and let a reused id overwrite an unrelated row. The ingest now stages the response in a TEMP table while it downloads (no lock on the database file during the paced download) and writes only after the whole response was read, in one short transaction, season by season. A season is written only when the response holds every distinct plate appearance already stored for it, compared by content (every column except `pa_id`). Then the rows whose id the response lacks are deleted and the response is upserted, so the stored season equals the last pull. When the response lacks any stored content, the season is left exactly as it was: no delete and no overwrite, and a warning names it. A failed read, a login page, an empty body, a header-only CSV and the "not imported" answer write nothing. Seasons not in the response are untouched. The result dict gains `removed`.
