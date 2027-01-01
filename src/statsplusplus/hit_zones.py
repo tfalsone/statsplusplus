@@ -44,7 +44,10 @@ _BLOCK_CODES: dict[int, dict[int, tuple[int, ...]]] = {
 _LINE_CODES = {"L": (35,), "R": (19,)}                                   # down the left and right lines
 _WEDGE_FIRST_CODE = 98                                                   # codes 98..105, left to right
 _LANE_CODES = {"3B": (29, 31, 36), "SS": (38, 40, 42, 43), "2B": (22, 24, 26, 27), "1B": (15, 20)}     # left to right
-_SIDE_CODES = {"L": (28, 30, 32, 39, 41), "R": (12, 13, 14, 16, 23, 25)}     # through or over the infield, left and right half
+# Through the infield, left and right half: ground balls that got through are scored at the infield square they went through. Codes 28 and 12
+# (a mirror pair, mostly high-arc fly balls) sit in the same two blocks of the list, but where they land could not be told from the evidence
+# (no side lean, no fielder), so they are left undrawn like the other codes that could not be placed.
+_SIDE_CODES = {"L": (30, 32, 39, 41), "R": (13, 14, 16, 23, 25)}
 LANES = tuple(_LANE_CODES)
 SIDES = tuple(_SIDE_CODES)
 
@@ -80,6 +83,9 @@ def _build() -> tuple[dict[int, str], dict[str, str]]:
 
 CODE_CELL, CELL_GROUP = _build()
 CELLS: tuple[str, ...] = tuple(CELL_GROUP)               # every drawn cell, in a fixed order
+CELL_INDEX: dict[int, int] = {c: CELLS.index(k) for c, k in CODE_CELL.items()}      # code -> position in CELLS, for counting into a list
+# ratings.bats holds these letters in every league checked (R, L, S for a switch hitter); ratings.throws holds R or L
+BATS_CODES = ("L", "R", "S")
 
 
 def cell_of(code: Optional[int]) -> Optional[str]:

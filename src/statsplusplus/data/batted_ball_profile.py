@@ -355,7 +355,11 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
     ``hand`` ('all', 'L' or 'R') limits the figures counted from his own balls (the map, the class shares, exit velocity, hard-hit, sweet-spot,
     barrels) to the balls against that opposing hand, compared with the league at the same matchup; the headline, the results verdict, expected
     and actual wOBA on contact and sprint speed come from the season aggregate, which has no hand split, and stay on all his balls (the numbers
-    carry ``all_only``). Unless ``brief``, the reply also has ``field``: the zone field for both hands, whatever ``hand`` is (the page dims one)."""
+    carry ``all_only``; the reply lists them in ``all_only_fields`` and gives the balls against that hand in ``hand_bip``). A hand view has no
+    floor: under ``MIN_BATTED_BALLS`` season balls it still draws the map, the numbers from his own balls and the field (no headline, no
+    verdict and no season-level numbers yet); only ``hand="all"`` keeps the card's "so far" state. Unless ``brief``, the reply also has
+    ``field`` (the zone field for both hands, whatever ``hand`` is; the page dims one) and ``unknown_hand`` (his balls in play whose
+    opponent's hand is unknown: in the "all" figures, in neither hand)."""
     if hand not in HANDS:
         raise ValueError(f"hand must be one of {HANDS}, not {hand!r}")
     seasons = seasons_of(conn, pid, side)
@@ -383,9 +387,13 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
         base["hand"] = hand
         # his balls, read once: the zone field and the hand split both use them
         bats, throws = zr.own_hands(conn, pid)
-        balls = zr.player_balls(conn, pid, side, season)
+        balls = zr.player_balls(conn, pid, side, season, own_throws=throws)
         fld = zr.field_block(conn, pid, side, season, balls, cuts, bats, throws)
-    if t["bip"] < MIN_BATTED_BALLS:
+        base["unknown_hand"] = sum(1 for b in balls if b.hand not in zr.HANDS)
+    # The season-level card (hand "all") keeps its floor: under MIN_BATTED_BALLS it says how many so far. A hand view has no floor: it draws
+    # the map, the numbers and the field from whatever balls that matchup has; only the season-level headline and verdict wait for the floor.
+    few = t["bip"] < MIN_BATTED_BALLS
+    if few and (brief or hand == "all"):
         return {**base, "state": "sofar"} if brief else {**base, "state": "sofar", "field": fld}
     f = figures(t)
     lgv = _league_values(lg)
@@ -397,8 +405,10 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
     if qkey is not None:
         d = f["xw"] - lgv["xw"]
         tone = round(50 + max(-1.0, min(1.0, (-d if pit else d) / (2 * QUALITY_BAND))) * 50)
-    headline: dict[str, Any] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
+    headline: Optional[dict[str, Any]] = {"type": PHRASES["type"][side][tkey], "quality": PHRASES["quality"][side][qkey] if qkey else None, "tone": tone}
     gapv = verdict(pit, gate, f, t["bip"])
+    if few:                       # a hand view of a season under the floor: no season-level headline or verdict yet
+        headline, gapv = None, None
     if brief:
         return {**base, "state": "ok", "headline": headline, "results": None if gapv is None else {"kind": gapv[1], "word": PHRASES["gap"][gapv[1]]}}
     rows = _his_rows(balls, hand)
@@ -426,7 +436,13 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
                    "score": round(gap, 4), "span": HIST_SPAN, "band": round(gap_band(t["bip"]), 4), "hist": bars, "overflow": overflow,
                    "tip": sentence + (gap_standing(gap, scores) if key != "even" else "")}      # inside the band the chip says "in line"
     numbers: list[dict[str, Any]] = _numbers(side, f, lgv, lg["hard_ev_cut"], gate) if f["ev"] is not None else []
+    extra: dict[str, Any] = {}
     if numbers_from_hand:
         for n in numbers:
             n["all_only"] = n["tip"] in _ALL_ONLY_TIPS
-    return {**base, "state": "ok", "headline": headline, "results": results, "numbers": numbers, "statcast": sc, "field": fld}
+        if few:                   # the season-level figures keep the card's floor
+            numbers = [n for n in numbers if not n["all_only"]]
+        # what in this reply is still on all his balls (the aggregate has no hand split), and how many balls against this hand it holds
+        extra = {"all_only_fields": [k for k in ("headline", "results") if (headline if k == "headline" else results) is not None]
+                 + sorted({n["tip"] for n in numbers if n["all_only"]}), "hand_bip": len(rows)}
+    return {**base, "state": "ok", "headline": headline, "results": results, "numbers": numbers, "statcast": sc, "field": fld, **extra}
