@@ -54,6 +54,12 @@ with sync_playwright() as p:
             ctx, pg = open_page(br, pid, narrow)
             widths(pg, f"{who}-{tag}")
             shot(pg, f"1-field-{who}", narrow)
+            if who == "hitter-early-season-25-balls":
+                shot(pg, "6-early-season-card-vs-all-keeps-its-floor", narrow, "#batted-balls")
+                pg.locator("#batted-balls .bbc-hb[data-hand=R]").click()
+                pg.wait_for_selector("#batted-balls svg.sc-map")
+                pg.wait_for_timeout(400)
+                shot(pg, "7-early-season-card-vs-RHP-draws-what-it-has", narrow, "#batted-balls")
             if who == "hitter-right-handed":
                 pg.locator("#batted-balls .bbc-hb[data-hand=L]").click()
                 pg.wait_for_selector("#zone-field .zf-col[data-hand=R].zf-dim")
