@@ -147,6 +147,7 @@ def test_nav_prefetch_wire_dedup_switch_and_reduced_motion(_live_pw) -> None:
     page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
     assert len(wire) == 1, "in-flight prefetch must deduplicate"
     held[0].fulfill(status=200, content_type="text/html", body="ok"); page.wait_for_timeout(30)
+    page.evaluate("document.activeElement && document.activeElement.blur()")
     page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
     assert len(wire) == 1 and page.evaluate("window.__cacheModes")[0] == {"c": "no-store", "cr": "same-origin", "p": "low"}
     page.focus('footer a[href="/changelog"]'); page.wait_for_timeout(30)
@@ -172,6 +173,7 @@ def test_nav_prefetch_wire_dedup_switch_and_reduced_motion(_live_pw) -> None:
     page.focus('header nav a[href="/settings"]'); page.focus('footer a[href="/changelog"]'); page.wait_for_timeout(30)
     assert len([u for u in wire if u.endswith("/settings")]) == 2 and len(cl_held) == 2
     cl_held[0].fulfill(status=200, content_type="text/html", body="ok"); page.wait_for_timeout(30)
+    page.evaluate("document.activeElement && document.activeElement.blur()")
     page.focus('footer a[href="/changelog"]'); page.wait_for_timeout(30)
     assert len(cl_held) == 2, "stale pre-switch finally must not clear new inFlight guard"
     cl_held[1].fulfill(status=200, content_type="text/html", body="ok")
