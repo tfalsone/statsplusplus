@@ -25,6 +25,7 @@ from statsplusplus import ball_classes as bc
 from statsplusplus import contact_quality as cq
 from statsplusplus.data import batted_ball_aggregate as bba
 from statsplusplus.data import plate_appearance_reader as reader
+from statsplusplus.data import zone_reader as zr
 
 MIN_BATTED_BALLS = 50          # below this a rate is not shown (a fixed constant, like the Advanced tab's slider default)
 
@@ -147,14 +148,15 @@ def _league_values(lg: dict[str, Any]) -> dict[str, Any]:
             "gb": pct(lg["lg_gb"]), "ld": pct(lg["lg_ld"]), "fb": pct(lg["lg_fb"]), "pu": pct(lg["lg_pu"]), "sprint": lg["lg_sprint"]}
 
 
-def _his_rows(conn: sqlite3.Connection, pid: int, side: str, season: int) -> list[tuple[float, float, int, int, Optional[str]]]:
-    """His batted balls (exit velocity, launch angle, result code, sacrifice flag, date) for the season: one indexed lookup of his own rows."""
-    col = "batter_id" if side == "batter" else "pitcher_id"                # a fixed column name, never the caller's input
+def _his_rows(balls: Sequence[zr.Ball], hand: str = "all") -> list[tuple[float, float, int, int, Optional[str]]]:
+    """His batted balls (exit velocity, launch angle, result code, sacrifice flag, date) from his balls in play, in date order; for a hand
+    ('L' or 'R') only the balls against that opposing hand."""
     out = []
-    for r in conn.execute(f"SELECT {reader.ev_select(conn)}, launch_angle, result, sac, date FROM plate_appearances WHERE {col} = ? AND year = ? AND game_type = ? "
-                          "ORDER BY date", (pid, season, reader.REGULAR_SEASON)):
-        if cq.is_batted({"exit_velo": r[0], "launch_angle": r[1], "result": r[2], "sac": r[3]}):
-            out.append((r[0], r[1], r[2], r[3] or 0, r[4]))
+    for b in balls:
+        if hand != "all" and b.hand != hand:
+            continue
+        if cq.is_batted({"exit_velo": b.exit_velo, "launch_angle": b.launch_angle, "result": b.result, "sac": b.sac}):
+            out.append((float(b.exit_velo or 0), float(b.launch_angle or 0), b.result, b.sac, b.date))
     return out
 
 
@@ -316,10 +318,46 @@ def _numbers(side: str, f: dict[str, Any], lgv: dict[str, Any], cut: float, gate
     return out
 
 
-def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int] = None, brief: bool = False) -> dict[str, Any]:
+HANDS = ("all", "L", "R")
+# The numbers whose figure needs the season aggregate, which has no hand split: in a hand view they stay on all his balls and say so.
+_ALL_ONLY_TIPS = frozenset({"xwOBA on contact", "wOBA on contact", "Sprint speed"})
+
+
+def hand_figures(f: dict[str, Any], lgv: dict[str, Any], rows: Sequence[tuple[float, float, int, int, Optional[str]]], cuts: zr.Cuts,
+                 lm: zr.MatchupStats) -> tuple[dict[str, Any], dict[str, Any]]:
+    """His figures and the league's, replaced by the ones counted from his balls against one hand and the league's balls at the same
+    matchup. Where he has no such ball the replaced figures are None (the card then shows no numbers for the hand). Counted the way the
+    season aggregate counts (``batted_ball_aggregate``): hard-hit at the league's cut, sweet-spot inside its band, the launch classes at its
+    bounds. Expected and actual wOBA on contact and sprint speed are left as they were (all his balls)."""
+    n = len(rows)
+    own: dict[str, Any] = {"ev": None, "hard": None, "sweet": None, "gb": None, "ld": None, "fb": None, "pu": None}
+    if n:
+        launch = [0, 0, 0, 0]
+        for ev, la, *_ in rows:
+            launch[zr.launch_index(la, cuts)] += 1
+        own = {"ev": sum(r[0] for r in rows) / n, "hard": 100 * sum(r[0] >= cuts.hard_ev for r in rows) / n,
+               "sweet": 100 * sum(cuts.sweet_lo <= r[1] <= cuts.sweet_hi for r in rows) / n,
+               **{k: 100 * launch[i] / n for i, k in enumerate(("gb", "ld", "fb", "pu"))}}
+    lg = dict(lgv)
+    if lm.bip:
+        lg.update({"ev": lm.sum_ev / lm.bip, "sweet": 100 * lm.sweet_n / lm.bip,
+                   **{k: 100 * lm.launch[i] / lm.bip for i, k in enumerate(("gb", "ld", "fb", "pu"))}})
+    else:
+        lg.update({k: None for k in ("ev", "sweet", "gb", "ld", "fb", "pu")})
+    return {**f, **own}, lg
+
+
+def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int] = None, brief: bool = False, hand: str = "all") -> dict[str, Any]:
     """The card's data; ``{"show": False}`` when the league has no aggregates, he has no rows, or the season is not one of his
     (an unknown season is not an error: the card simply has nothing to show for it). ``brief`` stops at the headline and, for a hitter, the
-    words of the results-against-contact verdict (the player page's one Statcast line needs no map, gauge or numbers): no ball is read."""
+    words of the results-against-contact verdict (the player page's one Statcast line needs no map, gauge or numbers): no ball is read.
+
+    ``hand`` ('all', 'L' or 'R') limits the figures counted from his own balls (the map, the class shares, exit velocity, hard-hit, sweet-spot,
+    barrels) to the balls against that opposing hand, compared with the league at the same matchup; the headline, the results verdict, expected
+    and actual wOBA on contact and sprint speed come from the season aggregate, which has no hand split, and stay on all his balls (the numbers
+    carry ``all_only``). Unless ``brief``, the reply also has ``field``: the zone field for both hands, whatever ``hand`` is (the page dims one)."""
+    if hand not in HANDS:
+        raise ValueError(f"hand must be one of {HANDS}, not {hand!r}")
     seasons = seasons_of(conn, pid, side)
     if not seasons or (season is not None and season not in seasons):
         return {"show": False}
@@ -337,8 +375,18 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
     base = {"show": True, "side": side, "season": season, "seasons": seasons, "bip": t["bip"], "min": MIN_BATTED_BALLS, "title": title, "gate": gate}
     if reader.league_ev_unit(conn) == "kmh":                 # the card says so once, quietly; an mph league's reply has no such key
         base["ev_unit"] = "kmh"
+    cuts = zr.Cuts(hard_ev=lg["hard_ev_cut"], sweet_lo=lg["sweet_lo"], sweet_hi=lg["sweet_hi"], gb_max=lg["gb_max"], ld_max=lg["ld_max"], fb_max=lg["fb_max"])
+    balls: list[zr.Ball] = []
+    fld: Optional[dict[str, Any]] = None
+    bats = throws = None
+    if not brief:
+        base["hand"] = hand
+        # his balls, read once: the zone field and the hand split both use them
+        bats, throws = zr.own_hands(conn, pid)
+        balls = zr.player_balls(conn, pid, side, season)
+        fld = zr.field_block(conn, pid, side, season, balls, cuts, bats, throws)
     if t["bip"] < MIN_BATTED_BALLS:
-        return {**base, "state": "sofar"}
+        return {**base, "state": "sofar"} if brief else {**base, "state": "sofar", "field": fld}
     f = figures(t)
     lgv = _league_values(lg)
     mix = {k: f[k] for k, _ in _CLASS_NAMES}
@@ -353,8 +401,17 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
     gapv = verdict(pit, gate, f, t["bip"])
     if brief:
         return {**base, "state": "ok", "headline": headline, "results": None if gapv is None else {"kind": gapv[1], "word": PHRASES["gap"][gapv[1]]}}
-    rows = _his_rows(conn, pid, side, season)
-    lg_shares = reader.league_class_shares(conn, season)
+    rows = _his_rows(balls, hand)
+    numbers_from_hand = hand != "all"
+    if numbers_from_hand:
+        # The figures that come from his own balls (the map, class shares, exit velocity, hard-hit, sweet-spot, barrels) are recomputed from the
+        # balls against this hand and set beside the league's at the same matchup. The rest need a season aggregate with no hand split
+        # (expected and actual wOBA on contact, sprint speed, the headline, the results verdict) and stay on all his balls.
+        lm = zr.merged(zr.league_matchups(conn, season, cuts), zr.matchup_of(side, hand, bats, throws))
+        lg_shares = tuple(c / sum(lm.classes) for c in lm.classes) if sum(lm.classes) else None
+        f, lgv = hand_figures(f, lgv, rows, cuts, lm)
+    else:
+        lg_shares = reader.league_class_shares(conn, season)
     sc = statcast(rows, lg_shares) if rows and lg_shares is not None else None
     # Barrels are the Barrel class of the Statcast map (ball_classes), counted from his own balls, so the class key and the numbers
     # agree. The Advanced tab's barrel rate is a different, model-based figure (the league's top 7% of bins) and is not changed here.
@@ -368,4 +425,8 @@ def profile(conn: sqlite3.Connection, pid: int, side: str, season: Optional[int]
         results = {"kind": key, "word": PHRASES["gap"][key], "produced": round(f["woba"], 3), "expected": round(f["xw"], 3), "gap": round(gap, 3),
                    "score": round(gap, 4), "span": HIST_SPAN, "band": round(gap_band(t["bip"]), 4), "hist": bars, "overflow": overflow,
                    "tip": sentence + (gap_standing(gap, scores) if key != "even" else "")}      # inside the band the chip says "in line"
-    return {**base, "state": "ok", "headline": headline, "results": results, "numbers": _numbers(side, f, lgv, lg["hard_ev_cut"], gate), "statcast": sc}
+    numbers: list[dict[str, Any]] = _numbers(side, f, lgv, lg["hard_ev_cut"], gate) if f["ev"] is not None else []
+    if numbers_from_hand:
+        for n in numbers:
+            n["all_only"] = n["tip"] in _ALL_ONLY_TIPS
+    return {**base, "state": "ok", "headline": headline, "results": results, "numbers": numbers, "statcast": sc, "field": fld}

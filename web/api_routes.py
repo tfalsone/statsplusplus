@@ -810,7 +810,8 @@ def api_player_recent_form(pid):
 @api_bp.route("/api/player/<int:pid>/batted-balls")
 def api_player_batted_balls(pid):
     """The Statcast page's data for one player: ?season=<year> (default his newest season in the aggregate); ``?brief=1`` stops at the
-    headline and a hitter's results words (the player page's one Statcast line).
+    headline and a hitter's results words (the player page's one Statcast line); ``?hand=all|L|R`` limits the figures counted from his own
+    balls to one opposing hand (the reply always carries the zone field for both hands).
 
     An empty payload (``{"show": false}``) when the league has no aggregates or he has no rows for the season: the card stays hidden."""
     from statsplusplus.data import batted_ball_profile
@@ -820,9 +821,12 @@ def api_player_batted_balls(pid):
         season = None if raw is None else int(raw)
     except ValueError:
         return jsonify({"error": "season must be a number"}), 400
+    hand = request.args.get("hand", "all")
+    if hand not in batted_ball_profile.HANDS:
+        return jsonify({"error": "hand must be all, L or R"}), 400
     conn = get_db()
     return jsonify(batted_ball_profile.profile(conn, pid, batted_ball_profile.side_of(conn, pid), season,
-                                               brief=request.args.get("brief") == "1"))
+                                               brief=request.args.get("brief") == "1", hand=hand))
 
 
 # ── League Advanced tab: one season (#145) ──
