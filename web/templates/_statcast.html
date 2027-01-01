@@ -4,6 +4,7 @@
 <script src="{{ url_for('static', filename='statcast_map.js') }}" defer></script>
 <div class="sc-page" id="statcast-page">
   {% include "_batted_balls.html" %}
+  {% include "_zone_field.html" %}
   {% if p.pctile_history_all %}
   <p class="sc-side">Season by season, against the league: <a href="{{ url_for('player.player', pid=p.player_id, tab='advanced') }}">the Advanced tab</a>.</p>
   {% endif %}

@@ -17,12 +17,13 @@
   var ui = {
     title: root.querySelector('#bbc-title'),
     season: root.querySelector('[data-bbc="season"]'),
+    hand: root.querySelector('[data-bbc="hand"]'),
     n: root.querySelector('[data-bbc="n"]'),
     body: root.querySelector('[data-bbc="body"]'),
     status: root.querySelector('[data-bbc="status"]'),
     live: root.querySelector('[data-bbc="live"]')
   };
-  var state = { data: null, seq: 0, open: false, tip: null };
+  var state = { data: null, seq: 0, open: false, tip: null, hand: 'all' };
 
   function make(tag, cls, text) {
     var e = document.createElement(tag);
@@ -95,7 +96,7 @@
     det.addEventListener('toggle', function () { state.open = det.open; });
     var dl = make('dl', 'bbc-dl');
     d.numbers.forEach(function (n) {
-      var dt = make('dt', null, n.label);
+      var dt = make('dt', null, n.label + (n.all_only ? ' (all balls)' : ''));
       dt.setAttribute('title', n.tip);
       var dd = make('dd', null, n.value);
       if (n.league) { dd.appendChild(make('small', null, 'league ' + n.league)); }
@@ -147,6 +148,29 @@
     sel.hidden = d.seasons.length < 2;
   }
 
+  /* The opposing-hand toggle, right of the season menu: vs all, or only the balls against left-handers or right-handers (for a pitcher, left- or
+     right-handed batters). It asks the route again with ?hand= and the zone field below dims the hand it is not showing. */
+  function handToggle(d) {
+    var pit = d.side === 'pitcher', opts = [['all', 'vs all'], ['L', pit ? 'vs LHB' : 'vs LHP'], ['R', pit ? 'vs RHB' : 'vs RHP']];
+    clear(ui.hand);
+    opts.forEach(function (o) {
+      var b = make('button', 'bbc-hb', o[1]);
+      b.type = 'button';
+      b.setAttribute('data-hand', o[0]);
+      b.setAttribute('aria-pressed', o[0] === state.hand ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        if (state.hand === o[0]) { return; }
+        state.hand = o[0];
+        load(ui.season.value || null, false);
+      });
+      ui.hand.appendChild(b);
+    });
+    ui.hand.hidden = false;
+  }
+
+  /* the zone field card (zone_field.js) draws from the same reply */
+  function announce(d) { document.dispatchEvent(new CustomEvent('statcast:data', { detail: { data: d } })); }
+
   /* The card is the whole Statcast tab, so when it has nothing to show it says so in one plain line (and a failed first load offers Try again)
      instead of leaving an empty page. */
   function say(text) {
@@ -155,6 +179,7 @@
     ui.title.textContent = 'Statcast';
     ui.n.textContent = '';
     ui.season.hidden = true;
+    ui.hand.hidden = true;
     clear(ui.body);
     if (text) { ui.body.appendChild(make('p', 'bbc-sofar', text)); }
   }
@@ -162,17 +187,20 @@
   function render(d) {
     state.data = d;
     root.classList.remove('bbc-wait');
-    if (!d || !d.show) { say('No Statcast data for this player yet.'); return; }
+    if (!d || !d.show) { say('No Statcast data for this player yet.'); announce(d); return; }
     root.hidden = false;
     ui.title.textContent = d.title;
     ui.n.textContent = d.bip + ' batted balls' + (d.side === 'pitcher' ? ' allowed' : '');
     seasonMenu(d);
+    handToggle(d);
+    announce(d);
     clear(ui.body);
     if (d.state === 'sofar') {
       ui.body.appendChild(make('p', 'bbc-sofar', d.bip + ' batted balls so far. Figures show from ' + d.min + '.'));
       return;
     }
     ui.body.appendChild(headline(d));
+    if (d.hand && d.hand !== 'all') { ui.body.appendChild(make('p', 'bbc-handnote', handNote(d))); }
     var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col');
     var hasMap = !!(window.StatcastMap && window.StatcastMap.has(d));
     if (hasMap) {                       /* the six-class map (statcast_map.js); beside it, one column: the gauge, the class key, the result key, the legend, the numbers */
@@ -184,10 +212,18 @@
     if (hasMap) { col.appendChild(grid.firstChild.ckey); col.appendChild(grid.firstChild.okey); }
     var words = legend(d);
     if (words) { col.appendChild(make('p', 'bbc-legend', words)); }      /* a season with no balls of his own to map and no gauge has no figure to explain */
-    col.appendChild(numbers(d));
+    if (d.numbers.length) { col.appendChild(numbers(d)); }
+    else { col.appendChild(make('p', 'bbc-sofar', 'No batted balls against this hand this season.')); }
     grid.appendChild(col);
     if (!hasMap) { grid.className += ' single'; }
     ui.body.appendChild(grid);
+  }
+
+  /* what a hand view leaves on all his balls, said once (the headline and the figures that come from the season's totals have no hand split) */
+  function handNote(d) {
+    var who = d.side === 'pitcher' ? (d.hand === 'L' ? 'left-handed batters' : 'right-handed batters') : (d.hand === 'L' ? 'left-handers' : 'right-handers');
+    return 'Map and figures: the balls against ' + who + ', set beside the league at the same matchup. The headline' +
+      (d.side === 'pitcher' ? '' : ', the results verdict') + ' and the figures marked "all balls" come from the whole season.';
   }
 
   /* one short sentence per figure; the colour language is said once here */
@@ -222,7 +258,10 @@
     }
     root.setAttribute('aria-busy', 'true');
     setStatus('');
-    fetch(endpoint + (season ? '?season=' + encodeURIComponent(season) : ''), { headers: { Accept: 'application/json' } })
+    var qs = [];
+    if (season) { qs.push('season=' + encodeURIComponent(season)); }
+    if (state.hand !== 'all') { qs.push('hand=' + state.hand); }
+    fetch(endpoint + (qs.length ? '?' + qs.join('&') : ''), { headers: { Accept: 'application/json' } })
       .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
       .then(function (d) {
         if (mine !== state.seq) { return; }
@@ -234,6 +273,8 @@
         if (mine !== state.seq) { return; }
         if (!state.data || !state.data.show) { say(''); setStatus('Could not load the Statcast data.', null); return; }      /* a failed first load: say so, and retry */
         ui.season.value = String(state.data.season);
+        state.hand = state.data.hand || 'all';                                  /* the toggle goes back to what the card still shows */
+        handToggle(state.data);
         setStatus('Could not load ' + season + '. The card still shows ' + state.data.season + '.', season);
       })
       .then(function () { if (mine === state.seq) { root.removeAttribute('aria-busy'); } });
