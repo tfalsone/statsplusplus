@@ -47,10 +47,12 @@ def _live_pw(tmp_path_factory: pytest.TempPathFactory):
     from statsplusplus.web.app import create_app
 
     prev = (os.environ.get("STATSPP_DATA_DIR"), os.environ.get("STATSPP_LEAGUE"))
-    os.environ["STATSPP_DATA_DIR"] = str(tmp_path_factory.mktemp("np_pw"))
-    os.environ["STATSPP_LEAGUE"] = "_np_a"
+    data_dir = tmp_path_factory.mktemp("np_pw")
+    os.environ["STATSPP_DATA_DIR"], os.environ["STATSPP_LEAGUE"] = str(data_dir), "_np_a"
     build_fixture("_np_a", with_ovr=True)
     build_fixture("_np_b", with_ovr=True)
+    cfg_b = data_dir / "_np_b" / "config" / "league_settings.json"
+    cfg_b.write_text(json.dumps({**json.loads(cfg_b.read_text()), "league": "Bravo League"}))
     app = create_app(); app.config["TESTING"] = True
     srv = make_server("127.0.0.1", 0, app, threaded=True)
     th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
@@ -66,8 +68,8 @@ def _live_pw(tmp_path_factory: pytest.TempPathFactory):
 
 
 @pytest.mark.real_web
-def test_nav_progress_click_exclusions_and_reset(_live_pw) -> None:
-    """AC-1: Synchronous bar/pending/live-status on eligible click, exclusions & lifecycle reset."""
+def test_nav_progress_click_exclusions_layout_and_reset(_live_pw) -> None:
+    """AC-1: Sync bar/pending/live-status, 0px sibling shift, exclusions & lifecycle reset."""
     browser, base = _live_pw
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page(); page.clock.install(); page.goto(f"{base}/league", wait_until="load")
@@ -75,10 +77,10 @@ def test_nav_progress_click_exclusions_and_reset(_live_pw) -> None:
     res = page.evaluate("""() => {
       const box = document.createElement('div');
       box.innerHTML = '<a id="t-ok" href="/settings">Settings</a><a id="t-prev" href="/settings">P</a>'
-        + '<a id="t-blank" href="/settings" target="_blank">B</a><a id="t-dl" href="/settings" download>D</a>'
-        + '<a id="t-hash" href="#top">H</a><a id="t-ext" href="https://example.com/x">E</a>'
-        + '<a id="t-sw" href="/switch-league/_np_b">S</a><a id="t-ref" href="/refresh">R</a>'
-        + '<a id="t-api" href="/api/game-date">A</a><a id="t-onb" href="/onboard">O</a>';
+        + '<a id="t-cur" href="/league">Cur</a><a id="t-blank" href="/settings" target="_blank">B</a>'
+        + '<a id="t-dl" href="/settings" download>D</a><a id="t-hash" href="#top">H</a>'
+        + '<a id="t-ext" href="https://example.com/x">E</a><a id="t-sw" href="/switch-league/_np_b">S</a>'
+        + '<a id="t-ref" href="/refresh">R</a><a id="t-api" href="/api/game-date">A</a><a id="t-onb" href="/onboard">O</a>';
       document.body.appendChild(box);
       const bar = document.getElementById('np-bar'), live = document.getElementById('np-live-status');
       const active = () => bar.classList.contains('np-active');
@@ -88,104 +90,123 @@ def test_nav_progress_click_exclusions_and_reset(_live_pw) -> None:
       prevEl.addEventListener('click', e => e.preventDefault());
       prevEl.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0}));
       const excl = { prevented: active() };
-      for (const id of ['t-blank','t-dl','t-hash','t-ext','t-sw','t-ref','t-api','t-onb']) {
+      for (const id of ['t-cur','t-blank','t-dl','t-hash','t-ext','t-sw','t-ref','t-api','t-onb']) {
         document.getElementById(id).dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0}));
         excl[id] = active();
       }
       const ok = document.getElementById('t-ok');
-      ok.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 1})); excl.mid = active();
-      ok.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0, ctrlKey: true})); excl.ctrl = active();
+      for (const [k, o] of [['mid',{button:1}],['ctrl',{ctrlKey:true}],['meta',{metaKey:true}],['shift',{shiftKey:true}],['alt',{altKey:true}]]) {
+        ok.dispatchEvent(new MouseEvent('click', Object.assign({bubbles: true, cancelable: true, button: 0}, o)));
+        excl[k] = active();
+      }
       window.removeEventListener('click', stopNav);
+      const navLink = document.querySelector('header nav a[href="/settings"]');
+      const sib = navLink.nextElementSibling, leftBefore = sib.getBoundingClientRect().left;
       let snap = null;
       window.addEventListener('click', e => {
-        snap = { active: active(), pending: ok.classList.contains('np-pending'), live: live.textContent };
+        snap = { active: active(), pending: navLink.classList.contains('np-pending'), live: live.textContent, shift: Math.abs(sib.getBoundingClientRect().left - leftBefore) };
         e.preventDefault();
       }, { once: true });
-      ok.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0}));
+      navLink.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0}));
       return { excl, snap };
     }""")
     assert not any(res["excl"].values()), f"Excluded click triggered bar: {res['excl']}"
-    assert res["snap"] == {"active": True, "pending": True, "live": "Loading Settings\u2026"}
-    for ev in ("new PageTransitionEvent('pageshow', {persisted: true})", "new PageTransitionEvent('pagehide')"):
+    assert res["snap"] == {"active": True, "pending": True, "live": "Loading Settings\u2026", "shift": 0}
+    for ev in ("new PageTransitionEvent('pageshow', {persisted: true})", "new PageTransitionEvent('pagehide')", "new Event('load')"):
         page.evaluate(f"window.dispatchEvent({ev})")
-        assert page.evaluate("!document.getElementById('np-bar').classList.contains('np-active') && !document.getElementById('t-ok').classList.contains('np-pending')")
+        assert page.evaluate("!document.getElementById('np-bar').classList.contains('np-active') && !document.querySelector('header nav a[href=\"/settings\"]').classList.contains('np-pending')")
         assert page.text_content("#np-live-status") == ""
-        page.evaluate("(() => { window.addEventListener('click', e => e.preventDefault(), {once: true}); document.getElementById('t-ok').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0})); })()")
-    assert page.evaluate("document.getElementById('np-bar').classList.contains('np-active')")
+        page.evaluate("(() => { window.addEventListener('click', e => e.preventDefault(), {once: true}); document.querySelector('header nav a[href=\"/settings\"]').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0})); })()")
     page.clock.fast_forward(10500)
-    assert page.evaluate("!document.getElementById('np-bar').classList.contains('np-active') && !document.getElementById('t-ok').classList.contains('np-pending')")
+    assert page.evaluate("!document.getElementById('np-bar').classList.contains('np-active')")
     ctx.close()
 
 
 @pytest.mark.real_web
-def test_nav_prefetch_guards_dedup_switch_and_reduced_motion(_live_pw) -> None:
-    """AC-2 & AC-3: Guarded no-store prefetch, dedup, switch-league clear, saveData & reduced motion."""
+def test_nav_prefetch_wire_dedup_switch_and_reduced_motion(_live_pw) -> None:
+    """AC-2 & AC-3: Real wire prefetch, in-flight dedup, live league switch, guards & reduced motion."""
     browser, base = _live_pw
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page()
-    page.add_init_script("""(function() {
-      window.__pf = [];
-      const orig = window.fetch.bind(window);
-      window.fetch = function(input, init) {
-        if (init && init.headers && init.headers['X-SPP-Prefetch'] === '1') {
-          window.__pf.push({ url: String(input), cache: init.cache, creds: init.credentials, prio: init.priority });
-          return Promise.resolve(new Response('ok', { status: 200 }));
-        }
-        return orig(input, init);
-      };
-    })();""")
+    page.add_init_script("""(function(){window.__cacheModes=[];const f=window.fetch.bind(window);
+      window.fetch=function(u,i){if(i&&i.headers&&i.headers['X-SPP-Prefetch']==='1')window.__cacheModes.push({c:i.cache,cr:i.credentials,p:i.priority});return f(u,i);};})();""")
+    wire, held = [], []
+    def _intercept(route):
+        if route.request.headers.get("x-spp-prefetch") == "1":
+            wire.append(route.request.url)
+            if route.request.url.endswith("/settings") and not held:
+                held.append(route); return
+            route.fulfill(status=200, content_type="text/html", body="ok"); return
+        route.continue_()
+    page.route(f"{base}/**", _intercept)
     page.goto(f"{base}/league", wait_until="load")
+
+    # Hover /settings -> held in-flight; second trigger deduplicated until released; TTL dedups after release.
     page.hover('header nav a[href="/settings"]'); page.wait_for_timeout(120)
-    page.hover('header nav a[href="/dashboard"]'); page.hover('header nav a[href="/settings"]'); page.wait_for_timeout(120)
-    sc = [c for c in page.evaluate("window.__pf") if c["url"].endswith("/settings")]
-    assert len(sc) == 1 and sc[0]["cache"] == "no-store" and sc[0]["creds"] == "same-origin" and sc[0]["prio"] == "low"
+    assert len(held) == 1 and len(wire) == 1
+    page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
+    assert len(wire) == 1, "in-flight prefetch must deduplicate"
+    held[0].fulfill(status=200, content_type="text/html", body="ok"); page.wait_for_timeout(30)
+    page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
+    assert len(wire) == 1, "30s TTL must deduplicate"
+    assert page.evaluate("window.__cacheModes")[0] == {"c": "no-store", "cr": "same-origin", "p": "low"}
+
+    # focusin on footer & pointerdown on #search-results prefetch; modifier/defaultPrevented & excluded links do not.
     page.focus('footer a[href="/changelog"]'); page.wait_for_timeout(30)
-    assert any(c["url"].endswith("/changelog") for c in page.evaluate("window.__pf"))
+    assert any(u.endswith("/changelog") for u in wire)
     page.evaluate("""() => {
       const sr = document.getElementById('search-results'); sr.innerHTML = '<a id="sr-p" href="/player/100">P</a>';
       document.getElementById('sr-p').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0}));
     }""")
     page.wait_for_timeout(30)
-    assert any(c["url"].endswith("/player/100") for c in page.evaluate("window.__pf"))
-    before = len(page.evaluate("window.__pf"))
+    assert any(u.endswith("/player/100") for u in wire)
+    before = len(wire)
     page.evaluate("""() => {
-      const w = document.createElement('span');
+      const nav = document.querySelector('header nav'), w = document.createElement('span');
       w.innerHTML = '<a class="ex" href="/switch-league/_np_b">S</a><a class="ex" href="/refresh">R</a>'
         + '<a class="ex" href="/api/game-date">A</a><a class="ex" href="/onboard">O</a>'
         + '<a class="ex" href="/team/1" target="_blank">B</a><a class="ex" href="/team/1" download>D</a>'
-        + '<a class="ex" href="#sec">H</a><a class="ex" href="https://example.com/z">E</a>';
-      document.querySelector('header nav').appendChild(w);
+        + '<a class="ex" href="#sec">H</a><a class="ex" href="https://example.com/z">E</a>'
+        + '<a id="ex-mod" href="/team/1">M</a>';
+      nav.appendChild(w);
       w.querySelectorAll('a.ex').forEach(a => a.dispatchEvent(new FocusEvent('focusin', {bubbles: true})));
+      const m = document.getElementById('ex-mod');
+      m.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, metaKey: true}));
+      m.dispatchEvent(new PointerEvent('pointerenter', {bubbles: false, ctrlKey: true}));
+      m.addEventListener('pointerdown', e => e.preventDefault(), {once: true});
+      m.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0}));
     }""")
-    page.wait_for_timeout(80)
-    assert len(page.evaluate("window.__pf")) == before
-    page.evaluate("""() => {
-      window.addEventListener('click', e => e.preventDefault(), {once: true});
-      document.querySelector('header nav a[href="/switch-league/_np_b"]').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0}));
-    }""")
-    page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
-    assert len([c for c in page.evaluate("window.__pf") if c["url"].endswith("/settings")]) == 2
-    before_sd = len(page.evaluate("window.__pf"))
+    page.wait_for_timeout(100)
+    assert len(wire) == before
+
+    # saveData suppresses prefetch; then restore and test real /switch-league/_np_b navigation.
     page.evaluate("""() => {
       Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-      const a = document.createElement('a'); a.href = '/team/1/minors'; a.textContent = 'M';
-      document.querySelector('header nav').appendChild(a);
+      const a = document.createElement('a'); a.href = '/team/1/minors'; document.querySelector('header nav').appendChild(a);
       a.dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
     }""")
-    page.wait_for_timeout(80)
-    assert len(page.evaluate("window.__pf")) == before_sd
+    page.wait_for_timeout(60)
+    assert len(wire) == before
+    page.evaluate("Object.defineProperty(navigator, 'connection', { value: { saveData: false }, configurable: true })")
+    with page.expect_navigation(wait_until="load"):
+        page.click('header nav .nav-dropdown-btn')
+        page.click('header nav a[href="/switch-league/_np_b"]')
+    assert "Bravo League" in page.title()
+    assert json.loads(page.text_content("#np-bootstrap") or "{}").get("active_league_slug") == "_np_b"
+    page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
+    assert len([u for u in wire if u.endswith("/settings")]) == 2
     ctx.close()
+
+    # AC-3: prefers-reduced-motion: reduce disables bar & dot animations while bar stays visible.
     rm_ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
     rm_page = rm_ctx.new_page(); rm_page.goto(f"{base}/league", wait_until="load")
     st = rm_page.evaluate("""() => {
       const a = document.querySelector('header nav a[href="/settings"]');
       window.addEventListener('click', e => e.preventDefault(), {once: true});
       a.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0}));
-      return {
-        op: getComputedStyle(document.getElementById('np-bar')).opacity,
-        bar: getComputedStyle(document.querySelector('#np-bar .np-bar-inner')).animationName,
-        dot: getComputedStyle(a, '::after').animationName,
-      };
+      return { op: getComputedStyle(document.getElementById('np-bar')).opacity,
+               bar: getComputedStyle(document.querySelector('#np-bar .np-bar-inner')).animationName,
+               dot: getComputedStyle(a, '::after').animationName };
     }""")
     assert st == {"op": "1", "bar": "none", "dot": "none"}
     rm_ctx.close()

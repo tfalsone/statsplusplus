@@ -15,6 +15,9 @@
     } catch (_e) { return ""; }
   }
 
+  function hasMod(e) { return !!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey); }
+  function isBlockedEvent(e) { return !!(e.defaultPrevented || e.button !== 0 || hasMod(e)); }
+
   function isExcludedPath(p) {
     return (
       p === "/switch-league" || p.indexOf("/switch-league/") === 0 ||
@@ -49,8 +52,14 @@
     return u;
   }
 
+  function clearHover() {
+    if (hoverTimer !== null) { clearTimeout(hoverTimer); hoverTimer = null; }
+    hoverLink = null;
+  }
+
   function reset() {
     if (fallbackTimer !== null) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+    clearHover();
     var bar = document.getElementById("np-bar");
     if (bar) bar.classList.remove("np-active");
     if (pendingLink) { pendingLink.classList.remove("np-pending"); pendingLink = null; }
@@ -58,7 +67,7 @@
     if (live) live.textContent = "";
   }
 
-  function clearPrefetchCache() { gen += 1; warmed.clear(); inFlight.clear(); }
+  function clearPrefetchCache() { gen += 1; clearHover(); warmed.clear(); inFlight.clear(); }
 
   function start(link, url) {
     reset();
@@ -82,7 +91,7 @@
     if (conn && conn.saveData === true) return;
     var url = eligibleUrl(link);
     if (!url) return;
-    var key = leagueSlug() + ":" + url.pathname;
+    var key = leagueSlug() + ":" + url.pathname + url.search;
     if (inFlight.has(key)) return;
     var ts = warmed.get(key);
     if (ts && Date.now() - ts < TTL_MS) return;
@@ -96,37 +105,37 @@
     }).then(function (r) {
       if (r && r.ok && myGen === gen) warmed.set(key, Date.now());
     }).catch(function () {}).finally(function () {
-      inFlight.delete(key);
+      if (myGen === gen) inFlight.delete(key);
     });
   }
 
   document.addEventListener("click", function (e) {
+    if (isBlockedEvent(e)) return;
     var link = findLink(e.target);
     if (!link) return;
     if (isSwitchLink(link)) { clearPrefetchCache(); return; }
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     var url = eligibleUrl(link);
     if (url) start(link, url);
   }, false);
 
   document.addEventListener("pointerenter", function (e) {
-    if (e.pointerType === "touch") return;
+    if (e.pointerType === "touch" || hasMod(e)) return;
     var link = findPrefetchLink(e.target);
     if (!link || link === hoverLink) return;
-    clearTimeout(hoverTimer);
+    clearHover();
     hoverLink = link;
     hoverTimer = setTimeout(function () { hoverTimer = null; prefetch(link); }, HOVER_MS);
   }, true);
 
   document.addEventListener("pointerleave", function (e) {
-    if (e.target === hoverLink) { clearTimeout(hoverTimer); hoverTimer = null; hoverLink = null; }
+    if (e.target === hoverLink) clearHover();
   }, true);
 
   document.addEventListener("pointerdown", function (e) {
-    if (e.button && e.button !== 0) return;
+    if (isBlockedEvent(e)) return;
     var link = findPrefetchLink(e.target);
     if (link) prefetch(link);
-  }, true);
+  }, false);
 
   document.addEventListener("focusin", function (e) {
     var link = findPrefetchLink(e.target);
