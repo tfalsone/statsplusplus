@@ -12,7 +12,7 @@ import sys
 import threading
 from pathlib import Path
 
-from flask import Blueprint, current_app, g, has_app_context, jsonify, render_template, request, session
+from flask import Blueprint, Response, current_app, g, has_app_context, jsonify, render_template, request, session
 
 from statsplusplus.config.league_context import (
     get_app_config_path,
@@ -193,6 +193,47 @@ def set_offseason_phase():
     except Exception as e:
         log.error("set-offseason-phase failed: %s", e)
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@api_bp.route("/api/offseason/phase/<phase>")
+def api_offseason_phase(phase):
+    """Return rendered HTML fragment for a non-spring offseason phase.
+
+    Maps ``"all"`` to ``""`` and computes only the loaders required for that
+    phase. Cached in ``LeagueCache`` keyed by ``("offseason_phase", tid, phase)``
+    (all server-side writers — ``/api/finance-settings``, ``/api/set-offseason-phase``,
+    ``/refresh``, ``/settings`` — call ``_invalidate_league()``; the FA targets
+    cart lives client-side in ``localStorage``).
+    """
+    norm = (phase or "").strip().lower()
+    if norm not in OFFSEASON_PHASES and norm != "all":
+        return jsonify({"error": "unknown phase"}), 400
+    if norm == "spring":
+        return jsonify({"error": "spring requires full page load"}), 400
+
+    import queries
+    from statsplusplus.web.routes.pages import load_offseason_panels
+
+    panel_phase = "" if norm == "all" else norm
+    tid = queries.get_my_team_id()
+
+    def _build() -> str:
+        ctx = load_offseason_panels(tid, panel_phase)
+        current_app.update_template_context(ctx)
+        tpl = current_app.jinja_env.get_template("offseason.html")
+        return "".join(tpl.blocks["offseason_phase_body"](tpl.new_context(ctx)))
+
+    cache = get_league_cache()
+    league_dir = getattr(g, "league_dir", None)
+    if cache is not None and league_dir is not None:
+        slug = getattr(g, "league_slug", "") or Path(league_dir).name
+        sig = cache.league_signature(slug, Path(league_dir))
+        html = cache.get_or_set_league(
+            slug, sig, ("offseason_phase", tid, panel_phase), _build, copy_value=False
+        )
+    else:
+        html = _build()
+    return Response(html, status=200, mimetype="text/html")
 
 
 # ── Spring Training — Opening Day plan persistence ──
