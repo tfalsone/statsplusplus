@@ -185,6 +185,15 @@ def test_under_fifty_batted_balls_shows_only_the_count(ctx, base_url):
     c = pg.locator("#batted-balls")
     assert c.locator(".bbc-sofar").inner_text() == "30 batted balls so far. Figures show from 50."
     assert c.locator("figure").count() == 0 and c.locator("details").count() == 0 and c.locator(".bbc-head").count() == 0
+    # the season card keeps its floor (as before the hand toggle); a hand view has none: it draws the map and the numbers it has
+    c.locator(".bbc-hb[data-hand=R]").click()                  # every pitcher in this fixture throws right
+    pg.wait_for_selector("#batted-balls svg.sc-map")
+    assert "so far" not in c.inner_text() and c.locator("details").count() == 1 and c.locator(".bbc-head").count() == 0
+    c.locator(".bbc-hb[data-hand=L]").click()                  # no left-hander: one plain line, no floor wording
+    pg.wait_for_function("() => document.querySelector('#batted-balls .bbc-hb[data-hand=L]').getAttribute('aria-pressed') === 'true'"
+                         " && !document.getElementById('batted-balls').hasAttribute('aria-busy') && !document.querySelector('#batted-balls svg.sc-map')")
+    assert "No batted balls in this matchup yet." in c.inner_text() and "so far" not in c.inner_text()
+    assert c.locator(".bbc-n").inner_text() == "0 of 30 batted balls vs LHP"
 
 
 def test_a_player_with_no_rows_has_no_card_and_no_error(ctx, base_url):
@@ -519,18 +528,18 @@ def test_the_dots_tooltip_names_the_standing_only_outside_the_even_band(ctx, bas
 
 
 def test_the_card_keeps_its_space_while_it_loads_and_then_shows_the_card_or_one_plain_line(ctx, base_url):
-    import time
     pg = ctx.new_page()
     pg.errors = []
     seen = {}
-
-    def slow(route):
-        time.sleep(0.8)
-        route.continue_()
-    pg.route(ROUTE, slow)
+    held = []
+    # the reply is held until the waiting state has been measured, then let through (a sleep in the handler raced the check)
+    pg.route(ROUTE, lambda route: held.append(route))
     pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
     pg.wait_for_selector("#batted-balls.bbc-wait")
     seen["waiting"] = pg.evaluate("document.getElementById('batted-balls').getBoundingClientRect().height")
+    while not held:
+        pg.wait_for_timeout(20)
+    held[0].continue_()
     card(pg)
     assert seen["waiting"] >= 300 and pg.locator("#batted-balls.bbc-wait").count() == 0
     pg2 = ctx.new_page()

@@ -1,0 +1,51 @@
+{
+ "errors": [],
+ "hitter-right-handed-desktop": {
+  "scrollWidth": 1240,
+  "clientWidth": 1240,
+  "cardOverflow": 0,
+  "cardHeight": 571
+ },
+ "hitter-left-handed-desktop": {
+  "scrollWidth": 1240,
+  "clientWidth": 1240,
+  "cardOverflow": 0,
+  "cardHeight": 571
+ },
+ "hitter-early-season-25-balls-desktop": {
+  "scrollWidth": 1240,
+  "clientWidth": 1240,
+  "cardOverflow": 0,
+  "cardHeight": 571
+ },
+ "pitcher-desktop": {
+  "scrollWidth": 1240,
+  "clientWidth": 1240,
+  "cardOverflow": 0,
+  "cardHeight": 571
+ },
+ "hitter-right-handed-narrow": {
+  "scrollWidth": 844,
+  "clientWidth": 390,
+  "cardOverflow": 0,
+  "cardHeight": 784
+ },
+ "hitter-left-handed-narrow": {
+  "scrollWidth": 844,
+  "clientWidth": 390,
+  "cardOverflow": 0,
+  "cardHeight": 784
+ },
+ "hitter-early-season-25-balls-narrow": {
+  "scrollWidth": 844,
+  "clientWidth": 390,
+  "cardOverflow": 0,
+  "cardHeight": 784
+ },
+ "pitcher-narrow": {
+  "scrollWidth": 844,
+  "clientWidth": 390,
+  "cardOverflow": 0,
+  "cardHeight": 784
+ }
+}

@@ -806,21 +806,76 @@ def api_player_percentiles(pid):
     return jsonify({"year": year, "stats": data, "level": level, "available_years": years})
 
 
+def _history_to_all_levels(hist):
+    """Project MLB split percentile history into the all-levels table row shape."""
+    if not hist:
+        return None
+    rows = [
+        {"year": yr, "level": 1, "level_label": "MLB", "sample": hist["sample_sizes"].get(yr, 0),
+         "stats": {s["label"]: s["values"][yr] for s in hist["stats"] if yr in s["values"]}}
+        for yr in sorted(hist["years"])
+    ]
+    rows = [r for r in rows if r["stats"]]
+    if not rows:
+        return None
+    return {
+        "rows": rows,
+        "stat_labels": [{"label": s["label"], "fmt": s["fmt"]} for s in hist["stats"]],
+        "sample_label": hist["sample_label"],
+    }
+
+
 @api_bp.route("/api/player-percentile-history/<int:pid>")
 def api_player_percentile_history(pid):
-    """Return full percentile history for a split."""
-    from percentiles import get_percentile_history
+    """Return percentile history JSON (default) or rendered Advanced-tab HTML partial (cached)."""
+    from percentiles import get_fielding_percentile_history, get_percentile_history, get_percentile_history_all_levels
     from web_league_context import get_db
-    split_id = request.args.get("split", 1, type=int)
-    conn = get_db()
-    role = conn.execute("SELECT role FROM players WHERE player_id=?", (pid,)).fetchone()
+
+    fmt = request.args.get("format", "json")
+    if fmt not in ("json", "html"):
+        return jsonify({"error": "invalid format"}), 400
+    raw_split = request.args.get("split")
+    if raw_split is None:
+        split_id = 1
+    elif raw_split in ("1", "2", "3"):
+        split_id = int(raw_split)
+    else:
+        return jsonify({"error": "invalid split"}), 400
+    role = get_db().execute("SELECT role FROM players WHERE player_id=?", (pid,)).fetchone()
     if not role:
         return jsonify({"error": "not found"}), 404
     is_pitcher = role[0] in (11, 12, 13)
-    data = get_percentile_history(pid, is_pitcher=is_pitcher, split_id=split_id)
-    if not data:
+
+    def _build():
+        if fmt == "html":
+            pctile_history = get_percentile_history(pid, is_pitcher=is_pitcher, split_id=split_id)
+            pctile_history_all = (
+                get_percentile_history_all_levels(pid, is_pitcher=is_pitcher)
+                if split_id == 1 else _history_to_all_levels(pctile_history)
+            )
+            return render_template(
+                "_player_advanced.html",
+                player_id=pid, is_pitcher=is_pitcher, split_id=split_id,
+                pctile_history=pctile_history, pctile_history_all=pctile_history_all,
+                fld_pctile_history=get_fielding_percentile_history(pid),
+            )
+        return get_percentile_history(pid, is_pitcher=is_pitcher, split_id=split_id)
+
+    cache, league_dir = get_league_cache(), getattr(g, "league_dir", None)
+    if cache is not None and league_dir is not None:
+        slug = getattr(g, "league_slug", "") or Path(league_dir).name
+        sig = cache.league_signature(slug, Path(league_dir))
+        result = cache.get_or_set_league(
+            slug, sig, ("player_pctile_history", pid, split_id, fmt),
+            _build, copy_value=(fmt == "json"),
+        )
+    else:
+        result = _build()
+    if fmt == "html":
+        return result, 200, {"Content-Type": "text/html; charset=utf-8"}
+    if not result:
         return jsonify({"error": "no data"}), 404
-    return jsonify(data)
+    return jsonify(result)
 
 
 # ── Recent form (player page panel) ──
@@ -851,7 +906,8 @@ def api_player_recent_form(pid):
 @api_bp.route("/api/player/<int:pid>/batted-balls")
 def api_player_batted_balls(pid):
     """The Statcast page's data for one player: ?season=<year> (default his newest season in the aggregate); ``?brief=1`` stops at the
-    headline and a hitter's results words (the player page's one Statcast line).
+    headline and a hitter's results words (the player page's one Statcast line); ``?hand=all|L|R`` limits the figures counted from his own
+    balls to one opposing hand (the reply always carries the zone field for both hands).
 
     An empty payload (``{"show": false}``) when the league has no aggregates or he has no rows for the season: the card stays hidden."""
     from statsplusplus.data import batted_ball_profile
@@ -861,9 +917,12 @@ def api_player_batted_balls(pid):
         season = None if raw is None else int(raw)
     except ValueError:
         return jsonify({"error": "season must be a number"}), 400
+    hand = request.args.get("hand", "all")
+    if hand not in batted_ball_profile.HANDS:
+        return jsonify({"error": "hand must be all, L or R"}), 400
     conn = get_db()
     return jsonify(batted_ball_profile.profile(conn, pid, batted_ball_profile.side_of(conn, pid), season,
-                                               brief=request.args.get("brief") == "1"))
+                                               brief=request.args.get("brief") == "1", hand=hand))
 
 
 # ── League Advanced tab: one season (#145) ──

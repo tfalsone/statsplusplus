@@ -2,11 +2,15 @@
    (the player). Included by _statcast.html only for a player with aggregate rows; with nothing to show (or a failed first load) the script says so in one line. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='batted_balls.css') }}">
 <section class="panel bbc" id="batted-balls" aria-labelledby="bbc-title" data-endpoint="{{ url_for('api.api_player_batted_balls', pid=p.player_id) }}" hidden>
-  <h2>
-    <span class="bbc-title" id="bbc-title">Batted balls</span>
-    <select class="pctile-year-select bbc-season" data-bbc="season" aria-label="Season" hidden></select>
+  <div class="bbc-hd">
+    <h2>
+      <span class="bbc-title" id="bbc-title">Batted balls</span>
+      <select class="pctile-year-select bbc-season" data-bbc="season" aria-label="Season" hidden></select>
+    </h2>
+    {# the hand toggle and the count sit beside the heading, not in it, so the heading reads as its title #}
+    <span class="bbc-hand" role="group" aria-label="Opposing hand" data-bbc="hand" hidden></span>
     <span class="bbc-n" data-bbc="n"></span>
-  </h2>
+  </div>
   <div data-bbc="body"></div>
   <p class="bbc-status" data-bbc="status" role="status" hidden></p>
   <p class="bbc-sr" data-bbc="live" aria-live="polite"></p>

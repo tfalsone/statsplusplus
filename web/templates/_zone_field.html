@@ -1,0 +1,9 @@
+{# The zone field card (#145), under the batted-ball card on the Statcast tab. Empty shell; web/static/zone_field.js draws it from the `field` block of the
+   batted-ball reply, which batted_balls.js hands over with a `statcast:data` event (so the card makes no request of its own). Hidden until a reply has a
+   field to show. No inline script. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='zone_field.css') }}">
+<section class="panel zf" id="zone-field" aria-labelledby="zf-title" hidden>
+  <h2 id="zf-title" data-zf="title">Where he hits it</h2>
+  <div data-zf="body"></div>
+</section>
+<script src="{{ url_for('static', filename='zone_field.js') }}" defer></script>

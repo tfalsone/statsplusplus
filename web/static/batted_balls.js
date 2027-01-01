@@ -17,12 +17,13 @@
   var ui = {
     title: root.querySelector('#bbc-title'),
     season: root.querySelector('[data-bbc="season"]'),
+    hand: root.querySelector('[data-bbc="hand"]'),
     n: root.querySelector('[data-bbc="n"]'),
     body: root.querySelector('[data-bbc="body"]'),
     status: root.querySelector('[data-bbc="status"]'),
     live: root.querySelector('[data-bbc="live"]')
   };
-  var state = { data: null, seq: 0, open: false, tip: null };
+  var state = { data: null, seq: 0, open: false, tip: null, hand: 'all' };
 
   function make(tag, cls, text) {
     var e = document.createElement(tag);
@@ -95,7 +96,7 @@
     det.addEventListener('toggle', function () { state.open = det.open; });
     var dl = make('dl', 'bbc-dl');
     d.numbers.forEach(function (n) {
-      var dt = make('dt', null, n.label);
+      var dt = make('dt', null, n.label + (n.all_only ? ' (all balls)' : ''));
       dt.setAttribute('title', n.tip);
       var dd = make('dd', null, n.value);
       if (n.league) { dd.appendChild(make('small', null, 'league ' + n.league)); }
@@ -147,6 +148,45 @@
     sel.hidden = d.seasons.length < 2;
   }
 
+  /* The opposing-hand toggle, right of the season menu: vs all, or only the balls against left-handers or right-handers (for a pitcher, left- or
+     right-handed batters). It asks the route again with ?hand= and the zone field below dims the hand it is not showing. */
+  var HAND_WORDS = { batter: { all: 'vs all', L: 'vs LHP', R: 'vs RHP' }, pitcher: { all: 'vs all', L: 'vs LHB', R: 'vs RHB' } };
+
+  /* The buttons are built once per side (hitter or pitcher) and then only their pressed state changes, so the button a keyboard user
+     pressed keeps the focus through every reply. */
+  function handToggle(d) {
+    var words = HAND_WORDS[d.side === 'pitcher' ? 'pitcher' : 'batter'];
+    if (ui.hand.getAttribute('data-side') !== d.side) {
+      clear(ui.hand);
+      ['all', 'L', 'R'].forEach(function (h) {
+        var b = make('button', 'bbc-hb', words[h]);
+        b.type = 'button';
+        b.setAttribute('data-hand', h);
+        b.addEventListener('click', function () {
+          if (state.hand === h) { return; }
+          state.hand = h;
+          pressed(h);
+          load(ui.season.value || null, false, 'hand');
+        });
+        ui.hand.appendChild(b);
+      });
+      ui.hand.setAttribute('data-side', d.side);
+    }
+    pressed(state.hand);
+    ui.hand.hidden = false;
+  }
+
+  function pressed(hand) {
+    Array.prototype.forEach.call(ui.hand.querySelectorAll('.bbc-hb'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-hand') === hand ? 'true' : 'false');
+    });
+  }
+
+  function handWord(d, hand) { return HAND_WORDS[d.side === 'pitcher' ? 'pitcher' : 'batter'][hand || 'all']; }
+
+  /* the zone field card (zone_field.js) draws from the same reply */
+  function announce(d) { document.dispatchEvent(new CustomEvent('statcast:data', { detail: { data: d } })); }
+
   /* The card is the whole Statcast tab, so when it has nothing to show it says so in one plain line (and a failed first load offers Try again)
      instead of leaving an empty page. */
   function say(text) {
@@ -155,6 +195,7 @@
     ui.title.textContent = 'Statcast';
     ui.n.textContent = '';
     ui.season.hidden = true;
+    ui.hand.hidden = true;
     clear(ui.body);
     if (text) { ui.body.appendChild(make('p', 'bbc-sofar', text)); }
   }
@@ -162,17 +203,28 @@
   function render(d) {
     state.data = d;
     root.classList.remove('bbc-wait');
-    if (!d || !d.show) { say('No Statcast data for this player yet.'); return; }
+    if (!d || !d.show) { say('No Statcast data for this player yet.'); announce(d); return; }
     root.hidden = false;
     ui.title.textContent = d.title;
-    ui.n.textContent = d.bip + ' batted balls' + (d.side === 'pitcher' ? ' allowed' : '');
+    /* the count is the one the map and the key show: a hand view says how many of the season's balls are against that hand */
+    var allowed = d.side === 'pitcher' ? ' allowed' : '';
+    ui.n.textContent = d.hand && d.hand !== 'all' && d.hand_bip !== undefined
+      ? d.hand_bip + ' of ' + d.bip + ' batted balls' + allowed + ' ' + handWord(d, d.hand)
+      : d.bip + ' batted balls' + allowed;
     seasonMenu(d);
+    handToggle(d);
+    announce(d);
     clear(ui.body);
     if (d.state === 'sofar') {
       ui.body.appendChild(make('p', 'bbc-sofar', d.bip + ' batted balls so far. Figures show from ' + d.min + '.'));
       return;
     }
-    ui.body.appendChild(headline(d));
+    if (d.hand && d.hand !== 'all' && d.hand_bip === 0) {             /* a matchup with no balls: one line, no season headline or gauge beside it */
+      ui.body.appendChild(make('p', 'bbc-sofar', 'No batted balls in this matchup yet.'));
+      return;
+    }
+    if (d.headline) { ui.body.appendChild(headline(d)); }            /* a hand view of a season under the card's floor has no headline yet */
+    if (d.hand && d.hand !== 'all') { ui.body.appendChild(make('p', 'bbc-handnote', handNote(d))); }
     var grid = make('div', 'bbc-figs'), col = make('div', 'bbc-col');
     var hasMap = !!(window.StatcastMap && window.StatcastMap.has(d));
     if (hasMap) {                       /* the six-class map (statcast_map.js); beside it, one column: the gauge, the class key, the result key, the legend, the numbers */
@@ -184,10 +236,25 @@
     if (hasMap) { col.appendChild(grid.firstChild.ckey); col.appendChild(grid.firstChild.okey); }
     var words = legend(d);
     if (words) { col.appendChild(make('p', 'bbc-legend', words)); }      /* a season with no balls of his own to map and no gauge has no figure to explain */
-    col.appendChild(numbers(d));
+    if (d.numbers.length) { col.appendChild(numbers(d)); }
+    else { col.appendChild(make('p', 'bbc-sofar', 'No batted balls in this matchup yet.')); }
     grid.appendChild(col);
     if (!hasMap) { grid.className += ' single'; }
     ui.body.appendChild(grid);
+  }
+
+  /* what a hand view leaves on all his balls, said once (the headline and the figures that come from the season's totals have no hand split) */
+  function handNote(d) {
+    var who = d.side === 'pitcher' ? (d.hand === 'L' ? 'left-handed batters' : 'right-handed batters') : (d.hand === 'L' ? 'left-handers' : 'right-handers');
+    var first = 'Map and figures: the balls against ' + who + ', set beside the league at the same matchup.';
+    var kept = d.all_only_fields || [];                  /* what the reply says is still on all his balls */
+    if (!kept.length) { return first; }
+    var parts = [];
+    if (kept.indexOf('headline') >= 0) { parts.push('the headline'); }
+    if (kept.indexOf('results') >= 0) { parts.push('the results verdict'); }
+    if (kept.some(function (k) { return k !== 'headline' && k !== 'results'; })) { parts.push('the figures marked "all balls"'); }
+    var list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+    return first + ' ' + list.charAt(0).toUpperCase() + list.slice(1) + ' come' + (parts.length > 1 || parts[0].indexOf('figures') >= 0 ? '' : 's') + ' from the whole season.';
   }
 
   /* one short sentence per figure; the colour language is said once here */
@@ -201,19 +268,20 @@
     return parts.join(' ');
   }
 
-  function setStatus(text, season) {
+  function setStatus(text, retry) {
     clear(ui.status);
     ui.status.hidden = !text;
     if (!text) { return; }
     ui.status.appendChild(document.createTextNode(text));
     var b = make('button', 'bbc-retry', 'Try again');
     b.type = 'button';
-    b.addEventListener('click', function () { load(season, true); });
+    b.addEventListener('click', retry);
     ui.status.appendChild(b);
     b.focus();
   }
 
-  function load(season, retried) {
+  /* what: 'hand' when the toggle asked (the reply is announced as the matchup, a failure is worded as one); otherwise a season change */
+  function load(season, retried, what) {
     var mine = ++state.seq;
     if (!state.data) {                  /* the first load (a cold league model takes about a second): keep the card's space so the
                                            panels below do not jump when it arrives; an empty or failed reply gives it back */
@@ -222,19 +290,43 @@
     }
     root.setAttribute('aria-busy', 'true');
     setStatus('');
-    fetch(endpoint + (season ? '?season=' + encodeURIComponent(season) : ''), { headers: { Accept: 'application/json' } })
+    var qs = [];
+    if (season) { qs.push('season=' + encodeURIComponent(season)); }
+    if (state.hand !== 'all') { qs.push('hand=' + state.hand); }
+    fetch(endpoint + (qs.length ? '?' + qs.join('&') : ''), { headers: { Accept: 'application/json' } })
       .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
       .then(function (d) {
         if (mine !== state.seq) { return; }
         render(d);
-        if (season && ui.live) { ui.live.textContent = 'Showing ' + d.season + '.'; }      /* a change the user made, said once, politely */
-        if (retried) { (ui.season.hidden ? ui.body : ui.season).focus(); }                  /* Try again is gone: back to the menu (or the card's body) */
+        if (ui.live && what === 'hand') {                                   /* the count already names a matchup; vs all says so once */
+          ui.live.textContent = 'Showing ' + (d.hand && d.hand !== 'all' ? '' : 'vs all, ') + ui.n.textContent + '.';
+        }
+        else if (season && ui.live) { ui.live.textContent = 'Showing ' + d.season + '.'; }      /* a change the user made, said once, politely */
+        if (retried) {                                                                          /* Try again is gone: back to the control that asked */
+          var back = what === 'hand' ? ui.hand.querySelector('.bbc-hb[aria-pressed="true"]') : null;
+          (back || (ui.season.hidden ? ui.body : ui.season)).focus();
+        }
       })
       .catch(function () {
         if (mine !== state.seq) { return; }
-        if (!state.data || !state.data.show) { say(''); setStatus('Could not load the Statcast data.', null); return; }      /* a failed first load: say so, and retry */
+        if (!state.data || !state.data.show) {                        /* a failed first load: say so, and retry */
+          say('');
+          setStatus('Could not load the Statcast data.', function () { load(null, true); });
+          return;
+        }
+        var asked = state.hand;
         ui.season.value = String(state.data.season);
-        setStatus('Could not load ' + season + '. The card still shows ' + state.data.season + '.', season);
+        state.hand = state.data.hand || 'all';                                  /* the toggle goes back to what the card still shows */
+        handToggle(state.data);
+        if (what === 'hand') {
+          setStatus('Could not load this matchup. The card still shows ' + handWord(state.data, state.hand) + '.', function () {
+            state.hand = asked;
+            pressed(asked);
+            load(ui.season.value || null, true, 'hand');
+          });
+        } else {
+          setStatus('Could not load ' + season + '. The card still shows ' + state.data.season + '.', function () { load(season, true); });
+        }
       })
       .then(function () { if (mine === state.seq) { root.removeAttribute('aria-busy'); } });
   }
