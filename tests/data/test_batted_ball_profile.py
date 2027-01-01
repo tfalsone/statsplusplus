@@ -152,7 +152,7 @@ def test_a_player_with_fewer_than_fifty_batted_balls_gets_a_so_far_state_and_no_
     conn.commit()
     out = bbp.profile(conn, seed_pid, "batter")
     assert out["show"] and out["state"] == "sofar" and out["bip"] == 49 and out["min"] == 50
-    assert set(out) <= {"show", "state", "side", "season", "seasons", "bip", "min", "title", "gate"}
+    assert set(out) <= {"show", "state", "side", "season", "seasons", "bip", "min", "title", "gate", "hand", "field", "unknown_hand"}
 
 
 def test_a_hitters_payload_matches_his_balls_and_the_league(built):
@@ -189,7 +189,7 @@ def test_a_pitchers_payload_is_the_balls_he_allowed_and_has_no_sprint_speed(buil
 def test_the_payload_has_no_ribbon_no_barrel_strip_and_no_summary_that_only_labelled_them(built):
     conn, league = built
     h, p = bbp.profile(conn, HITTER, "batter"), bbp.profile(conn, PITCHER, "pitcher")
-    keys = {"show", "side", "season", "seasons", "bip", "min", "title", "gate", "state", "headline", "results", "numbers", "statcast"}
+    keys = {"show", "side", "season", "seasons", "bip", "min", "title", "gate", "state", "headline", "results", "numbers", "statcast", "hand", "field", "unknown_hand"}
     assert set(h) == keys and set(p) == keys
     assert not {"mix", "summary"} & (set(h) | set(p))
     assert h["results"] is not None and p["results"] is None
