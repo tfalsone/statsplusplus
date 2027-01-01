@@ -1,0 +1,39 @@
+/* The zone field on the Statcast tab (#145). Every class is prefixed zf-. Colour: red where more of his balls went than the league's at the same
+   matchup, blue where fewer. --zf-more and --zf-fewer are the Recent form panel's hot and cold lines (recent_form.css's --rf-hot-line and
+   --rf-cold-line, written here as h s l so an alpha can be added; a test keeps them equal). They mean more and fewer here, not better and worse. The
+   field itself (grass, dirt, lines) is a drawing, not data: its greens and tan are fixed. The script sets --a, the strength of a cell's colour. */
+.zf { position: relative; --zf-more: 0 70% 65%; --zf-fewer: 240 70% 65%; }
+.zf.panel { overflow: visible; }
+.zf[hidden], .zf [hidden] { display: none; }
+.zf .zf-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 620px) { .zf .zf-pair { grid-template-columns: minmax(0, 1fr); } }
+.zf .zf-col { min-width: 0; }
+.zf .zf-fig { transition: opacity .15s; }
+.zf .zf-col.zf-dim .zf-fig { opacity: .35; }           /* the field is dimmed, its label stays readable */
+.zf .zf-fig { margin: 0; }
+.zf svg.zf-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.zf .zf-grass { fill: #2f6b45; }
+.zf .zf-dirt { fill: #9c8457; }
+.zf .zf-dirt.zf-in { fill: #3a6e46; }
+.zf .zf-cell { fill: transparent; stroke: rgba(255, 255, 255, .75); stroke-width: .9; }
+.zf .zf-cell.zf-more { fill: hsl(var(--zf-more) / var(--a, .7)); }
+.zf .zf-cell.zf-fewer { fill: hsl(var(--zf-fewer) / var(--a, .7)); }
+.zf .zf-cell:hover { stroke: #fff; stroke-width: 2.2; }
+.zf .zf-bp { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1; pointer-events: none; }
+.zf .zf-fence { fill: none; stroke: rgba(255, 255, 255, .8); stroke-width: 1.4; pointer-events: none; }
+.zf .zf-hp { fill: #fff; pointer-events: none; }
+.zf .zf-brk { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1; pointer-events: none; }
+.zf svg text.zf-third { font: inherit; font-size: 11px; font-weight: 700; text-anchor: middle; fill: var(--text); pointer-events: none; }
+.zf .zf-lab { display: flex; flex-direction: column; align-items: center; margin-top: 2px; font-size: 12px; }
+.zf .zf-lab b { font-size: 13px; }
+.zf .zf-n { color: var(--text-dim); }
+.zf .zf-legend { margin-top: 8px; font-size: 11px; color: var(--text-dim); }
+.zf .zf-key { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.zf .zf-keyi { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.zf .zf-swatch { display: inline-block; width: 12px; height: 10px; border-radius: 2px; }
+.zf .zf-sw-more { background: hsl(var(--zf-more) / .8); }
+.zf .zf-sw-fewer { background: hsl(var(--zf-fewer) / .8); }
+.zf .zf-note { margin: 6px 0 0; }
+.zf .zf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.zf .zf-tip { position: absolute; z-index: 5; max-width: 300px; padding: 5px 8px; font-size: 12px; line-height: 1.35; pointer-events: none;
+  color: var(--text); background: var(--bg); border: 1px solid var(--text-dim); border-radius: 4px; }
