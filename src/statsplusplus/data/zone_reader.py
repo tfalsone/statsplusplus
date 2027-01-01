@@ -1,15 +1,17 @@
 """Read the batted balls behind the Statcast tab's zone field and the hand toggle (#145). Read-only: nothing is written.
 
-* ``player_balls`` is one indexed read of a player's regular-season balls in play for a season, each with the hand of the man
-  on the other side of it (the pitcher's throwing hand for a hitter; the batter's side for a pitcher, a switch hitter batting
-  opposite the pitcher), in one query however many players the league has. The field, the handedness split and the batted-ball
-  card's hand-filtered figures all come from these rows.
-* ``league_matchups`` is the league reference: one grouped pass over the season's balls in play, counted per matchup (batter side
-  by pitcher hand): zone counts and the figures the card compares. Kept in memory per database file, season, exit-velocity unit and
-  thresholds for ``TTL`` seconds, like the other league references (an in-memory database is never cached).
+* ``player_balls`` reads a player's regular-season balls in play for a season in one query (his own rows by index, the opponent's
+  hands as primary-key lookups inside it), each with the hand of the man on the other side of it (the pitcher's throwing hand for a
+  hitter; the batter's side for a pitcher, a switch hitter batting opposite the pitcher). His own hands are one more lookup
+  (``own_hands``), read once by the caller. The field, the handedness split and the batted-ball card's hand-filtered figures all come
+  from these rows.
+* ``league_matchups`` is the league reference: the league's hands (one read of ``ratings``) and one pass over the season's balls in
+  play, counted per matchup (batter side by pitcher hand) into integer lists: zone counts and the figures the card compares. Kept in
+  memory per database file, season, exit-velocity unit and thresholds for ``TTL`` seconds, like the other league references (an
+  in-memory database is never cached); ``plate_appearance_reader.clear_contact_cache`` clears it. About 0.6 s on a 250,000-row season.
 
-Hands come from ``ratings.bats`` and ``ratings.throws``. A ball whose hands are unknown is in no split (it is still in a player's
-"all" totals elsewhere).
+Hands come from ``ratings.bats`` (R, L or S) and ``ratings.throws`` (R or L), the letters every league checked holds. A ball whose
+hands are unknown is in no split: it is in the player's "all" totals and counted in ``field_block``'s ``unknown_hand``.
 """
 
 from __future__ import annotations
@@ -60,16 +62,18 @@ def own_hands(conn: sqlite3.Connection, pid: int) -> tuple[Optional[str], Option
     return (row[0], row[1]) if row else (None, None)
 
 
-def player_balls(conn: sqlite3.Connection, pid: int, side: str, season: int) -> list[Ball]:
-    """His regular-season balls in play for a season, oldest first, with the opposing hand of each. One query."""
+def player_balls(conn: sqlite3.Connection, pid: int, side: str, season: int, own_throws: Optional[str] = None) -> list[Ball]:
+    """His regular-season balls in play for a season, oldest first, with the opposing hand of each. One query: the opponent's hands are
+    primary-key lookups inside it. ``own_throws`` is a pitcher's own throwing hand (``own_hands``), which decides a switch hitter's side
+    against him; the caller reads it once and passes it in."""
     if side not in _SIDE_COLUMN:
         raise ValueError(f"side must be 'batter' or 'pitcher', not {side!r}")
     col, opp = _SIDE_COLUMN[side], _OPPONENT_COLUMN[side]          # fixed column names, never the caller's input
-    _bats, throws = own_hands(conn, pid) if side == "pitcher" else (None, None)
-    sql = (f"SELECT pa.hit_loc, {reader.ev_select(conn, 'pa.exit_velo')}, pa.launch_angle, pa.result, pa.sac, pa.date, o.bats, o.throws "
-           f"FROM plate_appearances pa LEFT JOIN {_HANDS_SQL} o ON o.player_id = pa.{opp} "
+    sql = (f"SELECT pa.hit_loc, {reader.ev_select(conn, 'pa.exit_velo')}, pa.launch_angle, pa.result, pa.sac, pa.date, "
+           f"(SELECT MAX(bats) FROM ratings r WHERE r.player_id = pa.{opp}), (SELECT MAX(throws) FROM ratings r WHERE r.player_id = pa.{opp}) "
+           f"FROM plate_appearances pa "
            f"WHERE pa.{col} = ? AND pa.year = ? AND pa.game_type = ? AND pa.result IN ({_IN_PLAY}) ORDER BY pa.date, pa.pa_id")
-    return [Ball(r[0], r[1], r[2], r[3], r[4] or 0, r[5], opposing_hand(side, throws, r[6], r[7]))
+    return [Ball(r[0], r[1], r[2], r[3], r[4] or 0, r[5], opposing_hand(side, own_throws, r[6], r[7]))
             for r in conn.execute(sql, (pid, season, reader.REGULAR_SEASON))]
 
 
@@ -83,7 +87,9 @@ def zone_counts_by_hand(balls: Sequence[Ball]) -> dict[str, Counter[str]]:
     out: dict[str, Counter[str]] = {h: Counter() for h in HANDS}
     for b in balls:
         if b.hand in out and is_zone_ball(b):
-            out[b.hand].update(hz.cell_counts([b.hit_loc]))
+            cell = hz.CODE_CELL.get(b.hit_loc)          # type: ignore[arg-type]
+            if cell is not None:
+                out[b.hand][cell] += 1
     return out
 
 
@@ -116,12 +122,72 @@ def launch_index(angle: float, cuts: Cuts) -> int:
 
 _CACHE: dict[tuple[Any, ...], tuple[float, dict[str, MatchupStats]]] = {}
 _LOCK = threading.Lock()
+_KEY_LOCKS: dict[tuple[Any, ...], threading.Lock] = {}
 _CACHE_SIZE = 8
 
 
 def clear_cache() -> None:
+    """Forget every league reference (``plate_appearance_reader.clear_contact_cache`` calls this too)."""
     with _LOCK:
         _CACHE.clear()
+        _KEY_LOCKS.clear()
+
+
+_MATCHUPS = tuple(b + p for b in HANDS for p in HANDS)
+
+
+def _side_by_hands() -> dict[tuple[Optional[str], Optional[str]], str]:
+    """(ratings.bats, pitcher's ratings.throws) -> the matchup, from the one hand rule (hit_zones.batter_side); any other pair is in none."""
+    out: dict[tuple[Optional[str], Optional[str]], str] = {}
+    for b in hz.BATS_CODES:
+        for t in HANDS:
+            side = hz.batter_side(b, t)
+            if side is not None:
+                out[(b, t)] = side + t
+    return out
+
+
+_SIDE_BY_HANDS = _side_by_hands()
+
+
+def _read_matchups(conn: sqlite3.Connection, season: int, cuts: Cuts) -> dict[str, MatchupStats]:
+    """One read of the season's balls in play with both hands, counted into plain integer lists: a drawn-cell index per code from
+    ``hit_zones.CELL_INDEX`` (no Counter per ball), and each distinct (exit velocity, launch angle) classified once."""
+    zones = {m: [0] * len(hz.CELLS) for m in _MATCHUPS}
+    out = {m: MatchupStats() for m in _MATCHUPS}
+    cell_index, side_of = hz.CELL_INDEX, _SIDE_BY_HANDS
+    klass: dict[tuple[float, float], int] = {}
+    hard, lo, hi, g, ld, fb = cuts.hard_ev, cuts.sweet_lo, cuts.sweet_hi, cuts.gb_max, cuts.ld_max, cuts.fb_max
+    # the hands, read once (a few thousand rows), so the season's read needs no join
+    bats_of: dict[int, Any] = {}
+    throws_of: dict[int, Any] = {}
+    for pid, bats, throws in conn.execute(f"SELECT player_id, bats, throws FROM {_HANDS_SQL}"):
+        bats_of[pid], throws_of[pid] = bats, throws
+    sql = (f"SELECT batter_id, pitcher_id, hit_loc, {reader.ev_select(conn)}, launch_angle, result, sac FROM plate_appearances "
+           f"WHERE year = ? AND game_type = ? AND result IN ({_IN_PLAY})")
+    for batter, pitcher, loc, ev, la, res, sac in conn.execute(sql, (season, reader.REGULAR_SEASON)):
+        m = side_of.get((bats_of.get(batter), throws_of.get(pitcher)))
+        if m is None:
+            continue
+        ci = cell_index.get(loc) if loc else None
+        if ci is not None:
+            zones[m][ci] += 1
+        # cq.is_batted, inlined: a ball in play with a velocity above 0 and an angle, and not a sacrifice hit (a flagged ground out)
+        if la is None or not isinstance(ev, (int, float)) or ev <= 0 or (sac and res == 4):
+            continue
+        st = out[m]
+        st.bip += 1
+        st.sum_ev += ev
+        st.hard_n += ev >= hard
+        st.sweet_n += lo <= la <= hi
+        st.launch[0 if la < g else 1 if la < ld else 2 if la < fb else 3] += 1
+        k = klass.get((ev, la))
+        if k is None:
+            k = klass[(ev, la)] = bc.class_index(ev, la)
+        st.classes[k] += 1
+    for m in _MATCHUPS:
+        out[m].zones = Counter({hz.CELLS[i]: n for i, n in enumerate(zones[m]) if n})
+    return out
 
 
 def league_matchups(conn: sqlite3.Connection, season: int, cuts: Cuts, ttl: float = TTL) -> dict[str, MatchupStats]:
@@ -131,26 +197,7 @@ def league_matchups(conn: sqlite3.Connection, season: int, cuts: Cuts, ttl: floa
     path = reader._db_file(conn)
 
     def read() -> dict[str, MatchupStats]:
-        out = {b + p: MatchupStats() for b in HANDS for p in HANDS}
-        sql = (f"SELECT pa.hit_loc, {reader.ev_select(conn, 'pa.exit_velo')}, pa.launch_angle, pa.result, pa.sac, b.bats, p.throws "
-               f"FROM plate_appearances pa LEFT JOIN {_HANDS_SQL} b ON b.player_id = pa.batter_id "
-               f"LEFT JOIN {_HANDS_SQL} p ON p.player_id = pa.pitcher_id "
-               f"WHERE pa.year = ? AND pa.game_type = ? AND pa.result IN ({_IN_PLAY})")
-        for loc, ev, la, res, sac, bats, throws in conn.execute(sql, (season, reader.REGULAR_SEASON)):
-            side = hz.batter_side(bats, throws)
-            if side is None or throws not in HANDS:
-                continue
-            m = out[side + throws]
-            if loc is not None and loc > 0:
-                m.zones.update(hz.cell_counts([loc]))
-            if cq.is_batted({"exit_velo": ev, "launch_angle": la, "result": res, "sac": sac}):
-                m.bip += 1
-                m.sum_ev += ev
-                m.hard_n += ev >= cuts.hard_ev
-                m.sweet_n += cuts.sweet_lo <= la <= cuts.sweet_hi
-                m.launch[launch_index(la, cuts)] += 1
-                m.classes[bc.class_index(ev, la)] += 1
-        return out
+        return _read_matchups(conn, season, cuts)
 
     if path is None:
         return read()
@@ -158,14 +205,18 @@ def league_matchups(conn: sqlite3.Connection, season: int, cuts: Cuts, ttl: floa
     hit = _CACHE.get(key)
     if hit is not None and reader._now() - hit[0] < ttl:
         return hit[1]
-    with _LOCK:
+    with _LOCK:                                   # one build per key at a time; a build for another league or season does not wait
+        key_lock = _KEY_LOCKS.setdefault(key, threading.Lock())
+    with key_lock:
         hit = _CACHE.get(key)
         if hit is not None and reader._now() - hit[0] < ttl:
             return hit[1]
         value = read()
-        while len(_CACHE) >= _CACHE_SIZE and key not in _CACHE:
-            _CACHE.pop(next(iter(_CACHE)))
-        _CACHE[key] = (reader._now(), value)
+        with _LOCK:
+            while len(_CACHE) >= _CACHE_SIZE and key not in _CACHE:
+                _KEY_LOCKS.pop(next(iter(_CACHE)), None)
+                _CACHE.pop(next(iter(_CACHE)))
+            _CACHE[key] = (reader._now(), value)
         return value
 
 
@@ -225,4 +276,5 @@ def field_block(conn: sqlite3.Connection, pid: int, side: str, season: int, ball
                        "league_balls": sum(lg.zones.values())})
     if not total:
         return None
-    return {"kind": side, "fade_k": hz.FADE_K, "fields": fields}
+    # balls in play whose opponent's hand the league does not know: in his "all" figures, in neither field
+    return {"kind": side, "fade_k": hz.FADE_K, "fields": fields, "unknown_hand": sum(1 for b in balls if b.hand not in HANDS)}

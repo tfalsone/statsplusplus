@@ -117,7 +117,7 @@ def expected_zone_counts(rows, player, side):
 def test_a_hitters_balls_are_split_by_the_pitchers_hand_and_a_pitchers_by_the_batters_side(built):
     conn, rows = built
     for pid, side in ((1, "batter"), (2, "batter"), (3, "batter"), (101, "pitcher"), (102, "pitcher")):
-        got = zr.zone_counts_by_hand(zr.player_balls(conn, pid, side, YEAR))
+        got = zr.zone_counts_by_hand(zr.player_balls(conn, pid, side, YEAR, own_throws=THROWS.get(pid)))
         want = expected_zone_counts(rows, pid, side)
         assert {h: dict(c) for h, c in got.items()} == {h: dict(c) for h, c in want.items()}, (pid, side)
         assert sum(sum(c.values()) for c in want.values()) > 0
@@ -128,7 +128,7 @@ def test_a_switch_hitter_bats_opposite_the_pitcher(built):
     b3 = zr.player_balls(conn, 3, "batter", YEAR)
     assert {b.hand for b in b3} == {"L", "R"}
     # against a left-hander (pitcher 101) the switch hitter bats right, so the pitcher's split for batter 3 is the side R
-    p101 = zr.player_balls(conn, 101, "pitcher", YEAR)
+    p101 = zr.player_balls(conn, 101, "pitcher", YEAR, own_throws="L")
     assert {b.hand for b in p101} == {"L", "R"}
     assert zr.opposing_hand("pitcher", "L", "S", None) == "R" and zr.opposing_hand("pitcher", "R", "S", None) == "L"
     assert zr.opposing_hand("batter", None, "R", "L") == "L" and zr.opposing_hand("batter", None, "R", None) is None
@@ -208,26 +208,73 @@ def test_the_matchups_a_split_is_compared_with():
 # --- the field block
 
 
-def test_the_field_has_both_hands_and_every_cell_against_the_league_at_the_same_matchup(built):
+def league_cells(rows, matchups):
+    """The league's drawn-cell counts over the given matchups (batter side + pitcher hand), recomputed from the raw rows."""
+    out = Counter()
+    for r in rows:
+        cell = hz.CODE_CELL.get(r["hit_loc"]) if r["hit_loc"] > 0 else None
+        if cell and r["result"] in (4, 5, 6, 7, 8, 9) and side_of_batter(r["batter_id"], r["pitcher_id"]) + THROWS[r["pitcher_id"]] in matchups:
+            out[cell] += 1
+    return out
+
+
+def check_field(field, mine, league):
+    """Every cell of one field against hand-worked values: his count and group, the league's share, and the share shown
+    (his share blended toward the league's by n / (n + 40))."""
+    mine_g = Counter()
+    lg_g = Counter()
+    for k, v in mine.items():
+        mine_g[hz.CELL_GROUP[k]] += v
+    for k, v in league.items():
+        lg_g[hz.CELL_GROUP[k]] += v
+    for cell in hz.CELLS:
+        g = hz.CELL_GROUP[cell]
+        c = field["cells"][cell]
+        n, den = mine[cell], mine_g[g]
+        lg = league[cell] / lg_g[g] if lg_g[g] else 0.0
+        w = den / (den + 40)
+        shown = w * (n / den) + (1 - w) * lg if den else lg
+        assert (c["n"], c["den"]) == (n, den), cell
+        assert c["league"] == pytest.approx(lg, abs=6e-5), cell
+        assert c["shown"] == pytest.approx(shown, abs=6e-5), cell
+
+
+# (player, side, own bats, own throws, the league matchup each field is compared with: L field, R field), worked out by hand:
+# a right-handed hitter is RL then RR; a switch hitter bats right against a lefty (RL) and left against a righty (LR); a left-handed
+# pitcher faces left-handed batters (LL) and right-handed ones (RL); a right-handed pitcher LR and RR.
+FIELD_CASES = [(1, "batter", "R", "R", ("RL", "RR")), (2, "batter", "L", "R", ("LL", "LR")), (3, "batter", "S", "R", ("RL", "LR")),
+               (101, "pitcher", "R", "L", ("LL", "RL")), (102, "pitcher", "R", "R", ("LR", "RR"))]
+
+
+@pytest.mark.parametrize("pid,side,bats,throws,matchups", FIELD_CASES)
+def test_every_cell_of_both_fields_is_against_the_league_at_the_same_matchup(built, pid, side, bats, throws, matchups):
     conn, rows = built
-    cuts = cuts_of(conn)
-    balls = zr.player_balls(conn, 1, "batter", YEAR)
-    fb = zr.field_block(conn, 1, "batter", YEAR, balls, cuts, "R", "R")
+    fb = zr.field_block(conn, pid, side, YEAR, zr.player_balls(conn, pid, side, YEAR, own_throws=throws), cuts_of(conn), bats, throws)
+    want = expected_zone_counts(rows, pid, side)
+    for field, hand, matchup in zip(fb["fields"], ("L", "R"), matchups):
+        assert field["hand"] == hand
+        league = league_cells(rows, {matchup})
+        assert field["league_balls"] == sum(league.values()) > 0
+        check_field(field, want[hand], league)
+
+
+def test_the_field_has_both_hands_in_order_with_titles(built):
+    conn, rows = built
+    fb = zr.field_block(conn, 1, "batter", YEAR, zr.player_balls(conn, 1, "batter", YEAR), cuts_of(conn), "R", "R")
     assert [f["hand"] for f in fb["fields"]] == ["L", "R"] and [f["title"] for f in fb["fields"]] == ["vs LHP", "vs RHP"]
     assert fb["fade_k"] == 40 and all(len(f["cells"]) == len(hz.CELLS) for f in fb["fields"])
-    assert fb["fields"][0]["thirds"] == ["Pull", "Center", "Oppo"]
+    assert fb["fields"][0]["thirds"] == ["Pull", "Center", "Oppo"] and fb["unknown_hand"] == 0
+
+
+def test_a_ball_against_an_unknown_hand_is_counted_and_in_neither_field(built):
+    conn, rows = built
+    seed(conn, [dict(rows[0], pa_id=8_000_001, batter_id=1, pitcher_id=4242, hit_loc=46)])     # pitcher 4242 has no ratings row
+    balls = zr.player_balls(conn, 1, "batter", YEAR)
+    fb = zr.field_block(conn, 1, "batter", YEAR, balls, cuts_of(conn), "R", "R")
     want = expected_zone_counts(rows, 1, "batter")
-    lg = Counter()
-    for r in rows:
-        if r["hit_loc"] > 0 and hz.CODE_CELL.get(r["hit_loc"]) and BATS[r["batter_id"]] in ("R",) and THROWS[r["pitcher_id"]] == "L":
-            lg[hz.CODE_CELL[r["hit_loc"]]] += 1
-    for cell in ("of:1:1", "wedge:0", "lane:3B"):
-        c = fb["fields"][0]["cells"][cell]
-        g = hz.CELL_GROUP[cell]
-        den = sum(v for k, v in want["L"].items() if hz.CELL_GROUP[k] == g)
-        # league reference at the matchup: right-handed batters (switch hitters batting right against a lefty included) against lefties
-        assert c["n"] == want["L"][cell] and c["den"] == den
-    assert fb["fields"][0]["league_balls"] > 0
+    assert fb["unknown_hand"] == 1 and [f["balls"] for f in fb["fields"]] == [sum(want["L"].values()), sum(want["R"].values())]
+    d = bbp.profile(conn, 1, "batter", YEAR)
+    assert d["unknown_hand"] == 1
 
 
 def test_a_lefty_field_flips_pull_and_oppo_and_a_pitcher_field_is_absolute(built):
@@ -235,7 +282,7 @@ def test_a_lefty_field_flips_pull_and_oppo_and_a_pitcher_field_is_absolute(built
     cuts = cuts_of(conn)
     fb = zr.field_block(conn, 2, "batter", YEAR, zr.player_balls(conn, 2, "batter", YEAR), cuts, "L", "R")
     assert fb["fields"][0]["thirds"] == ["Oppo", "Center", "Pull"]
-    pb = zr.field_block(conn, 101, "pitcher", YEAR, zr.player_balls(conn, 101, "pitcher", YEAR), cuts, "R", "L")
+    pb = zr.field_block(conn, 101, "pitcher", YEAR, zr.player_balls(conn, 101, "pitcher", YEAR, own_throws="L"), cuts, "R", "L")
     assert [f["title"] for f in pb["fields"]] == ["vs LHB", "vs RHB"] and pb["fields"][0]["thirds"] == ["Left", "Center", "Right"]
     # a switch hitter's two fields are on different sides of the plate
     sb = zr.field_block(conn, 3, "batter", YEAR, zr.player_balls(conn, 3, "batter", YEAR), cuts, "S", "R")
@@ -345,3 +392,91 @@ def test_an_unknown_hand_is_refused(built):
     conn, _ = built
     with pytest.raises(ValueError):
         bbp.profile(conn, 1, "batter", YEAR, hand="X")
+
+
+# --- review round 1
+
+
+def slow_matchups(rows, cuts):
+    """The league reference worked out ball by ball from the raw rows with the plain helpers (hit_zones.cell_counts,
+    contact_quality.is_batted), the way the first version counted: the fast read must give exactly this."""
+    from statsplusplus import ball_classes as bc
+    from statsplusplus import contact_quality as cq
+    out = {m: {"zones": Counter(), "bip": 0, "sum_ev": 0.0, "hard": 0, "sweet": 0, "launch": [0] * 4, "classes": [0] * len(bc.KEYS)}
+           for m in ("LL", "LR", "RL", "RR")}
+    for r in rows:
+        if r["game_type"] != 0 or r["year"] != YEAR or r["result"] not in cq.IN_PLAY:
+            continue
+        m = out[side_of_batter(r["batter_id"], r["pitcher_id"]) + THROWS[r["pitcher_id"]]]
+        if r["hit_loc"] > 0:
+            m["zones"].update(hz.cell_counts([r["hit_loc"]]))
+        if cq.is_batted(r):
+            ev, la = r["exit_velo"], r["launch_angle"]
+            m["bip"] += 1
+            m["sum_ev"] += ev
+            m["hard"] += ev >= cuts.hard_ev
+            m["sweet"] += cuts.sweet_lo <= la <= cuts.sweet_hi
+            m["launch"][zr.launch_index(la, cuts)] += 1
+            m["classes"][bc.class_index(ev, la)] += 1
+    return out
+
+
+def test_the_fast_league_read_gives_exactly_the_ball_by_ball_counts(built):
+    conn, rows = built
+    cuts = cuts_of(conn)
+    # a sacrifice hit, a ball with no angle and one with no velocity: not batted balls, but their locations still count
+    extra = [dict(rows[0], pa_id=9_000_001, sac=1, result=4), dict(rows[1], pa_id=9_000_002, launch_angle=None),
+             dict(rows[2], pa_id=9_000_003, exit_velo=0.0)]
+    seed(conn, extra)
+    got = zr.league_matchups(conn, YEAR, cuts)
+    want = slow_matchups(rows + extra, cuts)
+    for m, w in want.items():
+        g = got[m]
+        assert dict(g.zones) == dict(w["zones"]) and (g.bip, g.hard_n, g.sweet_n, g.launch, g.classes) == (w["bip"], w["hard"], w["sweet"], w["launch"], w["classes"])
+        assert g.sum_ev == pytest.approx(w["sum_ev"])
+
+
+def test_clearing_the_contact_cache_clears_the_zone_reference(built, monkeypatch):
+    conn, _ = built
+    cuts = cuts_of(conn)
+    a = zr.league_matchups(conn, YEAR, cuts)
+    assert zr.league_matchups(conn, YEAR, cuts) is a
+    reader.clear_contact_cache()
+    assert not zr._CACHE and zr.league_matchups(conn, YEAR, cuts) is not a
+
+
+def test_a_hand_view_says_what_stays_on_all_his_balls_and_how_many_it_holds(built):
+    conn, rows = built
+    d = bbp.profile(conn, 1, "batter", YEAR, hand="L")
+    sel = [r for r in rows if r["batter_id"] == 1 and THROWS[r["pitcher_id"]] == "L" and r["exit_velo"] > 0]
+    assert d["hand_bip"] == len(sel)
+    assert d["all_only_fields"][:2] == ["headline", "results"] and {"xwOBA on contact", "wOBA on contact", "Sprint speed"} <= set(d["all_only_fields"])
+    allv = bbp.profile(conn, 1, "batter", YEAR)
+    assert "all_only_fields" not in allv and "hand_bip" not in allv and allv["unknown_hand"] == 0
+
+
+def test_a_hand_view_below_the_cards_floor_draws_what_it_has_and_all_keeps_the_so_far_state(built):
+    conn, rows = built
+    conn.execute("INSERT INTO ratings (player_id, snapshot_date, bats, throws) VALUES (66, '2034-01-01', 'R', 'R')")
+    few = [dict(r, pa_id=9_500_000 + i, batter_id=66, pitcher_id=101 if i < 7 else 102) for i, r in enumerate(make_rows(20, seed=4))]
+    seed(conn, few)
+    bba.refresh(conn, conn_dir(conn))
+    allv = bbp.profile(conn, 66, "batter", YEAR)
+    assert allv["state"] == "sofar" and allv["field"] is not None, "the season card keeps its floor; the field still draws"
+    for hand, n in (("L", 7), ("R", 13)):
+        d = bbp.profile(conn, 66, "batter", YEAR, hand=hand)
+        assert d["state"] == "ok" and d["hand_bip"] == n and d["headline"] is None and d["results"] is None
+        assert sum(c["n"] for c in d["statcast"]["classes"]) == n and d["numbers"] and not any(x["all_only"] for x in d["numbers"])
+        assert d["all_only_fields"] == []
+    conn.execute("INSERT INTO ratings (player_id, snapshot_date, bats, throws) VALUES (67, '2034-01-01', 'R', 'R')")
+    seed(conn, [dict(r, pa_id=9_600_000 + i, batter_id=67, pitcher_id=102) for i, r in enumerate(make_rows(5, seed=5))])
+    bba.refresh(conn, conn_dir(conn))
+    d = bbp.profile(conn, 67, "batter", YEAR, hand="L")
+    assert d["state"] == "ok" and d["hand_bip"] == 0 and d["statcast"] is None and d["numbers"] == []
+
+
+def test_the_real_leagues_hand_letters_are_the_ones_the_code_reads():
+    """Every league checked (three) stores ratings.bats as R, L or S and ratings.throws as R or L, as text."""
+    assert zr._SIDE_BY_HANDS == {("L", "L"): "LL", ("L", "R"): "LR", ("R", "L"): "RL", ("R", "R"): "RR", ("S", "L"): "RL", ("S", "R"): "LR"}
+    for bats, throws in ((1, 2), ("1", "R"), ("B", "R"), (None, "R"), ("R", None), ("r", "l")):
+        assert (bats, throws) not in zr._SIDE_BY_HANDS

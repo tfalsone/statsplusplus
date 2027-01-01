@@ -21,11 +21,11 @@ def test_the_table_has_the_documented_cells():
 
 def test_every_code_has_exactly_one_cell_or_is_undrawn():
     assert len(hz.CODE_CELL) == len(set(hz.CODE_CELL))
-    assert len(hz.CODE_CELL) == 28 + 2 + 8 + 13 + 11        # outfield blocks, lines, wedges, lanes, side cells
+    assert len(hz.CODE_CELL) == 28 + 2 + 8 + 13 + 9         # outfield blocks, lines, wedges, lanes, side cells (12 and 28 undrawn)
     # every cell owns at least one code
     assert set(hz.CODE_CELL.values()) == set(hz.CELLS)
     # the codes the decode leaves out are in no cell: near the plate and pop-ups, code 87, the wall, the foul flies
-    for code in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 17, 18, 21, 33, 34, 37, 50, 52, 71, 73, 79, 80, 84, 85, 87, 0, 106):
+    for code in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 17, 18, 21, 33, 34, 37, 50, 52, 71, 73, 79, 80, 84, 85, 87, 12, 28, 0, 106):
         assert hz.cell_of(code) is None, code
     assert hz.cell_of(None) is None
 
@@ -46,7 +46,8 @@ def test_the_documented_decode_of_the_codes():
     assert [hz.cell_of(c) for c in (38, 40, 42, 43)] == ["lane:SS"] * 4
     assert [hz.cell_of(c) for c in (22, 24, 26, 27)] == ["lane:2B"] * 4
     assert [hz.cell_of(c) for c in (15, 20)] == ["lane:1B"] * 2
-    assert {hz.cell_of(c) for c in (28, 30, 32, 39, 41)} == {"side:L"} and {hz.cell_of(c) for c in (12, 13, 14, 16, 23, 25)} == {"side:R"}
+    assert {hz.cell_of(c) for c in (30, 32, 39, 41)} == {"side:L"} and {hz.cell_of(c) for c in (13, 14, 16, 23, 25)} == {"side:R"}
+    assert hz.cell_of(12) is None and hz.cell_of(28) is None, "the mirror pair whose landing could not be told is not drawn"
 
 
 def test_the_table_mirrors_left_and_right():
@@ -59,11 +60,11 @@ def test_the_table_mirrors_left_and_right():
                 assert hz.cell_of(code + off) == hz.of_key(right, step), (code, off)
     assert [hz.cell_of(c + 16) for c in (15, 20)] == ["lane:3B", "lane:3B"]          # 1B 15, 20 mirror 3B 31, 36
     assert [hz.cell_of(c + 16) for c in (22, 27)] == ["lane:SS", "lane:SS"]          # 2B 22, 27 mirror SS 38, 43
-    assert hz.cell_of(12 + 16) == "side:L" and hz.cell_of(25 + 16) == "side:L"           # the right side cells mirror the left ones
+    assert hz.cell_of(14 + 16) == "side:L" and hz.cell_of(25 + 16) == "side:L"           # the right side cells mirror the left ones
 
 
 def test_cell_counts_counts_drawn_codes_only():
-    codes = [46, 46, 47, 63, 98, 99, 99, 29, 31, 28, 87, 5, 1, None]
+    codes = [46, 46, 47, 63, 98, 99, 99, 29, 31, 30, 87, 5, 1, 12, 28, None]
     c = hz.cell_counts(codes)
     assert dict(c) == {"of:1:1": 2, "of:1:4": 1, "of:2:1": 1, "wedge:0": 1, "wedge:1": 2, "lane:3B": 2, "side:L": 1}
     assert hz.group_totals(c) == {"of": 4, "inf": 3, "hr": 3}
@@ -88,8 +89,8 @@ def test_tone_bands_and_scale():
 
 
 def test_zone_field_end_to_end_with_hand_computed_values():
-    mine = hz.cell_counts([46, 46, 47, 63, 98, 99, 99, 29, 31, 28])
-    lg = hz.cell_counts([46] * 10 + [47] * 10 + [63] * 20 + [98] * 5 + [99] * 5 + [29] * 6 + [28] * 4)
+    mine = hz.cell_counts([46, 46, 47, 63, 98, 99, 99, 29, 31, 30])
+    lg = hz.cell_counts([46] * 10 + [47] * 10 + [63] * 20 + [98] * 5 + [99] * 5 + [29] * 6 + [30] * 4)
     f = hz.zone_field(mine, lg)
     assert f["balls"] == 10 and f["groups"] == {"of": 4, "inf": 3, "hr": 3}
     assert len(f["cells"]) == len(hz.CELLS), "every cell always draws"

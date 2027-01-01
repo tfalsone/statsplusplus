@@ -224,6 +224,8 @@ def clear_contact_cache() -> None:
     with _UNIT_LOCK:
         _UNIT_DETECTED.clear()
         _UNIT_SETTING.clear()
+    from statsplusplus.data import zone_reader       # the zone field's league reference is built from the same rows (imported here: it imports this module)
+    zone_reader.clear_cache()
 
 
 def has_plate_appearances(conn: sqlite3.Connection, player_id: int, side: str) -> bool:
