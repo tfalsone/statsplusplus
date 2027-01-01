@@ -1,0 +1,19 @@
+/* Global nav progress bar & pending link state (#142 slice 4a). Strict .np-* scope & :root tokens only. */
+.np-bar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 980; pointer-events: none; opacity: 0; background: color-mix(in srgb, var(--highlight) 50%, transparent); transition: opacity 120ms ease; overflow: hidden; }
+.np-bar.np-active { opacity: 1; }
+.np-bar-inner { position: absolute; top: 0; left: 0; bottom: 0; width: 38%; background: var(--green); transform: translateX(-110%); }
+.np-bar.np-active .np-bar-inner { animation: np-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@keyframes np-slide {
+  0%   { transform: translateX(-110%) scaleX(0.6); }
+  50%  { transform: translateX(95%) scaleX(1.1); }
+  100% { transform: translateX(270%) scaleX(0.6); }
+}
+.np-pending { position: relative; color: var(--text); opacity: 0.85; }
+.np-pending::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--green); vertical-align: middle; animation: np-dot-pulse 0.9s ease-in-out infinite; }
+@keyframes np-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.np-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .np-bar { transition: none; }
+  .np-bar.np-active .np-bar-inner { animation: none; width: 65%; transform: translateX(0); }
+  .np-pending::after { animation: none; }
+}
