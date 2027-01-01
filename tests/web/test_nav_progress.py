@@ -117,8 +117,10 @@ def test_nav_progress_click_exclusions_layout_and_reset(_live_pw) -> None:
         assert page.evaluate("!document.getElementById('np-bar').classList.contains('np-active') && !document.querySelector('header nav a[href=\"/settings\"]').classList.contains('np-pending')")
         assert page.text_content("#np-live-status") == ""
         page.evaluate("(() => { window.addEventListener('click', e => e.preventDefault(), {once: true}); document.querySelector('header nav a[href=\"/settings\"]').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0})); })()")
+    chk = "document.getElementById('np-bar').classList.contains('np-active') && document.querySelector('header nav a[href=\"/settings\"]').classList.contains('np-pending')"
+    assert page.evaluate(chk)
     page.clock.fast_forward(10500)
-    assert page.evaluate("!document.getElementById('np-bar').classList.contains('np-active')")
+    assert page.evaluate(f"!document.getElementById('np-bar').classList.contains('np-active') && !document.querySelector('header nav a[href=\"/settings\"]').classList.contains('np-pending')")
     ctx.close()
 
 
@@ -130,45 +132,33 @@ def test_nav_prefetch_wire_dedup_switch_and_reduced_motion(_live_pw) -> None:
     page = ctx.new_page()
     page.add_init_script("""(function(){window.__cacheModes=[];const f=window.fetch.bind(window);
       window.fetch=function(u,i){if(i&&i.headers&&i.headers['X-SPP-Prefetch']==='1')window.__cacheModes.push({c:i.cache,cr:i.credentials,p:i.priority});return f(u,i);};})();""")
-    wire, held = [], []
+    wire, held, cl_held = [], [], []
     def _intercept(route):
         if route.request.headers.get("x-spp-prefetch") == "1":
             wire.append(route.request.url)
-            if route.request.url.endswith("/settings") and not held:
-                held.append(route); return
+            if route.request.url.endswith("/settings") and not held: held.append(route); return
+            if route.request.url.endswith("/changelog"): cl_held.append(route); return
             route.fulfill(status=200, content_type="text/html", body="ok"); return
         route.continue_()
     page.route(f"{base}/**", _intercept)
     page.goto(f"{base}/league", wait_until="load")
-
-    # Hover /settings -> held in-flight; second trigger deduplicated until released; TTL dedups after release.
     page.hover('header nav a[href="/settings"]'); page.wait_for_timeout(120)
     assert len(held) == 1 and len(wire) == 1
     page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
     assert len(wire) == 1, "in-flight prefetch must deduplicate"
     held[0].fulfill(status=200, content_type="text/html", body="ok"); page.wait_for_timeout(30)
     page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
-    assert len(wire) == 1, "30s TTL must deduplicate"
-    assert page.evaluate("window.__cacheModes")[0] == {"c": "no-store", "cr": "same-origin", "p": "low"}
-
-    # focusin on footer & pointerdown on #search-results prefetch; modifier/defaultPrevented & excluded links do not.
+    assert len(wire) == 1 and page.evaluate("window.__cacheModes")[0] == {"c": "no-store", "cr": "same-origin", "p": "low"}
     page.focus('footer a[href="/changelog"]'); page.wait_for_timeout(30)
-    assert any(u.endswith("/changelog") for u in wire)
-    page.evaluate("""() => {
-      const sr = document.getElementById('search-results'); sr.innerHTML = '<a id="sr-p" href="/player/100">P</a>';
-      document.getElementById('sr-p').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0}));
-    }""")
-    page.wait_for_timeout(30)
-    assert any(u.endswith("/player/100") for u in wire)
+    assert len(cl_held) == 1
+    page.evaluate("(() => { const sr = document.getElementById('search-results'); sr.innerHTML = '<a id=\"sr-p\" href=\"/player/100\">P</a>'; document.getElementById('sr-p').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0})); })()")
+    page.wait_for_timeout(30); assert any(u.endswith("/player/100") for u in wire)
     before = len(wire)
     page.evaluate("""() => {
-      const nav = document.querySelector('header nav'), w = document.createElement('span');
-      w.innerHTML = '<a class="ex" href="/switch-league/_np_b">S</a><a class="ex" href="/refresh">R</a>'
-        + '<a class="ex" href="/api/game-date">A</a><a class="ex" href="/onboard">O</a>'
-        + '<a class="ex" href="/team/1" target="_blank">B</a><a class="ex" href="/team/1" download>D</a>'
-        + '<a class="ex" href="#sec">H</a><a class="ex" href="https://example.com/z">E</a>'
-        + '<a id="ex-mod" href="/team/1">M</a>';
-      nav.appendChild(w);
+      const w = document.createElement('span');
+      w.innerHTML = '<a class="ex" href="/switch-league/_np_b">S</a><a class="ex" href="/refresh">R</a><a class="ex" href="/api/game-date">A</a><a class="ex" href="/onboard">O</a>'
+        + '<a class="ex" href="/team/1" target="_blank">B</a><a class="ex" href="/team/1" download>D</a><a class="ex" href="#sec">H</a><a class="ex" href="https://example.com/z">E</a><a id="ex-mod" href="/team/1">M</a>';
+      document.querySelector('header nav').appendChild(w);
       w.querySelectorAll('a.ex').forEach(a => a.dispatchEvent(new FocusEvent('focusin', {bubbles: true})));
       const m = document.getElementById('ex-mod');
       m.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, metaKey: true}));
@@ -176,25 +166,23 @@ def test_nav_prefetch_wire_dedup_switch_and_reduced_motion(_live_pw) -> None:
       m.addEventListener('pointerdown', e => e.preventDefault(), {once: true});
       m.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0}));
     }""")
-    page.wait_for_timeout(100)
-    assert len(wire) == before
-
-    # saveData suppresses prefetch; then restore and test real /switch-league/_np_b navigation.
-    page.evaluate("""() => {
-      Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-      const a = document.createElement('a'); a.href = '/team/1/minors'; document.querySelector('header nav').appendChild(a);
-      a.dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
-    }""")
-    page.wait_for_timeout(60)
-    assert len(wire) == before
-    page.evaluate("Object.defineProperty(navigator, 'connection', { value: { saveData: false }, configurable: true })")
+    page.wait_for_timeout(90); assert len(wire) == before
+    # In-page switch click (preventDefault on window bubble) clears warmed keys & guards stale in-flight myGen === gen.
+    page.evaluate("(() => { window.addEventListener('click', e => e.preventDefault(), {once: true}); document.querySelector('a.ex[href=\"/switch-league/_np_b\"]').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0})); })()")
+    page.focus('header nav a[href="/settings"]'); page.focus('footer a[href="/changelog"]'); page.wait_for_timeout(30)
+    assert len([u for u in wire if u.endswith("/settings")]) == 2 and len(cl_held) == 2
+    cl_held[0].fulfill(status=200, content_type="text/html", body="ok"); page.wait_for_timeout(30)
+    page.focus('footer a[href="/changelog"]'); page.wait_for_timeout(30)
+    assert len(cl_held) == 2, "stale pre-switch finally must not clear new inFlight guard"
+    cl_held[1].fulfill(status=200, content_type="text/html", body="ok")
+    # saveData suppresses prefetch; then restore and run real /switch-league/_np_b navigation.
+    before_sd = len(wire)
+    page.evaluate("(() => { Object.defineProperty(navigator, 'connection', {value: {saveData: true}, configurable: true}); const a = document.createElement('a'); a.href = '/team/1/minors'; document.querySelector('header nav').appendChild(a); a.dispatchEvent(new FocusEvent('focusin', {bubbles: true})); })()")
+    page.wait_for_timeout(50); assert len(wire) == before_sd
+    page.evaluate("Object.defineProperty(navigator, 'connection', {value: {saveData: false}, configurable: true})")
     with page.expect_navigation(wait_until="load"):
-        page.click('header nav .nav-dropdown-btn')
-        page.click('header nav a[href="/switch-league/_np_b"]')
-    assert "Bravo League" in page.title()
-    assert json.loads(page.text_content("#np-bootstrap") or "{}").get("active_league_slug") == "_np_b"
-    page.focus('header nav a[href="/settings"]'); page.wait_for_timeout(30)
-    assert len([u for u in wire if u.endswith("/settings")]) == 2
+        page.click('header nav .nav-dropdown-btn'); page.click('header nav a[href="/switch-league/_np_b"]')
+    assert "Bravo League" in page.title() and json.loads(page.text_content("#np-bootstrap") or "{}").get("active_league_slug") == "_np_b"
     ctx.close()
 
     # AC-3: prefers-reduced-motion: reduce disables bar & dot animations while bar stays visible.
