@@ -42,7 +42,7 @@
     const cfg = options || {}, syncHashEnabled = cfg.syncHash !== false;
     const liveId = cfg.liveRegionId === undefined ? 'lt-live-status' : cfg.liveRegionId;
     const registry = new Map(), cache = new Map(), inFlight = new Map();
-    let tabEntries = [], tabByKey = new Map(), tabListeners = [], boundList = null, activeKey = null, initialized = false, hashBound = false;
+    let tabEntries = [], tabByKey = new Map(), activeKey = null, initialized = false, hashBound = false;
 
     const getLeagueSlug = () => typeof cfg.leagueSlug === 'function' ? String(cfg.leagueSlug() || 'default')
       : (typeof cfg.leagueSlug === 'string' && cfg.leagueSlug ? cfg.leagueSlug : defaultLeagueSlug());
@@ -52,15 +52,15 @@
       if (typeof fb === 'string' && fb && tabByKey.has(fb.toLowerCase())) return fb.toLowerCase();
       return tabByKey.has('overview') ? 'overview' : (tabEntries[0] ? tabEntries[0].key : null);
     };
-    const resolveInitialKey = () => {
-      const k = typeof cfg.initialTab === 'string' ? cfg.initialTab.toLowerCase() : '';
-      return (k && tabByKey.has(k)) ? k : fallbackKey();
-    };
     const resolveTablist = container => {
-      if (cfg.tablist) return typeof cfg.tablist === 'string' ? (container || document).querySelector(cfg.tablist) : cfg.tablist;
+      if (cfg.tablist) {
+        if (typeof cfg.tablist !== 'string') return cfg.tablist;
+        if (container && typeof container.matches === 'function' && container.matches(cfg.tablist)) return container;
+        return (container || document).querySelector(cfg.tablist) || (container ? document.querySelector(cfg.tablist) : null);
+      }
       if (container && typeof container.getAttribute === 'function' && container.getAttribute('role') === 'tablist') return container;
-      if (container && typeof container.querySelector === 'function') return container.querySelector('[role="tablist"]');
-      return container || document.querySelector('[role="tablist"]');
+      if (container && typeof container.querySelector === 'function') return container.querySelector('[role="tablist"]:not([data-lt-manual])');
+      return container || document.querySelector('[role="tablist"]:not([data-lt-manual])');
     };
     const abortOtherInFlight = keepKey => {
       const keep = getLeagueSlug() + ':' + keepKey;
@@ -108,8 +108,7 @@
       const norm = key != null ? String(key).toLowerCase() : '';
       const target = tabByKey.has(norm) ? norm : fallbackKey();
       if (!target) return Promise.resolve();
-      const prevKey = activeKey; activeKey = target;
-      const entry = tabByKey.get(target);
+      activeKey = target;
       tabEntries.forEach(e => {
         const sel = e.key === target;
         e.tab.setAttribute('aria-selected', sel ? 'true' : 'false');
@@ -122,7 +121,6 @@
       if (syncHashEnabled && (!opts || opts.syncHash !== false)) {
         try { if (root.history && root.history.replaceState && root.location.hash !== '#' + target) root.history.replaceState(null, '', '#' + target); } catch (_) {}
       }
-      if (typeof cfg.onActivate === 'function') cfg.onActivate(target, { key: target, prevKey, tab: entry && entry.tab, panel: entry && entry.panel, leagueSlug: getLeagueSlug() });
       return ensureLoaded(target, opts);
     }
     const reload = (key, fromRetry) => ensureLoaded(key ? String(key).toLowerCase() : activeKey, { force: true, fromRetry: !!fromRetry });
@@ -134,32 +132,27 @@
       const list = resolveTablist(container);
       if (!list || (list.dataset && list.dataset.ltBound)) return false;
       if (list.dataset) list.dataset.ltBound = '1';
-      boundList = list; tabEntries = []; tabByKey = new Map(); tabListeners = [];
+      tabEntries = []; tabByKey = new Map();
       Array.from(list.querySelectorAll('[role="tab"]')).forEach(tab => {
         const key = (tab.dataset.tab || tab.dataset.key || '').toLowerCase();
         if (!key) return;
         const i = tabEntries.length;
         const entry = { key, tab, panel: document.getElementById(tab.getAttribute('aria-controls') || ('tab-' + key)) };
         tabEntries.push(entry); tabByKey.set(key, entry);
-        const onClick = () => activate(key, { syncHash: true });
-        const onKeydown = ev => {
+        tab.addEventListener('click', () => activate(key, { syncHash: true }));
+        tab.addEventListener('keydown', ev => {
           const len = tabEntries.length;
           const next = ev.key === 'ArrowRight' ? (i + 1) % len : ev.key === 'ArrowLeft' ? (i - 1 + len) % len
             : ev.key === 'Home' ? 0 : ev.key === 'End' ? len - 1 : null;
           if (next !== null) { ev.preventDefault(); moveFocus(next); }
           else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); activate(key, { syncHash: true }); }
-        };
-        tab.addEventListener('click', onClick); tab.addEventListener('keydown', onKeydown);
-        tabListeners.push({ tab, onClick, onKeydown });
+        });
       });
       initialized = true;
       if (syncHashEnabled) {
         if (!hashBound && typeof root.addEventListener === 'function') { hashBound = true; root.addEventListener('hashchange', activateFromHash); }
-        const r = rawHash();
-        if (r && tabByKey.has(r)) activate(r, { syncHash: false });
-        else if (r) activate(fallbackKey(), { syncHash: true });
-        else activate(resolveInitialKey(), { syncHash: false });
-      } else { activate(resolveInitialKey(), { syncHash: false }); }
+        activateFromHash();
+      } else { activate(fallbackKey(), { syncHash: false }); }
       return true;
     }
     function register(key, handlers) {
@@ -168,15 +161,7 @@
       if (initialized && activeKey === k) ensureLoaded(k);
     }
     const clearCache = () => { inFlight.forEach(e => { e.controller.abort(); if (e.panel) e.panel.setAttribute('aria-busy', 'false'); }); inFlight.clear(); cache.clear(); };
-    function destroy() {
-      if (hashBound && typeof root.removeEventListener === 'function') root.removeEventListener('hashchange', activateFromHash);
-      hashBound = false;
-      tabListeners.forEach(({ tab, onClick, onKeydown }) => { if (typeof tab.removeEventListener === 'function') { tab.removeEventListener('click', onClick); tab.removeEventListener('keydown', onKeydown); } });
-      tabListeners = []; clearCache();
-      if (boundList && boundList.dataset) delete boundList.dataset.ltBound;
-      boundList = null; tabEntries = []; tabByKey = new Map(); activeKey = null; initialized = false;
-    }
-    return { init, register, activate, reload, clearCache, destroy, getActiveKey: () => activeKey, renderSkeleton, renderError, announce, escapeHtml };
+    return { init, register, activate, reload, clearCache, renderSkeleton, renderError, announce, escapeHtml };
   }
   const OVR_TIERS = [[80,'#6fa8ff'],[70,'#2fc4d8'],[60,'#2ecc71'],[55,'#7daf24'],[50,'#b7b020'],[45,'#d4ac0d'],[40,'#f1c40f'],[35,'#f39c12'],[30,'#f08c2e'],[25,'#f28540'],[20,'#f68279']];
   const RANKINGS_EMPTY = '<div class="lt-empty"><p>No positional rankings available yet. Run a league refresh once player ratings and prospects are loaded to populate rankings.</p><a class="lt-cta" href="/settings">Open Settings</a></div>';
