@@ -158,7 +158,7 @@ def test_the_player_read_is_one_query_however_many_players_the_league_has(league
     conn.set_trace_callback(statements.append)
     zr.player_balls(conn, 1, "batter", YEAR)
     selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
-    assert len(selects) == 1 and "plate_appearances" in selects[0], "the hands come in the same read"
+    assert len(selects) == 1 and "hit_loc" in selects[0], "the hands come in the same read"
 
 
 def test_the_league_read_is_one_grouped_pass_cached_for_a_minute(built, league, monkeypatch):
@@ -166,16 +166,20 @@ def test_the_league_read_is_one_grouped_pass_cached_for_a_minute(built, league, 
     cuts = cuts_of(conn)
     now = [1000.0]
     monkeypatch.setattr(reader, "_now", lambda: now[0])
+    reader.league_ev_unit(conn)                       # the unit is detected once and cached by its own TTL; not part of the league read
     statements: list[str] = []
     conn.set_trace_callback(statements.append)
+
+    def reads() -> int:
+        return len([s for s in statements if "hit_loc" in s])          # the league read is the only statement that selects the location
+
     a = zr.league_matchups(conn, YEAR, cuts)
-    n_first = len([s for s in statements if "plate_appearances" in s])
-    assert n_first == 1
+    assert reads() == 1
     b = zr.league_matchups(conn, YEAR, cuts)
-    assert b is a and len([s for s in statements if "plate_appearances" in s]) == 1, "the second request reads nothing"
+    assert b is a and reads() == 1, "the second request reads nothing"
     now[0] += zr.TTL + 1
     zr.league_matchups(conn, YEAR, cuts)
-    assert len([s for s in statements if "plate_appearances" in s]) == 2, "after the TTL it reads again"
+    assert reads() == 2, "after the TTL it reads again"
 
 
 def test_league_matchups_count_each_ball_once_in_its_matchup(built):
