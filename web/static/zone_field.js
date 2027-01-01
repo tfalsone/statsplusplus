@@ -4,7 +4,7 @@
  * the toggle only dims the other field).
  *
  * The fan: six lateral outfield blocks by four depth rings (ordered, equal in size, never feet), a thin cell on each foul line, an outer ring of
- * eight home-run wedges beyond the fence, four infield lanes and a thin ring on each side for balls through or over the infield. A cell is red
+ * eight home-run wedges beyond the fence, four infield lanes and a thin ring on each side for balls through the infield. A cell is red
  * where more of his balls went than the league's at the same matchup, blue where fewer, unfilled near the league; the server has already faded
  * the share toward the league's when there are few balls, so `tone` (-1..1) is all this file needs. Colour here means more or fewer, not better
  * or worse, and the legend says so. Numbers are in the hover tooltip (pointer only), in a text summary and in a visually hidden table.
@@ -29,7 +29,7 @@
   var LINES = { L: [135, 131], R: [49, 45] };
   var THIRDS = [[135, 99.4], [99.4, 80.6], [80.6, 45]];
   var BLOCK_NAMES = ['left-line block', 'left-centre block', 'centre-left block', 'centre-right block', 'right-centre block', 'right-line block'];
-  var LANE_WORDS = ['third-base side', 'shortstop side', 'second-base side', 'first-base side'];
+  var LANE_WORDS = ['left lane', 'left-centre lane', 'right-centre lane', 'right lane'];          /* positions on the drawing, not fielders */
 
   function make(tag, cls, text) {
     var e = document.createElement(tag);
@@ -66,9 +66,9 @@
     if (p[0] === 'wedge') { return 'Home-run wedge ' + (+p[1] + 1) + ' of 8 from the left-field line, beyond the fence'; }
     if (p[0] === 'lane') {
       var i = LANES.map(function (l) { return l[0]; }).indexOf(p[1]);
-      return 'Infield lane ' + (i + 1) + ' of 4, ' + LANE_WORDS[i];
+      return 'Infield, ' + LANE_WORDS[i] + ' (' + (i + 1) + ' of 4 from the left)';
     }
-    return 'Through or over the infield, ' + (p[1] === 'L' ? 'left' : 'right') + ' half';
+    return 'Through the infield, ' + (p[1] === 'L' ? 'left' : 'right') + ' half';
   }
   function tip(key, c, who) {
     return describe(key) + ': ' + c.n + ' of ' + c.den + ' ' + WHAT[key.split(':')[0]] + ' (' + pct(c.share) + '). League ' + who + ': ' +
@@ -198,7 +198,7 @@
       col.appendChild(fig);
       var lab = make('div', 'zf-lab');
       lab.appendChild(make('b', null, fl.title));
-      lab.appendChild(make('span', 'zf-n', fl.n + ' batted balls'));
+      lab.appendChild(make('span', 'zf-n', fl.n ? fl.n + ' batted balls' : 'No batted balls in this matchup yet'));       /* an empty field still draws, neutral */
       col.appendChild(lab);
       col.appendChild(table(fl, who));
       pair.appendChild(col);

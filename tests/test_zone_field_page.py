@@ -13,7 +13,8 @@ TEMPLATES = _ROOT / "web" / "templates"
 
 # what the owner removed from the field, in the UI's words: nothing here may come back
 FORBIDDEN = ("unplaced", "can't be placed", "cannot be placed", "confidence", "too few", "not enough", "minimum", "at least", "pop-up", "pop up",
-             "shallow", "deep ", "amber", "violet", "purple", "yellow")
+             "shallow", "deep ", "amber", "violet", "purple", "yellow",
+             "shortstop", "third-base", "second-base", "first-base", "or over the infield")     # no fielder words: the owner removed fielder labels
 
 
 def _words(text: str) -> str:

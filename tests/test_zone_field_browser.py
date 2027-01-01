@@ -84,7 +84,8 @@ def test_a_cell_colour_is_red_for_more_and_blue_for_fewer_and_the_hover_shows_th
     tip = pg.locator("#zone-field .zf-tip")
     pg.wait_for_function("() => !document.querySelector('#zone-field .zf-tip').hidden")
     t = tip.inner_text()
-    assert " of " in t and "League" in t and "points" in t or "level with the league" in t
+    assert " of " in t and "League" in t and ("points" in t or "level with the league" in t)
+    assert not any(w in t for w in ("shortstop", "third-base", "second-base", "first-base")), "no fielder words"
 
 
 def test_the_toggle_asks_for_a_hand_dims_the_other_field_and_filters_the_map(ctx, base_url):
@@ -135,3 +136,95 @@ def test_a_player_with_few_balls_still_draws_both_fields(ctx, base_url):
     pg = open_page(ctx, base_url, 200)
     f = field(pg)
     assert f.locator("svg.zf-svg").count() == 2 and f.locator("svg.zf-svg").first.locator("path.zf-cell").count() == 40
+
+
+# --- review round 1
+
+
+def settled(pg, hand):
+    pg.wait_for_function("(h) => document.querySelector('#batted-balls .bbc-hb[data-hand=' + h + ']').getAttribute('aria-pressed') === 'true'"
+                         " && !document.getElementById('batted-balls').hasAttribute('aria-busy')", arg=hand)
+
+
+def test_the_keyboard_can_work_the_toggle_and_the_focus_stays_on_the_button(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    field(pg)
+    pg.locator("#batted-balls .bbc-hb[data-hand=all]").focus()
+    pg.keyboard.press("Tab")
+    assert pg.evaluate("document.activeElement.getAttribute('data-hand')") == "L"
+    pg.keyboard.press("Enter")
+    settled(pg, "L")
+    pg.wait_for_selector("#zone-field .zf-col[data-hand=R].zf-dim")
+    assert pg.evaluate("document.activeElement.getAttribute('data-hand')") == "L", "focus stays on the button that was pressed"
+    pg.keyboard.press("Tab")
+    pg.keyboard.press("Space")
+    settled(pg, "R")
+    assert pg.evaluate("document.activeElement.getAttribute('data-hand')") == "R"
+    assert "vs RHP" in pg.locator("#batted-balls [data-bbc=live]").inner_text(), "the change is announced"
+    assert pg.locator("#batted-balls .bbc-n").inner_text().endswith("batted balls vs RHP")
+    assert pg.errors == []
+
+
+def test_rapid_toggling_ends_on_the_last_choice_and_a_late_reply_is_ignored(ctx, base_url):
+    import time
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    field(pg)
+
+    def slow_left(route):
+        if "hand=L" in route.request.url:
+            time.sleep(0.6)                    # the first click's reply arrives after the second one's
+        route.continue_()
+    pg.route("**/api/player/*/batted-balls*", slow_left)
+    pg.locator("#batted-balls .bbc-hb[data-hand=L]").click()
+    pg.locator("#batted-balls .bbc-hb[data-hand=R]").click()
+    settled(pg, "R")
+    pg.wait_for_timeout(900)
+    assert pg.locator("#batted-balls .bbc-hb[aria-pressed=true]").inner_text() == "vs RHP"
+    assert pg.locator("#zone-field .zf-col[data-hand=L].zf-dim").count() == 1 and pg.locator("#zone-field .zf-col[data-hand=R].zf-dim").count() == 0
+    assert pg.locator("#batted-balls .bbc-n").inner_text().endswith("vs RHP")
+
+
+def test_a_failed_matchup_says_so_keeps_the_card_and_try_again_asks_for_it(ctx, base_url):
+    pg = open_page(ctx, base_url, 100)
+    card(pg)
+    field(pg)
+    fail = {"on": True}
+    pg.route("**/api/player/*/batted-balls*", lambda route: route.fulfill(status=500, body="no") if fail["on"] and "hand=L" in route.request.url else route.continue_())
+    pg.locator("#batted-balls .bbc-hb[data-hand=L]").click()
+    pg.wait_for_selector("#batted-balls [data-bbc=status]:not([hidden])")
+    assert pg.locator("#batted-balls [data-bbc=status]").inner_text().startswith("Could not load this matchup. The card still shows vs all.")
+    assert pg.locator("#batted-balls .bbc-hb[aria-pressed=true]").inner_text() == "vs all" and pg.locator("#batted-balls svg.sc-map").count() == 1
+    fail["on"] = False
+    pg.locator("#batted-balls .bbc-retry").click()
+    settled(pg, "L")
+    assert pg.locator("#batted-balls [data-bbc=status]").is_hidden() and pg.evaluate("document.activeElement.getAttribute('data-hand')") == "L"
+
+
+def test_a_left_handed_hitter_has_oppo_on_the_left_and_pull_on_the_right(ctx, base_url):
+    pg = open_page(ctx, base_url, 200)
+    f = field(pg)
+    for svg in f.locator("svg.zf-svg").all():
+        assert svg.locator("text").evaluate_all("els => els.map(e => e.textContent)") == ["Oppo", "Center", "Pull"]
+
+
+def test_a_field_with_no_balls_says_so_in_one_line_and_still_draws(ctx, base_url):
+    import json as _json
+    pg = ctx.new_page()                                # the route is in place before the page asks for its data
+
+    def empty_left(route):
+        resp = route.fetch()
+        d = resp.json()
+        f = d["field"]["fields"][0]
+        f["n"] = f["balls"] = 0
+        for c in f["cells"].values():
+            c.update(n=0, den=0, share=0.0, shown=c["league"], tone=0.0)
+        route.fulfill(response=resp, body=_json.dumps(d), content_type="application/json")
+    pg.route("**/api/player/*/batted-balls*", empty_left)
+    pg.goto(f"{base_url}/player/100/statcast", wait_until="domcontentloaded")
+    field(pg)
+    labels = pg.locator("#zone-field .zf-n").all_inner_texts()
+    assert labels[0] == "No batted balls in this matchup yet" and labels[1].endswith("batted balls")
+    assert pg.locator("#zone-field .zf-col[data-hand=L] path.zf-cell").count() == 40
+    assert pg.locator("#zone-field .zf-col[data-hand=L] path.zf-cell.zf-more, #zone-field .zf-col[data-hand=L] path.zf-cell.zf-fewer").count() == 0

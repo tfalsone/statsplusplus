@@ -64,6 +64,7 @@
 
 /* the opposing-hand toggle, right of the season menu (#145): vs all, vs LHP, vs RHP (a pitcher's: vs LHB, vs RHB) */
 .bbc .bbc-hand { display: inline-flex; margin-left: 10px; border: 1px solid var(--text-dim); border-radius: 4px; overflow: hidden; font-size: 12px; font-weight: 400; }
+.bbc .bbc-hand[hidden] { display: none; }          /* beats the display above, whatever the order of the rules */
 .bbc .bbc-hb { font: inherit; font-size: 12px; min-height: 28px; padding: 3px 10px; color: var(--text); background: var(--bg); border: 0; cursor: pointer; }
 .bbc .bbc-hb + .bbc-hb { border-left: 1px solid var(--text-dim); }
 .bbc .bbc-hb[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 18%, var(--bg)); font-weight: 700; }
