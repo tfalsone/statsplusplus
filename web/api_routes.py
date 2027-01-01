@@ -793,7 +793,13 @@ def api_player_percentile_history(pid):
     fmt = request.args.get("format", "json")
     if fmt not in ("json", "html"):
         return jsonify({"error": "invalid format"}), 400
-    split_id = request.args.get("split", 1, type=int)
+    raw_split = request.args.get("split")
+    if raw_split is None:
+        split_id = 1
+    elif raw_split in ("1", "2", "3"):
+        split_id = int(raw_split)
+    else:
+        return jsonify({"error": "invalid split"}), 400
     role = get_db().execute("SELECT role FROM players WHERE player_id=?", (pid,)).fetchone()
     if not role:
         return jsonify({"error": "not found"}), 404

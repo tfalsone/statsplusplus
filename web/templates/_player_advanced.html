@@ -20,15 +20,15 @@
   <td class="ph-cell{% if not qualified %} ph-unqualified{% endif %}" style="--pctile:{{ pctile }}; --ph-bg: {{ r }},{{ g }},{{ b }}"{% if with_data %} data-pctile="{{ pctile }}" data-stat="{{ disp }}"{% endif %}><span class="ph-val">{{ disp }}</span><span class="ph-pctile" style="--pctile:{{ pctile }}">{{ pctile }}{{ ord }} {{ suffix }}</span></td>
 {%- endmacro %}
 {% set active_split = split_id|default(1) %}
-{% if not pctile_history_all and not fld_pctile_history %}
+{% if active_split == 1 and not pctile_history_all and not fld_pctile_history %}
 {{ empty_state("No percentile history available for this player yet.") }}
 {% else %}
-{% if pctile_history_all %}
+{% if pctile_history_all or active_split != 1 %}
   <div class="panel" style="max-width:100%">
     <div class="ph-header">
       <h2>{{ "Pitching" if is_pitcher else "Batting" }} Percentiles by Season
-        <span class="ph-toggle" onclick="togglePctileDisplay(this)">Show Percentiles</span>
-        {% if pctile_history %}
+        {% if pctile_history_all %}<span class="ph-toggle" onclick="togglePctileDisplay(this)">Show Percentiles</span>{% endif %}
+        {% if pctile_history or active_split != 1 %}
         <span class="ph-split-btns">
           <button class="split-btn{% if active_split == 1 %} active{% endif %}" onclick="loadPctileHistory({{ player_id }}, 1, this)">Overall</button>
           <button class="split-btn{% if active_split == 2 %} active{% endif %}" onclick="loadPctileHistory({{ player_id }}, 2, this)">vs L</button>
@@ -58,6 +58,7 @@
       {% endif %}
     </div>
     <div class="pctile-history-table-wrap">
+    {% if pctile_history_all %}
     <table class="pctile-history-table">
       <thead><tr>
         <th class="ph-stat-col">Season</th><th class="left">Level</th><th class="ph-sample-col">{{ pctile_history_all.sample_label }}</th>
@@ -66,7 +67,7 @@
       <tbody>
         {% for row in pctile_history_all.rows %}
         <tr>
-          <td class="ph-year">{{ row.year }}</td><td class="left" style="font-size:11px">{{ row.level_label }}</td><td class="ph-sample">{{ row.sample }}</td>
+          <td class="ph-year">{{ row.year }}</td><td class="left" style="font-size:11px">{{ row.level_label }}</td><td class="ph-sample">{% if pctile_history_all.sample_label == "IP" %}{{ row.sample|fmt_ip }}{% else %}{{ row.sample }}{% endif %}</td>
           {% for sl in pctile_history_all.stat_labels %}
             {% if sl.label in row.stats %}{% set v = row.stats[sl.label] %}{{ _ph_cell(v.value, v.pctile, v.fmt, qualified=v.qualified) }}{% else %}<td class="ph-cell ph-empty">—</td>{% endif %}
           {% endfor %}
@@ -84,6 +85,9 @@
       </tr></tfoot>
       {% endif %}
     </table>
+    {% else %}
+    {{ empty_state("No split percentile history available for this split.") }}
+    {% endif %}
     </div>
   </div>
 {% endif %}
