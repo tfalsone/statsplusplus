@@ -63,12 +63,9 @@ def test_the_tab_bar_marks_statcast_current_and_links_every_other_tab_back_to_th
 
 
 def test_the_statcast_tab_sits_after_advanced_when_there_is_one(client_a):
-    bar = tab_bar(page(client_a, "/player/100"))
-    labels = re.findall(r">([A-Za-z]+)</(?:a|button)>", bar)
-    assert "Statcast" in labels
-    if "Advanced" in labels:
-        assert labels.index("Statcast") > labels.index("Advanced")
-    assert labels[0] == "Overview"
+    for url in ("/player/100", "/player/100/statcast"):
+        labels = re.findall(r">([A-Za-z]+)</(?:a|button)>", tab_bar(page(client_a, url)))
+        assert labels[0] == "Overview" and labels[-1] == "Statcast"
 
 
 def test_the_overview_has_no_teaser_panel_and_the_stats_panel_has_one_statcast_line(client_a):

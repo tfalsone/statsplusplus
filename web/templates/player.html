@@ -1115,11 +1115,11 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   {{ tab_item('overview', 'Overview') }}
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}{{ tab_item('stats', 'Stats') }}{% endif %}
   {% if p.has_pctile_history %}{{ tab_item('advanced', 'Advanced') }}{% endif %}
-  {% if statcast_page and show_batted_balls %}<a class="tab active" href="{{ url_for('player.statcast', pid=p.player_id) }}" aria-current="page">Statcast</a>{% endif %}
   {% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}{{ tab_item('development', 'Development') }}{% endif %}
   {% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}{{ tab_item('outlook', 'Outlook') }}{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}{{ tab_item('valuation', 'Valuation') }}{% endif %}
-  {% if not statcast_page %}</div>{% if show_batted_balls %}<a class="tab" href="{{ url_for('player.statcast', pid=p.player_id) }}">Statcast</a>{% endif %}{% endif %}
+  {% if not statcast_page %}</div>{% endif %}
+  {% if show_batted_balls %}<a class="tab{{ ' active' if statcast_page }}" href="{{ url_for('player.statcast', pid=p.player_id) }}"{% if statcast_page %} aria-current="page"{% endif %}>Statcast</a>{% endif %}
 </div>
 {% if not statcast_page %}{{ live_region('lt-live-status') }}{% endif %}
 

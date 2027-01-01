@@ -244,7 +244,7 @@ def test_at_390_px_the_card_stacks_inside_itself_and_the_tab_bar_scrolls_inside_
     assert m["barClient"] <= m["vw"], m                              # the bar is no wider than the window ...
     assert m["barScroll"] > m["barClient"], m                        # ... and its tabs overflow it, so it scrolls inside itself
     assert m["curLabel"] == "Statcast" and m["curInView"] and m["barScrollLeft"] > 0, m      # the current tab was scrolled into view in the bar
-    assert abs(m["curCentre"] - m["barCentre"]) <= 2, m                                       # and centred in it (it can be: tabs are on both sides)
+    assert abs((m["barScroll"] - m["barClient"]) - m["barScrollLeft"]) <= 2, m                # scrolled to the trailing Statcast tab
     pg.evaluate("document.querySelector('.tab-bar-scroll').scrollLeft = 3")                   # a resize does not undo what the user does with the bar
     pg.set_viewport_size({"width": 400, "height": 800})
     pg.wait_for_timeout(300)
