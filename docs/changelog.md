@@ -4,6 +4,17 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 176 — The zone field card and the opposing-hand toggle (`#145`, page half)
+
+- **The card.** `web/templates/_zone_field.html`, `web/static/zone_field.js` and `zone_field.css`: under the batted-ball card on `/player/<id>/statcast`, a fan seen from behind home plate, one field per opposing hand side by side (vs LHP and vs RHP for a hitter, vs LHB and vs RHB for a pitcher). Six outfield blocks by four depth rings, two foul-line cells, eight home-run wedges, four infield lanes and two side rings. Red is a bigger share of his balls than the league's at the same matchup, blue a smaller one, unfilled near the league; the legend says this is more or fewer, not better or worse. The colours are the Recent form panel's. Home plate points at the catcher.
+- **Decisions applied.** No fielder labels on the lanes, no depth words on the rings, no pop-up strip, no near-plate disc, no share of balls left out, no confidence marks, no minimum number of balls (a hand with none draws neutral), hover-only numbers, an `aria-label` with each field's most common zones and a visually hidden table.
+- **The toggle.** `batted_balls.js`: vs all, vs LHP, vs RHP (a pitcher's vs LHB, vs RHB) right of the season menu. A hand asks the route again with `?hand=`, dims the other field and limits the map, class shares, exit velocity, hard-hit, sweet-spot and barrels to that hand against the league at the same matchup. The headline, the results verdict, expected and actual wOBA on contact and sprint speed come from the season aggregate, which has no hand split; they stay on all his balls and the card says so. The two cards share one request: `batted_balls.js` announces each reply with a `statcast:data` event.
+- **Tests.** `tests/test_zone_field_page.py` (removed wording, plate orientation, token equality, the frontend rules), `tests/test_zone_field_browser.py` (Playwright: forty cells per field, labels, colours, hover counts, the toggle, narrow stacking).
+- **Evidence.** `docs/screenshots/145-spray-field/` (synthetic fixture league, desktop and 390 px, hitter, left-handed hitter, 25-ball early season, pitcher, toggle, hover) and an axe-core run of the card and toggle with zero critical or serious violations.
+- **Docs.** `docs/frontend_guide.md`, `docs/system_overview.md`.
+
+---
+
 ## Session 175 — Zone field data and the hand filter (`#145`, data half)
 
 - **`src/statsplusplus/hit_zones.py`.** The decoded `hit_loc` table: each code is in one of 40 drawn cells (six lateral outfield blocks by four ordered depth rings, two down-the-line cells, eight home-run wedges, four infield lanes, two side cells) or in none. Pure functions for cell counts, shares, the early-season fade and the colour tone. The fade blends his share toward the league's by `n / (n + 40)`, where `n` is the balls the share is taken over (outfield, infield or home runs). No minimum of balls anywhere; every cell is always present.
