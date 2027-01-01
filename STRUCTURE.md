@@ -17,6 +17,7 @@ statsplusplus/
 │   ├── presentation.py             # Display thresholds and labels (bust flag, bust/risk colours, draft profile-pill cut-offs); Jinja global `pres` + CLI
 │   ├── exit_velo_unit.py           # The unit (mph or km/h) of a league's stored exit velocity: detection rule, setting parser, conversion (#145)
 │   ├── contact_quality.py          # League-internal contact quality: expected wOBA of a batted ball from exit velocity and launch angle, plus its validation gate; pure, display only (#145)
+│   ├── hit_zones.py                # The zone field's code table (hit_loc code to drawn cell), counts, shares and the early-season fade; pure, display only (#145)
 │   ├── rolling_stats.py            # Rolling-window PA stats (wOBA, OPS, AVG/OBP/SLG, K%, BB%, K-BB%, a pitcher's FIP) for a batter or a pitcher's BF; pure, display only (#145)
 │   ├── projections.py              # Depth chart / spring helpers: position assignment, playing-time allocation, roster availability, OPS+/ERA/FIP display projections
 │   ├── updates.py                  # GitHub update check (cached) + "What's New" highlights gating
@@ -67,6 +68,7 @@ statsplusplus/
 │   │   ├── atbats_ingest.py            # /atbats plate appearances → plate_appearances (display only; runs as a detached background step after a refresh, with its own lock)
 │   │   ├── batted_ball_aggregate.py    # Per-season batted-ball aggregate from plate_appearances → batted_ball_season + batted_ball_league_season (counts and sums, league-relative thresholds; built after the ingest)
 │   │   ├── pitcher_contact_rank.py     # Batted-ball percentile rows for a pitcher's panel (#145): ranked against same-role pitchers with 50+ batted balls allowed
+│   │   ├── zone_reader.py              # The balls behind the zone field and the hand toggle: a player's balls with the opposing hand, the league per matchup (one grouped read, 60 s cache), the field payload (#145)
 │   │   ├── batted_ball_profile.py      # The Statcast tab's batted-ball card data: headline phrases, results gauge, Statcast map data, exact figures (#145)
 │   │   ├── calibrate.py               # Per-league model calibration
 │   │   ├── fv_calc.py                  # Batch FV/surplus computation
