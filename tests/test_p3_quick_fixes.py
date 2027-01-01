@@ -120,8 +120,8 @@ def test_player_page_renders_learning_pitch_hover_and_plain_pbabip_bar():
 
         orig_get_player = queries.get_player
 
-        def _with_learning_pitch_proj(pid):
-            data = orig_get_player(pid)
+        def _with_learning_pitch_proj(pid, *args, **kwargs):
+            data = orig_get_player(pid, *args, **kwargs)
             data["tool_proj"] = {
                 **data.get("tool_proj", {}),
                 "pitch:chg": unprojected_pitch(20, 55),

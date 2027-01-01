@@ -543,7 +543,13 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
     return out
 
 
-def get_player(pid):
+def _has_pctile_history(conn, pid: int, is_pitcher: bool, has_ratings: bool) -> bool:
+    """Cheap indexed existence check for batting/pitching or MLB fielding percentile history."""
+    q = f"SELECT 1 FROM {'pitching_stats' if is_pitcher else 'batting_stats'} WHERE player_id=? AND split_id=1 AND {'ip' if is_pitcher else 'ab'} > 0 LIMIT 1"
+    return bool(has_ratings and (conn.execute(q, (pid,)).fetchone() or conn.execute(
+        "SELECT 1 FROM mlb_fielding_stats WHERE player_id=? AND position > 1 AND g > 0 LIMIT 1", (pid,)).fetchone()))
+
+def get_player(pid, include_pctile_history: bool = True):
     conn = get_db()
     year = get_cfg().year
 
@@ -1713,9 +1719,14 @@ def get_player(pid):
             (pid,)).fetchall()]
 
     # Percentile history for Advanced tab
-    pctile_history = get_percentile_history(pid, is_pitcher=is_pitcher)
-    pctile_history_all = get_percentile_history_all_levels(pid, is_pitcher=is_pitcher)
-    fld_pctile_history = get_fielding_percentile_history(pid) if fielding_stats else None
+    if include_pctile_history:
+        pctile_history = get_percentile_history(pid, is_pitcher=is_pitcher)
+        pctile_history_all = get_percentile_history_all_levels(pid, is_pitcher=is_pitcher)
+        fld_pctile_history = get_fielding_percentile_history(pid) if fielding_stats else None
+        has_pctile_history = bool(pctile_history_all or fld_pctile_history)
+    else:
+        pctile_history = pctile_history_all = fld_pctile_history = None
+        has_pctile_history = _has_pctile_history(conn, pid, is_pitcher, bool(rd))
 
     # Prospect comps
     prospect_comps = None
@@ -2068,7 +2079,7 @@ def get_player(pid):
         "fielding_pctiles": fielding_pctiles, "fld_pctile_years": fld_pctile_years,
         "bat_percentiles": bat_percentiles, "bat_pctile_splits": bat_pctile_splits,
         "pctile_year": pctile_year, "pctile_years": pctile_years_available,
-        "pctile_history": pctile_history, "pctile_history_all": pctile_history_all, "fld_pctile_history": fld_pctile_history,
+        "pctile_history": pctile_history, "pctile_history_all": pctile_history_all, "fld_pctile_history": fld_pctile_history, "has_pctile_history": has_pctile_history,
         "prospect_comps": prospect_comps, "comp_stats": comp_stats, "pap": pap,
         "snapshot_deltas": snapshot_deltas,
         "dev_history": dev_history,
