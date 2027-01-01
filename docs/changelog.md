@@ -4,6 +4,13 @@ Completed and deferred work items, organized by session. Moved from `task_list.m
 
 ---
 
+## Session 175 — Global nav progress bar, pending link state & guarded intent prefetch (`#142`, slice 4a)
+
+- **`web/templates/base.html` & `web/static/nav_progress.{css,js}`.** Added global immediate click feedback (2px `--green` top indeterminate bar `#np-bar` at `z-index: 980`, `.np-pending` pulsing dot on clicked links, `#np-live-status` polite status announcing `"Loading <Label>…"`) with strict exclusions (`defaultPrevented`, non-left/modifier clicks, `_blank`, `download`, `#...`, cross-origin, `/switch-league/*`, `/refresh*`, `/api/*`, `/onboard*`), `pageshow`/`pagehide`/`load`/10s fallback resets, `prefers-reduced-motion: reduce` static bar, and guarded `cache: "no-store"` intent prefetch (`pointerenter` 65ms debounce, `pointerdown`, `focusin` within `header`/`.org-nav`/`.breadcrumb`/`footer`/`#search-results`, `X-SPP-Prefetch: 1`, per-league 30s TTL + in-flight dedup, cleared on `/switch-league/*`, `saveData` guard). Passing `active_league_slug` via `<script type="application/json" id="np-bootstrap">` adds zero Jinja-interpolated `<script>` blocks.
+- **`tests/web/test_nav_progress.py`.** Verified `.np-*` CSS token/scoping hygiene, `node --check`, Playwright click/exclusion/reset/10s-timer flows, guarded prefetch/dedup/league-switch-clear/`saveData`, and reduced-motion computed styles.
+
+---
+
 ## Session 174 — Each `/atbats` pull is authoritative for its seasons (`#217`, `#145`)
 
 - **`data/atbats_ingest.py`.** The API can renumber plate-appearance ids between at-bat imports, and the table key is `(season, pa_id)`, so a second pull left a second copy of every renumbered plate appearance and let a reused id overwrite an unrelated row. The ingest now stages the response in a TEMP table while it downloads (no lock on the database file during the paced download) and writes only after the whole response was read, in one short transaction, season by season. A season is written only when the response holds every distinct plate appearance already stored for it, compared by content (every column except `pa_id`). Then the rows whose id the response lacks are deleted and the response is upserted, so the stored season equals the last pull. When the response lacks any stored content, the season is left exactly as it was: no delete and no overwrite, and a warning names it. A failed read, a login page, an empty body, a header-only CSV and the "not imported" answer write nothing. Seasons not in the response are untouched. The result dict gains `removed`.
