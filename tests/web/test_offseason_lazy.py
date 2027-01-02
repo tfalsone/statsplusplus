@@ -17,8 +17,7 @@ def test_offseason_lazy_assets_and_markup() -> None:
     js, tpl = _JS.read_text(encoding="utf-8"), _TPL.read_text(encoding="utf-8")
     for tok in ("LeagueTabs", "renderSkeleton", "renderError", "AbortController", "/api/set-offseason-phase", "/api/offseason/phase/", "OffseasonPanels"):
         assert tok in js
-    if _NODE:
-        assert subprocess.run([_NODE, "--check", str(_JS)], capture_output=True, text=True).returncode == 0
+    if _NODE: assert subprocess.run([_NODE, "--check", str(_JS)], capture_output=True, text=True).returncode == 0
     for tok in ('/static/league_tabs.css', '/static/league_tabs.js" defer', '/static/offseason_tabs.js" defer',
                 "live_region('offseason-live-status')", 'id="offseason-phase-hint"', 'data-phase-label="{{ ph.label }}"',
                 'aria-pressed=', 'window.OffseasonPanels', 'dataset.offseasonBound'):
@@ -43,6 +42,13 @@ def _seed_offseason_data(league_dir: Path) -> None:
     conn.close()
 
 
+def _wait_held(page, bucket: list) -> None:
+    for _ in range(100):
+        if bucket: return
+        page.wait_for_timeout(10)
+    raise AssertionError("expected intercepted request")
+
+
 @pytest.fixture(scope="module")
 def _live_pw(tmp_path_factory: pytest.TempPathFactory):
     sync_api = pytest.importorskip("playwright.sync_api")
@@ -63,7 +69,7 @@ def _live_pw(tmp_path_factory: pytest.TempPathFactory):
         with sync_api.sync_playwright() as pw:
             try: browser = pw.chromium.launch()
             except Exception as exc: pytest.skip(f"Chromium unavailable: {exc}")
-            yield browser, f"http://127.0.0.1:{srv.server_port}"; browser.close()
+            yield browser, f"http://127.0.0.1:{srv.server_port}", sp; browser.close()
     finally:
         srv.shutdown(); th.join(5); remove_fixture("_os_lz")
         for k, v in zip(("STATSPP_DATA_DIR", "STATSPP_LEAGUE"), prev):
@@ -72,8 +78,8 @@ def _live_pw(tmp_path_factory: pytest.TempPathFactory):
 
 @pytest.mark.real_web
 def test_offseason_lazy_switch_rebind_and_rapid_clicks(_live_pw) -> None:
-    """AC-6: POST->GET order, no reload, focus kept, Trades untouched, FA/Rule5 rebind, rapid abort."""
-    browser, base = _live_pw
+    """AC-6: POST->GET order, no reload, focus kept, Trades untouched, FA/Rule5 rebind, GET abort & POST serialize."""
+    browser, base, state_path = _live_pw
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page(); events: list[str] = []
     page.on("request", lambda r: events.append(f"{r.method} {r.url.split(base)[-1]}") if "/api/" in r.url else None)
@@ -93,13 +99,10 @@ def test_offseason_lazy_switch_rebind_and_rapid_clicks(_live_pw) -> None:
 
     page.select_option("#fa-pos", "1B")
     assert page.evaluate("Array.from(document.querySelectorAll('#fa-table tbody tr.fa-row')).filter(r => r.style.display !== 'none').length") == 1
-    page.select_option("#fa-pos", "")
-    page.evaluate("window.OffseasonPanels.bind(document.getElementById('offseason-phase-body'))")
-    page.locator("#fa-table .fa-add-btn").first.click()
-    assert page.text_content("#fa-cart-count") == "(1)"
+    page.select_option("#fa-pos", ""); page.evaluate("window.OffseasonPanels.bind(document.getElementById('offseason-phase-body'))")
+    page.locator("#fa-table .fa-add-btn").first.click(); assert page.text_content("#fa-cart-count") == "(1)"
     assert page.locator("#fa-budget-editor").get_attribute("hidden") is not None
-    page.locator("#fa-budget-edit").click()
-    assert page.locator("#fa-budget-editor").get_attribute("hidden") is None
+    page.locator("#fa-budget-edit").click(); assert page.locator("#fa-budget-editor").get_attribute("hidden") is None
     page.locator('#fa-table th[data-sort="num"]').first.click()
     assert page.locator("#fa-table th.sort-asc, #fa-table th.sort-desc").count() == 1
 
@@ -109,46 +112,58 @@ def test_offseason_lazy_switch_rebind_and_rapid_clicks(_live_pw) -> None:
     assert page.text_content("#r5-pool-count") == "1"
     page.select_option("#r5-ready-filter", "all"); assert page.text_content("#r5-pool-count") == "2"
 
-    held = []
+    # Rapid GET abort: hold arbitration GET in flight, click All, then try fulfilling stale GET
+    held: list = []
     page.route("**/api/offseason/phase/arbitration", lambda rt: held.append(rt))
-    page.locator('.phase-step[data-phase="arbitration"]').click(); page.wait_for_timeout(40)
+    page.locator('.phase-step[data-phase="arbitration"]').click(); _wait_held(page, held)
     page.locator(".phase-clear").click(); page.wait_for_selector("h2.sr-title")
     page.wait_for_function("document.getElementById('offseason-phase-body').getAttribute('aria-busy') === 'false'")
-    page.unroute("**/api/offseason/phase/arbitration")
-    assert page.locator(".phase-clear").get_attribute("aria-pressed") == "true" and page.locator("#fa-table").count() == 1 and page.locator("#r5-pool").count() == 1
+    try: held[0].fulfill(status=200, content_type="text/html", body='<div id="stale-arb"><h2>Arbitration</h2></div>')
+    except Exception: pass
+    page.wait_for_timeout(40); page.unroute("**/api/offseason/phase/arbitration")
+    assert page.locator("#stale-arb").count() == 0 and page.locator("h2.sr-title").count() == 1
+    assert page.locator(".phase-clear").get_attribute("aria-pressed") == "true" and page.locator("#fa-table").count() == 1
+
+    # Serialized/coalesced POST: hold first POST, rapidly click options -> rule5; zero overlap, final phase persisted
+    held_post, post_phases = [], []
+    def _on_post(rt):
+        post_phases.append((rt.request.post_data_json or {}).get("phase"))
+        held_post.append(rt) if len(post_phases) == 1 else rt.continue_()
+    page.route("**/api/set-offseason-phase", _on_post)
+    page.locator('.phase-step[data-phase="season_review"]').click(); _wait_held(page, held_post)
+    page.locator('.phase-step[data-phase="options"]').click(); page.locator('.phase-step[data-phase="rule5"]').click()
+    page.wait_for_timeout(40); assert post_phases == ["season_review"], f"Concurrent POST: {post_phases}"
+    held_post[0].continue_(); page.wait_for_selector("#r5-pool")
+    page.wait_for_function("document.getElementById('offseason-phase-body').getAttribute('aria-busy') === 'false'")
+    page.unroute("**/api/set-offseason-phase")
+    assert post_phases == ["season_review", "rule5"] and json.loads(state_path.read_text(encoding="utf-8"))["offseason_phase"] == "rule5"
     ctx.close()
 
 
 @pytest.mark.real_web
 def test_offseason_lazy_error_retry_spring_and_reduced_motion(_live_pw) -> None:
     """AC-6 & AC-3: GET/POST error + Retry, Spring full nav & exit cleanup, narrow + reduced motion."""
-    browser, base = _live_pw
+    browser, base, _ = _live_pw
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page(); page.goto(f"{base}/offseason", wait_until="load")
 
     fail_get = {"on": True}
     page.route("**/api/offseason/phase/arbitration", lambda rt: rt.fulfill(status=500, body="boom") if fail_get["on"] else rt.continue_())
-    page.locator('.phase-step[data-phase="arbitration"]').click()
-    page.wait_for_selector('#offseason-phase-body .lt-error[role="alert"]')
-    assert page.locator("#offseason-phase-body").get_attribute("aria-busy") == "false"
+    page.locator('.phase-step[data-phase="arbitration"]').click(); page.wait_for_selector('#offseason-phase-body .lt-error[role="alert"]')
+    assert page.locator("#offseason-phase-body").get_attribute("aria-busy") == "false" and "Failed" in (page.text_content("#offseason-live-status") or "")
     assert page.locator('.phase-step[data-phase="arbitration"]').get_attribute("aria-pressed") == "true"
-    assert "Failed" in (page.text_content("#offseason-live-status") or "")
     fail_get["on"] = False; page.locator("#offseason-phase-body .lt-retry").click()
-    page.wait_for_selector("#offseason-phase-body h2:has-text('Arbitration')")
-    assert page.evaluate("document.activeElement !== document.body")
+    page.wait_for_selector("#offseason-phase-body h2:has-text('Arbitration')"); assert page.evaluate("document.activeElement !== document.body")
     page.unroute("**/api/offseason/phase/arbitration")
 
     fail_post = {"on": True}
     page.route("**/api/set-offseason-phase", lambda rt: rt.fulfill(status=500, content_type="application/json", body='{"ok":false,"error":"err"}') if fail_post["on"] else rt.continue_())
-    page.locator('.phase-step[data-phase="options"]').click()
-    page.wait_for_selector('#offseason-phase-body .lt-error[role="alert"]')
+    page.locator('.phase-step[data-phase="options"]').click(); page.wait_for_selector('#offseason-phase-body .lt-error[role="alert"]')
     assert page.locator('.phase-step[data-phase="options"]').get_attribute("aria-pressed") == "true"
     fail_post["on"] = False; page.locator("#offseason-phase-body .lt-retry").click()
-    page.wait_for_selector("#offseason-phase-body h2:has-text('Contract Options')")
-    page.unroute("**/api/set-offseason-phase")
+    page.wait_for_selector("#offseason-phase-body h2:has-text('Contract Options')"); page.unroute("**/api/set-offseason-phase")
 
-    with page.expect_navigation(wait_until="load"):
-        page.locator('.phase-step[data-phase="spring"]').click()
+    with page.expect_navigation(wait_until="load"): page.locator('.phase-step[data-phase="spring"]').click()
     assert page.locator("#spring, [data-offseason-spring]").count() >= 1
     page.evaluate("window.__fromSpring = 'yes'")
     page.locator('.phase-step[data-phase="free_agency"]').click(); page.wait_for_selector("#fa-table")
@@ -157,9 +172,11 @@ def test_offseason_lazy_error_retry_spring_and_reduced_motion(_live_pw) -> None:
 
     rm_ctx = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
     rm_page = rm_ctx.new_page(); rm_page.goto(f"{base}/offseason", wait_until="load")
-    held_rm = []
+    held_rm: list = []
     rm_page.route("**/api/offseason/phase/rule5", lambda rt: held_rm.append(rt))
-    rm_page.locator('.phase-step[data-phase="rule5"]').click()
-    rm_page.wait_for_selector("#offseason-phase-body .lt-skel-bar")
+    rm_page.locator('.phase-step[data-phase="rule5"]').click(); rm_page.wait_for_selector("#offseason-phase-body .lt-skel-bar")
     assert rm_page.evaluate("getComputedStyle(document.querySelector('#offseason-phase-body .lt-skel-bar')).animationName") == "none"
+    for rt in held_rm:
+        try: rt.abort()
+        except Exception: pass
     rm_page.unroute("**/api/offseason/phase/rule5"); rm_ctx.close()
