@@ -543,7 +543,13 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
     return out
 
 
-def get_player(pid):
+def _has_pctile_history(conn, pid: int, is_pitcher: bool) -> bool:
+    """One indexed existence check for latest_ratings + MLB/MiLB stats or MLB fielding."""
+    t, c = ("pitching_stats", "ip") if is_pitcher else ("batting_stats", "ab")
+    r = conn.execute(f"SELECT EXISTS(SELECT 1 FROM latest_ratings WHERE player_id=?) AND (EXISTS(SELECT 1 FROM mlb_{t} WHERE player_id=? AND split_id=1 AND {c}>0) OR EXISTS(SELECT 1 FROM {t} WHERE player_id=? AND split_id=1 AND league_id IS NOT NULL AND {c}>0) OR EXISTS(SELECT 1 FROM mlb_fielding_stats WHERE player_id=? AND position>1 AND g>0))", (pid, pid, pid, pid)).fetchone()
+    return bool(r and r[0])
+
+def get_player(pid, include_pctile_history: bool = True):
     conn = get_db()
     year = get_cfg().year
 
@@ -1713,9 +1719,14 @@ def get_player(pid):
             (pid,)).fetchall()]
 
     # Percentile history for Advanced tab
-    pctile_history = get_percentile_history(pid, is_pitcher=is_pitcher)
-    pctile_history_all = get_percentile_history_all_levels(pid, is_pitcher=is_pitcher)
-    fld_pctile_history = get_fielding_percentile_history(pid) if fielding_stats else None
+    if include_pctile_history:
+        pctile_history = get_percentile_history(pid, is_pitcher=is_pitcher)
+        pctile_history_all = get_percentile_history_all_levels(pid, is_pitcher=is_pitcher)
+        fld_pctile_history = get_fielding_percentile_history(pid) if fielding_stats else None
+        has_pctile_history = bool(pctile_history_all or fld_pctile_history)
+    else:
+        pctile_history = pctile_history_all = fld_pctile_history = None
+        has_pctile_history = _has_pctile_history(conn, pid, is_pitcher)
 
     # Prospect comps
     prospect_comps = None
@@ -2068,7 +2079,7 @@ def get_player(pid):
         "fielding_pctiles": fielding_pctiles, "fld_pctile_years": fld_pctile_years,
         "bat_percentiles": bat_percentiles, "bat_pctile_splits": bat_pctile_splits,
         "pctile_year": pctile_year, "pctile_years": pctile_years_available,
-        "pctile_history": pctile_history, "pctile_history_all": pctile_history_all, "fld_pctile_history": fld_pctile_history,
+        "pctile_history": pctile_history, "pctile_history_all": pctile_history_all, "fld_pctile_history": fld_pctile_history, "has_pctile_history": has_pctile_history,
         "prospect_comps": prospect_comps, "comp_stats": comp_stats, "pap": pap,
         "snapshot_deltas": snapshot_deltas,
         "dev_history": dev_history,

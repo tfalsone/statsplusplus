@@ -41,7 +41,8 @@ def page(client, url, status=200):
 
 
 def tab_bar(html):
-    return re.search(r'<div class="tab-bar[^"]*">(.*?)</div>', html, re.S).group(1)
+    m = re.search(r'<div class="tab-bar[^"]*">(.*?)</div>\s*(?:<div id="lt-live-status"|<link|<div class="tab-content)', html, re.S)
+    return m.group(1) if m else re.search(r'<div class="tab-bar[^"]*">(.*?)</div>', html, re.S).group(1)
 
 
 def test_the_statcast_tab_has_the_card_and_the_map_script_and_none_of_the_other_tabs_content(client_a):
@@ -62,12 +63,9 @@ def test_the_tab_bar_marks_statcast_current_and_links_every_other_tab_back_to_th
 
 
 def test_the_statcast_tab_sits_after_advanced_when_there_is_one(client_a):
-    bar = tab_bar(page(client_a, "/player/100"))
-    labels = re.findall(r">([A-Za-z]+)</(?:a|button)>", bar)
-    assert "Statcast" in labels
-    if "Advanced" in labels:
-        assert labels.index("Statcast") == labels.index("Advanced") + 1
-    assert labels[0] == "Overview"
+    for url in ("/player/100", "/player/100/statcast"):
+        labels = re.findall(r">([A-Za-z]+)</(?:a|button)>", tab_bar(page(client_a, url)))
+        assert labels[0] == "Overview" and labels[-1] == "Statcast"
 
 
 def test_the_overview_has_no_teaser_panel_and_the_stats_panel_has_one_statcast_line(client_a):
@@ -75,7 +73,7 @@ def test_the_overview_has_no_teaser_panel_and_the_stats_panel_has_one_statcast_l
     assert 'id="recent-form"' in html and 'id="batted-balls"' not in html
     assert 'id="sc-teaser"' not in html and "statcast_teaser.js" not in html and "sc-teaser" not in html
     assert "batted_balls.js" not in html and "statcast_map.js" not in html and "statcast_overview.js" in html
-    assert re.search(r'<button class="tab active" data-tab="overview">', html), "the other tabs are still buttons"
+    assert re.search(r'<button[^>]*class="tab active"[^>]*data-tab="overview"', html), "the other tabs are still buttons"
     assert html.count('id="sc-line"') == 1
     assert html.index("snapshot-table") < html.index('id="sc-line"') < html.index('id="recent-form"'), "one line under the season's stats table, above Recent form"
     assert re.search(r'<a class="sc-line-link" href="/player/100/statcast" aria-label="See Statcast for [^"]+">See Statcast</a>', html)
@@ -111,8 +109,8 @@ def test_a_league_without_aggregates_has_no_tab_and_an_unknown_player_is_a_404(c
 
 
 def test_the_tab_link_target_is_never_used_as_a_selector(client_a):
-    html = page(client_a, "/player/100")
-    assert "querySelector('.tab-bar .tab[data-tab=\"' + want" not in html and "b.dataset.tab === want" in html
+    html, js = page(client_a, "/player/100"), (_ROOT / "web/static/player_tabs.js").read_text(encoding="utf-8")
+    assert "querySelector('.tab-bar .tab[data-tab=\"' + want" not in html and "player_tabs.js" in html and "dataset.tab" in js and "querySelector(" not in js.split("findTab")[1].split("openPlayerTab")[0]
 
 
 BRIEF_KEYS = {"show", "side", "season", "seasons", "bip", "min", "title", "gate", "state", "headline", "results"}
@@ -200,11 +198,11 @@ def _two_way(monkeypatch, pid):
     import queries
     real = queries.get_player
 
-    def both(p_id):
-        p = real(p_id)
+    def both(p_id, *args, **kwargs):
+        p = real(p_id, *args, **kwargs)
         if p is None or p_id != pid:
             return p
-        hit, pit = real(100), real(101)
+        hit, pit = real(100, *args, **kwargs), real(101, *args, **kwargs)
         p = dict(p, bat_stats=hit["bat_stats"], pit_stats=pit["pit_stats"], bat_splits=hit["bat_splits"], pit_splits=pit["pit_splits"],
                  ratings=pit["ratings"], hit_ratings=hit["ratings"], is_two_way=True)
         return p

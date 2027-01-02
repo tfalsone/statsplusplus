@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_prospect_macros.html" as pm %}
 {% from "_statcast_line.html" import statcast_line %}
+{% from "_league_tab_states.html" import live_region %}
 
 {# Grade bar: label chip (darkened tier color) + current fill + potential fill #}
 {% macro grade(cur, fut=None) %}
@@ -1102,24 +1103,32 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 {# The tab bar. On the player page the tabs are buttons that switch panels; on the Statcast page (its own address) they are links back to the
    player page's tabs, and Statcast is the current one. The bar scrolls sideways inside itself when it is wider than the page. #}
 {% macro tab_item(name, label) -%}
-{% if statcast_page %}<a class="tab" href="{{ url_for('player.player', pid=p.player_id, tab=name) }}">{{ label }}</a>{% else %}<button class="tab{{ ' active' if name == 'overview' }}" data-tab="{{ name }}">{{ label }}</button>{% endif %}
+{% if statcast_page %}<a class="tab" href="{{ url_for('player.player', pid=p.player_id, tab=name) }}">{{ label }}</a>{% else %}<button type="button" class="tab{{ ' active' if name == 'overview' }}" role="tab" id="t-{{ name }}" aria-selected="{{ 'true' if name == 'overview' else 'false' }}" aria-controls="tab-{{ name }}" tabindex="{{ 0 if name == 'overview' else -1 }}" data-tab="{{ name }}">{{ label }}</button>{% endif %}
 {%- endmacro %}
+{% if not statcast_page %}
+<link rel="stylesheet" href="{{ url_for('static', filename='league_tabs.css') }}">
+<script src="{{ url_for('static', filename='league_tabs.js') }}" defer></script>
+<script src="{{ url_for('static', filename='player_tabs.js') }}" defer></script>
+{% endif %}
 <div class="tab-bar tab-bar-scroll">
+  {% if not statcast_page %}<div class="lt-tablist-inline" role="tablist" aria-label="Player sections" data-lt-manual="1" data-player-id="{{ p.player_id }}" data-advanced-url="{{ url_for('api.api_player_percentile_history', pid=p.player_id) }}" data-league-slug="{{ active_league_slug|default('') }}">{% endif %}
   {{ tab_item('overview', 'Overview') }}
   {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}{{ tab_item('stats', 'Stats') }}{% endif %}
-  {% if p.pctile_history_all %}{{ tab_item('advanced', 'Advanced') }}{% endif %}
-  {% if show_batted_balls %}<a class="tab{{ ' active' if statcast_page }}" href="{{ url_for('player.statcast', pid=p.player_id) }}"{% if statcast_page %} aria-current="page"{% endif %}>Statcast</a>{% endif %}
+  {% if p.has_pctile_history %}{{ tab_item('advanced', 'Advanced') }}{% endif %}
   {% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}{{ tab_item('development', 'Development') }}{% endif %}
   {% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}{{ tab_item('outlook', 'Outlook') }}{% endif %}
   {% if p.valuation or (p.contract and p.contract.remaining) %}{{ tab_item('valuation', 'Valuation') }}{% endif %}
+  {% if not statcast_page %}</div>{% endif %}
+  {% if show_batted_balls %}<a class="tab{{ ' active' if statcast_page }}" href="{{ url_for('player.statcast', pid=p.player_id) }}"{% if statcast_page %} aria-current="page"{% endif %}>Statcast</a>{% endif %}
 </div>
+{% if not statcast_page %}{{ live_region('lt-live-status') }}{% endif %}
 
 {% if statcast_page %}
 {% include "_statcast.html" %}
 {% else %}
 
 {# ══ Overview tab ══ #}
-<div class="tab-content active" id="tab-overview">
+<div class="tab-content lt-panel active" id="tab-overview" role="tabpanel" aria-labelledby="t-overview" tabindex="-1">
   <div class="columns">
     <div class="panel-stack">
       {{ ratings_panel() }}
@@ -1137,174 +1146,14 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
   </div>
 </div>
 
-{% if p.pctile_history_all %}
-{# ══ Advanced tab ══ #}
-<div class="tab-content" id="tab-advanced">
-  <div class="panel" style="max-width:100%">
-    <div class="ph-header">
-      <h2>{{ "Pitching" if p.is_pitcher else "Batting" }} Percentiles by Season
-        <span class="ph-toggle" onclick="togglePctileDisplay(this)">Show Percentiles</span>
-        {% if p.pctile_history %}
-        <span class="ph-split-btns">
-          <button class="split-btn active" onclick="loadPctileHistory({{ p.player_id }}, 1, this)">Overall</button>
-          <button class="split-btn" onclick="loadPctileHistory({{ p.player_id }}, 2, this)">vs L</button>
-          <button class="split-btn" onclick="loadPctileHistory({{ p.player_id }}, 3, this)">vs R</button>
-        </span>
-        {% endif %}
-      </h2>
-      {% if p.pctile_history %}
-      {% set war_data = p.pctile_history.stats|selectattr("label", "equalto", "WAR")|first %}
-      {% if war_data %}
-      <div class="ph-war-mini">
-        <span class="ph-war-mini-label">WAR</span>
-        {% set war_vals = [] %}
-        {% for yr in p.pctile_history.years|reverse %}
-          {% set wd = war_data["values"].get(yr) %}
-          {% if wd %}{% if war_vals.append(wd.value) %}{% endif %}{% endif %}
-        {% endfor %}
-        {% if war_vals %}
-          {% set max_abs = [war_vals|map('abs')|max, 1]|max %}
-          <div class="ph-war-bars">
-            {% for v in war_vals %}
-            <div class="ph-war-bar-col" title="{{ "%.1f"|format(v) }} WAR">
-              {% if v >= 0 %}
-              <div class="ph-war-pos" style="height:{{ [(v / max_abs * 28)|round|int, 2]|max }}px"></div>
-              {% else %}
-              <div class="ph-war-neg" style="height:{{ [((-v) / max_abs * 28)|round|int, 2]|max }}px"></div>
-              {% endif %}
-            </div>
-            {% endfor %}
-          </div>
-        {% endif %}
-      </div>
-      {% endif %}
-      {% endif %}
-    </div>
-    <div class="pctile-history-table-wrap">
-    <table class="pctile-history-table">
-      <thead>
-        <tr>
-          <th class="ph-stat-col">Season</th>
-          <th class="left">Level</th>
-          <th class="ph-sample-col">{{ p.pctile_history_all.sample_label }}</th>
-          {% for sl in p.pctile_history_all.stat_labels %}<th>{{ sl.label }}</th>{% endfor %}
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in p.pctile_history_all.rows %}
-        <tr>
-          <td class="ph-year">{{ row.year }}</td>
-          <td class="left" style="font-size:11px">{{ row.level_label }}</td>
-          <td class="ph-sample">{{ row.sample }}</td>
-          {% for sl in p.pctile_history_all.stat_labels %}
-            {% if sl.label in row.stats %}
-              {% set v = row.stats[sl.label] %}
-              {% if v.pctile <= 50 %}
-                {% set r = (60 + (240 - 60) * v.pctile / 50)|round|int %}
-                {% set g = (80 + (240 - 80) * v.pctile / 50)|round|int %}
-                {% set b = (220 + (240 - 220) * v.pctile / 50)|round|int %}
-              {% else %}
-                {% set r = (240 + (235 - 240) * (v.pctile - 50) / 50)|round|int %}
-                {% set g = (240 + (45 - 240) * (v.pctile - 50) / 50)|round|int %}
-                {% set b = (240 + (45 - 240) * (v.pctile - 50) / 50)|round|int %}
-              {% endif %}
-              <td class="ph-cell{% if not v.qualified %} ph-unqualified{% endif %}" style="--pctile:{{ v.pctile }}; --ph-bg: {{ r }},{{ g }},{{ b }}" data-pctile="{{ v.pctile }}" data-stat="{% if v.fmt == '.3f' %}{{ "%.3f"|format(v.value) }}{% elif v.fmt == '.2f' %}{{ "%.2f"|format(v.value) }}{% elif v.fmt == '.1f' %}{{ "%.1f"|format(v.value) }}{% elif v.fmt == 'd' %}{{ v.value|round|int }}{% else %}{{ "%.1f"|format(v.value) }}{% endif %}">
-                <span class="ph-val">{% if v.fmt == '.3f' %}{{ "%.3f"|format(v.value) }}{% elif v.fmt == '.2f' %}{{ "%.2f"|format(v.value) }}{% elif v.fmt == '.1f' %}{{ "%.1f"|format(v.value) }}{% elif v.fmt == 'd' %}{{ v.value|round|int }}{% else %}{{ "%.1f"|format(v.value) }}{% endif %}</span><span class="ph-pctile" style="--pctile:{{ v.pctile }}">{{ v.pctile }}{{ "st" if v.pctile % 10 == 1 and v.pctile != 11 else ("nd" if v.pctile % 10 == 2 and v.pctile != 12 else ("rd" if v.pctile % 10 == 3 and v.pctile != 13 else "th")) }} percentile</span>
-              </td>
-            {% else %}
-              <td class="ph-cell ph-empty">—</td>
-            {% endif %}
-          {% endfor %}
-        </tr>
-        {% endfor %}
-      </tbody>
-      {% if p.pctile_history %}
-      <tfoot>
-        <tr class="ph-career-row">
-          <td class="ph-year">Career</td>
-          <td class="left" style="font-size:11px">MLB</td>
-          <td class="ph-sample">{% if p.pctile_history.sample_label == "IP" %}{{ p.pctile_history.sample_sizes.values()|sum|fmt_ip }}{% else %}{{ p.pctile_history.sample_sizes.values()|sum }}{% endif %}</td>
-          {% for sl in p.pctile_history_all.stat_labels %}
-            {% set career_stat = p.pctile_history.stats|selectattr("label", "equalto", sl.label)|first %}
-            {% if career_stat and career_stat.career %}
-              {% set avg_pctile = career_stat.career.avg_pctile %}
-              {% set avg_val = career_stat.career.avg_value %}
-              {% set stat_fmt = career_stat.career.fmt %}
-              {% if avg_pctile <= 50 %}
-                {% set r = (60 + (240 - 60) * avg_pctile / 50)|round|int %}
-                {% set g = (80 + (240 - 80) * avg_pctile / 50)|round|int %}
-                {% set b = (220 + (240 - 220) * avg_pctile / 50)|round|int %}
-              {% else %}
-                {% set r = (240 + (235 - 240) * (avg_pctile - 50) / 50)|round|int %}
-                {% set g = (240 + (45 - 240) * (avg_pctile - 50) / 50)|round|int %}
-                {% set b = (240 + (45 - 240) * (avg_pctile - 50) / 50)|round|int %}
-              {% endif %}
-              <td class="ph-cell" style="--pctile:{{ avg_pctile }}; --ph-bg: {{ r }},{{ g }},{{ b }}" data-pctile="{{ avg_pctile }}" data-stat="{% if stat_fmt == '.3f' %}{{ "%.3f"|format(avg_val) }}{% elif stat_fmt == '.2f' %}{{ "%.2f"|format(avg_val) }}{% elif stat_fmt == '.1f' %}{{ "%.1f"|format(avg_val) }}{% elif stat_fmt == 'd' %}{{ avg_val|round|int }}{% else %}{{ "%.1f"|format(avg_val) }}{% endif %}">
-                <span class="ph-val">{% if stat_fmt == '.3f' %}{{ "%.3f"|format(avg_val) }}{% elif stat_fmt == '.2f' %}{{ "%.2f"|format(avg_val) }}{% elif stat_fmt == '.1f' %}{{ "%.1f"|format(avg_val) }}{% elif stat_fmt == 'd' %}{{ avg_val|round|int }}{% else %}{{ "%.1f"|format(avg_val) }}{% endif %}</span><span class="ph-pctile" style="--pctile:{{ avg_pctile }}">{{ avg_pctile }}{{ "st" if avg_pctile % 10 == 1 and avg_pctile != 11 else ("nd" if avg_pctile % 10 == 2 and avg_pctile != 12 else ("rd" if avg_pctile % 10 == 3 and avg_pctile != 13 else "th")) }} percentile (avg)</span>
-              </td>
-            {% else %}
-              <td class="ph-cell ph-empty">—</td>
-            {% endif %}
-          {% endfor %}
-        </tr>
-      </tfoot>
-      {% endif %}
-    </table>
-    </div>
-  </div>
-
-{% if p.fld_pctile_history %}
-  <div class="panel" style="max-width:100%; margin-top:16px">
-    <h2>Fielding Percentiles by Season</h2>
-    {% for pos_data in p.fld_pctile_history.positions %}
-    <h3 style="margin:16px 0 6px; font-size:13px; color:var(--text)">{{ pos_data.pos }}</h3>
-    <div class="pctile-history-table-wrap">
-    <table class="pctile-history-table">
-      <thead>
-        <tr>
-          <th class="ph-stat-col">Season</th>
-          {% for s in pos_data.stats %}<th>{{ s.label }}</th>{% endfor %}
-        </tr>
-      </thead>
-      <tbody>
-        {% for yr in p.fld_pctile_history.years %}
-          <tr>
-            <td class="ph-year">{{ yr }}</td>
-            {% for s in pos_data.stats %}
-              {% set yr_data = s["values"].get(yr) %}
-              {% if yr_data %}
-                {% set v = yr_data %}
-                {% if v.pctile <= 50 %}
-                  {% set r = (60 + (240 - 60) * v.pctile / 50)|round|int %}
-                  {% set g = (80 + (240 - 80) * v.pctile / 50)|round|int %}
-                  {% set b = (220 + (240 - 220) * v.pctile / 50)|round|int %}
-                {% else %}
-                  {% set r = (240 + (235 - 240) * (v.pctile - 50) / 50)|round|int %}
-                  {% set g = (240 + (45 - 240) * (v.pctile - 50) / 50)|round|int %}
-                  {% set b = (240 + (45 - 240) * (v.pctile - 50) / 50)|round|int %}
-                {% endif %}
-                <td class="ph-cell{% if not v.qualified %} ph-unqualified{% endif %}" style="--pctile:{{ v.pctile }}; --ph-bg: {{ r }},{{ g }},{{ b }}">
-                  <span class="ph-val">{% if v.fmt == '.3f' %}{{ "%.3f"|format(v.value) }}{% elif v.fmt == '.1f' %}{{ "%.1f"|format(v.value) }}{% else %}{{ "%.2f"|format(v.value) }}{% endif %}</span><span class="ph-pctile" style="--pctile:{{ v.pctile }}">{{ v.pctile }}{{ "st" if v.pctile % 10 == 1 and v.pctile != 11 else ("nd" if v.pctile % 10 == 2 and v.pctile != 12 else ("rd" if v.pctile % 10 == 3 and v.pctile != 13 else "th")) }} percentile</span>
-                </td>
-              {% else %}
-                <td class="ph-cell ph-empty">—</td>
-              {% endif %}
-            {% endfor %}
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-    {% endfor %}
-  </div>
-{% endif %}
-
-</div>
+{% if p.has_pctile_history %}
+{# ══ Advanced tab (lazy-loaded via /api/player-percentile-history/<pid>?format=html) ══ #}
+<div class="tab-content lt-panel" id="tab-advanced" role="tabpanel" aria-labelledby="t-advanced" tabindex="-1"><div data-lt-body></div></div>
 {% endif %}
 
 {% if p.fan or p.no_development or (p.dev_history and p.dev_history.snapshots|length >= 2) %}
 {# ══ Development tab ══ #}
-<div class="tab-content" id="tab-development">
+<div class="tab-content lt-panel" id="tab-development" role="tabpanel" aria-labelledby="t-development" tabindex="-1">
   {% if p.fan or p.no_development %}
   <div class="panel" style="margin-bottom:16px">
     <h2>Development Path</h2>
@@ -1385,7 +1234,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 
 {% if p.outlook or p.odds_note or (p.prospect_comps and p.prospect_comps.markers) %}
 {# ══ Outlook tab ══ (finalization §6z: one panel, the comps below) #}
-<div class="tab-content" id="tab-outlook">
+<div class="tab-content lt-panel" id="tab-outlook" role="tabpanel" aria-labelledby="t-outlook" tabindex="-1">
   <div class="panel-stack" style="max-width:760px">
     {{ outlook_panel() }}
     {{ comps_panel() }}
@@ -1395,7 +1244,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 
 {% if p.bat_stats or p.pit_stats or p.milb_bat_stats or p.milb_pit_stats %}
 {# ══ Stats tab ══ #}
-<div class="tab-content" id="tab-stats">
+<div class="tab-content lt-panel" id="tab-stats" role="tabpanel" aria-labelledby="t-stats" tabindex="-1">
 
 {% macro bat_row(s, show_year=true) %}
 <tr{% if s.stints is defined %} class="totals-row"{% endif %}>
@@ -1682,7 +1531,7 @@ document.querySelectorAll('.dev-chart-dot').forEach(function(dot) {
 
 {% if p.valuation or (p.contract and p.contract.remaining) %}
 {# ══ Valuation tab ══ #}
-<div class="tab-content" id="tab-valuation">
+<div class="tab-content lt-panel" id="tab-valuation" role="tabpanel" aria-labelledby="t-valuation" tabindex="-1">
   <div class="columns">
     <div class="panel-stack">
       {{ surplus_panel() }}
@@ -2089,15 +1938,6 @@ function loadFldPctileYear(pid, year) {
     .catch(function() { container.style.opacity = '1'; });
 }
 
-// Tab switching
-document.querySelectorAll('.tab-bar .tab').forEach(function(btn) {
-  btn.addEventListener('click', function() {
-    document.querySelectorAll('.tab-bar .tab').forEach(function(b) { b.classList.remove('active'); });
-    document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.remove('active'); });
-    btn.classList.add('active');
-    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-  });
-});
 // Rated-row hover (finalization §6z8): a mouse-following readout from the row's stored zones ([from, to, text] on the
 // 20-80 axis; values already on the 5-point scale).
 (function(){
@@ -2134,17 +1974,6 @@ document.querySelectorAll('.tab-bar .tab').forEach(function(btn) {
     row.addEventListener('blur', function(){ row._v = undefined; hide(row); });
   });
 })();
-function openPlayerTab(name) {
-  var b = document.querySelector('.tab-bar .tab[data-tab="' + name + '"]');
-  if (b) { b.click(); window.scrollTo({top: b.getBoundingClientRect().top + window.scrollY - 60}); }
-}
-// The Statcast page links back to a tab as ?tab=<name>: open it (matched against the tab buttons, never used as a selector).
-(function(){
-  var want = new URLSearchParams(window.location.search).get('tab');
-  if (!want) return;
-  document.querySelectorAll('.tab-bar .tab[data-tab]').forEach(function(b){ if (b.dataset.tab === want) b.click(); });
-})();
-
 </script>
 {% endif %}
 {% endblock %}

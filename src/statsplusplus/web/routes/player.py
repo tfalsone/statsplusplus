@@ -53,7 +53,7 @@ def statcast(pid: int):
 def _render(pid: int, statcast_page: bool, flags: tuple[bool, bool] | None = None):
     import queries
 
-    p = queries.get_player(pid)
+    p = queries.get_player(pid, include_pctile_history=False)
     if not p:
         return "Player not found", 404
 

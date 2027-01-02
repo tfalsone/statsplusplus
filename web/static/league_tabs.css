@@ -1,6 +1,7 @@
 /* Shared /league lazy-tab styles (#142 slice 3a-1). Strict .lt-* scope & :root tokens only. */
 .lt-tablist-wrap { position: relative; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .lt-tablist { display: flex; gap: 0; overflow-x: auto; scrollbar-width: thin; scroll-snap-type: x proximity; }
+.lt-tablist-inline { display: flex; gap: 0; flex: none; }
 .lt-tab { flex: 0 0 auto; scroll-snap-align: start; background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); font: inherit; padding: 9px 15px; cursor: pointer; white-space: nowrap; }
 .lt-tab:hover { color: var(--text); }
 .lt-tab[aria-selected="true"], .lt-tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--green); }
