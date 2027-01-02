@@ -545,7 +545,7 @@ def _projection_views(conn, pid, *, view, unified_row, mlb_ctx, bucket, composit
 
 def _has_pctile_history(conn, pid: int, is_pitcher: bool) -> bool:
     """One indexed existence check for latest_ratings + MLB/MiLB stats or MLB fielding."""
-    t, c = ("pitching_stats", "ip") if is_pitcher else ("batting_stats", "pa")
+    t, c = ("pitching_stats", "ip") if is_pitcher else ("batting_stats", "ab")
     r = conn.execute(f"SELECT EXISTS(SELECT 1 FROM latest_ratings WHERE player_id=?) AND (EXISTS(SELECT 1 FROM mlb_{t} WHERE player_id=? AND split_id=1 AND {c}>0) OR EXISTS(SELECT 1 FROM {t} WHERE player_id=? AND split_id=1 AND league_id IS NOT NULL AND {c}>0) OR EXISTS(SELECT 1 FROM mlb_fielding_stats WHERE player_id=? AND position>1 AND g>0))", (pid, pid, pid, pid)).fetchone()
     return bool(r and r[0])
 

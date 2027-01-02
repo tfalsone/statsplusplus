@@ -28,12 +28,12 @@
     root.openPlayerTab = name => { const btn = findTab(name); if (!btn) return; if ((btn.dataset.tab || '').toLowerCase() !== 'advanced') cancelSplit(); ctrl.activate(btn.dataset.tab, { syncHash: true }); root.scrollTo({ top: btn.getBoundingClientRect().top + root.scrollY - 60 }); };
     root.loadPctileHistory = (pid, splitId, btn) => {
       const panel = document.getElementById('tab-advanced'), body = (panel && panel.querySelector('[data-lt-body]')) || panel; if (!body) return;
-      const hadFocus = !!(btn && (document.activeElement === btn || (panel && panel.contains(document.activeElement))));
       cancelSplit(); const ac = new AbortController(); splitAbort = ac;
       if (btn && btn.closest('.ph-split-btns')) btn.closest('.ph-split-btns').querySelectorAll('.split-btn').forEach(b => { const on = b === btn; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
       panel.setAttribute('aria-busy', 'true'); body.style.opacity = '0.6';
       fetchHtml(buildUrl(pid, splitId), ac.signal).then(html => {
         if (ac.signal.aborted || splitAbort !== ac) return;
+        const hadFocus = !!(panel && panel.contains(document.activeElement));
         splitAbort = null; body.innerHTML = html; body.style.opacity = ''; panel.setAttribute('aria-busy', 'false'); syncSplitUi(body, hadFocus); ctrl.announce('Advanced percentiles updated.');
       }).catch(err => {
         if (ac.signal.aborted || splitAbort !== ac) return;
