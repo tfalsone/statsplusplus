@@ -1,24 +1,27 @@
 {% extends "base.html" %}
+{% import "_league_tab_states.html" as lt %}
 {% block content %}
+<link rel="stylesheet" href="/static/league_tabs.css">
 <div id="offseason-page">
 
 <h1 class="page-title">Offseason — {{ team_name }}</h1>
 
 {# ── Phase stepper — click where you are in the offseason ── #}
 {% set phase_keys = phases|map(attribute='key')|list %}
-<div class="phase-stepper" aria-label="Offseason phase">
+<div class="phase-stepper" role="group" aria-label="Offseason phase">
   {% for ph in phases %}
-  <button class="phase-step{% if ph.key == current_phase %} current{% endif %}{% if current_phase and loop.index0 < phase_keys.index(current_phase) %} done{% endif %}"
-          data-phase="{{ ph.key }}" title="{{ ph.label }}">
+  <button type="button" class="phase-step{% if ph.key == current_phase %} current{% endif %}{% if current_phase and loop.index0 < phase_keys.index(current_phase) %} done{% endif %}"
+          data-phase="{{ ph.key }}" data-phase-label="{{ ph.label }}" aria-pressed="{{ 'true' if ph.key == current_phase else 'false' }}" title="{{ ph.label }}">
     <span class="phase-dot">{{ ph.icon|safe }}</span>
     <span class="phase-label">{{ ph.label }}</span>
   </button>
   {% endfor %}
-  <button class="phase-clear{% if not current_phase %} active{% endif %}" data-phase="" title="Show all panels">All</button>
+  <button type="button" class="phase-clear{% if not current_phase %} active{% endif %}" data-phase="" data-phase-label="All panels" aria-pressed="{{ 'true' if not current_phase else 'false' }}" title="Show all panels">All</button>
 </div>
-<p style="color:var(--text-dim); font-size:12px; margin-top:2px">
+<p id="offseason-phase-hint" style="color:var(--text-dim); font-size:12px; margin-top:2px">
   {% if current_phase %}Focused on <strong>{{ (phases|selectattr('key','equalto',current_phase)|first).label }}</strong> — click another stage to change, or “All”.{% else %}Click where you are in the offseason to focus the page.{% endif %}
 </p>
+{{ lt.live_region('offseason-live-status') }}
 
 <div id="offseason-phase-body">
 {% block offseason_phase_body %}
@@ -655,11 +658,11 @@
 {# ── Spring Training — Opening Day builder (multi-view) ── #}
 {% if current_phase == "spring" %}
 {% if not spring %}
-<div class="panel"><h2>Spring Training</h2>
+<div class="panel" data-offseason-spring><h2>Spring Training</h2>
   <p class="empty">Opening Day projection unavailable — run a refresh so the
   roster has current evaluations.</p></div>
 {% else %}
-<div id="spring" class="panel"
+<div id="spring" class="panel" data-offseason-spring
      data-tid="{{ tid }}"
      data-spring='{{ spring | tojson }}'>
   {# Sticky projection header (shared across views) #}
@@ -757,6 +760,9 @@
                  color:var(--text-dim); border-radius:6px; padding:6px 14px; cursor:pointer; font-size:11px; text-transform:uppercase; white-space:nowrap; }
   .phase-clear:hover { color:var(--text); border-color:var(--green); }
   .phase-clear.active { color:var(--green); border-color:var(--green); }
+  .phase-step:focus-visible, .phase-clear:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+  #offseason-phase-body .lt-error, #offseason-phase-body .lt-skel { margin:10px 0 14px; }
+  @media (max-width: 640px) { .phase-stepper { flex-wrap:wrap; row-gap:10px; padding:10px 12px; } .phase-step { flex:1 1 30%; } .phase-step:not(:first-child)::before { display:none; } .phase-clear { margin-left:auto; } }
 
   .split-2 { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
   @media (max-width: 900px) { .split-2 { grid-template-columns:1fr; } }
@@ -1324,32 +1330,22 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/league_tabs.js" defer></script>
+<script src="/static/offseason_tabs.js" defer></script>
 <script>
-// Phase stepper — click a stage (or "All") to focus the page; persists server-side.
-(function () {
-  function select(phase) {
-    fetch('/api/set-offseason-phase', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phase: phase })
-    }).then(r => r.json()).then(function (d) {
-      if (d.ok) window.location.reload();
-      else alert('Could not set phase: ' + (d.error || 'unknown'));
-    }).catch(function () { alert('Phase request failed'); });
-  }
-  document.querySelectorAll('.phase-step, .phase-clear').forEach(function (btn) {
-    btn.addEventListener('click', function () { select(btn.getAttribute('data-phase')); });
-  });
-})();
+window.OffseasonPanels = {
+  bind: function (root) {
+    var scope = root || document;
 
 // Free-agency market board — client-side filtering (position / age / needs).
 (function () {
-  var table = document.getElementById('fa-table');
-  if (!table) return;
-  var posSel = document.getElementById('fa-pos');
-  var ageMin = document.getElementById('fa-age-min');
-  var ageMax = document.getElementById('fa-age-max');
-  var needsOnly = document.getElementById('fa-needs-only');
+  var table = scope.querySelector('#fa-table');
+  if (!table || table.dataset.offseasonFilterBound) return;
+  table.dataset.offseasonFilterBound = '1';
+  var posSel = scope.querySelector('#fa-pos');
+  var ageMin = scope.querySelector('#fa-age-min');
+  var ageMax = scope.querySelector('#fa-age-max');
+  var needsOnly = scope.querySelector('#fa-needs-only');
   var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr.fa-row'));
 
   function apply() {
@@ -1376,19 +1372,20 @@
 
 // FA targets cart — localStorage per league, draws down fa_budget by AAV.
 (function () {
-  var cart = document.getElementById('fa-cart');
-  var table = document.getElementById('fa-table');
-  if (!cart || !table) return;
+  var cart = scope.querySelector('#fa-cart');
+  var table = scope.querySelector('#fa-table');
+  if (!cart || !table || cart.dataset.offseasonBound) return;
+  cart.dataset.offseasonBound = '1';
 
   var league = cart.getAttribute('data-league') || 'default';
   var faBudgetRaw = cart.getAttribute('data-fa-budget');
   var faBudget = faBudgetRaw === '' ? null : parseFloat(faBudgetRaw);
   var KEY = 'spp_fa_targets_' + league;
 
-  var listEl = document.getElementById('fa-cart-list');
-  var countEl = document.getElementById('fa-cart-count');
-  var remainEl = document.getElementById('fa-cart-remaining');
-  var noteEl = document.getElementById('fa-cart-note');
+  var listEl = scope.querySelector('#fa-cart-list');
+  var countEl = scope.querySelector('#fa-cart-count');
+  var remainEl = scope.querySelector('#fa-cart-remaining');
+  var noteEl = scope.querySelector('#fa-cart-note');
 
   function fmtMoney(v) {
     if (v === null || v === undefined || isNaN(v)) return '—';
@@ -1540,11 +1537,12 @@
 
 // Rule 5 draft pool — readiness + "fills a need" filters, with a live count.
 (function () {
-  var table = document.getElementById('r5-pool');
-  if (!table) return;
-  var needOnly = document.getElementById('r5-need-only');
-  var readySel = document.getElementById('r5-ready-filter');
-  var countEl = document.getElementById('r5-pool-count');
+  var table = scope.querySelector('#r5-pool');
+  if (!table || table.dataset.offseasonBound) return;
+  table.dataset.offseasonBound = '1';
+  var needOnly = scope.querySelector('#r5-need-only');
+  var readySel = scope.querySelector('#r5-ready-filter');
+  var countEl = scope.querySelector('#r5-pool-count');
   var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr.r5-pool-row'));
 
   function apply() {
@@ -1567,7 +1565,7 @@
   if (needOnly) needOnly.addEventListener('change', apply);
   if (readySel) readySel.addEventListener('change', apply);
   // Clicking a thin-spot chip toggles the need-only filter for a quick drill-in.
-  document.querySelectorAll('.r5-need-chip').forEach(function (chip) {
+  scope.querySelectorAll('.r5-need-chip').forEach(function (chip) {
     chip.style.cursor = 'pointer';
     chip.addEventListener('click', function () {
       if (needOnly) { needOnly.checked = !needOnly.checked; apply(); }
@@ -1577,12 +1575,13 @@
 })();
 
 (function () {
-  var editBtn = document.getElementById('fa-budget-edit');
-  var editor = document.getElementById('fa-budget-editor');
-  if (!editBtn || !editor) return;
-  var faInput = document.getElementById('fin-fa');
-  var saveBtn = document.getElementById('fin-save-btn');
-  var msg = document.getElementById('fin-msg');
+  var editBtn = scope.querySelector('#fa-budget-edit');
+  var editor = scope.querySelector('#fa-budget-editor');
+  if (!editBtn || !editor || editBtn.dataset.offseasonBound) return;
+  editBtn.dataset.offseasonBound = '1';
+  var faInput = scope.querySelector('#fin-fa');
+  var saveBtn = scope.querySelector('#fin-save-btn');
+  var msg = scope.querySelector('#fin-msg');
 
   editBtn.addEventListener('click', function () {
     editor.hidden = !editor.hidden;
@@ -1602,6 +1601,13 @@
     }).catch(function () { msg.textContent = 'Save failed'; });
   });
 })();
+
+    if (typeof window.initSort === 'function') {
+      scope.querySelectorAll('table.sortable').forEach(function (t) { window.initSort(t); });
+    }
+  }
+};
+window.OffseasonPanels.bind(document);
 </script>
 
 {# ── Spring Training — Opening Day builder controller ── #}
